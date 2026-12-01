@@ -4522,7 +4522,7 @@ export default function GoogleFlowPage() {
           onClick={() => setPreviewAsset(null)}
         >
           <div
-            className="flow-lightbox-content"
+            className={`flow-lightbox-content ${previewAsset.type === "character" ? "flow-lightbox-content-with-prompt" : ""}`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
