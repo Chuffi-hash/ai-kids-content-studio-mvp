@@ -1478,16 +1478,21 @@ export default function StoryDetailPage() {
         (instance) => instance.instanceId === instanceId,
       );
 
+      const remainingInstances = currentAnimData.characterInstances.filter(
+        (instance) => instance.instanceId !== instanceId
+      );
       const updatedAnimData: VectorSceneData = {
         ...currentAnimData,
-        characterInstances: currentAnimData.characterInstances.filter(
-          (instance) => instance.instanceId !== instanceId
-        ),
+        characterInstances: remainingInstances,
         animationClips: currentAnimData.animationClips.filter(
           (clip) => clip.instanceId !== instanceId
         ),
       };
-      const remainingCharacterIds = removedInstance
+      const characterStillInScene = Boolean(
+        removedInstance &&
+        remainingInstances.some((instance) => instance.characterId === removedInstance.characterId),
+      );
+      const remainingCharacterIds = removedInstance && !characterStillInScene
         ? (targetScene.characterIds || []).filter(
             (characterId) => characterId !== removedInstance.characterId,
           )
