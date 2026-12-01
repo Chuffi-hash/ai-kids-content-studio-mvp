@@ -504,7 +504,21 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                       const isAttached = Boolean(existingInstance || (isLegacyAttached && !masterUrl));
                       const rawViews = references.directionalViews || {};
                       const directionalViews: Record<string, string> = {};
-                      if (masterUrl) directionalViews.front = masterUrl;
+                      const rawFront = rawViews.front;
+                      const rawFrontUrl = typeof rawFront === 'string' ? rawFront : (rawFront as any)?.url;
+                      const frontMetadata = references.directionalViewMetadata?.front || {};
+                      const frontAsset = masterAssets.find((asset: any) =>
+                        (frontMetadata.assetId && asset?.id === frontMetadata.assetId) ||
+                        (rawFrontUrl && asset?.url === rawFrontUrl),
+                      );
+                      const hasDerivedFront = Boolean(
+                        rawFrontUrl &&
+                        frontAsset &&
+                        frontAsset.assetType !== 'main' &&
+                        !frontAsset.isMasterReference,
+                      );
+                      if (hasDerivedFront) directionalViews.front = resolveAssetUrl(String(rawFrontUrl));
+                      else if (masterUrl) directionalViews.front = masterUrl;
                       for (const [direction, value] of Object.entries(rawViews)) {
                         const url = typeof value === 'string' ? value : (value as any)?.url;
                         if (url && direction !== 'front') directionalViews[direction] = resolveAssetUrl(String(url));
