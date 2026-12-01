@@ -147,6 +147,7 @@ interface PropertiesInspectorProps {
     }
   ) => void;
   onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
+  onOpenFlowWorkspace?: (characterId: string) => void;
   isRippleOn?: boolean;
   onToggleRipple?: () => void;
 
@@ -202,6 +203,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   onUpdateAnimationData,
   onAddCharacterToScene,
   onRemoveCharacterFromScene,
+  onOpenFlowWorkspace,
   isRippleOn,
   onToggleRipple,
   selectedOverlayId,
@@ -4251,6 +4253,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                     onUpdateInstance={(id, updates) => onUpdateInstance && onUpdateInstance(id, updates)}
                     onUpdateAnimationData={(newData) => onUpdateAnimationData && onUpdateAnimationData(scene.sceneId, newData)}
                     onRemoveInstance={(id) => onRemoveCharacterFromScene && onRemoveCharacterFromScene(scene.sceneId, id)}
+                    onOpenFlowWorkspace={onOpenFlowWorkspace}
                   />
                 );
               })()}
