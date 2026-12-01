@@ -134,7 +134,17 @@ interface PropertiesInspectorProps {
   onSelectInstance?: (instanceId: string | null) => void;
   onUpdateInstance?: (instanceId: string, updates: Partial<CharacterInstance>) => void;
   onUpdateAnimationData?: (sceneId: string, newData: VectorSceneData) => void;
-  onAddCharacterToScene?: (sceneId: string, characterId: 'pip_the_bear' | 'sammy_the_kid') => void;
+  onAddCharacterToScene?: (
+    sceneId: string,
+    characterId: string,
+    customData?: {
+      name: string;
+      appearance?: any;
+      rig?: any;
+      imageUrl?: string;
+      directionalViews?: Record<string, string>;
+    }
+  ) => void;
   onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
   isRippleOn?: boolean;
   onToggleRipple?: () => void;
@@ -1575,6 +1585,51 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
   const characterInstances = scene.animationData?.characterInstances || [];
   const selectedCharacterInstance = characterInstances.find((i) => i.instanceId === selectedInstanceId) || null;
+  const storyCharactersNotPlaced = (scene.characterIds || []).filter(
+    (characterId) => !characterInstances.some((instance) => instance.characterId === characterId),
+  );
+
+  const handlePlaceSelectedStoryCharacters = () => {
+    if (!onAddCharacterToScene || !scene) return;
+
+    for (const characterId of storyCharactersNotPlaced) {
+      const character = characters.find((item) => item.id === characterId);
+      if (!character) continue;
+
+      const canonical = character.canonicalAppearance || {};
+      const references = canonical.references || {};
+      const rawMasterUrl = character.referenceImageUrl || references.mainUrl || '';
+      const masterAssets = Array.isArray(canonical.assets) ? canonical.assets : [];
+      const currentMasterAsset = masterAssets.find((asset: any) =>
+        asset?.url === rawMasterUrl &&
+        (asset?.isMasterReference === true || asset?.assetType === 'main'),
+      );
+      const masterIsApproved = Boolean(
+        rawMasterUrl &&
+        references.masterApprovedReferenceUrl === rawMasterUrl &&
+        (currentMasterAsset?.validationStatus || references.masterValidationStatus) === 'validated' &&
+        (!references.masterAssetId || !currentMasterAsset?.id || references.masterAssetId === currentMasterAsset.id),
+      );
+
+      const directionalViews: Record<string, string> = {};
+      if (masterIsApproved && rawMasterUrl) directionalViews.front = rawMasterUrl;
+      if (masterIsApproved) {
+        for (const [direction, value] of Object.entries(references.directionalViews || {})) {
+          const url = typeof value === 'string' ? value : (value as any)?.url;
+          if (url && direction !== 'front') directionalViews[direction] = String(url);
+        }
+      }
+
+      // When an approved master exists, place it as a raster character. If it
+      // is still under review, place a vector fallback instead of a blank layer.
+      onAddCharacterToScene(scene.sceneId, character.id, {
+        name: character.name,
+        appearance: character.canonicalAppearance,
+        imageUrl: masterIsApproved ? rawMasterUrl : undefined,
+        directionalViews: masterIsApproved ? directionalViews : undefined,
+      });
+    }
+  };
 
   const currentAnimationData: VectorSceneData = scene.animationData || {
     version: 1,
@@ -4313,6 +4368,23 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   onToggle={() => toggleSection('ch-story', false)}
                   variant="card"
                 >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', marginBottom: '9px' }}>
+                    <div style={{ fontSize: '10px', color: 'var(--ed-text-muted)', lineHeight: 1.45 }}>
+                      Selecting a story character links it to the scene narrative. It does not create a visible 2D layer by itself.
+                    </div>
+                    <button
+                      type="button"
+                      className="ed-btn-action primary"
+                      disabled={storyCharactersNotPlaced.length === 0 || !onAddCharacterToScene}
+                      onClick={handlePlaceSelectedStoryCharacters}
+                      style={{ fontSize: '10px', padding: '6px 8px' }}
+                      title="Place all selected story characters that do not yet have a visible 2D scene layer."
+                    >
+                      {storyCharactersNotPlaced.length > 0
+                        ? `+ Place ${storyCharactersNotPlaced.length} selected character(s) in 2D scene`
+                        : 'All selected characters are already placed'}
+                    </button>
+                  </div>
                   <div className="ed-char-chips">
                     {characters.map((char) => {
                       const isSelected = scene.characterIds?.includes(char.id);
