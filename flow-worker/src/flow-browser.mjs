@@ -7226,101 +7226,130 @@ export class FlowBrowserWorker {
       throw error;
     }
 
-    // First try to reuse an existing exact-name Flow Character. A text match
-    // is not enough: only a real /character/{id} route can be stored as synced.
-    let existingNameFound = false;
-    try {
-      const escapedName = characterName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-      const existingLocator = page.locator(
-        `text="@${escapedName}", text="${escapedName}"`,
-      );
-      existingNameFound = (await existingLocator.count().catch(() => 0)) > 0;
-    } catch {}
+    // Prefer the exact saved Flow ID supplied by the backend. This is essential
+    // when the canonical master image changes: update that character instead of
+    // trusting a name match or silently linking a stale visual identity.
+    let flowCharacterId = String(input.googleFlowCharacterId || "").trim() || null;
+    let flowCharacterUrl = input.googleFlowCharacterUrl
+      ? assertAllowedFlowUrl(input.googleFlowCharacterUrl)
+      : null;
 
-    if (existingNameFound && typeof page.evaluate !== "function") {
-      const error = new Error(
-        "FLOW_CHARACTER_EXISTING_ID_UNRESOLVED: A character with this name is visible, but the worker cannot inspect its saved ID. Refusing to create a duplicate.",
-      );
-      error.code = "FLOW_CHARACTER_EXISTING_ID_UNRESOLVED";
-      throw error;
+    if (flowCharacterUrl) {
+      const parsed = extractGoogleFlowCharacterReference(flowCharacterUrl);
+      if (
+        !parsed ||
+        parsed.projectId !== projectId ||
+        (flowCharacterId && parsed.characterId !== flowCharacterId)
+      ) {
+        const error = new Error(
+          "FLOW_CHARACTER_REFERENCE_MISMATCH: The supplied saved Flow Character URL does not match the requested project or character ID.",
+        );
+        error.code = "FLOW_CHARACTER_REFERENCE_MISMATCH";
+        throw error;
+      }
+      flowCharacterId = parsed.characterId;
     }
 
-    if (existingNameFound && typeof page.evaluate === "function") {
+    if (!flowCharacterId) {
+      if (typeof page.evaluate !== "function") {
+        const error = new Error(
+          "FLOW_CHARACTER_LOOKUP_UNAVAILABLE: The worker cannot safely inspect existing Flow Characters by exact name. Refusing to create a possible duplicate.",
+        );
+        error.code = "FLOW_CHARACTER_LOOKUP_UNAVAILABLE";
+        throw error;
+      }
+
       const existing = await page.evaluate((wantedName) => {
         const normalize = (value) =>
-          String(value || "").replace(/^@/, "").trim().toLocaleLowerCase();
+          String(value || "")
+            .replace(/^@/, "")
+            .replace(/\\s+/g, " ")
+            .trim()
+            .toLocaleLowerCase();
         const wanted = normalize(wantedName);
         const candidates = Array.from(
           document.querySelectorAll(
             'a[href*="/character/"], [data-character-id], [data-testid*="character" i]',
           ),
         );
+        let exactNameWithoutId = false;
         for (const candidate of candidates) {
-          const text = normalize(
+          const rawText =
             candidate.innerText ||
-              candidate.getAttribute("aria-label") ||
-              candidate.getAttribute("title"),
-          );
-          if (!text || !text.includes(wanted)) continue;
+            candidate.getAttribute("aria-label") ||
+            candidate.getAttribute("title") ||
+            "";
+          const exactMatch = String(rawText)
+            .split(/[\\r\\n]+/)
+            .some((line) => normalize(line) === wanted);
+          if (!exactMatch) continue;
+
           const anchor =
             candidate.closest('a[href*="/character/"]') ||
             (candidate.matches('a[href*="/character/"]') ? candidate : null);
           const href = anchor?.href || candidate.getAttribute("href") || "";
-          const route = extractRoute(href);
+          let route = null;
+          try {
+            const parsed = new URL(href, window.location.href);
+            const match = parsed.pathname.match(
+              /^\\/project\\/([^/]+)\\/character\\/([^/]+)\\/?$/,
+            );
+            if (match) {
+              route = {
+                projectId: decodeURIComponent(match[1]),
+                characterId: decodeURIComponent(match[2]),
+              };
+            }
+          } catch {}
+
+          if (route && route.projectId !== window.location.pathname.match(/^\\/project\\/([^/]+)/)?.[1]) {
+            continue;
+          }
           const id =
             candidate.getAttribute("data-character-id") ||
             route?.characterId ||
             null;
-          if (id) return { characterId: id, href };
-        }
-        return null;
-
-        function extractRoute(rawHref) {
-          try {
-            const parsed = new URL(rawHref, window.location.href);
-            const match = parsed.pathname.match(
-              /^\/project\/([^/]+)\/character\/([^/]+)\/?$/,
-            );
-            return match
-              ? { projectId: decodeURIComponent(match[1]), characterId: decodeURIComponent(match[2]) }
-              : null;
-          } catch {
-            return null;
+          if (id) {
+            return {
+              characterId: id,
+              href,
+              projectId: route?.projectId || null,
+            };
           }
+          exactNameWithoutId = true;
         }
+        return { exactNameWithoutId };
       }, characterName).catch(() => null);
 
-      if (existing?.characterId) {
-        const flowCharacterUrl =
-          existing.href ||
-          `https://flow.google.com/project/${encodeURIComponent(projectId)}/character/${encodeURIComponent(existing.characterId)}`;
-        return {
-          success: true,
-          status: "synced",
-          alreadyExists: true,
-          flowCharacterName: characterName,
-          flowCharacterId: existing.characterId,
-          flowCharacterUrl,
-          message: `Reused the existing saved Google Flow Character "${characterName}".`,
-        };
+      if (existing?.exactNameWithoutId) {
+        const error = new Error(
+          "FLOW_CHARACTER_EXISTING_ID_UNRESOLVED: A Flow Character with this exact name exists, but its saved ID could not be resolved. No duplicate was created.",
+        );
+        error.code = "FLOW_CHARACTER_EXISTING_ID_UNRESOLVED";
+        throw error;
       }
-
-      const error = new Error(
-        "FLOW_CHARACTER_EXISTING_ID_UNRESOLVED: Google Flow shows a character with this name, but the worker could not resolve its saved character ID. No duplicate character was created. Open that character in Flow and retry synchronization.",
-      );
-      error.code = "FLOW_CHARACTER_EXISTING_ID_UNRESOLVED";
-      throw error;
+      if (existing?.characterId) {
+        flowCharacterId = String(existing.characterId);
+        flowCharacterUrl =
+          existing.href ||
+          `https://flow.google.com/project/${encodeURIComponent(projectId)}/character/${encodeURIComponent(flowCharacterId)}`;
+      }
     }
 
-    // Create one Flow Character from the app's canonical master reference.
-    // Subsequent directional generations will edit this saved character ID.
+    if (flowCharacterId && !flowCharacterUrl) {
+      flowCharacterUrl =
+        `https://flow.google.com/project/${encodeURIComponent(projectId)}/character/${encodeURIComponent(flowCharacterId)}`;
+    }
+
     const canonicalPrompt = [
-      "Create and save exactly one Google Flow Character from the attached canonical master reference image.",
+      flowCharacterId
+        ? "Update the already-saved Google Flow Character using the newly approved canonical master reference attached to this request. This is a master identity refresh, not a new character."
+        : "Create and save exactly one Google Flow Character from the attached canonical master reference image.",
       "The attached image is the source of truth, not loose inspiration. Reproduce the same subject, species, apparent age, face/head shape, eyes, colours, body proportions, outfit, clothing details and accessories.",
       description ? `Canonical character description: ${description}` : "",
       "Do not reinterpret or modernize the subject. Do not make an elderly character young, do not turn an animal character into a human, and do not change clothing or colours.",
       "Create one clean full-body front-facing character reference on a plain neutral background. No text, captions, labels, grid, panels or extra characters.",
-    ].filter(Boolean).join("\n\n");
+    ].filter(Boolean).join("\\n\\n");
 
     const job = this.createJob({
       targetType: "character",
@@ -7330,6 +7359,8 @@ export class FlowBrowserWorker {
       storyId,
       projectUrl,
       googleFlowProjectId: projectId,
+      googleFlowCharacterId: flowCharacterId || undefined,
+      googleFlowCharacterUrl: flowCharacterUrl || undefined,
       assetType: "main",
       view: "front",
       isMasterReference: true,
