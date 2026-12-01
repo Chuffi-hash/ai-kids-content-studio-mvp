@@ -178,6 +178,12 @@ export interface RemotionScene {
   characterInstances?: Array<{
     instanceId: string;
     characterId: string;
+    characterType?: 'vector' | 'raster';
+    imageUrl?: string;
+    directionalViews?: Record<string, string>;
+    mouthAnchor?: { x: number; y: number; size?: number };
+    facingDirection?: string;
+    isSpeaker?: boolean;
     name?: string;
     x: number;
     y: number;
@@ -955,6 +961,7 @@ export class RemotionManifestAdapter {
           characterType: charType,
           imageUrl: imgUrl,
           directionalViews,
+          mouthAnchor: inst.mouthAnchor,
           name: inst.name,
           x: inst.x,
           y: inst.y,
