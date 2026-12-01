@@ -164,6 +164,36 @@ test('turn clips step through directional poses and retain their final facing', 
   assert.equal(evaluateCharacterPose(instance, clips, 1300).facingDirection, 'back');
 });
 
+test('a turn action edited on an auto-generated timeline clip is rendered as authored', () => {
+  const pose = evaluateCharacterPose(
+    {
+      instanceId: 'auto-clip-character',
+      characterId: 'char-bear',
+      name: 'Pip',
+      x: 640,
+      y: 360,
+      scale: 1,
+      zIndex: 1,
+      facingDirection: 'front',
+      action: 'idle',
+    },
+    [{
+      clipId: 'auto-default-character-clip',
+      instanceId: 'auto-clip-character',
+      action: 'turn',
+      turnFromDirection: 'front',
+      facingDirection: 'back',
+      startMs: 0,
+      durationMs: 1000,
+      loop: false,
+    }],
+    500,
+  );
+
+  assert.equal(pose.activeAction, 'turn');
+  assert.equal(pose.facingDirection, 'right');
+});
+
 test('motion-path gait phase follows distance instead of an unrelated wall clock', () => {
   const common = {
     elapsedMs: 500,
