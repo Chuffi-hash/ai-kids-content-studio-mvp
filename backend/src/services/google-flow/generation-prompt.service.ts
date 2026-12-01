@@ -618,7 +618,13 @@ export class GenerationPromptService {
         ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
         : story.visualStyle;
     const identity = extractCanonicalCharacterIdentity(character, effectiveStyleHint);
-    const artStyle = identity.illustrationStyle;
+    const selectedStyleDirective = refProfile
+      ? `Reference-matched rendering: ${refProfile.renderingStyle}. Character treatment: ${refProfile.characterStyle}. Lighting: ${refProfile.lightingStyle}. Colour palette: ${refProfile.colorPalette}. Texture: ${refProfile.textureCharacteristics}.`
+      : prodProfile
+        ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
+        : null;
+    // The selected story-level profile controls rendering style; canonical art style is only a fallback.
+    const artStyle = selectedStyleDirective || identity.illustrationStyle;
     const dimensions = { width: 1024, height: 1024 };
     const identityDescription = formatCanonicalIdentitySection(identity);
 
@@ -635,7 +641,7 @@ export class GenerationPromptService {
         : identity.canonicalReferenceUrl && assetType !== 'master_reference'
           ? 'Preserve the exact same character from the supplied canonical character reference image. Use the following visual identity details as generation guidance only:'
           : 'Use the following visual identity details as generation guidance only:',
-      'Maintain the exact same facial structure, skin/fur tone, eye shape and colour, hairstyle, hair colour, body proportions, clothing, fabric details, footwear, accessories, distinctive features, illustration style, and colour palette.',
+      'Maintain the exact same facial structure, skin/fur tone, eye shape and colour, hairstyle, hair colour, body proportions, clothing, fabric details, footwear, accessories, distinctive features, and identity-defining colours. Apply the selected story-level rendering style without redesigning the character.',
       'Canonical Specification (metadata only — never render words inside the image):\n' +
         identityDescription,
     ];
@@ -653,7 +659,7 @@ export class GenerationPromptService {
 
     const commonRestrictions = [
       'POSE AND COMPOSITION:\nFull body visible from head to feet in the same neutral standing pose.\nAnatomically correct body proportions with arms and legs clearly visible.\nCharacter centred in the frame with comfortable margin around head, hands, and feet.\nConsistent character scale across all references.',
-      `VISUAL STYLE:\nPreserve the original illustration style: ${artStyle}.\nClean, polished, professional children's animation character design with consistent shading, line quality, and material details.`,
+        `VISUAL STYLE:\nRender this character in the selected story-level production style: ${artStyle}.\nApply the requested 2D, 3D, cinematic-hybrid, or reference-matched rendering treatment consistently. Keep the canonical face, anatomy, outfit, accessories, and identity-defining colours unchanged.`,
       'BACKGROUND:\nSimple plain white or uniform neutral studio background. No scenery, no furniture, no additional characters, no unnecessary props.',
       'STRICT RESTRICTIONS:\nCreate exactly ONE image of ONE character.\nThe character name is application metadata only. Never write the name inside the image.\nNo text, letters, numbers, typography, titles, labels, captions, logos, signatures, or watermarks.\nDo not redesign the character, change clothing, add accessories, change hairstyle, or change age or proportions.\nDo not introduce another character or generate multi-angle grids or split panels.',
     ];
@@ -809,7 +815,13 @@ export class GenerationPromptService {
         ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
         : story.visualStyle;
     const identity = extractCanonicalCharacterIdentity(character, effectiveStyleHint);
-    const artStyle = identity.illustrationStyle;
+    const selectedStyleDirective = refProfile
+      ? `Reference-matched rendering: ${refProfile.renderingStyle}. Character treatment: ${refProfile.characterStyle}. Lighting: ${refProfile.lightingStyle}. Colour palette: ${refProfile.colorPalette}. Texture: ${refProfile.textureCharacteristics}.`
+      : prodProfile
+        ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
+        : null;
+    // The selected story-level profile controls rendering style; canonical art style is only a fallback.
+    const artStyle = selectedStyleDirective || identity.illustrationStyle;
     const isTurnaround = assetType === 'turnaround';
     const normalizedDirection = isTurnaround
       ? normalizeCharacterFacingDirection(options?.variation)
@@ -868,7 +880,7 @@ export class GenerationPromptService {
       fullBody
         ? 'Neutral standing pose, arms relaxed slightly away from body, hands and both feet fully visible. Show the complete character from head to toe, centered at eye level with consistent scale.'
         : 'Keep the same face identity, hairstyle, colours and clothing; change only the facial expression.',
-      `Style: ${artStyle}. Plain warm off-white studio background, no scenery or props.`,
+      `STYLE LOCK: Render using the selected story-level production style: ${artStyle}. Keep the canonical face, anatomy, outfit, accessories, and identity-defining colours unchanged. Plain warm off-white studio background, no scenery or props.`,
       customDetail,
       'One character, one view, no text, no labels, no watermark, no panels.',
     ].filter(Boolean);
