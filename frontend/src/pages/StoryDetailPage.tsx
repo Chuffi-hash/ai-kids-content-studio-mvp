@@ -1358,6 +1358,7 @@ export default function StoryDetailPage() {
         rig?: any;
         imageUrl?: string;
         directionalViews?: Record<string, string>;
+        animationSequences?: CharacterInstance['animationSequences'];
       }
     ) => {
       // Use the latest ref so bulk placement can add several characters in
@@ -1409,6 +1410,7 @@ export default function StoryDetailPage() {
         characterType: isRasterCharacter ? 'raster' : 'vector',
         imageUrl: customData?.imageUrl,
         directionalViews: customData?.directionalViews,
+        animationSequences: customData?.animationSequences,
         mouthAnchor: isRasterCharacter ? { x: 0, y: -28, size: 11 } : undefined,
         name: newName,
         x: Math.max(200, Math.min(1080, initialX)),
