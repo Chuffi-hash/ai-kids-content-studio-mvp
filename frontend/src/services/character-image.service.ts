@@ -185,7 +185,7 @@ export async function removeCharacterImageBackground(
     context.drawImage(bitmap, 0, 0, width, height);
     const image = context.getImageData(0, 0, width, height);
     const pixels = image.data;
-    const { mask: backgroundMask, removedPixels: write } =
+    const { mask: backgroundMask, removedPixels: write, totalPixels } =
       createEdgeConnectedBackgroundMask(pixels, width, height);
 
     // Only pixels belonging to the edge-connected background mask are removed.
