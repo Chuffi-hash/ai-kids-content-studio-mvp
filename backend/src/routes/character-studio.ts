@@ -280,6 +280,23 @@ characterStudioRouter.put('/characters/:id/master-reference', async (req, res) =
   }
 });
 
+// POST approve the currently selected canonical master after visual review.
+characterStudioRouter.post('/characters/:id/master-reference/approve', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await referenceService.approveMasterReference(id);
+    res.json({
+      success: true,
+      character: result.character,
+      masterAsset: result.masterAsset,
+      message: 'Canonical master reference approved. It can now be synchronized and used for directional generation.',
+    });
+  } catch (err: any) {
+    console.error('[CharacterStudio] Master reference approval failed:', err);
+    res.status(400).json({ message: err.message || 'Failed to approve canonical master reference' });
+  }
+});
+
 // DELETE individual asset variation
 characterStudioRouter.delete('/characters/:id/assets/:assetId', async (req, res) => {
   try {
