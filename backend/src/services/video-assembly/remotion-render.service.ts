@@ -563,7 +563,7 @@ export class RemotionRenderService {
           await killProcessTree();
           reject(
             new Error(
-              `Remotion render process exited with code ${code}. Stderr: ${stderrOutput.slice(-500)}`
+              `Remotion render process exited with code ${code}. Stderr (last 6000 chars): ${stderrOutput.slice(-6000)}`
             )
           );
         }
