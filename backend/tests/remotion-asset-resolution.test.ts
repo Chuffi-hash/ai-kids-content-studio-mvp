@@ -30,10 +30,18 @@ test('Remotion image asset resolution detects SVG bytes and omits missing local 
   const decoded = Buffer.from(encoded.slice(encoded.indexOf(',') + 1), 'base64').toString('utf8');
   assert.match(decoded, /<svg/i);
 
-  const missingLocalStorageAsset = adapter.convertLocalImageToDataUri(
+  const missingLocalStorageAsset = adapter.convertOptionalLocalImageToDataUri(
     `/storage/branding/missing-${fixtureId}.png`,
   );
-  assert.equal(missingLocalStorageAsset, '', 'Missing optional local assets must not become unreachable localhost URLs');
+  assert.equal(missingLocalStorageAsset, '', 'Missing optional local branding assets must not become unreachable localhost URLs');
+
+  const missingRequiredSceneAsset = adapter.convertLocalImageToDataUri(
+    `/storage/shots/missing-${fixtureId}.png`,
+  );
+  assert.ok(
+    missingRequiredSceneAsset.includes('/storage/shots/missing-'),
+    'Missing scene/shot asset references must retain the backend URL fallback',
+  );
 
   const remoteAsset = 'https://cdn.example.test/logo.png';
   assert.equal(adapter.convertLocalImageToDataUri(remoteAsset), remoteAsset, 'Remote image URLs must remain unchanged');
