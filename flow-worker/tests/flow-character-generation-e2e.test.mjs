@@ -71,6 +71,11 @@ function createMockPage(initialUrl = "https://flow.google.com/project/proj-1/cha
         if (codeStr.includes("sessionStorage.getItem")) {
           return sessionStorageMap.get(arg) || null;
         }
+        // A selected local image is considered attached in the mock only when
+        // the test explicitly simulates the Flow reference thumbnail.
+        if (codeStr.includes("document.querySelectorAll") && codeStr.includes("previewImages")) {
+          return { previewImages: 1, attachmentMarkers: 0 };
+        }
         return fn(arg);
       }
       return null;
@@ -322,6 +327,11 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
       setInputFiles: async (files) => {
         uploadedFiles = files;
       },
+      evaluate: async () => [{
+        name: "fox-ref.png",
+        size: 1024,
+        type: "image/png",
+      }],
     });
 
     const job = {
@@ -716,6 +726,11 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
     charPage.registerElement('input[type="file"]', {
       isVisible: async () => true,
       setInputFiles: async () => {},
+      evaluate: async () => [{
+        name: "lifecycle-ref.jpg",
+        size: 1024,
+        type: "image/jpeg",
+      }],
     });
 
     worker.browser = {};
