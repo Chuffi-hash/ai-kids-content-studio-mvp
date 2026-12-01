@@ -35,7 +35,7 @@ const FLOW_STEPS: GuideStep[] = [
   },
   {
     title: "Build the eight-view set",
-    description: "The approved master is the canonical Front view. Generate 8 Views creates the other seven directions: front-left, front-right, left, right, back-left, back-right and back. The complete set is eight views including the master.",
+    description: "The approved master is the canonical Front view. Generate 8 Views fills whichever of the other seven directions are missing: front-left, front-right, left, right, back-left, back-right and back. Existing directional images are kept; the complete set is eight views including the master.",
     action: "Generate 8 Views",
   },
   {
@@ -56,7 +56,7 @@ const FLOW_ACTIONS: GuideAction[] = [
   { name: "Approve Master", purpose: "Approve the exact master image currently displayed after visual inspection.", next: "Approval is required before Flow sync and directional generation." },
   { name: "Reject / Regenerate", purpose: "Reject an inaccurate master and request a replacement from the current character profile.", next: "The replacement starts in Needs Review." },
   { name: "Sync to Flow / Resync Flow", purpose: "Create or update the saved Google Flow Character using the currently approved master.", next: "For Google Flow view generation, the mapping must match the current master." },
-  { name: "Generate 8 Views", purpose: "Build a complete directional set: canonical master front plus seven generated directions.", next: "Google Flow requires a current Flow sync. Gemini generation does not require a Flow mapping." },
+  { name: "Generate 8 Views", purpose: "Fill the missing directional slots. The canonical master is Front; existing views are kept and only missing directions are generated.", next: "Google Flow requires a current Flow sync. Gemini generation does not require a Flow mapping." },
   { name: "Studio ↗", purpose: "Open this story in the editor so its AI characters can be placed in scenes." },
   { name: "Generate Plate / Directives", purpose: "Generate a character-free environment background or inspect and customize its scene prompt." },
 ];
@@ -189,7 +189,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
               <ul>
                 <li>The master image must exist and be explicitly approved.</li>
                 <li>When Google Flow is selected, the Flow Character must have a saved ID and URL and be synced to the current approved master.</li>
-                <li>If the Flow badge says “Resync required”, click Resync Flow, wait for it to finish, then refresh the story context.</li>
+                <li>If the Flow badge says “Resync needed”, click Resync Flow, wait for it to finish, then refresh the story context. If it says “Project needed”, connect the story to a Google Flow project first.</li>
                 <li>If Gemini is selected, a Google Flow mapping is not required; the approved master is still required.</li>
                 <li>Wait for any current generation on that character to finish before starting another batch.</li>
               </ul>
@@ -200,7 +200,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
               <h3>What works with Story AI Characters?</h3>
               <ul>
                 <li>The editor places the approved master as the raster image layer and uses saved directional images for matching facing directions.</li>
-                <li>Position, scale, rotation and scene timing are editable. If a requested direction has no image, the renderer uses the closest available view and may fall back to the front image.</li>
+                <li>Position, scale, rotation, opacity and scene timing are editable. The renderer selects a matching saved view for Front, left/right and back-facing directions; if that view is absent it uses the closest available view and may fall back to Front.</li>
                 <li>Image-based characters are not the same as 2D Vector Rigs. Automatic limb-by-limb skeletal animation requires a rigged/vector character or a separately implemented raster animation system.</li>
                 <li>Use Remotion export to render the scene character instances and their available animation data.</li>
               </ul>
