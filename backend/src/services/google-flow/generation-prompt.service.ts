@@ -147,7 +147,7 @@ export function formatStructuredMetadataValue(value: unknown): string {
     const trimmed = value.trim();
     // Old prompt records can contain JavaScript's accidental object coercion.
     // Never pass that placeholder back to an image model as character metadata.
-    if (/^\[object(?:\s+[^\]]+)?\]$/i.test(trimmed)) return '';
+    if (/\[object(?:\s+[^\]]+)?\]/i.test(trimmed)) return '';
     return isGenericIdentityPlaceholder(trimmed) ? '' : trimmed;
   }
   if (typeof value === 'number' || typeof value === 'boolean') {
