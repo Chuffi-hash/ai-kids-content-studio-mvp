@@ -374,6 +374,8 @@ export interface EvaluatedCharacterPose {
   activeAction: AnimationActionType;
   /** Milliseconds elapsed within the current action; used by raster frame sequences. */
   actionElapsedMs: number;
+  /** Cumulative gait phase in radians; path walks are distance-driven. */
+  walkCyclePhase?: number;
   expression?: FacialExpression;
   mouthState?: MouthShape;
   speaking?: boolean;
