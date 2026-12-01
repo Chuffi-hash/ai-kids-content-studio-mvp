@@ -74,7 +74,7 @@ const EDITOR_STEPS: GuideStep[] = [
   },
   {
     title: "Position and direct the character",
-    description: "Select the character on the canvas. Use the Character inspector to adjust position, scale, rotation, layer order and facing direction. Raster characters move as a complete image and switch among saved directional views; they do not have limb-by-limb skeletal animation or pixel-level facial expression changes. Vector-rig characters have the separate rig and expression controls.",
+    description: "Select the character on the canvas. Use Remove Background to create a non-destructive transparent PNG from a clean, flat background. Adjust Mouth X/Y/Size to place the viseme-driven speaking-mouth overlay. Raster characters switch between saved directions and move as whole images; limb-by-limb skeletal animation and pixel-level facial expression changes remain vector-rig features.",
     action: "Select character → Properties Inspector",
   },
   {
@@ -98,7 +98,9 @@ const EDITOR_ACTIONS: GuideAction[] = [
   { name: "Flow Workspace ↗", purpose: "Open the story-aware Google Flow workspace to create, review, approve, sync and generate character views." },
   { name: "Characters → Add to Scene", purpose: "Insert the approved master as a raster character layer and link its available directional images. The button stays disabled until the current master is approved." },
   { name: "Review in Flow ↗", purpose: "Open the selected character in the Flow workspace. Inspect the canonical master and approve it there before adding the character to a scene." },
-  { name: "Properties Inspector", purpose: "Edit the selected character instance's placement, scale, direction, action, expression and voice/dialogue settings where supported." },
+  { name: "Remove Background", purpose: "Create and save a transparent PNG cutout from the currently selected character direction. The source image is kept; this works best with a uniform white or light-grey backdrop." },
+  { name: "Mouth X / Y / Size", purpose: "Align the small viseme-driven mouth overlay to the character's face. The mouth shape follows the generated dialogue timing in the editor preview and Remotion export." },
+  { name: "Properties Inspector", purpose: "Edit character placement, scale, direction, layer order, mouth-overlay alignment and voice/dialogue settings." },
   { name: "Timeline", purpose: "Control scene duration, character animation clips, dialogue, overlays and their timing." },
   { name: "Preview aspect ratio", purpose: "Change the preview viewport between landscape and portrait to inspect framing. This is a preview control, not an automatic re-layout of every scene." },
   { name: "Export Video", purpose: "Choose renderer, aspect ratio, resolution, template, subtitles and export scope before rendering the MP4." },
@@ -203,7 +205,8 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
                 <li>Add to Scene requires the current canonical master to be explicitly approved. Use Review in Flow ↗ from the character card when approval is still pending.</li>
                 <li>The approved master is the Front image. Saved directional views are used for matching facing directions; missing directions fall back to the closest available view.</li>
                 <li>Position, scale, rotation, opacity and scene timing are editable. The renderer selects a matching saved view for Front, left/right and back-facing directions; if that view is absent it uses the closest available view and may fall back to Front.</li>
-                <li>Raster characters are whole-image layers: position, scale, rotation, movement paths and directional-view switching are supported. They do not have limb-by-limb skeletal animation, raster facial-expression changes or true mouth animation for lip sync.</li>
+                <li>Raster characters are whole-image layers: position, scale, rotation, movement paths and directional-view switching are supported. Their speaking mouth is drawn as a viseme-driven overlay; this is not pixel-level facial animation or a deformable face rig.</li>
+                <li>Use Remove Background to save a transparent PNG cutout when the source character has a plain, uniform backdrop. Original images are preserved.</li>
                 <li>Vector-rig characters use the separate articulated body and facial-expression controls.</li>
                 <li>Use Remotion export to render the scene character instances and their available animation data.</li>
               </ul>
