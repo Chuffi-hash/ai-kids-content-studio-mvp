@@ -70,12 +70,23 @@ export function evaluateCharacterPose(
   dialogueLines: DialogueLine[] = []
 ): EvaluatedCharacterPose {
   const instanceClips = clips.filter((c) => c.instanceId === instance.instanceId);
+  const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
+  const rasterWalkSequence = instance.animationSequences?.walk?.[instance.facingDirection || 'front'] || instance.animationSequences?.walk?.front;
+  const hasApprovedRasterWalkCycle = Boolean(
+    !isRasterCharacter ||
+    (
+      rasterWalkSequence?.validationStatus === 'validated' &&
+      Array.isArray(rasterWalkSequence.frames) &&
+      rasterWalkSequence.frames.length >= 4
+    ),
+  );
 
   // Keep the character at the end of its most recently completed non-looping motion path
   const completedMotionPathClip = instanceClips
     .filter(
       (c) =>
         c.action === 'walk' &&
+        hasApprovedRasterWalkCycle &&
         c.motionMode === 'motion_path' &&
         !!c.motionPath &&
         !c.loop &&
@@ -87,6 +98,7 @@ export function evaluateCharacterPose(
   for (const clip of instanceClips) {
     const endMs = clip.startMs + clip.durationMs;
     if (sceneRelativeMs >= clip.startMs && sceneRelativeMs <= endMs) {
+      if (clip.action === 'walk' && !hasApprovedRasterWalkCycle) continue;
       activeClip = clip;
       break;
     }
@@ -124,9 +136,12 @@ export function evaluateCharacterPose(
     instance.characterId?.includes('earth') ||
     Boolean(instance.name?.toLowerCase().includes('earth'));
 
-  const fallbackAction = ((instance as any).action && ['walk', 'wave', 'jump', 'point', 'idle'].includes((instance as any).action))
+  const requestedFallbackAction = ((instance as any).action && ['walk', 'wave', 'jump', 'point', 'idle'].includes((instance as any).action))
     ? ((instance as any).action as AnimationAction)
     : 'idle';
+  const fallbackAction = isRasterCharacter && requestedFallbackAction === 'walk' && !hasApprovedRasterWalkCycle
+    ? 'idle'
+    : requestedFallbackAction;
 
   // Animation Precedence Model:
   // 1. Explicit user-authored active non-idle timeline animation clip.
