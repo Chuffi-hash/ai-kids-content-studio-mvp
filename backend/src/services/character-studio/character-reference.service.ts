@@ -235,6 +235,8 @@ export class CharacterReferenceService {
         fullAsset.validationStatus === 'validated'
           ? updatedRefs.masterApprovedAt || new Date().toISOString()
           : null;
+      updatedRefs.masterApprovedReferenceUrl =
+        fullAsset.validationStatus === 'validated' ? asset.url : null;
     }
 
     const updatedCanonical = {
@@ -292,8 +294,10 @@ export class CharacterReferenceService {
     }
 
     const previousMainUrl = character.referenceImageUrl || canonical.references?.mainUrl || null;
-    const isNewMaster = previousMainUrl !== target.url;
-    if (isNewMaster && target.validationStatus !== 'validated') {
+    const isNewMaster =
+      previousMainUrl !== target.url ||
+      canonical.references?.masterAssetId !== target.id;
+    if (isNewMaster) {
       target.validationStatus = 'needs_review';
       target.validationDetails = 'Selected as the canonical master. Visual identity approval is still required.';
     }
@@ -304,11 +308,17 @@ export class CharacterReferenceService {
         ...(canonical.references || {}),
         mainUrl: target.url,
         masterAssetId: target.id,
-        masterValidationStatus: target.validationStatus || 'needs_review',
-        masterApprovedAt:
-          target.validationStatus === 'validated'
+        masterValidationStatus: isNewMaster
+          ? 'needs_review'
+          : target.validationStatus || 'needs_review',
+        masterApprovedAt: isNewMaster
+          ? null
+          : target.validationStatus === 'validated'
             ? canonical.references?.masterApprovedAt || new Date().toISOString()
             : null,
+        masterApprovedReferenceUrl: isNewMaster
+          ? null
+          : canonical.references?.masterApprovedReferenceUrl || null,
       },
       assets,
     };
@@ -355,6 +365,10 @@ export class CharacterReferenceService {
         asset.url === masterUrl &&
         (asset.isMasterReference || asset.assetType === 'main'),
     );
+
+    if (masterAsset?.validationStatus === 'failed') {
+      throw new Error('MASTER_REFERENCE_VALIDATION_FAILED: This master image failed validation. Regenerate or replace it before approval.');
+    }
 
     if (!masterAsset) {
       masterAsset = {
