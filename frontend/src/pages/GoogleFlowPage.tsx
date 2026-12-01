@@ -4289,16 +4289,9 @@ export default function GoogleFlowPage() {
                                     ) : needsFlowResync ? (
                                       <span
                                         className="flow-status-badge warning"
-                                        title="A Flow character mapping exists, but it is missing required identifiers or does not match the current approved master. Click Resync Flow."
+                                        title="A Flow character mapping exists, but it does not match the current approved master. Click Resync Flow."
                                       >
                                         ⚠ Flow: Resync needed
-                                      </span>
-                                    ) : (
-                                      <span
-                                        className="flow-status-badge missing"
-                                        title="Synchronization to Google Flow failed"
-                                      >
-                                        ⚠️ Sync Failed
                                       </span>
                                     ) : (
                                       <span
