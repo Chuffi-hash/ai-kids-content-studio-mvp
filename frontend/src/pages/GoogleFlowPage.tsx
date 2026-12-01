@@ -59,6 +59,7 @@ import {
 } from "../services/editor.service";
 import { getAllCharacters, Character } from "../services/character.service";
 import { EditorStory, EditorScene } from "../types/editor";
+import { resolveAssetUrl } from "../utils/urlHelper";
 import { useGoogleFlowConnection } from "../context/useGoogleFlowConnection";
 import { CollapsibleSection } from "../components/editor/CollapsibleSection";
 import GoogleFlowCharacterPanel from "../components/characters/GoogleFlowCharacterPanel";
