@@ -132,6 +132,9 @@ export default function StoryDetailPage() {
 
       setStory(loadedStory);
       setScenes(orderedScenes);
+      // The first user edit must be saved. The previous guard consumed that
+      // first edit rather than suppressing only an initial render save.
+      isInitialMountRef.current = false;
 
       if (orderedScenes.length > 0) {
         const initialSceneId = orderedScenes[0].sceneId;
@@ -1357,7 +1360,10 @@ export default function StoryDetailPage() {
         directionalViews?: Record<string, string>;
       }
     ) => {
-      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      // Use the latest ref so bulk placement can add several characters in
+      // one interaction without each call overwriting the previous instance.
+      const currentScenes = latestScenesRef.current;
+      const targetScene = currentScenes.find((s) => s.sceneId === sceneId);
       if (!targetScene) return;
 
       const currentAnimData: VectorSceneData = targetScene.animationData || {
@@ -1367,11 +1373,10 @@ export default function StoryDetailPage() {
         characterInstances: [],
         animationClips: [],
       };
+      const currentInstances = currentAnimData.characterInstances || [];
 
-      // Avoid inserting the same character twice into a scene.
-      const existingInstance = currentAnimData.characterInstances.find(
-        (instance) => instance.characterId === characterId,
-      );
+      // Avoid duplicate instances, but still open the existing selected rig.
+      const existingInstance = currentInstances.find((instance) => instance.characterId === characterId);
       if (existingInstance) {
         setSelectedInstanceId(existingInstance.instanceId);
         setActiveSidebarSection('rig');
@@ -1382,35 +1387,21 @@ export default function StoryDetailPage() {
 
       const newInstanceId = `char-${characterId}-${Date.now().toString(36)}`;
       const isRasterCharacter = Boolean(customData?.imageUrl);
-      let newName =
-        characterId === 'pip_the_bear'
+      const newName =
+        customData?.name ||
+        (characterId === 'pip_the_bear'
           ? 'Pip the Bear'
           : characterId === 'sammy_the_kid'
             ? 'Sammy the Kid'
-            : 'Custom Hero';
-      let customRig: any = undefined;
-      let appearance: any = undefined;
+            : 'Custom Hero');
+      const appearance = customData?.appearance;
+      const customRig = !isRasterCharacter && appearance
+        ? (customData?.rig || buildRigFromAppearance(characterId, newName, appearance))
+        : (!isRasterCharacter ? customData?.rig : undefined);
 
-      if (customData) {
-        if (customData.name) newName = customData.name;
-        if (customData.appearance) {
-          appearance = customData.appearance;
-          // Raster Story AI Characters use the approved master image. Do not
-          // build a fake vector rig from their appearance metadata.
-          if (!isRasterCharacter) {
-            customRig =
-              customData.rig ||
-              buildRigFromAppearance(characterId, newName, customData.appearance);
-          }
-        } else if (customData.rig) {
-          customRig = customData.rig;
-        }
-      }
-
-      const count = currentAnimData.characterInstances.length;
+      const count = currentInstances.length;
       const initialX = 640 + (count % 2 === 0 ? count * 120 : -count * 120);
-      const initialY = 460;
-
+      const sceneDuration = Math.max(1000, targetScene.endMs - targetScene.startMs || 5000);
       const newInstance: CharacterInstance = {
         instanceId: newInstanceId,
         characterId,
@@ -1418,9 +1409,10 @@ export default function StoryDetailPage() {
         characterType: isRasterCharacter ? 'raster' : 'vector',
         imageUrl: customData?.imageUrl,
         directionalViews: customData?.directionalViews,
+        mouthAnchor: isRasterCharacter ? { x: 0, y: -28, size: 11 } : undefined,
         name: newName,
         x: Math.max(200, Math.min(1080, initialX)),
-        y: initialY,
+        y: 460,
         scale: 1.0,
         rotation: 0,
         flipX: false,
@@ -1430,39 +1422,37 @@ export default function StoryDetailPage() {
         appearance,
       };
 
-      const sceneDuration = targetScene.endMs - targetScene.startMs || 5000;
       const defaultClip: AnimationClip = {
         clipId: `clip-${Date.now().toString(36)}`,
         instanceId: newInstanceId,
-        // A raster image starts idle; choosing Walk in the inspector enables
-        // an explicit whole-image motion path. Vector rigs retain a walk cycle.
         action: isRasterCharacter ? 'idle' : 'walk',
         startMs: 0,
         durationMs: sceneDuration,
         loop: true,
         motionMode: 'in_place',
       };
-
       const updatedAnimData: VectorSceneData = {
         ...currentAnimData,
-        characterInstances: [...currentAnimData.characterInstances, newInstance],
-        animationClips: [...currentAnimData.animationClips, defaultClip],
+        characterInstances: [...currentInstances, newInstance],
+        animationClips: [...(currentAnimData.animationClips || []), defaultClip],
       };
-      const nextCharacterIds = Array.from(
-        new Set([...(targetScene.characterIds || []), characterId]),
+      const nextCharacterIds = Array.from(new Set([...(targetScene.characterIds || []), characterId]));
+      const updatedScenes = currentScenes.map((scene) =>
+        scene.sceneId === sceneId
+          ? { ...scene, animationData: updatedAnimData, characterIds: nextCharacterIds }
+          : scene,
       );
 
-      // Persist the visual instance and the story/scene relationship together.
-      handleUpdateActiveScene(sceneId, {
-        animationData: updatedAnimData,
-        characterIds: nextCharacterIds,
-      });
+      latestScenesRef.current = updatedScenes;
+      pushHistorySnapshot(currentScenes);
+      setScenes(updatedScenes);
+      triggerDebouncedSave(updatedScenes);
       setSelectedInstanceId(newInstanceId);
       setActiveSidebarSection('rig');
       setActiveInspectorTab('animation');
       setIsInspectorOpen(true);
     },
-    [scenes, handleUpdateActiveScene]
+    [pushHistorySnapshot, triggerDebouncedSave]
   );
 
   const handleRemoveCharacterFromScene = useCallback(
