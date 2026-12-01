@@ -610,7 +610,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         imageUrl: resolveAssetUrl(sourceUrl),
         direction: directionToProcess,
       });
-      const nextUrl = resolveAssetUrl(result.imageUrl);
+      const nextUrl = result.imageUrl;
       const nextViews = {
         ...(instance.directionalViews || {}),
         [directionToProcess]: nextUrl,
