@@ -319,23 +319,94 @@ export class RemotionManifestAdapter {
 
   /**
    * Converts a local image file into a base64 Data URI if it exists.
+   *
+   * Prefer file signatures over extensions: generated SVG assets are sometimes
+   * stored with a .png name by legacy providers. Labelling SVG bytes as PNG
+   * makes Chromium's image decoder fail and leaves Remotion's Img delayRender
+   * pending until the render times out.
+   */
+  private detectImageMimeType(fileBuf: Buffer, localPath: string): string {
+    if (
+      fileBuf.length >= 8 &&
+      fileBuf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    ) {
+      return 'image/png';
+    }
+    if (fileBuf.length >= 3 && fileBuf[0] === 0xff && fileBuf[1] === 0xd8 && fileBuf[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (fileBuf.length >= 6 && /^GIF8[79]a$/.test(fileBuf.subarray(0, 6).toString('ascii'))) {
+      return 'image/gif';
+    }
+    if (
+      fileBuf.length >= 12 &&
+      fileBuf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      fileBuf.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return 'image/webp';
+    }
+
+    const textHead = fileBuf.subarray(0, Math.min(fileBuf.length, 2048))
+      .toString('utf8')
+      .replace(/^\\uFEFF/, '')
+      .trimStart();
+    if (/<svg(?:\\s|>)/i.test(textHead)) {
+      return 'image/svg+xml';
+    }
+
+    const ext = path.extname(localPath).toLowerCase();
+    const extensionMime: Record<string, string> = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.svg': 'image/svg+xml',
+      '.gif': 'image/gif',
+      '.webp': 'image/webp',
+      '.avif': 'image/avif',
+      '.bmp': 'image/bmp',
+    };
+    return extensionMime[ext] || 'application/octet-stream';
+  }
+
+  /**
+   * Converts a local image file into a base64 Data URI if it exists.
+   * Missing optional /storage assets are omitted rather than turning into
+   * localhost URLs which cannot be fetched by offline Remotion renders.
    */
   public convertLocalImageToDataUri(imagePathOrUrl?: string | null): string {
     if (!imagePathOrUrl) return '';
-    if (imagePathOrUrl.startsWith('data:')) {
+    if (imagePathOrUrl.startsWith('data:') || /^https?:\\/\\//i.test(imagePathOrUrl)) {
       return imagePathOrUrl;
     }
+
     const localPath = this.resolveLocalPath(imagePathOrUrl);
     if (fs.existsSync(localPath)) {
       try {
-        const ext = path.extname(localPath).toLowerCase().replace('.', '') || 'png';
-        const mimeType = ext === 'jpg' ? 'jpeg' : ext;
         const fileBuf = fs.readFileSync(localPath);
-        return `data:image/${mimeType};base64,${fileBuf.toString('base64')}`;
+        const mimeType = this.detectImageMimeType(fileBuf, localPath);
+        if (mimeType === 'application/octet-stream') {
+          console.warn(`[RemotionAdapter] Unsupported image type for ${localPath}; omitting the asset.`);
+          return '';
+        }
+        return `data:${mimeType};base64,${fileBuf.toString('base64')}`;
       } catch (err) {
         console.warn(`[RemotionAdapter] Failed to convert ${localPath} to data URI:`, err);
+        return '';
       }
     }
+
+    // Storage paths are owned by this renderer process. Never emit a localhost
+    // URL for a missing local file: an unavailable optional logo should not
+    // cancel the entire MP4 render, and missing scene art can use its fallback.
+    if (
+      imagePathOrUrl.startsWith('/storage/') ||
+      imagePathOrUrl.startsWith('storage/') ||
+      /\\/storage\\//.test(imagePathOrUrl)
+    ) {
+      console.warn(`[RemotionAdapter] Local storage image is missing; omitting it: ${imagePathOrUrl}`);
+      return '';
+    }
+
     return this.resolveAssetUrl(imagePathOrUrl);
   }
 
