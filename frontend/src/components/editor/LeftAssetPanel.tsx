@@ -525,7 +525,10 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                   (instance) => instance.characterId === char.id,
                 );
                 const isLegacyAttached = Boolean(activeScene?.characterIds?.includes(char.id));
-                const isAttached = Boolean(existingInstance || isLegacyAttached);
+                // Older editor flows only stored characterIds without creating
+                // a visible image layer. Treat those as "needs placement" when
+                // a master exists so Add to Scene can upgrade the legacy link.
+                const isAttached = Boolean(existingInstance || (isLegacyAttached && !masterUrl));
                 const references = char.canonicalAppearance?.references || {};
                 const rawViews = references.directionalViews || {};
                 const directionalViews: Record<string, string> = {};
@@ -541,7 +544,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                     onRemoveCharacterFromScene(activeScene.sceneId, existingInstance.instanceId);
                     return;
                   }
-                  if (isLegacyAttached) {
+                  if (isLegacyAttached && !masterUrl) {
                     onToggleCharacterForScene(char.id, activeScene.sceneId);
                     return;
                   }
