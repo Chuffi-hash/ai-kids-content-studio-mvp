@@ -198,8 +198,6 @@ export function formatStructuredMetadataValue(value: unknown): string {
 
     for (const [key, val] of Object.entries(obj)) {
       if (seen.has(key)) continue;
-      const formatted = formatStructuredMetadataValue(val);
-      if (!formatted) continue;
 
       const label = key
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -208,11 +206,15 @@ export function formatStructuredMetadataValue(value: unknown): string {
 
       if (typeof val === 'boolean') {
         parts.push(`${label}: ${val ? 'yes' : 'no'}`);
-      } else if (typeof val === 'string' && /^(?:none|n\/?a|not applicable)$/i.test(val.trim())) {
-        parts.push(`${label}: none`);
-      } else {
-        parts.push(`${label}: ${formatted}`);
+        continue;
       }
+      if (typeof val === 'string' && /^(?:none|n\/?a|not applicable)$/i.test(val.trim())) {
+        parts.push(`${label}: none`);
+        continue;
+      }
+
+      const formatted = formatStructuredMetadataValue(val);
+      if (formatted) parts.push(`${label}: ${formatted}`);
     }
 
     return parts.join(' — ');
