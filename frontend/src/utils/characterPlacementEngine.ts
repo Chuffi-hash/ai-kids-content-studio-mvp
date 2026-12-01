@@ -231,15 +231,7 @@ export function resolveEffectiveCharacterInstance(
   };
 }
 
-export interface CharacterTransformUpdates {
-  x?: number;
-  y?: number;
-  scale?: number;
-  rotation?: number;
-  facingDirection?: any;
-  flipX?: boolean;
-  zIndex?: number;
-}
+export type CharacterTransformUpdates = Partial<CharacterInstance>;
 
 /**
  * Centralized character transform mutator.
@@ -257,6 +249,13 @@ export function applyCharacterTransform(options: {
   canvasHeight?: number;
 }): VectorSceneData {
   const { animationData, instanceId, updates, format } = options;
+  const geometryFields = new Set(['x', 'y', 'scale', 'rotation', 'facingDirection', 'flipX', 'zIndex']);
+  // Image URLs, directional views and mouth anchors are character identity
+  // metadata, not aspect-ratio transforms. Persist them on the canonical
+  // instance for every format instead of silently dropping them.
+  const metadataUpdates = Object.fromEntries(
+    Object.entries(updates).filter(([key, value]) => !geometryFields.has(key) && value !== undefined),
+  ) as Partial<CharacterInstance>;
   const dims = getCanvasDimensions(format);
   const canvasWidth = options.canvasWidth || dims.width;
   const canvasHeight = options.canvasHeight || dims.height;
@@ -292,6 +291,7 @@ export function applyCharacterTransform(options: {
       inst.instanceId === instanceId
         ? {
             ...inst,
+            ...metadataUpdates,
             ...(updates.x !== undefined ? { x: updates.x } : {}),
             ...(updates.y !== undefined ? { y: updates.y } : {}),
             ...(updates.scale !== undefined ? { scale: updates.scale } : {}),
@@ -334,8 +334,13 @@ export function applyCharacterTransform(options: {
       },
     };
 
+    const updatedBaseInstances = (animationData.characterInstances || []).map((inst) =>
+      inst.instanceId === instanceId ? { ...inst, ...metadataUpdates } : inst,
+    );
+
     return {
       ...animationData,
+      characterInstances: updatedBaseInstances,
       formatVariants: {
         ...currentVariants,
         [format]: {
