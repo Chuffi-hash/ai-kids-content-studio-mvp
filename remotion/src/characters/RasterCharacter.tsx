@@ -44,6 +44,10 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   const scale = pose.scale ?? 1.0;
   const rotation = pose.rotation ?? 0;
   const opacity = (instance as any).opacity ?? 1.0;
+  const mouthAnchor = instance.mouthAnchor || { x: 0, y: -58, size: 10 };
+  const mouthSize = Math.max(4, Math.min(28, mouthAnchor.size || 10));
+  const mouthState = pose.mouthState || 'rest';
+  const isBackFacing = facing === 'back' || facing === 'back-left' || facing === 'back-right';
 
   const transform = `translate(${pose.x}, ${pose.y}) rotate(${rotation}) scale(${scale}) scale(${flipX ? -1 : 1}, 1)`;
 
@@ -82,6 +86,47 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
         height={charHeight}
         preserveAspectRatio="xMidYMid meet"
       />
+      {pose.speaking && !isBackFacing && (
+        <g transform={`translate(${mouthAnchor.x}, ${mouthAnchor.y})`} pointerEvents="none">
+          {mouthState === 'rest' ? (
+            <path
+              d={`M ${-mouthSize} 0 Q 0 ${mouthSize * 0.65} ${mouthSize} 0`}
+              fill="none"
+              stroke="#4b1d1d"
+              strokeWidth={Math.max(1.5, mouthSize * 0.22)}
+              strokeLinecap="round"
+            />
+          ) : mouthState === 'closed' ? (
+            <path
+              d={`M ${-mouthSize} 0 L ${mouthSize} 0`}
+              fill="none"
+              stroke="#3b1820"
+              strokeWidth={Math.max(2, mouthSize * 0.3)}
+              strokeLinecap="round"
+            />
+          ) : (
+            <g>
+              <ellipse
+                cx={0}
+                cy={0}
+                rx={mouthState === 'wide' ? mouthSize * 1.25 : mouthState === 'round' ? mouthSize * 0.7 : mouthSize}
+                ry={mouthState === 'wide' ? mouthSize * 0.55 : mouthState === 'round' ? mouthSize * 0.95 : mouthSize * 1.05}
+                fill="#32131c"
+                stroke="#5b2630"
+                strokeWidth={1}
+              />
+              <ellipse
+                cx={0}
+                cy={mouthSize * 0.48}
+                rx={mouthSize * 0.55}
+                ry={mouthSize * 0.28}
+                fill="#e87991"
+                opacity={0.95}
+              />
+            </g>
+          )}
+        </g>
+      )}
 
       {/* 4. Missing-view Fallback Status Indicator Badge */}
       {isFallback && (
