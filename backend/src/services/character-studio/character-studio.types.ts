@@ -115,6 +115,10 @@ export interface CharacterAssetRecord {
   assetType: GenerationCategory;
   direction?: string;
   action?: string;
+  animationAction?: 'walk';
+  animationDirection?: string;
+  frameIndex?: number;
+  frameCount?: number;
   expression?: string;
   cameraAngle?: string;
   framing?: string;
