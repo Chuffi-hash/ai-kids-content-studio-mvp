@@ -44,7 +44,7 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   const scale = pose.scale ?? 1.0;
   const rotation = pose.rotation ?? 0;
   const opacity = (instance as any).opacity ?? 1.0;
-  const mouthAnchor = instance.mouthAnchor || { x: 0, y: -58, size: 10 };
+  const mouthAnchor = instance.mouthAnchor || { x: 0, y: -28, size: 11 };
   const mouthSize = Math.max(4, Math.min(28, mouthAnchor.size || 10));
   const mouthState = pose.mouthState || 'rest';
   const isBackFacing = facing === 'back' || facing === 'back-left' || facing === 'back-right';
