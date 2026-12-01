@@ -55,6 +55,8 @@ export interface StructuredScene {
   narration: string;
   dialogue: StructuredDialogue[];
   characterActions: StructuredCharacterAction[];
+  /** Characters present visually, including characters without dialogue in this scene. */
+  charactersPresent?: string[];
   durationSeconds: number;
 }
 
