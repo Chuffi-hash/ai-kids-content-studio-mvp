@@ -1216,17 +1216,28 @@ export default function GoogleFlowPage() {
 
     // A supplied direction regenerates exactly that slot. No direction means
     // the user explicitly requested the complete eight-view batch.
+    const savedDirectionalViews = targetCharacter
+      ? getCharacterDirectionalPreviewViews(targetCharacter)
+      : [];
+    const missingDirectionalDirections = CHARACTER_TURNAROUND_DIRECTIONS
+      .filter((item) => item.direction !== "front")
+      .filter((item) =>
+        !savedDirectionalViews.some(
+          (view) => view.direction === item.direction && !view.isMissing,
+        ),
+      )
+      .map((item) => item.direction);
     const viewsToGenerate =
       assetType === "turnaround"
         ? requestedDirection
           ? [requestedDirection]
-          // The approved master is the canonical Front view. Generate only
-          // the other seven directions so the batch creates one complete set
-          // of eight views without replacing the identity anchor.
-          : CHARACTER_TURNAROUND_DIRECTIONS
-              .filter((item) => item.direction !== "front")
-              .map((item) => item.direction)
+          : missingDirectionalDirections
         : [variation || (assetType === "master_reference" ? "front" : "")];
+
+    if (assetType === "turnaround" && viewsToGenerate.length === 0) {
+      setBatchCharSummary("All seven directional views are already saved. The approved master is the canonical Front view.");
+      return;
+    }
 
     let successfulCount = 0;
     const failedViews: Array<{ direction: string; message: string }> = [];
@@ -4028,9 +4039,13 @@ export default function GoogleFlowPage() {
                             ? "The saved Google Flow Character is missing or linked to an older master. Click Resync Flow first."
                             : isGenerating || isBatchCharRunning
                               ? "Wait for the current character generation to finish."
-                              : "Generate the seven additional directions; the approved master remains the Front view.";
-                        const previewViews =
-                          getCharacterDirectionalPreviewViews(ch);
+                              : "Generate the missing directions; the approved master remains the Front view.";
+                        const previewViews = getCharacterDirectionalPreviewViews(ch);
+                        const missingDirectionalViewCount = previewViews.length
+                          ? previewViews.filter(
+                              (view) => view.direction !== "front" && view.isMissing,
+                            ).length
+                          : CHARACTER_TURNAROUND_DIRECTIONS.length - 1;
                         const firstAvailablePreviewIndex = previewViews.findIndex(
                           (view) => !view.isMissing,
                         );
@@ -4461,15 +4476,18 @@ export default function GoogleFlowPage() {
                               <button
                                 type="button"
                                 className="flow-btn secondary sm"
-                                disabled={!canGenerateDirectionalViews}
-                                title={directionalViewsDisabledReason}
+                                disabled={!canGenerateDirectionalViews || missingDirectionalViewCount === 0}
+                                title={
+                                  missingDirectionalViewCount === 0
+                                    ? "All seven additional directions are already available. The canonical master is the eighth view."
+                                    : directionalViewsDisabledReason
+                                }
                                 onClick={() =>
                                   handleGenerateCharacterAsset(
                                     ch.id,
                                     "turnaround",
                                   )
                                 }
-                                title={directionalViewsDisabledReason}
                               >
                                 <span>🔄 Generate 8 Views</span>
                               </button>
@@ -4485,6 +4503,16 @@ export default function GoogleFlowPage() {
                                 <span>Studio ↗</span>
                               </button>
                             </div>
+                            {needsFlowResync && (
+                              <div className="flow-char-readiness-note" role="status">
+                                <strong>Flow sync needs attention.</strong> This master is approved, but the saved Flow Character is missing or linked to an older master. Click <b>Resync Flow</b>; Generate 8 Views will unlock after the current master is synchronized.
+                              </div>
+                            )}
+                            {!ch.masterReferenceApproved && ch.hasMasterReference && (
+                              <div className="flow-char-readiness-note is-warning">
+                                <strong>Review required.</strong> Open <b>Review Master</b> and approve the canonical Front image before generating additional directions.
+                              </div>
+                            )}
                           </div>
                         );
                       })}
