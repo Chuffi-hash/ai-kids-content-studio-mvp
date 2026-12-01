@@ -388,6 +388,7 @@ export class CharacterReferenceService {
         masterAssetId: masterAsset.id,
         masterValidationStatus: 'validated',
         masterApprovedAt: approvedAt,
+        masterApprovedReferenceUrl: masterUrl,
       },
       assets,
     };
