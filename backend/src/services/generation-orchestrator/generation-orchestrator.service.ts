@@ -473,7 +473,8 @@ export class GenerationOrchestratorService {
     const promptData = GenerationPromptService.buildSceneBackgroundPrompt(
       {
         visualStyle: context.story.visualStyle,
-        aspectRatio: aspectRatio || scene.aspectRatio,
+        aspectRatio: aspectRatio || context.story.aspectRatio || scene.aspectRatio,
+        productionConfig: context.story.productionConfig,
       },
       scene,
       promptOverride,
@@ -933,7 +934,8 @@ export class GenerationOrchestratorService {
     const promptData = GenerationPromptService.buildSceneBackgroundPrompt(
       {
         visualStyle: context.story.visualStyle,
-        aspectRatio: scene.aspectRatio,
+        aspectRatio: context.story.aspectRatio || scene.aspectRatio,
+        productionConfig: context.story.productionConfig,
       },
       scene,
       promptOverride,
@@ -1280,7 +1282,10 @@ export class GenerationOrchestratorService {
     const promptData =
       provider === "google_flow"
         ? GenerationPromptService.buildGoogleFlowCharacterPrompt(
-            { visualStyle: context.story.visualStyle },
+            {
+              visualStyle: context.story.visualStyle,
+              productionConfig: context.story.productionConfig,
+            },
             character,
             assetType,
             {
@@ -1292,7 +1297,10 @@ export class GenerationOrchestratorService {
             },
           )
         : GenerationPromptService.buildCharacterPrompt(
-            { visualStyle: context.story.visualStyle },
+            {
+              visualStyle: context.story.visualStyle,
+              productionConfig: context.story.productionConfig,
+            },
             character,
             assetType,
             { variation: normalizedVariation, promptOverride },
