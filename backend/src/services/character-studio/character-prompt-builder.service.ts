@@ -165,7 +165,7 @@ export class CharacterPromptBuilderService {
     const bgStr =
       backgroundInstructions && backgroundInstructions.trim().length > 0
         ? backgroundInstructions.trim()
-        : 'clean isolated white background (transparent background), no background clutter';
+        : 'perfectly uniform solid pure white background (#FFFFFF), isolated full-body character, no scenery, no props, no floor plane, no cast shadow, no gradients';
 
     const parts: string[] = [];
 
