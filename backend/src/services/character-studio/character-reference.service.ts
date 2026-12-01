@@ -228,6 +228,59 @@ export class CharacterReferenceService {
       updatedRefs.directionalViewMetadata = directionalViewMetadata;
     }
 
+    if (fullAsset.animationAction === 'walk') {
+      const action = 'walk';
+      const direction = fullAsset.animationDirection || 'front';
+      const frameIndex = Number(fullAsset.frameIndex);
+      const frameCount = Number(fullAsset.frameCount);
+      if (
+        !Number.isInteger(frameIndex) ||
+        !Number.isInteger(frameCount) ||
+        frameIndex < 0 ||
+        frameCount < 4 ||
+        frameCount > 12 ||
+        frameIndex >= frameCount
+      ) {
+        throw new Error('Invalid walk-cycle frame metadata.');
+      }
+
+      const animations = { ...(existingRefs.animationSequences || {}) };
+      const actionSequences = { ...(animations[action] || {}) };
+      const existingSequence = actionSequences[direction] || {};
+      const frames = Array.isArray(existingSequence.frames)
+        ? [...existingSequence.frames]
+        : new Array(frameCount).fill(null);
+      while (frames.length < frameCount) frames.push(null);
+      frames[frameIndex] = {
+        assetId: fullAsset.id,
+        url: fullAsset.url,
+        frameIndex,
+        frameCount,
+        validationStatus: fullAsset.validationStatus || 'needs_review',
+        validationDetails: fullAsset.validationDetails || null,
+        prompt: fullAsset.prompt,
+        updatedAt: fullAsset.createdAt,
+      };
+
+      const complete = frames.slice(0, frameCount).every((frame: any) => Boolean(frame?.url));
+      const approved = complete && frames.slice(0, frameCount).every(
+        (frame: any) => frame.validationStatus === 'validated',
+      );
+      actionSequences[direction] = {
+        ...existingSequence,
+        action,
+        direction,
+        frameCount,
+        frameDurationMs: existingSequence.frameDurationMs || 125,
+        loop: true,
+        frames: frames.slice(0, frameCount),
+        isComplete: complete,
+        validationStatus: approved ? 'validated' : 'needs_review',
+      };
+      animations[action] = actionSequences;
+      updatedRefs.animationSequences = animations;
+    }
+
     if (isMasterAsset) {
       updatedRefs.masterAssetId = fullAsset.id;
       updatedRefs.masterValidationStatus = fullAsset.validationStatus || 'needs_review';
