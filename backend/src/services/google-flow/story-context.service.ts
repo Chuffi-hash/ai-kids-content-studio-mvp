@@ -519,15 +519,7 @@ export class StoryContextService {
         ),
 
         masterReferenceValidationStatus: masterApproval.status,
-
         masterReferenceApproved: masterApproval.approved,
-
-        masterReferenceAssetId: masterApproval.assetId,
-
-        masterReferenceValidationStatus: masterApproval.status,
-
-        masterReferenceApproved: masterApproval.approved,
-
         masterReferenceAssetId: masterApproval.assetId,
         scenesAppearedIn: [],
         scenesCount: 0,
