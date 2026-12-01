@@ -8,7 +8,7 @@ import {
   resolveVideoProductionConfig,
   VISUAL_STYLE_PROFILES,
 } from "../src/services/production-config/video-production-config.service.js";
-import { GenerationPromptService } from "../src/services/google-flow/generation-prompt.service.js";
+import { GenerationPromptService, formatStructuredMetadataValue } from "../src/services/google-flow/generation-prompt.service.js";
 import { RemotionManifestAdapter } from "../src/services/video-assembly/remotion-manifest.adapter.js";
 import { calculateResponsiveCharacterPlacement } from "../../remotion/src/characters/placement-engine.js";
 
@@ -303,4 +303,63 @@ test("Multi-Style, Multi-Format, Multi-Animation Production System Suite", async
     assert.equal(transitions?.status, "partially_supported");
     assert.equal(lipSync?.status, "supported");
   });
+});
+
+
+test("Character accessory metadata is formatted safely for Gemini and Google Flow prompts", () => {
+  const accessories = {
+    hat: "none",
+    blush: true,
+    glasses: "none",
+    freckles: false,
+  };
+
+  const formatted = formatStructuredMetadataValue(accessories);
+  assert.match(formatted, /Hat: none/i);
+  assert.match(formatted, /Blush: yes/i);
+  assert.match(formatted, /Glasses: none/i);
+  assert.match(formatted, /Freckles: no/i);
+  assert.doesNotMatch(formatted, /\\[object Object\\]/i);
+  assert.equal(formatStructuredMetadataValue("[object Object]"), "");
+
+  const character = {
+    id: "bholu-mother",
+    name: "भोलू की माँ",
+    species: "human",
+    visualDescription: "Character - भोलू की माँ",
+    clothing: "Storybook character",
+    distinctiveFeatures: "Storybook character",
+    canonicalAppearance: {
+      species: "human",
+      age: "adult woman",
+      gender: "female",
+      accessories,
+      clothing: "orange saree",
+    },
+  } as any;
+  const story = {
+    visualStyle: "storybook_illustrated",
+    productionConfig: resolveVideoProductionConfig({}),
+  } as any;
+
+  const geminiPrompt = GenerationPromptService.buildCharacterPrompt(
+    story,
+    character,
+    "master_reference",
+  ).prompt;
+  const flowPrompt = GenerationPromptService.buildGoogleFlowCharacterPrompt(
+    story,
+    character,
+    "master_reference",
+  ).prompt;
+
+  for (const prompt of [geminiPrompt, flowPrompt]) {
+    assert.match(prompt, /Hat: none/i);
+    assert.match(prompt, /Blush: yes/i);
+    assert.match(prompt, /Glasses: none/i);
+    assert.match(prompt, /Freckles: no/i);
+    assert.doesNotMatch(prompt, /\\[object Object\\]/i);
+    assert.doesNotMatch(prompt, /Appearance: Character - भोलू की माँ/i);
+    assert.doesNotMatch(prompt, /Clothing: Storybook character/i);
+  }
 });
