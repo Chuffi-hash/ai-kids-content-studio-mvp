@@ -168,7 +168,43 @@ export async function removeCharacterImageBackground(
     }
 
     context.putImageData(image, 0, 0);
-    const transparentPng = canvas.toDataURL('image/png');
+
+    // Tight-crop the remaining opaque subject so a full-body character that
+    // was generated in a landscape canvas does not remain tiny in the editor.
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const alpha = pixels[(y * width + x) * 4 + 3];
+        if (alpha > 12) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) {
+      throw new Error('No character remained after background removal. The original image has not been changed.');
+    }
+
+    const subjectWidth = maxX - minX + 1;
+    const subjectHeight = maxY - minY + 1;
+    const padX = Math.max(8, Math.round(subjectWidth * 0.1));
+    const padY = Math.max(8, Math.round(subjectHeight * 0.08));
+    const cropX = Math.max(0, minX - padX);
+    const cropY = Math.max(0, minY - padY);
+    const cropRight = Math.min(width, maxX + padX + 1);
+    const cropBottom = Math.min(height, maxY + padY + 1);
+    const cropWidth = cropRight - cropX;
+    const cropHeight = cropBottom - cropY;
+
+    const croppedCanvas = document.createElement('canvas');
+    croppedCanvas.width = cropWidth;
+    croppedCanvas.height = cropHeight;
+    const croppedContext = croppedCanvas.getContext('2d');
+    if (!croppedContext) throw new Error('Could not prepare the transparent character cutout.');
+    croppedContext.putImageData(context.getImageData(cropX, cropY, cropWidth, cropHeight), 0, 0);
+    const transparentPng = croppedCanvas.toDataURL('image/png');
     const saveResponse = await fetch(
       `${getApiUrl()}/api/character-studio/characters/${encodeURIComponent(characterId)}/processed-assets/background-removal`,
       {
