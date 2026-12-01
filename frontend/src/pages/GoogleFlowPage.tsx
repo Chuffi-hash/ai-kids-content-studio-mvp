@@ -4254,6 +4254,16 @@ export default function GoogleFlowPage() {
                               : isGenerating || isBatchCharRunning
                                 ? "Wait for the current character generation to finish."
                                 : "Generate the missing directions; the approved master remains the Front view.";
+                        const walkSequence = getCharacterWalkCycleSequence(ch);
+                        const walkCycleApproved =
+                          walkSequence.validationStatus === "validated" &&
+                          walkSequence.isComplete;
+                        const walkCycleComplete = walkSequence.isComplete;
+                        const canGenerateWalkCycle =
+                          ch.masterReferenceApproved &&
+                          (generationProvider !== "google_flow" || isFlowMappingCurrent) &&
+                          !isGenerating &&
+                          !isBatchCharRunning;
                         const previewViews = getCharacterDirectionalPreviewViews(ch);
                         const missingDirectionalViewCount = previewViews.length
                           ? previewViews.filter(
@@ -4723,6 +4733,48 @@ export default function GoogleFlowPage() {
                               <button
                                 type="button"
                                 className="flow-btn secondary sm"
+                                disabled={!canGenerateWalkCycle || walkCycleApproved}
+                                onClick={() => handleGenerateCharacterWalkCycle(ch.id)}
+                                title={
+                                  !ch.masterReferenceApproved
+                                    ? "Approve the canonical master first."
+                                    : generationProvider === "google_flow" && !isFlowMappingCurrent
+                                      ? "Sync this approved character to Google Flow first."
+                                      : walkCycleApproved
+                                        ? "This six-frame walk cycle is approved."
+                                        : "Generate six separate full-body walking poses. Existing frames are retained and only missing frames are generated."
+                                }
+                              >
+                                <span>
+                                  {isGenerating
+                                    ? "Generating Walk Cycle..."
+                                    : walkCycleApproved
+                                      ? "✓ Walk Cycle Ready"
+                                      : walkCycleComplete
+                                        ? "Review Walk Cycle"
+                                        : walkSequence.frames.length > 0
+                                          ? `Continue Walk Cycle (${walkSequence.frames.length}/6)`
+                                          : "Generate Walk Cycle"}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className="flow-btn secondary sm"
+                                disabled={!walkCycleComplete || walkCycleApproved || isGenerating}
+                                onClick={() => handleApproveCharacterWalkCycle(ch.id)}
+                                title={
+                                  walkCycleComplete
+                                    ? "Approve the complete six-frame walk cycle for use in the editor."
+                                    : "Generate all six walk-cycle frames before approving."
+                                }
+                              >
+                                <span>{walkCycleApproved ? "✓ Approved" : "Approve Walk Cycle"}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className="flow-btn secondary sm"
                                 onClick={() =>
                                   navigate(`/characters?characterId=${ch.id}`)
                                 }
@@ -4731,6 +4783,45 @@ export default function GoogleFlowPage() {
                                 <span>Studio ↗</span>
                               </button>
                             </div>
+                            {walkSequence.frames.length > 0 && (
+                              <div className="flow-char-readiness-note" role="status">
+                                <strong>Walk cycle · {walkSequence.frames.length}/6 frames</strong>
+                                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "7px" }}>
+                                  {Array.from({ length: 6 }, (_, index) => {
+                                    const frame = walkSequence.frames.find((item: any) => item.index === index);
+                                    return (
+                                      <div
+                                        key={index}
+                                        title={frame ? `Walk frame ${index + 1}: ${frame.validationStatus}` : `Walk frame ${index + 1}: missing`}
+                                        style={{
+                                          width: "42px",
+                                          height: "54px",
+                                          borderRadius: "5px",
+                                          border: frame?.validationStatus === "validated" ? "1px solid #10b981" : "1px solid var(--color-border)",
+                                          background: "var(--color-surface)",
+                                          overflow: "hidden",
+                                          display: "grid",
+                                          placeItems: "center",
+                                          fontSize: "10px",
+                                          color: "var(--color-text-muted)",
+                                        }}
+                                      >
+                                        {frame?.url
+                                          ? <img src={frame.url.startsWith("http") ? frame.url : resolveAssetUrl(frame.url)} alt={`Walk frame ${index + 1}`} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                                          : `F${index + 1}`}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                <div style={{ marginTop: "6px" }}>
+                                  {walkCycleApproved
+                                    ? "Approved. This cycle will be available as a real pose-changing walk action in the editor and Remotion."
+                                    : walkCycleComplete
+                                      ? "All frames generated. Inspect the six poses and click Approve Walk Cycle to activate them."
+                                      : "Incomplete sequences cannot be used for animation. Generate the remaining frames to continue."}
+                                </div>
+                              </div>
+                            )}
                             {needsFlowProject && (
                               <div className="flow-char-readiness-note is-warning" role="status">
                                 <strong>Connect a Flow project first.</strong> Open the Project tab, connect this story to its Google Flow project, then click Sync to Flow.
