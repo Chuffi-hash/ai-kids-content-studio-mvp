@@ -5768,24 +5768,90 @@ export class FlowBrowserWorker {
       await fileInput.setInputFiles(uploadedRefs).catch((err) => {
         throw new Error("FLOW_CHARACTER_REFERENCE_UPLOAD_FAILED: " + err.message);
       });
-      const attachedFileCount =
-        typeof fileInput.evaluate === "function"
-          ? await fileInput.evaluate((input) => input.files?.length || 0).catch(() => -1)
-          : -1;
-      if (attachedFileCount >= 0 && attachedFileCount !== uploadedRefs.length) {
+      if (typeof fileInput.evaluate !== "function") {
         const error = new Error(
-          `FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: Expected ${uploadedRefs.length} reference file(s), but Flow exposes ${attachedFileCount} after upload.`,
+          "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: The worker cannot verify that the canonical master file was selected.",
         );
         error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
         throw error;
       }
-      await new Promise((res) => setTimeout(res, 700));
+
+      const selectedFiles = await fileInput.evaluate((input) =>
+        Array.from(input.files || []).map((file) => ({
+          name: file.name,
+          size: file.size,
+          type: file.type,
+        })),
+      ).catch(() => null);
+      if (
+        !Array.isArray(selectedFiles) ||
+        selectedFiles.length !== uploadedRefs.length ||
+        selectedFiles.some((file) => !file.size || !file.type.startsWith("image/"))
+      ) {
+        const error = new Error(
+          "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: Google Flow did not expose the expected image file in its Character reference input.",
+        );
+        error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
+        throw error;
+      }
+
+      // A populated local file input is not proof that Flow accepted the image.
+      // Wait until the Character workspace exposes an actual image thumbnail or
+      // an explicit reference/attachment preview before allowing generation.
+      let previewState = null;
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        previewState = await page.evaluate(() => {
+          const visible = (element) => {
+            const style = window.getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return (
+              style.visibility !== "hidden" &&
+              style.display !== "none" &&
+              rect.width >= 32 &&
+              rect.height >= 32
+            );
+          };
+          const previewImages = Array.from(document.querySelectorAll("img"))
+            .filter((image) => {
+              if (!visible(image) || !image.complete || image.naturalWidth < 32) return false;
+              const src = image.currentSrc || image.src || "";
+              const label = [
+                image.alt,
+                image.getAttribute("aria-label"),
+                image.getAttribute("data-testid"),
+              ].filter(Boolean).join(" ").toLowerCase();
+              return (
+                src.startsWith("blob:") ||
+                src.startsWith("data:image/") ||
+                /reference|attachment|uploaded image/.test(label)
+              );
+            }).length;
+          const attachmentMarkers = Array.from(document.querySelectorAll(
+            '[data-testid*="reference" i], [data-testid*="attachment" i], [aria-label*="reference" i], [aria-label*="attachment" i]',
+          )).filter(visible).length;
+          return { previewImages, attachmentMarkers };
+        }).catch(() => null);
+
+        if (previewState && (previewState.previewImages > 0 || previewState.attachmentMarkers > 0)) {
+          break;
+        }
+        await new Promise((res) => setTimeout(res, 500));
+      }
+
+      if (!previewState || (!previewState.previewImages && !previewState.attachmentMarkers)) {
+        const error = new Error(
+          "FLOW_CHARACTER_REFERENCE_PREVIEW_NOT_CONFIRMED: The local image was selected, but Google Flow did not show an accepted reference thumbnail or attachment marker. Generation was stopped.",
+        );
+        error.code = "FLOW_CHARACTER_REFERENCE_PREVIEW_NOT_CONFIRMED";
+        throw error;
+      }
 
       job.referenceAttachmentVerified = true;
       this.emitLifecycleLog("CHARACTER_REFERENCE_UPLOADED", job, {
         referencesCount: uploadedRefs.length,
         references: uploadedRefs,
-        verifiedFileCount: attachedFileCount,
+        verifiedFileCount: selectedFiles.length,
+        previewState,
         success: true,
       });
     }
