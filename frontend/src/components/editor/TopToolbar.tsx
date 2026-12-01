@@ -45,6 +45,7 @@ interface TopToolbarProps {
   validationMessage?: string;
   branding?: any;
   onOpenChannelLogo?: () => void;
+  onOpenProductionGuide?: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
@@ -76,6 +77,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   validationMessage,
   branding,
   onOpenChannelLogo,
+  onOpenProductionGuide,
 }) => {
   const [localTitle, setLocalTitle] = useState(title);
   const [isEditingTarget, setIsEditingTarget] = useState(false);
@@ -365,6 +367,18 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
       {/* Right: Export Button & 3-way Theme Selector */}
       <div className="ed-toolbar-right">
+        {onOpenProductionGuide && (
+          <button
+            type="button"
+            className="ed-tool-btn"
+            onClick={onOpenProductionGuide}
+            title="Open the step-by-step guide for adding characters, directing scenes and exporting a video"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px' }}
+          >
+            <span aria-hidden="true">?</span>
+            <span>Video Guide</span>
+          </button>
+        )}
         {onAutoDirect && (
           <button
             type="button"
