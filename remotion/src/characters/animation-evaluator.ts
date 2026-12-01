@@ -61,7 +61,23 @@ export function evaluateCharacterPose(
 ): EvaluatedCharacterPose {
   const instanceClips = clips.filter((c) => c.instanceId === instance.instanceId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
-  const rasterWalkSequence = instance.animationSequences?.walk?.[instance.facingDirection || 'front'] || instance.animationSequences?.walk?.front;
+  // Validate the walk cycle for the direction the latest started walk actually travels in.
+  // A front-facing sprite cycle must not be reused for a side/back path.
+  const latestWalkClip = instanceClips
+    .filter((clip) => clip.action === 'walk' && clip.startMs <= sceneRelativeMs)
+    .sort((a, b) => b.startMs - a.startMs)[0];
+  const latestWalkPath = latestWalkClip?.motionMode === 'motion_path' ? latestWalkClip.motionPath : undefined;
+  const rasterWalkFacingDirection =
+    latestWalkClip?.facingDirection ||
+    (latestWalkPath
+      ? resolveFacingDirectionFromVector(
+          latestWalkPath.endX - latestWalkPath.startX,
+          latestWalkPath.endY - latestWalkPath.startY,
+        )
+      : undefined) ||
+    instance.facingDirection ||
+    'front';
+  const rasterWalkSequence = instance.animationSequences?.walk?.[rasterWalkFacingDirection];
   const hasApprovedRasterWalkCycle = Boolean(
     !isRasterCharacter ||
     (
