@@ -143,6 +143,7 @@ interface PropertiesInspectorProps {
       rig?: any;
       imageUrl?: string;
       directionalViews?: Record<string, string>;
+      animationSequences?: CharacterInstance['animationSequences'];
     }
   ) => void;
   onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
@@ -1619,6 +1620,22 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           if (url && direction !== 'front') directionalViews[direction] = String(url);
         }
       }
+      const rawWalkSequence = references.animationSequences?.walk?.front;
+      const walkFrameRecords = Array.isArray(rawWalkSequence?.frames) ? rawWalkSequence.frames : [];
+      const animationSequences = rawWalkSequence
+        ? {
+            walk: {
+              front: {
+                frames: walkFrameRecords.map((frame: any) =>
+                  typeof frame === 'string' ? frame : frame?.url,
+                ).filter(Boolean),
+                frameDurationMs: Number(rawWalkSequence.frameDurationMs) || 125,
+                loop: rawWalkSequence.loop !== false,
+                validationStatus: rawWalkSequence.validationStatus || 'needs_review',
+              },
+            },
+          }
+        : undefined;
 
       // When an approved master exists, place it as a raster character. If it
       // is still under review, place a vector fallback instead of a blank layer.
@@ -1627,6 +1644,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
         appearance: character.canonicalAppearance,
         imageUrl: masterIsApproved ? rawMasterUrl : undefined,
         directionalViews: masterIsApproved ? directionalViews : undefined,
+        animationSequences: masterIsApproved ? animationSequences : undefined,
       });
     }
   };
