@@ -123,6 +123,7 @@ export function evaluateCharacterPose(
   let leftLegAngle = 0;
   let rightLegAngle = 0;
   let chestScaleY = 1.0;
+  let walkCyclePhase = 0;
   let activeAction: AnimationActionType = 'idle';
 
   const isPlanet =
@@ -182,14 +183,20 @@ export function evaluateCharacterPose(
           currentFacingDirection = activeClip.facingDirection;
         }
 
+        const rasterFrameCount = rasterWalkSequence?.frames?.length || 0;
+        const rasterFrameDurationMs = Math.max(60, Math.min(500, Number(rasterWalkSequence?.frameDurationMs) || 125));
+        const rasterCyclesPerSecond = rasterFrameCount > 0
+          ? 1000 / (rasterFrameCount * rasterFrameDurationMs)
+          : 1.6;
         const phase = evaluateWalkCyclePhase({
           elapsedMs: clipOffsetMs,
-          speedMultiplier: speed,
+          speedMultiplier: speed * (rasterCyclesPerSecond / 1.6),
           motionPath: path,
           easedProgress: pathProgress,
           characterHeight: instance.customRig?.baseHeight,
           scale: currentScale,
         });
+        walkCyclePhase = phase;
 
         if (isPlanet) {
           torsoBobY = -8 * Math.pow(Math.sin(phase), 2);
@@ -340,6 +347,7 @@ export function evaluateCharacterPose(
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
     actionElapsedMs: Math.max(0, sceneRelativeMs - (activeClip?.startMs ?? 0)),
+    walkCyclePhase,
     expression: (() => {
       // 1. Check if active dialogue line has an explicit facialExpression override
       const activeDialogue = dialogueLines.find((d) => {
