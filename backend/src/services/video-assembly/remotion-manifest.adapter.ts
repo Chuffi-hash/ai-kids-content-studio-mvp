@@ -706,6 +706,22 @@ export class RemotionManifestAdapter {
                 const charType = cp.characterType || (cp.imageUrl ? 'raster' : 'vector');
                 let cpImg = cp.imageUrl;
                 let cpViews = cp.directionalViews;
+                let cpSequences = cp.animationSequences;
+                if (embedBase64Images && cpSequences) {
+                  const convertedSequences: any = {};
+                  for (const [action, directionalSequences] of Object.entries(cpSequences as Record<string, any>)) {
+                    convertedSequences[action] = {};
+                    for (const [direction, sequence] of Object.entries(directionalSequences || {}) as Array<[string, any]>) {
+                      convertedSequences[action][direction] = {
+                        ...sequence,
+                        frames: Array.isArray(sequence?.frames)
+                          ? sequence.frames.map((frame: string) => this.convertLocalImageToDataUri(frame))
+                          : [],
+                      };
+                    }
+                  }
+                  cpSequences = convertedSequences;
+                }
                 if (embedBase64Images && cpImg) {
                   cpImg = this.convertLocalImageToDataUri(cpImg);
                 }
@@ -722,6 +738,7 @@ export class RemotionManifestAdapter {
                   characterType: charType,
                   imageUrl: cpImg,
                   directionalViews: cpViews,
+                  animationSequences: cpSequences,
                   name: cp.name,
                   x: cp.x,
                   y: cp.y,
