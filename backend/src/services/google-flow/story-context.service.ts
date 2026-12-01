@@ -22,7 +22,7 @@ function formatMetadataFieldForContext(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') {
     const trimmed = value.trim();
-    if (/\\[object(?:\\s+[^\\]]+)?\\]/i.test(trimmed)) return '';
+    if (/\[object(?:\s+[^\]]+)?\]/i.test(trimmed)) return '';
     return isGenericPlaceholder(trimmed) ? '' : trimmed;
   }
   if (typeof value === 'number' || typeof value === 'boolean') {
