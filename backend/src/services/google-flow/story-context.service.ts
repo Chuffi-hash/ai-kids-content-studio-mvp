@@ -562,10 +562,13 @@ export class StoryContextService {
       visualBible,
     });
     const defaultAspectRatio =
-      outputFormatToAspectRatio(productionConfig.activeOutputFormat) ||
+      (visualBible.productionConfig?.activeOutputFormat
+        ? outputFormatToAspectRatio(productionConfig.activeOutputFormat)
+        : null) ||
       visualBible.projectVisualSettings?.aspectRatio ||
       visualBible.compositionRules?.defaultAspectRatio ||
       visualBible.aspectRatio ||
+      outputFormatToAspectRatio(productionConfig.activeOutputFormat) ||
       '16:9';
     const visualStyle = story.visualStyle || visualBible.artStyle || 'storybook_illustrated';
 
