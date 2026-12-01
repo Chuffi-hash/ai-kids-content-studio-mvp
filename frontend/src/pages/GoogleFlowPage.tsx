@@ -4933,9 +4933,6 @@ export default function GoogleFlowPage() {
 
                 <footer className="flow-master-review-footer">
                   <div className="flow-master-review-footer-note">
-                    <span className={`flow-master-review-status is-${reviewStatus}`}>
-                      {statusLabel}
-                    </span>
                     <p>
                       Approve only when the age, face, body proportions, clothing and accessories
                       are correct.
