@@ -4806,9 +4806,17 @@ export default function GoogleFlowPage() {
           const isBusy =
             Boolean(syncingCharIds[reviewChar.id]) ||
             Boolean(generatingCharIds[reviewChar.id]);
-          const hasMalformedSavedPrompt = /\\[object Object\\]/.test(
-            reviewChar.referenceImagePrompt || "",
-          );
+          const savedMasterPrompt = reviewChar.referenceImagePrompt || "";
+          const isMotherCharacter =
+            /(?:की\\s*माँ|की\\s*माता|\\bmother\\b|\\bmom\\b|\\bmummy\\b|\\bmaa\\b|माँ|माता)/iu.test(
+              reviewChar.name,
+            );
+          const hasMalformedSavedPrompt =
+            /\\[object(?:\\s+[^\\]]+)?\\]/i.test(savedMasterPrompt) ||
+            /(?:Appearance:\\s*Character\\s*[-–—:]|Clothing:\\s*Storybook\\s+character)/i.test(
+              savedMasterPrompt,
+            ) ||
+            (isMotherCharacter && /Presentation:\\s*(?:boy|male)\\b/i.test(savedMasterPrompt));
           const identityFields = [
             { label: "Species", value: getDisplayCharacterSpecies(reviewChar) },
             { label: "Age / stage", value: formatMasterReviewValue(canonical.age) },
@@ -4928,13 +4936,19 @@ export default function GoogleFlowPage() {
                           <span>View exact generation prompt</span>
                           <span className="flow-master-review-prompt-meta">Advanced details</span>
                         </summary>
-                        {hasMalformedSavedPrompt && (
-                          <p className="flow-master-review-prompt-warning">
-                            This saved prompt contains malformed metadata from an earlier generation.
-                            Reject / Regenerate to create a fresh prompt from the current character profile.
-                          </p>
+                        {hasMalformedSavedPrompt ? (
+                          <div className="flow-master-review-prompt-warning">
+                            <strong>Legacy prompt hidden — do not reuse</strong>
+                            <p>
+                              This saved prompt contains corrupted metadata or conflicts with the
+                              current character profile. The raw prompt is hidden so it cannot be
+                              mistaken for a valid identity specification. Use Reject / Regenerate
+                              to build a fresh prompt from the current canonical character data.
+                            </p>
+                          </div>
+                        ) : (
+                          <pre>{savedMasterPrompt}</pre>
                         )}
-                        <pre>{reviewChar.referenceImagePrompt}</pre>
                       </details>
                     )}
                   </aside>
@@ -4943,8 +4957,9 @@ export default function GoogleFlowPage() {
                 <footer className="flow-master-review-footer">
                   <div className="flow-master-review-footer-note">
                     <p>
-                      Approve only when the age, face, body proportions, clothing and accessories
-                      are correct.
+                      {hasMalformedSavedPrompt
+                        ? "This legacy prompt is corrupted or conflicts with the saved identity. Regenerate the master before approval."
+                        : "Approve only when the age, face, body proportions, clothing and accessories are correct."}
                     </p>
                   </div>
 
@@ -4968,7 +4983,17 @@ export default function GoogleFlowPage() {
                     <button
                       type="button"
                       className="flow-master-review-button is-primary"
-                      disabled={isBusy || reviewStatus === "failed" || !reviewChar.referenceImageUrl}
+                      disabled={
+                        isBusy ||
+                        reviewStatus === "failed" ||
+                        !reviewChar.referenceImageUrl ||
+                        hasMalformedSavedPrompt
+                      }
+                      title={
+                        hasMalformedSavedPrompt
+                          ? "Regenerate this master from the current canonical identity before approving."
+                          : "Approve the exact master image currently shown."
+                      }
                       onClick={() =>
                         handleApproveMasterReference(reviewChar.id, {
                           assetId: reviewChar.masterReferenceAssetId,
