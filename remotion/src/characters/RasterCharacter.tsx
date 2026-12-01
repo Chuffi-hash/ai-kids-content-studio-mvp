@@ -20,7 +20,8 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   const isDirectMatch = Boolean(activeSrc);
 
   // Real raster walk cycle: switch complete, reference-conditioned pose frames.
-  // A turn-around uses the saved eight approved directional views in sequence.
+  // During a turn, the shared evaluator updates pose.facingDirection at each timeline sample;
+  // resolve the current authored directional view directly rather than running a fixed front-first loop.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
   if ((pose as any).activeAction === 'walk') {
     const walkSequence = (instance as any).animationSequences?.walk?.[facing];
