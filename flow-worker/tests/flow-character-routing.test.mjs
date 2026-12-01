@@ -881,4 +881,63 @@ test("Google Flow Character Routing & Route Extraction Suite", async (t) => {
     assert.match(preparedJob.prompt, /newly approved canonical master reference/i);
   });
 
+
+  await t.test("16. sync refreshes the mapped saved Flow character from the newly approved master", async () => {
+    const worker = new FlowBrowserWorker();
+    const page = {
+      isClosed: () => false,
+      url: () => "https://flow.google.com/project/proj-refresh/character/flow-char-existing",
+    };
+    worker.context = {};
+    worker.navigateToCharacterTab = async (projectId) => ({
+      success: true,
+      page,
+      url: `https://flow.google.com/project/${projectId}/character`,
+    });
+
+    let preparedJob = null;
+    worker.prepareJob = async (jobId) => {
+      preparedJob = worker.jobs.get(jobId);
+      preparedJob.status = "prompt_ready";
+      return preparedJob;
+    };
+    worker.requestGeneration = async (jobId) => {
+      const job = worker.jobs.get(jobId);
+      job.status = "completed";
+      job.googleFlowCharacterId = "flow-char-existing";
+      job.googleFlowCharacterUrl =
+        "https://flow.google.com/project/proj-refresh/character/flow-char-existing";
+      return job;
+    };
+
+    const result = await worker.synchronizeCharacter({
+      characterId: "studio-char-owl",
+      characterName: "उल्लू दादाजी",
+      description: "Species: elderly anthropomorphic owl",
+      referenceImagePath: "/storage/characters/owl-master-v2.png",
+      googleFlowCharacterId: "flow-char-existing",
+      googleFlowCharacterUrl:
+        "https://flow.google.com/project/proj-refresh/character/flow-char-existing",
+      projectUrl: "https://flow.google.com/project/proj-refresh",
+      storyId: "story-owl",
+      sourceFingerprint: "sha256-new-master",
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(result.flowCharacterId, "flow-char-existing");
+    assert.equal(
+      preparedJob.googleFlowCharacterId,
+      "flow-char-existing",
+      "a changed master must refresh the exact mapped Flow Character ID",
+    );
+    assert.equal(preparedJob.isMasterReference, true);
+    assert.equal(preparedJob.syncOnly, true);
+    assert.deepEqual(
+      preparedJob.uploadedReferences,
+      ["/storage/characters/owl-master-v2.png"],
+    );
+    assert.match(preparedJob.prompt, /already-saved Google Flow Character/i);
+    assert.match(preparedJob.prompt, /newly approved canonical master reference/i);
+  });
+
 });
