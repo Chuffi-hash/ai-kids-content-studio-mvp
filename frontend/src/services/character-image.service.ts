@@ -108,6 +108,7 @@ export async function removeCharacterImageBackground(
     const totalPixels = width * height;
     const background = estimateBackgroundColor(pixels, width, height);
     const visited = new Uint8Array(totalPixels);
+    const backgroundMask = new Uint8Array(totalPixels);
     const queue = new Int32Array(totalPixels);
     let read = 0;
     let write = 0;
@@ -124,7 +125,10 @@ export async function removeCharacterImageBackground(
     const enqueue = (pixel: number) => {
       if (visited[pixel]) return;
       visited[pixel] = 1;
-      if (isConnectedBackground(pixel)) queue[write++] = pixel;
+      if (isConnectedBackground(pixel)) {
+        backgroundMask[pixel] = 1;
+        queue[write++] = pixel;
+      }
     };
 
     // Seed the entire perimeter so corners with a little antialiasing do not
@@ -155,14 +159,11 @@ export async function removeCharacterImageBackground(
       throw new Error('The detected background covers nearly the entire image. The cutout was not saved to avoid damaging the character.');
     }
 
-    // Make the connected matte transparent and soften near-background pixels
-    // by reducing alpha only when they are already close to the matte colour.
+    // Only pixels belonging to the edge-connected background mask are removed.
+    // Enclosed light pixels inside clothing, eyes or props remain untouched.
     for (let pixel = 0; pixel < totalPixels; pixel++) {
-      if (!visited[pixel] || isConnectedBackground(pixel)) {
-        const index = pixel * 4;
-        const distance = colorDistance(pixels, index, background);
-        pixels[index + 3] = 0;
-        if (distance > 52 && distance < 86) pixels[index + 3] = 0;
+      if (backgroundMask[pixel]) {
+        pixels[pixel * 4 + 3] = 0;
       }
     }
 
