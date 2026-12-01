@@ -126,10 +126,10 @@ function normalizeRoleDescription(
   if (!raw) return "";
 
   const staleHumanDescription =
-    /\\b(?:human|boy|girl|man|woman|child|children|kid|teen(?:ager)?|toddler|baby|infant|schoolboy|schoolgirl|youngster)\\b|\\b\\d{1,2}[- ]year[- ]old\\b/iu;
+    /\b(?:human|boy|girl|man|woman|child|children|kid|teen(?:ager)?|toddler|baby|infant|schoolboy|schoolgirl|youngster)\b|\b\d{1,2}[- ]year[- ]old\b/iu;
 
   if (options.isOwl) {
-    const hasOwlAnatomy = /(?:\\bowl\\b|उल्लू|beak|feather|plumage)/iu.test(raw);
+    const hasOwlAnatomy = /(?:\bowl\b|उल्लू|beak|feather|plumage)/iu.test(raw);
     if (!hasOwlAnatomy || staleHumanDescription.test(raw)) return "";
     return raw;
   }
@@ -177,11 +177,11 @@ export function extractCanonicalCharacterIdentity(
   ]
     .filter(Boolean)
     .join(' ');
-  const hasOwlIdentity = /(?:\\bowl\\b|उल्लू)/iu.test(identityText);
+  const hasOwlIdentity = /(?:\bowl\b|उल्लू)/iu.test(identityText);
   const isGrandfather =
-    /(?:grandfather|grandpa|granddad|dadaji|dada\\b|दादाजी|दादा)/iu.test(identityText);
+    /(?:grandfather|grandpa|granddad|dadaji|dada\b|दादाजी|दादा)/iu.test(identityText);
   const isGrandmother =
-    /(?:grandmother|grandma|granny|dadi\\b|दादीजी|दादी)/iu.test(identityText);
+    /(?:grandmother|grandma|granny|dadi\b|दादीजी|दादी)/iu.test(identityText);
   const explicitAge =
     canonical.age || character.age || undefined;
   const inferredGrandparentAge =
