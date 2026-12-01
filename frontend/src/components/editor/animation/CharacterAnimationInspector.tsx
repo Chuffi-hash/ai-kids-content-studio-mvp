@@ -991,7 +991,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       {/* 3. Character Voice Settings & Scene Performance (Kokoro-82M / Fish Audio) */}
       {isRasterCharacter && (
         <div style={{ fontSize: '10.5px', lineHeight: 1.5, color: 'var(--ed-text-muted)', padding: '8px 10px', borderRadius: '7px', background: 'var(--ed-surface-elevated)', border: '1px solid var(--ed-border)' }}>
-          Voice and dialogue audio can still be assigned to this character. The raster image does not animate its mouth; the speaker indicator is visual emphasis, not lip-sync.
+          Dialogue audio drives the viseme mouth overlay while the line is active. Adjust Mouth X / Y / Size above to align it with this character's face. This is a simple overlay, not a deformable facial rig.
         </div>
       )}
       <CollapsibleSection
