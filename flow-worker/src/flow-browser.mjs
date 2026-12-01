@@ -2085,6 +2085,10 @@ export class FlowBrowserWorker {
       storyId: String(input.storyId || "").trim() || undefined,
       view,
       assetType,
+      animationAction: input.animationAction || undefined,
+      animationDirection: input.animationDirection || view,
+      frameIndex: Number.isInteger(input.frameIndex) ? input.frameIndex : undefined,
+      frameCount: Number.isInteger(input.frameCount) ? input.frameCount : undefined,
       isMasterReference:
         input.isMasterReference === true ||
         assetType === "main" ||
@@ -6018,6 +6022,11 @@ export class FlowBrowserWorker {
             storyId: job.storyId,
             view: job.view || "front",
             isMasterReference: Boolean(job.isMasterReference),
+            assetType: job.assetType,
+            animationAction: job.animationAction,
+            animationDirection: job.animationDirection,
+            frameIndex: job.frameIndex,
+            frameCount: job.frameCount,
             googleFlowCharacterId: job.googleFlowCharacterId,
             flowCharacterId: job.googleFlowCharacterId,
             googleFlowProjectId: job.googleFlowProjectId || job.flowProjectId,
@@ -6055,6 +6064,10 @@ export class FlowBrowserWorker {
         body: JSON.stringify({
           characterName: job.characterName,
           assetType: job.assetType,
+          animationAction: job.animationAction,
+          animationDirection: job.animationDirection,
+          frameIndex: job.frameIndex,
+          frameCount: job.frameCount,
           imageBufferOrBase64: dataUri,
           filename:
             "flow-" +
