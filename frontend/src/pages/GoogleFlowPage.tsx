@@ -61,6 +61,7 @@ import { EditorStory, EditorScene } from "../types/editor";
 import { useGoogleFlowConnection } from "../context/useGoogleFlowConnection";
 import { CollapsibleSection } from "../components/editor/CollapsibleSection";
 import GoogleFlowCharacterPanel from "../components/characters/GoogleFlowCharacterPanel";
+import { ProductionGuideModal } from "../components/common/ProductionGuideModal";
 import "./GoogleFlowPage.css";
 
 type ActiveTab =
@@ -404,6 +405,7 @@ export default function GoogleFlowPage() {
   const [charErrors, setCharErrors] = useState<Record<string, string>>({});
   const [isBatchCharRunning, setIsBatchCharRunning] = useState(false);
   const [batchCharSummary, setBatchCharSummary] = useState<string | null>(null);
+  const [isProductionGuideOpen, setIsProductionGuideOpen] = useState(false);
   const [charFilter, setCharFilter] = useState<
     "all" | "approved" | "needs_review" | "rejected" | "missing" | "failed"
   >("all");
@@ -1218,7 +1220,12 @@ export default function GoogleFlowPage() {
       assetType === "turnaround"
         ? requestedDirection
           ? [requestedDirection]
-          : CHARACTER_TURNAROUND_DIRECTIONS.map((item) => item.direction)
+          // The approved master is the canonical Front view. Generate only
+          // the other seven directions so the batch creates one complete set
+          // of eight views without replacing the identity anchor.
+          : CHARACTER_TURNAROUND_DIRECTIONS
+              .filter((item) => item.direction !== "front")
+              .map((item) => item.direction)
         : [variation || (assetType === "master_reference" ? "front" : "")];
 
     let successfulCount = 0;
@@ -3898,6 +3905,15 @@ export default function GoogleFlowPage() {
                     <div className="flow-toolbar-actions-group">
                       <button
                         type="button"
+                        className="flow-btn secondary sm"
+                        onClick={() => setIsProductionGuideOpen(true)}
+                        title="Open the step-by-step guide for master approval, Flow sync, directional views and using characters in videos"
+                      >
+                        <BookOpenIcon size={13} />
+                        <span>How to use characters</span>
+                      </button>
+                      <button
+                        type="button"
                         className="flow-btn primary sm flow-batch-generate-btn"
                         disabled={
                           isBatchCharRunning ||
@@ -3990,6 +4006,29 @@ export default function GoogleFlowPage() {
                         const error = charErrors[ch.id];
                         const generationProgress =
                           characterGenerationProgress[ch.id];
+                        const isFlowMappingCurrent = Boolean(
+                          ch.flowMapping?.syncStatus === "synced" &&
+                          ch.flowMapping.flowCharacterId &&
+                          ch.flowMapping.flowCharacterUrl &&
+                          ch.flowMapping.flowProjectId === storyContext?.story?.flowProjectId &&
+                          ch.flowMapping.sourceReferenceUrl === ch.referenceImageUrl
+                        );
+                        const needsFlowResync =
+                          generationProvider === "google_flow" &&
+                          ch.masterReferenceApproved &&
+                          !isFlowMappingCurrent;
+                        const canGenerateDirectionalViews =
+                          ch.masterReferenceApproved &&
+                          (generationProvider !== "google_flow" || isFlowMappingCurrent) &&
+                          !isGenerating &&
+                          !isBatchCharRunning;
+                        const directionalViewsDisabledReason = !ch.masterReferenceApproved
+                          ? "Review and approve the canonical master before generating directional views."
+                          : generationProvider === "google_flow" && !isFlowMappingCurrent
+                            ? "The saved Google Flow Character is missing or linked to an older master. Click Resync Flow first."
+                            : isGenerating || isBatchCharRunning
+                              ? "Wait for the current character generation to finish."
+                              : "Generate the seven additional directions; the approved master remains the Front view.";
                         const previewViews =
                           getCharacterDirectionalPreviewViews(ch);
                         const firstAvailablePreviewIndex = previewViews.findIndex(
@@ -4200,13 +4239,20 @@ export default function GoogleFlowPage() {
                                               ? "⚠ Needs Review"
                                               : "● Missing Ref"}
                                     </span>
-                                    {ch.flowMapping?.syncStatus === "synced" ? (
+                                    {isFlowMappingCurrent ? (
                                       <span
                                         className="flow-status-badge ready"
-                                        title={`Synced in Google Flow project as @${ch.flowMapping.flowCharacterName}`}
+                                        title={`Saved in Google Flow as @${ch.flowMapping?.flowCharacterName}; mapping matches the currently approved master.`}
                                       >
                                         ✓ Flow: @
-                                        {ch.flowMapping.flowCharacterName}
+                                        {ch.flowMapping?.flowCharacterName}
+                                      </span>
+                                    ) : needsFlowResync || ch.flowMapping?.syncStatus === "synced" ? (
+                                      <span
+                                        className="flow-status-badge warning"
+                                        title="A Flow character mapping exists, but it is missing required identifiers or does not match the current approved master. Click Resync Flow."
+                                      >
+                                        ⚠ Flow: Resync needed
                                       </span>
                                     ) : ch.flowMapping?.syncStatus ===
                                       "failed" ? (
@@ -4415,21 +4461,15 @@ export default function GoogleFlowPage() {
                               <button
                                 type="button"
                                 className="flow-btn secondary sm"
-                                disabled={
-                                  !ch.masterReferenceApproved ||
-                                  (generationProvider === "google_flow" &&
-                                    (ch.flowMapping?.syncStatus !== "synced" ||
-                                      ch.flowMapping?.sourceReferenceUrl !== ch.referenceImageUrl ||
-                                      !ch.flowMapping?.flowCharacterId)) ||
-                                  isGenerating
-                                }
+                                disabled={!canGenerateDirectionalViews}
+                                title={directionalViewsDisabledReason}
                                 onClick={() =>
                                   handleGenerateCharacterAsset(
                                     ch.id,
                                     "turnaround",
                                   )
                                 }
-                                title="Generate 8 separate text-free directional images: front, left/right angles, side profiles and back views"
+                                title={directionalViewsDisabledReason}
                               >
                                 <span>🔄 Generate 8 Views</span>
                               </button>
@@ -5009,6 +5049,12 @@ export default function GoogleFlowPage() {
             </div>
           );
         })()}
+
+      <ProductionGuideModal
+        isOpen={isProductionGuideOpen}
+        mode="flow"
+        onClose={() => setIsProductionGuideOpen(false)}
+      />
 
       {/* Scene Directives & Prompt Studio Modal */}
       {activeDirectivesSceneId &&
