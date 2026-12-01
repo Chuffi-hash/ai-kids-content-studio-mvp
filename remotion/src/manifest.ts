@@ -22,7 +22,7 @@ export type FacialExpression =
 
 export type MouthShape = 'rest' | 'open' | 'wide' | 'round' | 'closed';
 
-export type AnimationAction = 'idle' | 'walk' | 'wave' | 'jump' | 'point';
+export type AnimationAction = 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
 
 export interface VectorPartShape {
   type: 'circle' | 'ellipse' | 'rect' | 'path';
@@ -95,12 +95,20 @@ export interface MotionPath {
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
 }
 
+export interface RasterAnimationSequence {
+  frames: string[];
+  frameDurationMs: number;
+  loop?: boolean;
+  validationStatus?: 'needs_review' | 'validated';
+}
+
 export interface CharacterInstance {
   instanceId: string;
   characterId: string;
   characterType?: 'vector' | 'raster';
   imageUrl?: string;
   directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
   mouthAnchor?: { x: number; y: number; size?: number };
   assetType?: string;
@@ -415,6 +423,7 @@ export interface SceneShot {
     characterType?: 'vector' | 'raster';
     imageUrl?: string;
     directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+    animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
     name?: string;
     x: number;
     y: number;
