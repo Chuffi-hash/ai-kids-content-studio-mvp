@@ -153,10 +153,15 @@ export async function removeCharacterImageBackground(
     }
 
     if (write < totalPixels * 0.005) {
-      throw new Error('No removable edge-connected background was found. Use a simpler background or regenerate the reference.');
+      throw new Error('No removable edge-connected background was found. Use a simple, uniform background and try again.');
     }
-    if (write > totalPixels * 0.86) {
-      throw new Error('The detected background covers nearly the entire image. The cutout was not saved to avoid damaging the character.');
+    // Character reference sheets often place a small full-body subject in a
+    // large 16:9 or 1:1 canvas. A high background percentage is expected.
+    // Reject only when less than 0.5% of the pixels remain as a potential
+    // subject; this prevents saving an entirely transparent image.
+    const remainingSubjectPixels = totalPixels - write;
+    if (remainingSubjectPixels < Math.max(64, Math.ceil(totalPixels * 0.005))) {
+      throw new Error('The cutout would leave too little visible subject. No image was saved; the original remains unchanged.');
     }
 
     // Only pixels belonging to the edge-connected background mask are removed.
