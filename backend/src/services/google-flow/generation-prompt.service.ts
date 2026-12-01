@@ -2,7 +2,10 @@ import { SceneContextItem, CharacterContextItem } from './story-context.service.
 import { VisualStylesService } from '../visual-styles/visual-styles.service.js';
 import { CharacterFacingDirection } from '../character-studio/character-studio.types.js';
 import { VideoProductionConfig } from '../production-config/video-production-config.types.js';
-import { VISUAL_STYLE_PROFILES } from '../production-config/video-production-config.service.js';
+import {
+  outputFormatToAspectRatio,
+  VISUAL_STYLE_PROFILES,
+} from '../production-config/video-production-config.service.js';
 
 export interface CanonicalCharacterIdentity {
   characterId?: string;
@@ -507,7 +510,10 @@ export class GenerationPromptService {
     promptOverride?: string,
     stylePreset: ImageStylePreset = 'cinematic_storybook_balanced'
   ): BackgroundPromptResult {
-    const aspectRatio = scene.aspectRatio || story.aspectRatio || '16:9';
+    const configuredAspectRatio = story.productionConfig?.activeOutputFormat
+      ? outputFormatToAspectRatio(story.productionConfig.activeOutputFormat)
+      : undefined;
+    const aspectRatio = story.aspectRatio || configuredAspectRatio || scene.aspectRatio || '16:9';
     const dims = getDimensionsForRatio(aspectRatio);
 
     const rawOverride = typeof promptOverride === 'string' ? promptOverride.trim() : '';
