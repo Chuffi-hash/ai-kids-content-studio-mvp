@@ -228,6 +228,15 @@ export class CharacterReferenceService {
       updatedRefs.directionalViewMetadata = directionalViewMetadata;
     }
 
+    if (isMasterAsset) {
+      updatedRefs.masterAssetId = fullAsset.id;
+      updatedRefs.masterValidationStatus = fullAsset.validationStatus || 'needs_review';
+      updatedRefs.masterApprovedAt =
+        fullAsset.validationStatus === 'validated'
+          ? updatedRefs.masterApprovedAt || new Date().toISOString()
+          : null;
+    }
+
     const updatedCanonical = {
       ...canonical,
       references: updatedRefs,
@@ -282,11 +291,24 @@ export class CharacterReferenceService {
       a.isMasterReference = a.id === assetId;
     }
 
+    const previousMainUrl = character.referenceImageUrl || canonical.references?.mainUrl || null;
+    const isNewMaster = previousMainUrl !== target.url;
+    if (isNewMaster && target.validationStatus !== 'validated') {
+      target.validationStatus = 'needs_review';
+      target.validationDetails = 'Selected as the canonical master. Visual identity approval is still required.';
+    }
+
     const updatedCanonical = {
       ...canonical,
       references: {
         ...(canonical.references || {}),
         mainUrl: target.url,
+        masterAssetId: target.id,
+        masterValidationStatus: target.validationStatus || 'needs_review',
+        masterApprovedAt:
+          target.validationStatus === 'validated'
+            ? canonical.references?.masterApprovedAt || new Date().toISOString()
+            : null,
       },
       assets,
     };
@@ -301,6 +323,80 @@ export class CharacterReferenceService {
       character: updated,
       masterAsset: target,
     };
+  }
+
+  /**
+   * Explicitly approves the currently selected canonical master after visual review.
+   * Merely importing or selecting an image never marks it as approved.
+   */
+  public async approveMasterReference(
+    characterId: string,
+  ): Promise<{ character: any; masterAsset: CharacterAssetRecord }> {
+    const character = await getCharacterById(characterId);
+    if (!character) {
+      throw new Error(`Character ${characterId} not found`);
+    }
+
+    const canonical =
+      typeof character.canonicalAppearance === 'object' && character.canonicalAppearance !== null
+        ? (character.canonicalAppearance as any)
+        : {};
+    const references = canonical.references || {};
+    const masterUrl = character.referenceImageUrl || references.mainUrl || null;
+    if (!masterUrl) {
+      throw new Error('MASTER_REFERENCE_REQUIRED: Generate or upload a master image before approving it.');
+    }
+
+    const assets: CharacterAssetRecord[] = Array.isArray(canonical.assets)
+      ? [...canonical.assets]
+      : [];
+    let masterAsset = assets.find(
+      (asset) =>
+        asset.url === masterUrl &&
+        (asset.isMasterReference || asset.assetType === 'main'),
+    );
+
+    if (!masterAsset) {
+      masterAsset = {
+        id: references.masterAssetId || `master-${characterId}`,
+        characterId,
+        assetType: 'main',
+        prompt: character.referenceImagePrompt || 'Canonical master reference',
+        provider: 'manual_upload',
+        model: 'canonical',
+        url: masterUrl,
+        isMasterReference: true,
+        validationStatus: 'needs_review',
+        createdAt: character.updatedAt?.toISOString?.() || new Date().toISOString(),
+      };
+      assets.unshift(masterAsset);
+    }
+
+    for (const asset of assets) {
+      asset.isMasterReference = asset.id === masterAsset.id;
+    }
+    masterAsset.validationStatus = 'validated';
+    masterAsset.validationDetails =
+      'User visually reviewed and approved this image as the canonical character identity.';
+    const approvedAt = new Date().toISOString();
+
+    const updatedCanonical = {
+      ...canonical,
+      references: {
+        ...references,
+        mainUrl: masterUrl,
+        masterAssetId: masterAsset.id,
+        masterValidationStatus: 'validated',
+        masterApprovedAt: approvedAt,
+      },
+      assets,
+    };
+    const updated = await updateCharacter(characterId, {
+      referenceImageUrl: masterUrl,
+      canonicalAppearance: updatedCanonical,
+    });
+
+    return { character: updated, masterAsset };
   }
 
   /**
