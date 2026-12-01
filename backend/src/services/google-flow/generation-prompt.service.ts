@@ -1,6 +1,8 @@
 import { SceneContextItem, CharacterContextItem } from './story-context.service.js';
 import { VisualStylesService } from '../visual-styles/visual-styles.service.js';
 import { CharacterFacingDirection } from '../character-studio/character-studio.types.js';
+import { VideoProductionConfig } from '../production-config/video-production-config.types.js';
+import { VISUAL_STYLE_PROFILES } from '../production-config/video-production-config.service.js';
 
 export interface CanonicalCharacterIdentity {
   characterId?: string;
@@ -496,7 +498,11 @@ export class GenerationPromptService {
    * Strict Rule: Backgrounds NEVER render characters or living beings!
    */
   public static buildSceneBackgroundPrompt(
-    story: { visualStyle?: string; aspectRatio?: string },
+    story: {
+      visualStyle?: string;
+      aspectRatio?: string;
+      productionConfig?: VideoProductionConfig;
+    },
     scene: SceneContextItem,
     promptOverride?: string,
     stylePreset: ImageStylePreset = 'cinematic_storybook_balanced'
@@ -522,10 +528,25 @@ export class GenerationPromptService {
 
     const sceneDescription = normalizeBackgroundDescription(rawEnvironmentSource);
 
-    const preset = VisualStylesService.getPreset(story.visualStyle || stylePreset);
-    const style = preset
-      ? `${preset.name} visual style. ${preset.rendering}. ${preset.texture}.`
-      : buildBackgroundStyleDirective(stylePreset);
+    const prodConfig = story.productionConfig;
+    const prodProfile = prodConfig?.visualStyle
+      ? VISUAL_STYLE_PROFILES[prodConfig.visualStyle]
+      : null;
+    const refProfile =
+      prodConfig?.visualStyle === 'reference_match'
+        ? prodConfig.referenceStyleProfile
+        : null;
+
+    const preset = VisualStylesService.getPreset(
+      prodProfile?.mappedPresetKey || story.visualStyle || stylePreset,
+    );
+    const style = refProfile
+      ? `Reference Match Style: ${refProfile.environmentStyle}. Rendering: ${refProfile.renderingStyle}. Lighting: ${refProfile.lightingStyle}. Palette: ${refProfile.colorPalette}. Texture: ${refProfile.textureCharacteristics}. Depth: ${refProfile.depthCharacteristics}.`
+      : prodProfile
+        ? `${prodProfile.environmentDirective} ${prodProfile.lightingDirective}`
+        : preset
+          ? `${preset.name} visual style. ${preset.rendering}. ${preset.texture}.`
+          : buildBackgroundStyleDirective(stylePreset);
 
     const sceneCues = [
       scene.location ? `Setting: ${scene.location}` : '',
@@ -535,13 +556,21 @@ export class GenerationPromptService {
       scene.cameraDirection ? `Camera: ${scene.cameraDirection}` : 'Camera: Eye-level wide establishing shot',
     ].filter(Boolean).join('. ');
 
+    const isPortrait = aspectRatio === '9:16' || aspectRatio === '4:5';
+    const formatInstruction = isPortrait
+      ? `Format: Exactly one vertical portrait environment plate in ${aspectRatio} aspect ratio (${dims.width}x${dims.height}), composed vertically from the ground up — never cropped from a landscape image.`
+      : `Format: Exactly one environment-only landscape image in ${aspectRatio} aspect ratio (${dims.width}x${dims.height}).`;
+    const compositionInstruction = isPortrait
+      ? `Composition: Vertical framing with grounded foreground floor/path in the lower third, open central vertical corridor for character staging, and rich vertical sky/architecture above.`
+      : `Composition: Wide scenic backdrop with open central foreground and middle-ground space reserved for character staging.`;
+
     const prompt = [
       `Create one premium cinematic storybook environment illustration of ${scene.location || scene.title || 'the scene'}.`,
       `Style: ${style}`,
       sceneDescription ? `Environment & Setting: ${sceneDescription}.` : '',
       sceneCues ? `Atmosphere & Conditions: ${sceneCues}.` : '',
-      `Format: Exactly one environment-only landscape image in ${aspectRatio} aspect ratio.`,
-      `Composition: Wide scenic backdrop with open central foreground and middle-ground space reserved for character staging.`,
+      formatInstruction,
+      compositionInstruction,
       `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
       `Keep foreground and central areas uncluttered and suitable for independently animated characters.`
     ].filter(Boolean).join(' ');
@@ -562,7 +591,7 @@ export class GenerationPromptService {
    * Builds a canonical character prompt (Master Reference, Turnaround, Expression, or Pose).
    */
   public static buildCharacterPrompt(
-    story: { visualStyle?: string },
+    story: { visualStyle?: string; productionConfig?: VideoProductionConfig },
     character: CharacterContextItem,
     assetType: 'master_reference' | 'turnaround' | 'expression' | 'pose',
     options?: {
@@ -570,7 +599,19 @@ export class GenerationPromptService {
       promptOverride?: string;
     }
   ): CharacterPromptResult {
-    const identity = extractCanonicalCharacterIdentity(character, story.visualStyle);
+    const prodProfile = story.productionConfig?.visualStyle
+      ? VISUAL_STYLE_PROFILES[story.productionConfig.visualStyle]
+      : null;
+    const refProfile =
+      story.productionConfig?.visualStyle === 'reference_match'
+        ? story.productionConfig.referenceStyleProfile
+        : null;
+    const effectiveStyleHint = refProfile
+      ? `${refProfile.renderingStyle}, ${refProfile.characterStyle}, ${refProfile.lightingStyle}, ${refProfile.colorPalette}`
+      : prodProfile
+        ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
+        : story.visualStyle;
+    const identity = extractCanonicalCharacterIdentity(character, effectiveStyleHint);
     const artStyle = identity.illustrationStyle;
     const dimensions = { width: 1024, height: 1024 };
     const identityDescription = formatCanonicalIdentitySection(identity);
@@ -740,7 +781,7 @@ export class GenerationPromptService {
    * Gemini keeps using buildCharacterPrompt() and its separate negative prompt.
    */
   public static buildGoogleFlowCharacterPrompt(
-    story: { visualStyle?: string },
+    story: { visualStyle?: string; productionConfig?: VideoProductionConfig },
     character: CharacterContextItem,
     assetType: 'master_reference' | 'turnaround' | 'expression' | 'pose',
     options?: {
@@ -749,7 +790,19 @@ export class GenerationPromptService {
       promptOverride?: string;
     }
   ): CharacterPromptResult {
-    const identity = extractCanonicalCharacterIdentity(character, story.visualStyle);
+    const prodProfile = story.productionConfig?.visualStyle
+      ? VISUAL_STYLE_PROFILES[story.productionConfig.visualStyle]
+      : null;
+    const refProfile =
+      story.productionConfig?.visualStyle === 'reference_match'
+        ? story.productionConfig.referenceStyleProfile
+        : null;
+    const effectiveStyleHint = refProfile
+      ? `${refProfile.renderingStyle}, ${refProfile.characterStyle}, ${refProfile.lightingStyle}, ${refProfile.colorPalette}`
+      : prodProfile
+        ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
+        : story.visualStyle;
+    const identity = extractCanonicalCharacterIdentity(character, effectiveStyleHint);
     const artStyle = identity.illustrationStyle;
     const isTurnaround = assetType === 'turnaround';
     const normalizedDirection = isTurnaround

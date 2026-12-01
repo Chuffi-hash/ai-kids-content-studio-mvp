@@ -1414,4 +1414,32 @@ export async function restoreScenePrompt(
   return res.json();
 }
 
+export async function getStoryProductionConfig(
+  storyId: string,
+): Promise<{ success: boolean; config: import('../types/productionConfig').VideoProductionConfig; capabilities: any[] }> {
+  const res = await fetch(`${API_URL}/api/content/stories/${encodeURIComponent(storyId)}/production-config`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to load production configuration');
+  }
+  return res.json();
+}
+
+export async function updateStoryProductionConfig(
+  storyId: string,
+  patch: Partial<import('../types/productionConfig').VideoProductionConfig>,
+): Promise<{ success: boolean; config: import('../types/productionConfig').VideoProductionConfig; visualBible: any }> {
+  const res = await fetch(`${API_URL}/api/content/stories/${encodeURIComponent(storyId)}/production-config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to save production configuration');
+  }
+  return res.json();
+}
+
+
 

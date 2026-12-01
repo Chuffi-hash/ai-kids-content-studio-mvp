@@ -1,5 +1,10 @@
 import { prisma } from '../database/database.service.js';
 import { isReservedMetadataKey, cleanSpeakerName } from '../story-generation/story-importer.service.js';
+import {
+  outputFormatToAspectRatio,
+  resolveVideoProductionConfig,
+} from '../production-config/video-production-config.service.js';
+import { VideoProductionConfig } from '../production-config/video-production-config.types.js';
 
 const GENERIC_PLACEHOLDER_PATTERNS = [
   /^storybook\s+character$/i,
@@ -549,9 +554,20 @@ export class StoryContextService {
       throw new Error(`Story not found: ${storyId}`);
     }
 
-    // 2. Resolve Visual Bible & Global Aspect Ratio
+    // 2. Resolve Visual Bible, Production Config & Global Aspect Ratio
     const visualBible = (story.visualBible || {}) as Record<string, any>;
-    const defaultAspectRatio = visualBible.aspectRatio || '16:9';
+    const productionConfig: VideoProductionConfig = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible,
+    });
+    const defaultAspectRatio =
+      (visualBible.productionConfig?.activeOutputFormat
+        ? outputFormatToAspectRatio(visualBible.productionConfig.activeOutputFormat)
+        : null) ||
+      visualBible.projectVisualSettings?.aspectRatio ||
+      visualBible.compositionRules?.defaultAspectRatio ||
+      visualBible.aspectRatio ||
+      '16:9';
     const visualStyle = story.visualStyle || visualBible.artStyle || 'storybook_illustrated';
 
     // 3. Map Characters & Story Flow Character Mappings

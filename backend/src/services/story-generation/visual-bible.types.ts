@@ -81,6 +81,8 @@ export const DEFAULT_EXCLUSION_RULES: ExclusionRules = {
   ],
 };
 
+import { VideoProductionConfig } from '../production-config/video-production-config.types.js';
+
 export interface StoryVisualBible {
   version: number;
   storyId: string;
@@ -91,6 +93,7 @@ export interface StoryVisualBible {
   compositionRules: CompositionRules;
   exclusionRules: ExclusionRules;
   projectVisualSettings?: ProjectVisualSettings;
+  productionConfig?: VideoProductionConfig;
   createdAt: string;
   updatedAt: string;
 }

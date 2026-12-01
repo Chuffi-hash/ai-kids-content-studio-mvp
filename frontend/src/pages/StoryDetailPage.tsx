@@ -151,6 +151,18 @@ export default function StoryDetailPage() {
         console.warn('Could not load channel branding:', e);
       }
 
+      // Initialize previewFormat from persisted VideoProductionConfig
+      try {
+        const prodRes = await editorService.getStoryProductionConfig(storyId);
+        if (prodRes?.config?.activeOutputFormat === 'portrait_9_16') {
+          setPreviewFormat('9:16');
+        } else if (prodRes?.config?.activeOutputFormat === 'landscape_16_9') {
+          setPreviewFormat('16:9');
+        }
+      } catch (e) {
+        console.warn('Could not load story production config:', e);
+      }
+
       setSaveStatus('saved');
     } catch (err: any) {
       console.error('Failed to load story:', err);

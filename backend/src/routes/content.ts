@@ -3,6 +3,13 @@ import fs from "fs";
 import path from "path";
 import { generateStory } from "../services/story.service.js";
 import { generateScenes } from "../services/scene.service.js";
+import {
+  getRendererCapabilityReport,
+  mergeVideoProductionConfig,
+  outputFormatToAspectRatio,
+  resolveVideoProductionConfig,
+  VISUAL_STYLE_PROFILES,
+} from "../services/production-config/video-production-config.service.js";
 import { StoryGenerationService } from "../services/story-generation/story-generation.service.js";
 import { StoryImporterService } from "../services/story-generation/story-importer.service.js";
 import {
@@ -2777,6 +2784,95 @@ contentRouter.all(["/story/:storyId/visual-settings", "/stories/:storyId/visual-
   } catch (error: any) {
     console.error("[Content] Failed to update visual settings:", error);
     return res.status(500).json({ message: error.message || "Failed to update visual settings" });
+  }
+});
+
+// 6c. Get Renderer Capability Report (Supported / Partially Supported / Planned)
+contentRouter.get("/production-config/capabilities", (_req, res) => {
+  return res.json({
+    success: true,
+    capabilities: getRendererCapabilityReport(),
+    visualStyleProfiles: Object.values(VISUAL_STYLE_PROFILES),
+  });
+});
+
+// 6d. Get Unified Video Production Config for a Story (backward compatible defaults)
+contentRouter.get(["/story/:storyId/production-config", "/stories/:storyId/production-config"], async (req, res) => {
+  try {
+    const storyId = String(req.params.storyId);
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.status(404).json({ message: `Story ${storyId} not found` });
+    }
+    const config = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible: (story.visualBible || {}) as Record<string, any>,
+    });
+    return res.json({
+      success: true,
+      config,
+      capabilities: getRendererCapabilityReport(),
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to fetch production config:", error);
+    return res.status(500).json({ message: error.message || "Failed to fetch production config" });
+  }
+});
+
+// 6e. Update Unified Video Production Config (syncs Story.visualStyle & projectVisualSettings)
+contentRouter.all(["/story/:storyId/production-config", "/stories/:storyId/production-config"], async (req, res, next) => {
+  if (req.method !== "PUT" && req.method !== "PATCH") return next();
+  try {
+    const storyId = String(req.params.storyId);
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.status(404).json({ message: `Story ${storyId} not found` });
+    }
+    const currentBible = await VisualBibleService.getOrInitializeVisualBible(storyId);
+    const currentConfig = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible: currentBible as any,
+    });
+    const nextConfig = mergeVideoProductionConfig(currentConfig, req.body || {});
+    const aspectRatio = outputFormatToAspectRatio(nextConfig.activeOutputFormat);
+    const mappedPresetKey =
+      VISUAL_STYLE_PROFILES[nextConfig.visualStyle]?.mappedPresetKey || "storybook_illustrated";
+
+    const nextProjectSettings = {
+      ...(currentBible.projectVisualSettings || {
+        styleIntensity: "balanced" as const,
+        colorPalette: "vibrant" as const,
+        defaultLighting: "soft_daylight" as const,
+        backgroundComplexity: "balanced" as const,
+      }),
+      visualStyle: mappedPresetKey,
+      aspectRatio,
+    };
+
+    const updatedBible = await VisualBibleService.updateVisualBible(storyId, {
+      productionConfig: nextConfig,
+      projectVisualSettings: nextProjectSettings as any,
+      compositionRules: {
+        ...(currentBible.compositionRules || {}),
+        defaultAspectRatio: aspectRatio,
+      },
+      artDirection: VisualBibleService.resolveArtDirection(mappedPresetKey),
+    });
+
+    try {
+      await updateStoryMetadata(storyId, { visualStyle: mappedPresetKey });
+    } catch {
+      // ignore if metadata update fails
+    }
+
+    return res.json({
+      success: true,
+      config: nextConfig,
+      visualBible: updatedBible,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to update production config:", error);
+    return res.status(500).json({ message: error.message || "Failed to update production config" });
   }
 });
 

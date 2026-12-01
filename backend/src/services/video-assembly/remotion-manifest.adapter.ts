@@ -10,6 +10,10 @@ import {
   INITIAL_PAUSE_MS,
   SPEECH_GAP_MS,
 } from '../audio-generation/speech-schedule.types.js';
+import {
+  outputFormatToAspectRatio,
+  resolveVideoProductionConfig,
+} from '../production-config/video-production-config.service.js';
 
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
 
@@ -433,17 +437,20 @@ export class RemotionManifestAdapter {
     allScenes: any[],
     options: RemotionManifestAdapterOptions = {}
   ): Promise<RemotionManifest> {
+    const productionConfig = resolveVideoProductionConfig(story);
+    const caps = productionConfig.animationCapabilities;
+
     const {
-      resolution = '720p',
-      fps = 30,
-      format = '16:9',
+      resolution = productionConfig.renderSettings.quality || '720p',
+      fps = productionConfig.renderSettings.fps || 30,
+      format = outputFormatToAspectRatio(productionConfig.activeOutputFormat),
       backgroundMusic,
       musicVolume = 0.2,
       selectedSceneIds,
       embedBase64Images = true,
       embedBase64Audio = false,
-      templateId = 'kids-story',
-      subtitleTheme,
+      templateId = productionConfig.renderSettings.templateId || 'kids-story',
+      subtitleTheme = productionConfig.renderSettings.subtitleTheme,
     } = options;
 
     const normalizedFormat: AspectRatio =
@@ -935,40 +942,71 @@ export class RemotionManifestAdapter {
           : 'above_characters' as const,
       }));
 
-      // 8. Camera settings & transitions
-      const cameraMovement = animData.cameraMovement || scene.cameraMovement || 'static';
-      const cameraRotation = animData.cameraRotation || 'none';
+      // 8. Camera settings & transitions (respecting VideoProductionConfig capabilities)
+      const cameraMovement = caps.cameraMovement
+        ? (animData.cameraMovement || scene.cameraMovement || 'static')
+        : 'static';
+      const cameraRotation = caps.cameraMovement
+        ? (animData.cameraRotation || 'none')
+        : 'none';
       const cameraRotationDegrees = animData.cameraRotationDegrees ?? 10;
-      const transition = animData.transition || scene.transition || { type: 'fade', durationMs: 200 };
+      const transition = caps.transitions
+        ? (animData.transition || scene.transition || { type: 'fade', durationMs: 200 })
+        : { type: 'none', durationMs: 0 };
+
+      const finalOverlays = caps.environmentalAnimation
+        ? adaptedOverlays
+        : adaptedOverlays.filter(
+            (o: any) =>
+              ![
+                'rain',
+                'snowfall',
+                'wind',
+                'falling_leaves',
+                'sunshine_rays',
+                'heat_shimmer',
+                'fog_mist',
+                'lightning',
+                'water_splashes',
+                'butterflies',
+                'flying_birds',
+                'moving_clouds',
+              ].includes(o.type),
+          );
 
       adaptedScenes.push({
         id: scene.sceneId || scene.id || `scene-${sceneNum}`,
         sceneNumber: sceneNum,
         durationMs,
         title: scene.title || `Scene ${sceneNum}`,
-        caption: scene.caption || canonNarrationText || '',
+        caption: caps.animatedSubtitles ? (scene.caption || canonNarrationText || '') : '',
         shotType: scene.shotType || animData.shotType || 'wide_establishing',
         shots: adaptedShots,
         background: backgroundConfig,
         cameraMovement,
         cameraRotation,
         cameraRotationDegrees,
-        narration: narrationConfig,
-        dialogues: adaptedDialogues,
+        narration: caps.narration ? narrationConfig : undefined,
+        dialogues: caps.dialogue ? adaptedDialogues : [],
         audioSchedule,
-        characterInstances: adaptedInstances,
-        animationClips: adaptedClips,
-        expressionCues: adaptedExpCues,
-        overlays: adaptedOverlays,
+        characterInstances: (adaptedInstances || []).map((inst: any) => ({
+          ...inst,
+          expression: caps.facialExpressions ? inst.expression : 'neutral',
+          isSpeaker: caps.lipSync ? inst.isSpeaker : false,
+        })),
+        animationClips: caps.characterBodyAnimation ? adaptedClips : [],
+        expressionCues: caps.facialExpressions ? adaptedExpCues : [],
+        overlays: finalOverlays,
         formatVariants: animData.formatVariants || scene.formatVariants,
         transition,
       });
     }
 
-    // Resolve background music URL if present (unless excluded for audio mastering ducking stage)
-    const resolvedBgm = options.excludeMusicFromRemotion
-      ? undefined
-      : this.resolveMusicUrl(backgroundMusic);
+    // Resolve background music URL if present (unless excluded for audio mastering ducking stage or disabled in config)
+    const resolvedBgm =
+      options.excludeMusicFromRemotion || !caps.backgroundMusic
+        ? undefined
+        : this.resolveMusicUrl(backgroundMusic);
 
     return {
       version: '2.0.0',

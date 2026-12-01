@@ -8,9 +8,20 @@ import {
   regenerateStoryContent,
   getStoryVisualSettings,
   updateStoryVisualSettings,
+  getStoryProductionConfig,
+  updateStoryProductionConfig,
   ProjectVisualSettings,
   VisualStylePreset,
 } from '../../services/editor.service';
+import {
+  AnimationCapabilitiesConfig,
+  AnimationPreset,
+  getCapabilitiesForAnimationPreset,
+  ProductionOutputFormat,
+  ProductionVisualStyle,
+  ReferenceStyleProfile,
+  RenderSettingsConfig,
+} from '../../types/productionConfig';
 import { CloseIcon, CheckIcon, PlusIcon, SparklesIcon, AlertTriangleIcon } from '../common/Icons';
 import { useGoogleFlowProject } from '../../hooks/useGoogleFlowProject';
 
@@ -67,6 +78,38 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
   const [stylePresetsList, setStylePresetsList] = useState<VisualStylePreset[]>([]);
   const [isSavingStyle, setIsSavingStyle] = useState<boolean>(false);
   const [styleSuccessMsg, setStyleSuccessMsg] = useState<string | null>(null);
+
+  // Unified VideoProductionConfig State
+  const [prodVisualStyle, setProdVisualStyle] = useState<ProductionVisualStyle>('illustrated_2d');
+  const [prodOutputFormat, setProdOutputFormat] = useState<ProductionOutputFormat>('landscape_16_9');
+  const [prodAnimPreset, setProdAnimPreset] = useState<AnimationPreset>('standard');
+  const [prodCapabilities, setProdCapabilities] = useState<AnimationCapabilitiesConfig>(
+    () => getCapabilitiesForAnimationPreset('standard'),
+  );
+  const [prodRenderSettings, setProdRenderSettings] = useState<RenderSettingsConfig>({
+    fps: 30,
+    width: 1920,
+    height: 1080,
+    quality: '1080p',
+    codec: 'h264',
+    renderer: 'remotion',
+    templateId: 'kids-story',
+    subtitleTheme: 'speech-bubble',
+  });
+  const [refStyleProfile, setRefStyleProfile] = useState<ReferenceStyleProfile>({
+    profileId: 'ref-style-default',
+    referenceUrl: '',
+    renderingStyle: '',
+    characterStyle: '',
+    environmentStyle: '',
+    lightingStyle: '',
+    colorPalette: '',
+    cameraLanguage: '',
+    motionCharacteristics: '',
+    textureCharacteristics: '',
+    depthCharacteristics: '',
+  });
+  const [showAdvancedProd, setShowAdvancedProd] = useState<boolean>(false);
 
   // Google Flow project management hook
   const {
@@ -142,6 +185,25 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
         .catch((err) => {
           console.warn('Failed to load project visual settings:', err);
         });
+      getStoryProductionConfig(story.storyId)
+        .then(({ config }) => {
+          if (config) {
+            setProdVisualStyle(config.visualStyle);
+            setProdOutputFormat(config.activeOutputFormat);
+            setProdAnimPreset(config.animationPreset);
+            setProdCapabilities(config.animationCapabilities);
+            setProdRenderSettings(config.renderSettings);
+            if (config.referenceStyleProfile) {
+              setRefStyleProfile(config.referenceStyleProfile);
+            }
+            setProjectAspectRatio(
+              config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9',
+            );
+          }
+        })
+        .catch((err) => {
+          console.warn('Failed to load production config:', err);
+        });
     }
   }, [isOpen, story]);
 
@@ -150,22 +212,41 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
     setStyleSuccessMsg(null);
     setErrorMsg(null);
     try {
+      const styleMap: Record<ProductionVisualStyle, string> = {
+        stylized_3d: '3d_animated',
+        illustrated_2d: 'storybook_illustrated',
+        cinematic_hybrid: 'cinematic',
+        reference_match: projectStyle || 'storybook_illustrated',
+      };
+      const effectiveStyle = styleMap[prodVisualStyle] || projectStyle;
+      const effectiveRatio = prodOutputFormat === 'portrait_9_16' ? '9:16' : projectAspectRatio;
+
+      await updateStoryProductionConfig(story.storyId, {
+        visualStyle: prodVisualStyle,
+        activeOutputFormat: prodOutputFormat,
+        animationPreset: prodAnimPreset,
+        animationCapabilities: prodCapabilities,
+        renderSettings: prodRenderSettings,
+        referenceStyleProfile:
+          prodVisualStyle === 'reference_match' ? refStyleProfile : undefined,
+      });
+
       const updated = await updateStoryVisualSettings(story.storyId, {
-        visualStyle: projectStyle,
+        visualStyle: effectiveStyle,
         styleIntensity: projectIntensity,
         colorPalette: projectPalette as any,
         customColorPalette: projectCustomPalette,
         defaultLighting: projectLighting as any,
         customLighting: projectCustomLighting,
         backgroundComplexity: projectComplexity,
-        aspectRatio: projectAspectRatio,
+        aspectRatio: effectiveRatio,
         customStyleInstructions: projectCustomInstructions,
       });
-      setStyleSuccessMsg('Project Visual Style saved successfully! All scenes will inherit these settings.');
+      setStyleSuccessMsg('Production Configuration & Visual Style saved! All scenes and exports will use these defaults.');
       onStoryUpdated({ visualStyle: updated.visualStyle });
-      setTimeout(() => setStyleSuccessMsg(null), 3000);
+      setTimeout(() => setStyleSuccessMsg(null), 3500);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to save project visual settings');
+      setErrorMsg(err.message || 'Failed to save production configuration');
     } finally {
       setIsSavingStyle(false);
     }
@@ -775,15 +856,15 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
             </div>
           )}
 
-          {/* TAB 4: PROJECT VISUAL STYLE */}
+          {/* TAB 4: PROJECT VISUAL STYLE & VIDEO PRODUCTION CONFIG */}
           {activeTab === 'style' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px' }}>
               <div>
                 <h4 style={{ fontSize: '13px', fontWeight: 700, margin: '0 0 4px 0', color: 'var(--ed-text)' }}>
-                  Project Visual Style & Aesthetic Defaults
+                  Visual Style &amp; Video Production Configuration
                 </h4>
                 <p style={{ fontSize: '11px', color: 'var(--ed-text-muted)', margin: 0, lineHeight: 1.4 }}>
-                  Configure the master art direction for this story. All scenes automatically inherit these settings unless overridden on a specific scene.
+                  Configure visual style, output format, and animation capabilities without losing story content.
                 </p>
               </div>
 
@@ -793,26 +874,301 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
                 </div>
               )}
 
-              {/* 1. Canonical Visual Style */}
+              {/* 1. Production Visual Style (Affects Image Generation + Rendering) */}
               <div className="ed-details-form-group">
-                <label className="ed-details-label">Canonical Visual Style</label>
-                <select
-                  className="ed-details-input"
-                  style={{ width: '100%' }}
-                  value={projectStyle}
-                  onChange={(e) => setProjectStyle(e.target.value)}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <label className="ed-details-label" style={{ margin: 0 }}>Visual Style Profile</label>
+                  <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(139, 92, 246, 0.18)', color: '#c4b5fd' }}>
+                    Affects Image Generation + Render
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+                  {(
+                    [
+                      { id: 'illustrated_2d', label: '2D Storybook', desc: 'Crisp outlines & painted storybook textures' },
+                      { id: 'stylized_3d', label: '3D Animation', desc: 'Stylized 3D characters, volume & soft lighting' },
+                      { id: 'cinematic_hybrid', label: 'Cinematic Hybrid', desc: 'Detailed depth planes & atmospheric camera' },
+                      { id: 'reference_match', label: 'Reference Match', desc: 'Match a reference style (preserves char identity)' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`ed-tool-btn ${prodVisualStyle === opt.id ? 'active' : ''}`}
+                      style={{
+                        padding: '8px 10px',
+                        textAlign: 'left',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '2px',
+                        background: prodVisualStyle === opt.id ? 'rgba(139, 92, 246, 0.28)' : undefined,
+                        borderColor: prodVisualStyle === opt.id ? '#8b5cf6' : undefined,
+                      }}
+                      onClick={() => {
+                        setProdVisualStyle(opt.id);
+                        if (opt.id === 'stylized_3d') setProjectStyle('3d_animation');
+                        else if (opt.id === 'cinematic_hybrid') setProjectStyle('cinematic');
+                        else setProjectStyle('storybook_illustration');
+                      }}
+                    >
+                      <strong style={{ fontSize: '11.5px', color: 'var(--ed-text)' }}>{opt.label}</strong>
+                      <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>{opt.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Reference Match Style Profile (only shown when Reference Match is active) */}
+              {prodVisualStyle === 'reference_match' && (
+                <div style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(139, 92, 246, 0.35)', background: 'rgba(139, 92, 246, 0.08)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <strong style={{ fontSize: '11px', color: '#c4b5fd' }}>
+                    Reference Style Profile (Style Only — Canonical Character Identity Preserved)
+                  </strong>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <input
+                      type="text"
+                      className="ed-details-input"
+                      placeholder="Rendering style (e.g., Soft 3D cel-shaded)"
+                      value={refStyleProfile.renderingStyle}
+                      onChange={(e) => setRefStyleProfile((p) => ({ ...p, renderingStyle: e.target.value }))}
+                    />
+                    <input
+                      type="text"
+                      className="ed-details-input"
+                      placeholder="Lighting style (e.g., Warm golden hour)"
+                      value={refStyleProfile.lightingStyle}
+                      onChange={(e) => setRefStyleProfile((p) => ({ ...p, lightingStyle: e.target.value }))}
+                    />
+                    <input
+                      type="text"
+                      className="ed-details-input"
+                      placeholder="Color palette (e.g., Pastel teal & amber)"
+                      value={refStyleProfile.colorPalette}
+                      onChange={(e) => setRefStyleProfile((p) => ({ ...p, colorPalette: e.target.value }))}
+                    />
+                    <input
+                      type="text"
+                      className="ed-details-input"
+                      placeholder="Reference URL or asset ID (optional)"
+                      value={refStyleProfile.referenceUrl || ''}
+                      onChange={(e) => setRefStyleProfile((p) => ({ ...p, referenceUrl: e.target.value }))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* 2. Video Output Format (Affects Image Generation + Rendering) */}
+              <div className="ed-details-form-group">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <label className="ed-details-label" style={{ margin: 0 }}>Video Output Format</label>
+                  <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(139, 92, 246, 0.18)', color: '#c4b5fd' }}>
+                    Affects Image Generation + Render
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className={`ed-tool-btn ${prodOutputFormat === 'landscape_16_9' ? 'active' : ''}`}
+                    style={{
+                      padding: '8px 10px',
+                      fontSize: '11.5px',
+                      background: prodOutputFormat === 'landscape_16_9' ? '#8b5cf6' : undefined,
+                      color: prodOutputFormat === 'landscape_16_9' ? '#fff' : undefined,
+                      borderColor: prodOutputFormat === 'landscape_16_9' ? '#8b5cf6' : undefined,
+                    }}
+                    onClick={() => {
+                      setProdOutputFormat('landscape_16_9');
+                      setProjectAspectRatio('16:9');
+                    }}
+                  >
+                    🖥️ 16:9 YouTube Landscape (1920×1080)
+                  </button>
+                  <button
+                    type="button"
+                    className={`ed-tool-btn ${prodOutputFormat === 'portrait_9_16' ? 'active' : ''}`}
+                    style={{
+                      padding: '8px 10px',
+                      fontSize: '11.5px',
+                      background: prodOutputFormat === 'portrait_9_16' ? '#8b5cf6' : undefined,
+                      color: prodOutputFormat === 'portrait_9_16' ? '#fff' : undefined,
+                      borderColor: prodOutputFormat === 'portrait_9_16' ? '#8b5cf6' : undefined,
+                    }}
+                    onClick={() => {
+                      setProdOutputFormat('portrait_9_16');
+                      setProjectAspectRatio('9:16');
+                    }}
+                  >
+                    📱 9:16 YouTube Shorts (1080×1920)
+                  </button>
+                </div>
+              </div>
+
+              {/* 3. Animation Preset (Affects Final Rendering) */}
+              <div className="ed-details-form-group">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <label className="ed-details-label" style={{ margin: 0 }}>Animation Preset</label>
+                  <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.16)', color: '#6ee7b7' }}>
+                    Affects Final Rendering
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                  {(
+                    [
+                      { id: 'full', label: 'Full' },
+                      { id: 'standard', label: 'Standard' },
+                      { id: 'cinematic_limited', label: 'Cinematic Limited' },
+                      { id: 'custom', label: 'Custom' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`ed-tool-btn ${prodAnimPreset === p.id ? 'active' : ''}`}
+                      style={{
+                        padding: '6px 8px',
+                        fontSize: '11px',
+                        textAlign: 'center',
+                        background: prodAnimPreset === p.id ? '#8b5cf6' : undefined,
+                        color: prodAnimPreset === p.id ? '#fff' : undefined,
+                        borderColor: prodAnimPreset === p.id ? '#8b5cf6' : undefined,
+                      }}
+                      onClick={() => {
+                        setProdAnimPreset(p.id);
+                        if (p.id !== 'custom') {
+                          setProdCapabilities(getCapabilitiesForAnimationPreset(p.id));
+                        } else {
+                          setShowAdvancedProd(true);
+                        }
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 4. Collapsible Advanced Technical Controls */}
+              <div>
+                <button
+                  type="button"
+                  className="ed-tool-btn"
+                  style={{ fontSize: '11px', padding: '6px 10px' }}
+                  onClick={() => setShowAdvancedProd((v) => !v)}
                 >
-                  <option value="storybook_illustration">Storybook Illustration (Classic Hand-Drawn)</option>
-                  <option value="cinematic">Cinematic (Filmic Lighting & Widescreen Depth)</option>
-                  <option value="cartoon">Cartoon (2D Animated Colorful Vector)</option>
-                  <option value="anime">Anime (Studio Ghibli Inspired Nature)</option>
-                  <option value="3d_animation">3D Animation (Modern Pixar/Disney Style)</option>
-                  <option value="stylized_realism">Stylized Realism (Naturalistic with Artistic Touch)</option>
-                  <option value="fantasy_illustration">Fantasy Illustration (Magical & Painterly)</option>
-                  <option value="watercolor">Watercolor (Dreamy Textured Washes)</option>
-                  <option value="pixel_art">Pixel Art (Charming Retro Gameworld)</option>
-                  <option value="custom">Custom (User-Defined Aesthetic)</option>
-                </select>
+                  {showAdvancedProd ? '▾ Hide Advanced Animation & Render Settings' : '▸ Show Advanced Animation & Render Settings'}
+                </button>
+
+                {showAdvancedProd && (
+                  <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', border: '1px solid var(--ed-border, #334155)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div>
+                      <label className="ed-details-label">Animation Capability Toggles</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px', marginTop: '6px' }}>
+                        {(
+                          [
+                            ['characterBodyAnimation', 'Body Animation'],
+                            ['facialExpressions', 'Facial Expressions'],
+                            ['lipSync', 'Lip Sync'],
+                            ['cameraMovement', 'Camera Movement'],
+                            ['dialogue', 'Dialogue'],
+                            ['narration', 'Narration'],
+                            ['environmentalAnimation', 'Environment Animation'],
+                            ['animatedSubtitles', 'Subtitles'],
+                            ['transitions', 'Transitions'],
+                            ['backgroundMusic', 'Background Music'],
+                            ['soundEffects', 'Sound Effects (Planned)'],
+                          ] as Array<[keyof AnimationCapabilitiesConfig, string]>
+                        ).map(([key, label]) => (
+                          <label key={key} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--ed-text)', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(prodCapabilities[key])}
+                              onChange={(e) => {
+                                setProdAnimPreset('custom');
+                                setProdCapabilities((prev) => ({ ...prev, [key]: e.target.checked }));
+                              }}
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                      <div>
+                        <label className="ed-details-label">Quality</label>
+                        <select
+                          className="ed-details-input"
+                          style={{ width: '100%' }}
+                          value={prodRenderSettings.quality}
+                          onChange={(e) =>
+                            setProdRenderSettings((p) => ({
+                              ...p,
+                              quality: e.target.value as '720p' | '1080p',
+                            }))
+                          }
+                        >
+                          <option value="1080p">1080p Full HD</option>
+                          <option value="720p">720p Preview</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="ed-details-label">FPS</label>
+                        <select
+                          className="ed-details-input"
+                          style={{ width: '100%' }}
+                          value={prodRenderSettings.fps}
+                          onChange={(e) =>
+                            setProdRenderSettings((p) => ({ ...p, fps: Number(e.target.value) || 30 }))
+                          }
+                        >
+                          <option value={24}>24 fps</option>
+                          <option value={30}>30 fps</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="ed-details-label">Subtitles</label>
+                        <select
+                          className="ed-details-input"
+                          style={{ width: '100%' }}
+                          value={prodRenderSettings.subtitleTheme}
+                          onChange={(e) =>
+                            setProdRenderSettings((p) => ({
+                              ...p,
+                              subtitleTheme: e.target.value as any,
+                            }))
+                          }
+                        >
+                          <option value="speech-bubble">Speech Bubble</option>
+                          <option value="karaoke">Karaoke</option>
+                          <option value="classic">Classic</option>
+                          <option value="minimal">Minimal</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Legacy Canonical Visual Style Preset */}
+                    <div className="ed-details-form-group" style={{ margin: 0 }}>
+                      <label className="ed-details-label">Underlying Style Preset</label>
+                      <select
+                        className="ed-details-input"
+                        style={{ width: '100%' }}
+                        value={projectStyle}
+                        onChange={(e) => setProjectStyle(e.target.value)}
+                      >
+                        <option value="storybook_illustration">Storybook Illustration (Classic Hand-Drawn)</option>
+                        <option value="cinematic">Cinematic (Filmic Lighting &amp; Widescreen Depth)</option>
+                        <option value="cartoon">Cartoon (2D Animated Colorful Vector)</option>
+                        <option value="anime">Anime (Studio Ghibli Inspired Nature)</option>
+                        <option value="3d_animation">3D Animation (Modern Pixar/Disney Style)</option>
+                        <option value="stylized_realism">Stylized Realism (Naturalistic with Artistic Touch)</option>
+                        <option value="fantasy_illustration">Fantasy Illustration (Magical &amp; Painterly)</option>
+                        <option value="watercolor">Watercolor (Dreamy Textured Washes)</option>
+                        <option value="pixel_art">Pixel Art (Charming Retro Gameworld)</option>
+                        <option value="custom">Custom (User-Defined Aesthetic)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 2. Style Intensity & Complexity */}
