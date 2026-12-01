@@ -4766,6 +4766,7 @@ export default function GoogleFlowPage() {
                 previewAsset.images?.[previewAsset.activeIndex || 0] || null;
               const isMasterLightboxView =
                 !activeLightboxView ||
+                activeLightboxView.isCanonicalMaster === true ||
                 activeLightboxView.direction === "master";
               const validationStatus =
                 activeLightboxView?.validationStatus || "needs_review";
