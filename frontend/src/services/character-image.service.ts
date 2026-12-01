@@ -1,4 +1,5 @@
 import { getApiUrl } from '../utils/urlHelper';
+import { createEdgeConnectedBackgroundMask } from '../utils/edgeConnectedBackgroundMask.js';
 
 export interface RemoveCharacterBackgroundOptions {
   characterId: string;
@@ -13,8 +14,6 @@ export interface RemoveCharacterBackgroundResult {
   removedPixels: number;
   totalPixels: number;
 }
-
-import { createEdgeConnectedBackgroundMask } from '../utils/edgeConnectedBackgroundMask.js';
 
 /**
  * Removes only a flat, neutral background that is connected to the image edges.
