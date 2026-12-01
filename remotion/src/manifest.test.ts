@@ -263,6 +263,58 @@ test('motion-path gait phase follows distance instead of an unrelated wall clock
   assert.ok(Math.abs(longPathPhase - shortPathPhase * 2) < 1e-9);
 });
 
+test('raster motion-path walking requires the approved cycle for its travel direction', () => {
+  const instance = {
+    instanceId: 'raster-walker',
+    characterId: 'generated-girl',
+    characterType: 'raster' as const,
+    imageUrl: 'assets/girl/front.png',
+    x: 100,
+    y: 100,
+    scale: 1,
+    zIndex: 1,
+    facingDirection: 'front' as const,
+    animationSequences: {
+      walk: {
+        right: {
+          frames: ['right-1.png', 'right-2.png', 'right-3.png', 'right-4.png'],
+          frameDurationMs: 125,
+          validationStatus: 'validated' as const,
+        },
+      },
+    },
+  };
+  const clip = {
+    clipId: 'walk-right-raster',
+    instanceId: 'raster-walker',
+    action: 'walk' as const,
+    startMs: 0,
+    durationMs: 1000,
+    loop: false,
+    motionMode: 'motion_path' as const,
+    motionPath: { startX: 100, startY: 100, endX: 900, endY: 100, easing: 'linear' as const },
+  };
+
+  const pose = evaluateCharacterPose(instance, [clip], 500);
+  assert.equal(pose.activeAction, 'walk');
+  assert.equal(pose.facingDirection, 'right');
+
+  const wrongDirectionOnly = {
+    ...instance,
+    animationSequences: {
+      walk: {
+        front: {
+          frames: ['front-1.png', 'front-2.png', 'front-3.png', 'front-4.png'],
+          frameDurationMs: 125,
+          validationStatus: 'validated' as const,
+        },
+      },
+    },
+  };
+  const rejectedPose = evaluateCharacterPose(wrongDirectionOnly, [clip], 500);
+  assert.equal(rejectedPose.activeAction, 'idle');
+});
+
 test('motion-path walking faces the travel direction in the render pose', () => {
   const pose = evaluateCharacterPose(
     {
