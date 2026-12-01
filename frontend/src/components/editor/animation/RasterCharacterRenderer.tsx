@@ -35,10 +35,12 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
     if (frames.length >= 4 && walkSequence?.validationStatus === 'validated') {
       const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
-      const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
-      const frameIndex = walkSequence.loop === false
-        ? Math.min(rawFrame, frames.length - 1)
-        : rawFrame % frames.length;
+      const cycleProgress = typeof pose.walkCyclePhase === 'number' && Number.isFinite(pose.walkCyclePhase)
+        ? pose.walkCyclePhase / (Math.PI * 2)
+        : actionElapsedMs / (frameDurationMs * frames.length);
+      // A walk clip owns the stop time; its approved gait frames loop until the character stops.
+      const rawFrame = Math.floor(Math.max(0, cycleProgress) * frames.length);
+      const frameIndex = rawFrame % frames.length;
       activeSrc = frames[frameIndex] || activeSrc;
     }
   }
