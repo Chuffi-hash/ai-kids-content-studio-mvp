@@ -10,6 +10,10 @@ import { VideoAssemblyService } from '../services/video-assembly/video-assembly.
 import { AudioGenerationService } from '../services/audio-generation/audio-generation.service.js';
 import { RemotionManifestAdapter } from '../services/video-assembly/remotion-manifest.adapter.js';
 import { randomUUID } from 'crypto';
+import {
+  outputFormatToAspectRatio,
+  resolveVideoProductionConfig,
+} from '../services/production-config/video-production-config.service.js';
 
 export const productionRouter = Router();
 
@@ -367,27 +371,41 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
   try {
     const { storyId } = req.params;
     const {
-      resolution = '720p',
-      fps = 30,
+      resolution: effectiveResolution,
+      fps: effectiveFps,
       backgroundMusic,
       musicVolume,
-      format = '16:9',
+      format: effectiveFormat,
       selectedSceneIds,
       targetDurationSec,
       renderer = 'ffmpeg',
-      templateId = 'kids-story',
-      subtitleTheme,
+      templateId: effectiveTemplateId,
+      subtitleTheme: effectiveSubtitleTheme,
     } = req.body;
+
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.status(404).json({ message: `Story not found: ${storyId}` });
+    }
+    const productionConfig = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible: (story.visualBible || {}) as Record<string, any>,
+    });
+    const effectiveResolution = resolution || productionConfig.renderSettings.quality || '720p';
+    const effectiveFps = fps || productionConfig.renderSettings.fps || 30;
+    const effectiveFormat = format || outputFormatToAspectRatio(productionConfig.activeOutputFormat);
+    const effectiveTemplateId = templateId || productionConfig.renderSettings.templateId || 'kids-story';
+    const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme;
     if (renderer !== 'ffmpeg' && renderer !== 'remotion') {
       return res.status(400).json({ message: 'renderer must be either "ffmpeg" or "remotion"' });
     }
-    if (!['720p', '1080p'].includes(resolution)) {
+    if (!['720p', '1080p'].includes(effectiveResolution)) {
       return res.status(400).json({ message: 'resolution must be 720p or 1080p' });
     }
-    if (!Number.isInteger(fps) || fps < 1 || fps > 60) {
+    if (!Number.isInteger(effectiveFps) || effectiveFps < 1 || effectiveFps > 60) {
       return res.status(400).json({ message: 'fps must be an integer between 1 and 60' });
     }
-    if (!['16:9', '9:16', '1:1', '4:5', 'custom'].includes(format)) {
+    if (!['16:9', '9:16', '1:1', '4:5', 'custom'].includes(effectiveFormat)) {
       return res.status(400).json({ message: 'Unsupported export format' });
     }
     if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro'].includes(templateId)) {
@@ -396,7 +414,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     if (subtitleTheme !== undefined && !['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(subtitleTheme)) {
       return res.status(400).json({ message: 'Unsupported subtitle theme' });
     }
-    if (renderer === 'remotion' && format === 'custom') {
+    if (renderer === 'remotion' && effectiveFormat === 'custom') {
       return res.status(400).json({ message: 'Remotion currently supports 16:9, 9:16, 1:1 and 4:5 formats' });
     }
 
