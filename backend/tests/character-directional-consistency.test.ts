@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   GenerationPromptService,
   extractCanonicalCharacterIdentity,
+  formatCanonicalIdentitySection,
   normalizeCharacterFacingDirection,
   DIRECTIONAL_CAMERA_ORIENTATIONS,
 } from "../src/services/google-flow/generation-prompt.service.js";
@@ -106,8 +107,7 @@ test("Character Canonical Identity & Directional Prompt Consistency Suite", asyn
     assert.equal(identity.hairstyle, undefined);
     assert.equal(identity.skinOrFurColour, undefined);
 
-    const formattedIdentity = (await import("../src/services/google-flow/generation-prompt.service.js"))
-      .formatCanonicalIdentitySection(identity);
+    const formattedIdentity = formatCanonicalIdentitySection(identity);
     assert.doesNotMatch(formattedIdentity, /8-year-old|Indian boy|human skin|black hair/i);
     assert.match(formattedIdentity, /owl/i);
 
