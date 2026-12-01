@@ -58,7 +58,9 @@ export function evaluateCharacterPose(
   const completedDirectionalClip = instanceClips
     .filter((clip) => {
       const completed = sceneRelativeMs > clip.startMs + clip.durationMs;
-      return completed && (
+      const clipId = clip.clipId || (clip as any).id || '';
+      const isGeneratedIdle = clip.action === 'idle' && /^(default|auto)-/.test(clipId);
+      return completed && !isGeneratedIdle && (
         Boolean(clip.facingDirection) ||
         (clip.action === 'walk' && clip.motionMode === 'motion_path' && Boolean(clip.motionPath))
       );
@@ -68,11 +70,13 @@ export function evaluateCharacterPose(
   // Prefer the most recently-started active clip so a later authored action is not masked
   // by a full-scene default idle clip.
   const activeClip: AnimationClip | null = instanceClips
-    .filter((clip) => {
+    .map((clip, index) => ({ clip, index }))
+    .filter(({ clip }) => {
       const active = sceneRelativeMs >= clip.startMs && sceneRelativeMs <= clip.startMs + clip.durationMs;
       return active && !(clip.action === 'walk' && !hasApprovedRasterWalkCycle);
     })
-    .sort((a, b) => b.startMs - a.startMs)[0] ?? null;
+    // For equal start times, the later timeline entry is the user's newer edit.
+    .sort((a, b) => b.clip.startMs - a.clip.startMs || b.index - a.index)[0]?.clip ?? null;
 
   // Base transform default values
   let currentX = completedMotionPathClip?.motionPath?.endX ?? instance.x;
@@ -137,7 +141,9 @@ export function evaluateCharacterPose(
     // Normalized progress in clip [0, 1]
     const uRaw = clipOffsetMs / durationMs;
     const u = activeClip.loop ? uRaw % 1.0 : Math.min(1.0, Math.max(0.0, uRaw));
-    if (activeClip.action !== 'turn' && activeClip.facingDirection) {
+    const activeClipId = activeClip.clipId || '';
+    const isGeneratedIdleClip = activeClip.action === 'idle' && /^(default|auto)-/.test(activeClipId);
+    if (activeClip.action !== 'turn' && activeClip.facingDirection && !isGeneratedIdleClip) {
       currentFacingDirection = activeClip.facingDirection;
     }
 
