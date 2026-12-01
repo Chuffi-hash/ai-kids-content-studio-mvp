@@ -494,6 +494,7 @@ export interface StoryFlowContext {
     flowProjectId: string | null;
     productionStage: string;
     visualBible: Record<string, any> | null;
+    productionConfig: VideoProductionConfig;
   };
   scenes: SceneContextItem[];
   characters: CharacterContextItem[];
@@ -561,9 +562,7 @@ export class StoryContextService {
       visualBible,
     });
     const defaultAspectRatio =
-      (visualBible.productionConfig?.activeOutputFormat
-        ? outputFormatToAspectRatio(visualBible.productionConfig.activeOutputFormat)
-        : null) ||
+      outputFormatToAspectRatio(productionConfig.activeOutputFormat) ||
       visualBible.projectVisualSettings?.aspectRatio ||
       visualBible.compositionRules?.defaultAspectRatio ||
       visualBible.aspectRatio ||
@@ -987,6 +986,7 @@ export class StoryContextService {
         targetAudience: story.audience || story.ageGroup || 'Children 4-8',
         visualStyle,
         aspectRatio: defaultAspectRatio,
+        productionConfig,
         flowProjectId: story.flowProjectId || null,
         productionStage: story.productionStage || 'script',
         visualBible,
