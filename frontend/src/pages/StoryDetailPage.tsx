@@ -1434,7 +1434,9 @@ export default function StoryDetailPage() {
       const defaultClip: AnimationClip = {
         clipId: `clip-${Date.now().toString(36)}`,
         instanceId: newInstanceId,
-        action: 'walk',
+        // A raster image starts idle; choosing Walk in the inspector enables
+        // an explicit whole-image motion path. Vector rigs retain a walk cycle.
+        action: isRasterCharacter ? 'idle' : 'walk',
         startMs: 0,
         durationMs: sceneDuration,
         loop: true,
