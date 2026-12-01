@@ -520,7 +520,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
             </div>
             {story.characters && story.characters.length > 0 ? (
               story.characters.map((char) => {
-                const masterUrl = char.referenceImageUrl || char.canonicalAppearance?.references?.mainUrl || '';
+                const rawMasterUrl = char.referenceImageUrl || char.canonicalAppearance?.references?.mainUrl || '';
+                const masterUrl = rawMasterUrl ? resolveAssetUrl(rawMasterUrl) : '';
                 const existingInstance = activeScene?.animationData?.characterInstances?.find(
                   (instance) => instance.characterId === char.id,
                 );
@@ -535,7 +536,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                 if (masterUrl) directionalViews.front = masterUrl;
                 for (const [direction, value] of Object.entries(rawViews)) {
                   const url = typeof value === 'string' ? value : (value as any)?.url;
-                  if (url && direction !== 'front') directionalViews[direction] = String(url);
+                  if (url && direction !== 'front') directionalViews[direction] = resolveAssetUrl(String(url));
                 }
 
                 const handleToggleStoryCharacter = () => {
