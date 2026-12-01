@@ -177,21 +177,71 @@ test('a turn action edited on an auto-generated timeline clip is rendered as aut
       facingDirection: 'front',
       action: 'idle',
     },
-    [{
-      clipId: 'auto-default-character-clip',
-      instanceId: 'auto-clip-character',
-      action: 'turn',
-      turnFromDirection: 'front',
-      facingDirection: 'back',
-      startMs: 0,
-      durationMs: 1000,
-      loop: false,
-    }],
+    [
+      {
+        clipId: 'auto-default-character-clip',
+        instanceId: 'auto-clip-character',
+        action: 'idle',
+        facingDirection: 'front',
+        startMs: 0,
+        durationMs: 3000,
+        loop: true,
+      },
+      {
+        clipId: 'auto-authored-turn',
+        instanceId: 'auto-clip-character',
+        action: 'turn',
+        turnFromDirection: 'front',
+        facingDirection: 'back',
+        startMs: 0,
+        durationMs: 1000,
+        loop: false,
+      },
+    ],
     500,
   );
 
   assert.equal(pose.activeAction, 'turn');
   assert.equal(pose.facingDirection, 'right');
+
+  const afterTurn = evaluateCharacterPose(
+    {
+      instanceId: 'auto-clip-character',
+      characterId: 'char-bear',
+      name: 'Pip',
+      x: 640,
+      y: 360,
+      scale: 1,
+      zIndex: 1,
+      facingDirection: 'front',
+      action: 'idle',
+    },
+    [
+      {
+        clipId: 'auto-default-character-clip',
+        instanceId: 'auto-clip-character',
+        action: 'idle',
+        facingDirection: 'front',
+        startMs: 0,
+        durationMs: 3000,
+        loop: true,
+      },
+      {
+        clipId: 'auto-authored-turn',
+        instanceId: 'auto-clip-character',
+        action: 'turn',
+        turnFromDirection: 'front',
+        facingDirection: 'back',
+        startMs: 0,
+        durationMs: 1000,
+        loop: false,
+      },
+    ],
+    1500,
+  );
+
+  assert.equal(afterTurn.activeAction, 'idle');
+  assert.equal(afterTurn.facingDirection, 'back');
 });
 
 test('motion-path gait phase follows distance instead of an unrelated wall clock', () => {
