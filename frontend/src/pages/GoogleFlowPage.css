@@ -3387,3 +3387,14 @@ html[data-theme="light"] .flow-select option {
     transition: none;
   }
 }
+
+
+.flow-master-review-prompt-warning {
+  margin: 0;
+  padding: 10px 12px;
+  color: #fde68a;
+  background: rgba(120, 79, 13, 0.2);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.28);
+  font-size: 11px;
+  line-height: 1.5;
+}
