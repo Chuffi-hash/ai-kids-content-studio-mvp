@@ -7263,7 +7263,7 @@ export class FlowBrowserWorker {
         const normalize = (value) =>
           String(value || "")
             .replace(/^@/, "")
-            .replace(/\\s+/g, " ")
+            .replace(/\s+/g, " ")
             .trim()
             .toLocaleLowerCase();
         const wanted = normalize(wantedName);
@@ -7280,7 +7280,7 @@ export class FlowBrowserWorker {
             candidate.getAttribute("title") ||
             "";
           const exactMatch = String(rawText)
-            .split(/[\\r\\n]+/)
+            .split(/[\r\n]+/)
             .some((line) => normalize(line) === wanted);
           if (!exactMatch) continue;
 
@@ -7292,7 +7292,7 @@ export class FlowBrowserWorker {
           try {
             const parsed = new URL(href, window.location.href);
             const match = parsed.pathname.match(
-              /^\\/project\\/([^/]+)\\/character\\/([^/]+)\\/?$/,
+              /^\/project\/([^/]+)\/character\/([^/]+)\/?$/,
             );
             if (match) {
               route = {
@@ -7302,7 +7302,7 @@ export class FlowBrowserWorker {
             }
           } catch {}
 
-          if (route && route.projectId !== window.location.pathname.match(/^\\/project\\/([^/]+)/)?.[1]) {
+          if (route && route.projectId !== window.location.pathname.match(/^\/project\/([^/]+)/)?.[1]) {
             continue;
           }
           const id =
@@ -7349,7 +7349,7 @@ export class FlowBrowserWorker {
       description ? `Canonical character description: ${description}` : "",
       "Do not reinterpret or modernize the subject. Do not make an elderly character young, do not turn an animal character into a human, and do not change clothing or colours.",
       "Create one clean full-body front-facing character reference on a plain neutral background. No text, captions, labels, grid, panels or extra characters.",
-    ].filter(Boolean).join("\\n\\n");
+    ].filter(Boolean).join("\n\n");
 
     const job = this.createJob({
       targetType: "character",
