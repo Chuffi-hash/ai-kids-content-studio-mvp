@@ -185,6 +185,25 @@ function getDisplayCharacterSpecies(character: StoryFlowCharacterItem): string {
   return explicitSpecies || "Character";
 }
 
+function formatMasterReviewValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "";
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => formatMasterReviewValue(item)).filter(Boolean).join(", ");
+  }
+  if (typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== null && item !== undefined && item !== "")
+      .map(([key, item]) => {
+        const label = key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+        return `${label}: ${formatMasterReviewValue(item)}`;
+      })
+      .join(" · ");
+  }
+  return "";
+}
+
 function cleanScriptText(text?: string): string {
   if (!text) return "";
   let clean = text;
@@ -4781,166 +4800,152 @@ export default function GoogleFlowPage() {
             (c) => c.id === reviewingMasterCharacterId,
           );
           if (!reviewChar) return null;
+
           const canonical = (reviewChar.canonicalAppearance || {}) as Record<string, any>;
           const reviewStatus = reviewChar.masterReferenceValidationStatus || "needs_review";
           const isBusy =
             Boolean(syncingCharIds[reviewChar.id]) ||
             Boolean(generatingCharIds[reviewChar.id]);
+          const identityFields = [
+            { label: "Species", value: getDisplayCharacterSpecies(reviewChar) },
+            { label: "Age / stage", value: formatMasterReviewValue(canonical.age) },
+            { label: "Presentation", value: formatMasterReviewValue(canonical.gender) },
+            { label: "Appearance", value: formatMasterReviewValue(reviewChar.visualDescription) },
+            { label: "Clothing", value: formatMasterReviewValue(reviewChar.clothing) },
+            { label: "Distinctive features", value: formatMasterReviewValue(reviewChar.distinctiveFeatures) },
+            { label: "Accessories", value: formatMasterReviewValue(canonical.accessories) },
+          ].filter((field) => Boolean(field.value));
+
+          const statusLabel =
+            reviewStatus === "validated"
+              ? "Validated"
+              : reviewStatus === "rejected"
+                ? "Rejected"
+                : reviewStatus === "failed"
+                  ? "Validation failed"
+                  : "Needs review";
 
           return (
             <div
-              className="flow-lightbox-backdrop"
+              className="flow-master-review-backdrop"
               onClick={() => setReviewingMasterCharacterId(null)}
             >
-              <div
-                className="flow-lightbox-modal"
-                style={{ maxWidth: "860px", width: "95%" }}
+              <section
+                className="flow-master-review-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="flow-master-review-title"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flow-lightbox-header">
-                  <div className="flow-lightbox-title-box">
-                    <h3 className="flow-lightbox-title">
-                      Review Master Reference: {reviewChar.name}
-                    </h3>
-                    <p className="flow-lightbox-subtitle">
-                      Species: {getDisplayCharacterSpecies(reviewChar)} • Status:{" "}
-                      {reviewStatus}
-                      {reviewChar.masterReferenceAssetId
-                        ? ` • Asset ID: ${reviewChar.masterReferenceAssetId}`
-                        : ""}
+                <header className="flow-master-review-header">
+                  <div className="flow-master-review-heading">
+                    <p className="flow-master-review-eyebrow">CHARACTER MASTER · VISUAL REVIEW</p>
+                    <div className="flow-master-review-title-row">
+                      <h2 id="flow-master-review-title">{reviewChar.name}</h2>
+                      <span className={`flow-master-review-status is-${reviewStatus}`}>
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <p className="flow-master-review-subtitle">
+                      Check that this image matches the character profile before approving it.
                     </p>
+                    {reviewChar.masterReferenceAssetId && (
+                      <p className="flow-master-review-asset-id">
+                        Asset ID <code>{reviewChar.masterReferenceAssetId}</code>
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
-                    className="flow-lightbox-close"
+                    className="flow-master-review-close"
+                    aria-label="Close master reference review"
                     onClick={() => setReviewingMasterCharacterId(null)}
                   >
                     ✕
                   </button>
-                </div>
+                </header>
 
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "minmax(240px, 1fr) minmax(240px, 1.2fr)",
-                    gap: "16px",
-                    padding: "16px",
-                    overflowY: "auto",
-                    maxHeight: "70vh",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      background: "rgba(0,0,0,0.25)",
-                      borderRadius: "10px",
-                      padding: "12px",
-                    }}
-                  >
-                    {reviewChar.referenceImageUrl ? (
-                      <img
-                        src={reviewChar.referenceImageUrl}
-                        alt={`${reviewChar.name} canonical master`}
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "420px",
-                          objectFit: "contain",
-                          borderRadius: "8px",
-                        }}
-                      />
-                    ) : (
-                      <span>No master image available.</span>
-                    )}
+                <div className="flow-master-review-body">
+                  <div className="flow-master-review-image-column">
+                    <div className="flow-master-review-image-stage">
+                      {reviewChar.referenceImageUrl ? (
+                        <a
+                          className="flow-master-review-image-link"
+                          href={reviewChar.referenceImageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open full-size master image in a new tab"
+                        >
+                          <img
+                            className="flow-master-review-image"
+                            src={reviewChar.referenceImageUrl}
+                            alt={`${reviewChar.name} canonical master reference`}
+                          />
+                        </a>
+                      ) : (
+                        <div className="flow-master-review-no-image">
+                          <ImageIcon size={34} />
+                          <strong>No master image available</strong>
+                          <span>Generate or upload a master reference before reviewing.</span>
+                        </div>
+                      )}
+                    </div>
+                    <p className="flow-master-review-image-hint">
+                      Full character view · Open image in a new tab for closer inspection
+                    </p>
                   </div>
 
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "10px",
-                      fontSize: "12.5px",
-                      color: "var(--color-text-secondary, #cbd5e1)",
-                    }}
-                  >
-                    <div>
-                      <strong style={{ color: "var(--color-text, #fff)" }}>
-                        Canonical Identity Metadata
-                      </strong>
-                      <ul style={{ margin: "6px 0 0 16px", padding: 0, lineHeight: 1.55 }}>
-                        <li>Species: {getDisplayCharacterSpecies(reviewChar)}</li>
-                        {canonical.age && <li>Age / Stage: {String(canonical.age)}</li>}
-                        {canonical.gender && <li>Presentation: {String(canonical.gender)}</li>}
-                        {reviewChar.visualDescription && (
-                          <li>Appearance: {reviewChar.visualDescription}</li>
-                        )}
-                        {reviewChar.clothing && <li>Clothing: {reviewChar.clothing}</li>}
-                        {reviewChar.distinctiveFeatures && (
-                          <li>Distinctive Features: {reviewChar.distinctiveFeatures}</li>
-                        )}
-                        {canonical.accessories && (
-                          <li>
-                            Accessories:{" "}
-                            {typeof canonical.accessories === "string"
-                              ? canonical.accessories
-                              : JSON.stringify(canonical.accessories)}
-                          </li>
-                        )}
-                      </ul>
-                    </div>
+                  <aside className="flow-master-review-details">
+                    <section className="flow-master-review-section">
+                      <div className="flow-master-review-section-heading">
+                        <div>
+                          <h3>Canonical identity</h3>
+                          <p>These details should remain consistent in every generated view.</p>
+                        </div>
+                      </div>
+                      {identityFields.length > 0 ? (
+                        <dl className="flow-master-review-fields">
+                          {identityFields.map((field) => (
+                            <div className="flow-master-review-field" key={field.label}>
+                              <dt>{field.label}</dt>
+                              <dd>{field.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      ) : (
+                        <p className="flow-master-review-empty">
+                          No additional identity metadata has been saved for this character.
+                        </p>
+                      )}
+                    </section>
 
                     {reviewChar.referenceImagePrompt && (
-                      <div>
-                        <strong style={{ color: "var(--color-text, #fff)" }}>
-                          Generation Prompt
-                        </strong>
-                        <pre
-                          style={{
-                            marginTop: "6px",
-                            padding: "8px 10px",
-                            background: "rgba(0,0,0,0.3)",
-                            borderRadius: "6px",
-                            whiteSpace: "pre-wrap",
-                            wordBreak: "break-word",
-                            fontSize: "11px",
-                            maxHeight: "160px",
-                            overflowY: "auto",
-                          }}
-                        >
-                          {reviewChar.referenceImagePrompt}
-                        </pre>
-                      </div>
+                      <details className="flow-master-review-prompt">
+                        <summary>
+                          <span>View exact generation prompt</span>
+                          <span className="flow-master-review-prompt-meta">Advanced details</span>
+                        </summary>
+                        <pre>{reviewChar.referenceImagePrompt}</pre>
+                      </details>
                     )}
-                  </div>
+                  </aside>
                 </div>
 
-                <div className="flow-lightbox-footer">
-                  <div className="flow-lightbox-meta">
-                    <span
-                      className={`flow-status-badge ${
-                        reviewStatus === "validated"
-                          ? "ready"
-                          : reviewStatus === "rejected" || reviewStatus === "failed"
-                            ? "missing"
-                            : "warning"
-                      }`}
-                    >
-                      {reviewStatus === "validated"
-                        ? "✓ Validated"
-                        : reviewStatus === "rejected"
-                          ? "✕ Rejected"
-                          : reviewStatus === "failed"
-                            ? "✕ Failed"
-                            : "⚠ Needs Review"}
+                <footer className="flow-master-review-footer">
+                  <div className="flow-master-review-footer-note">
+                    <span className={`flow-master-review-status is-${reviewStatus}`}>
+                      {statusLabel}
                     </span>
+                    <p>
+                      Approve only when the age, face, body proportions, clothing and accessories
+                      are correct.
+                    </p>
                   </div>
 
-                  <div className="flow-lightbox-actions">
+                  <div className="flow-master-review-actions">
                     <button
                       type="button"
-                      className="flow-btn secondary sm"
+                      className="flow-master-review-button is-secondary"
                       disabled={isBusy}
                       onClick={() =>
                         handleRejectMasterReference(reviewChar.id, {
@@ -4950,12 +4955,14 @@ export default function GoogleFlowPage() {
                         })
                       }
                     >
-                      ✕ Reject / Regenerate
+                      {isBusy && generatingCharIds[reviewChar.id]
+                        ? "Regenerating..."
+                        : "Reject / Regenerate"}
                     </button>
                     <button
                       type="button"
-                      className="flow-btn primary sm"
-                      disabled={isBusy || reviewStatus === "failed"}
+                      className="flow-master-review-button is-primary"
+                      disabled={isBusy || reviewStatus === "failed" || !reviewChar.referenceImageUrl}
                       onClick={() =>
                         handleApproveMasterReference(reviewChar.id, {
                           assetId: reviewChar.masterReferenceAssetId,
@@ -4967,14 +4974,14 @@ export default function GoogleFlowPage() {
                     </button>
                     <button
                       type="button"
-                      className="flow-btn secondary sm"
+                      className="flow-master-review-button is-quiet"
                       onClick={() => setReviewingMasterCharacterId(null)}
                     >
                       Close
                     </button>
                   </div>
-                </div>
-              </div>
+                </footer>
+              </section>
             </div>
           );
         })()}
