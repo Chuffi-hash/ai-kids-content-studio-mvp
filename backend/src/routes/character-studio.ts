@@ -284,7 +284,11 @@ characterStudioRouter.put('/characters/:id/master-reference', async (req, res) =
 characterStudioRouter.post('/characters/:id/master-reference/approve', async (req, res) => {
   try {
     const { id } = req.params;
-    const result = await referenceService.approveMasterReference(id);
+    const { assetId, referenceUrl } = req.body || {};
+    const result = await referenceService.approveMasterReference(id, {
+      assetId,
+      referenceUrl,
+    });
     res.json({
       success: true,
       character: result.character,
@@ -294,6 +298,28 @@ characterStudioRouter.post('/characters/:id/master-reference/approve', async (re
   } catch (err: any) {
     console.error('[CharacterStudio] Master reference approval failed:', err);
     res.status(400).json({ message: err.message || 'Failed to approve canonical master reference' });
+  }
+});
+
+// POST reject the currently selected canonical master after visual review.
+characterStudioRouter.post('/characters/:id/master-reference/reject', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { assetId, referenceUrl, reason } = req.body || {};
+    const result = await referenceService.rejectMasterReference(id, {
+      assetId,
+      referenceUrl,
+      reason,
+    });
+    res.json({
+      success: true,
+      character: result.character,
+      masterAsset: result.masterAsset,
+      message: 'Canonical master reference marked as rejected. Regenerate or replace it before Flow sync.',
+    });
+  } catch (err: any) {
+    console.error('[CharacterStudio] Master reference rejection failed:', err);
+    res.status(400).json({ message: err.message || 'Failed to reject canonical master reference' });
   }
 });
 

@@ -79,21 +79,22 @@ test("Character Canonical Identity & Directional Prompt Consistency Suite", asyn
     }
   });
 
-  await t.test("1b. Owl Dadaji identity overrides stale human/child metadata", () => {
+  await t.test("1b. Explicit owl species Dadaji overrides stale human/child metadata while human उल्लू दादाजी stays human", () => {
     const owlDadaji = {
       ...SAMPLE_CHARACTER,
       name: "उल्लू दादाजी",
-      species: "human",
-      // Deliberately retain stale Character Studio data to reproduce the real bug:
-      // an owl name/role paired with an old human-child description and traits.
+      species: "owl",
+      // Deliberately retain stale Character Studio data with explicit owl species:
       visualDescription: "8-year-old Indian boy with warm brown skin, short black hair and a round human face",
       distinctiveFeatures: "small mole on left cheek, messy black hair",
       clothing: "deep maroon kurta, beige dhoti and a cream wool shawl",
       canonicalAppearance: {
         ...SAMPLE_CHARACTER.canonicalAppearance,
-        species: "human",
+        species: "owl",
         age: "8 years old",
         gender: "female",
+        skinColor: undefined,
+        furColor: undefined,
       },
     };
 

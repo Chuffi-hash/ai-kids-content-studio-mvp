@@ -608,7 +608,7 @@ export interface StoryFlowCharacterItem {
   referenceImagePrompt?: string | null;
   canonicalAppearance?: Record<string, any> | null;
   hasMasterReference: boolean;
-  masterReferenceValidationStatus: "needs_review" | "validated" | "failed";
+  masterReferenceValidationStatus: "needs_review" | "validated" | "rejected" | "failed";
   masterReferenceApproved: boolean;
   masterReferenceAssetId: string | null;
   scenesAppearedIn: Array<{ sceneId: string; number: number; title: string }>;
@@ -859,6 +859,7 @@ export async function syncCharacterToGoogleFlowDirect(
 
 export async function approveCharacterMasterReferenceDirect(
   characterId: string,
+  payload?: { assetId?: string | null; referenceUrl?: string | null },
 ): Promise<{ success: boolean; message: string; masterAsset: any }> {
   const apiUrl = getApiUrl();
   const res = await fetch(
@@ -866,11 +867,32 @@ export async function approveCharacterMasterReferenceDirect(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
     },
   );
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
     throw new Error(data.message || "Could not approve the canonical master reference.");
+  }
+  return data;
+}
+
+export async function rejectCharacterMasterReferenceDirect(
+  characterId: string,
+  payload?: { assetId?: string | null; referenceUrl?: string | null; reason?: string },
+): Promise<{ success: boolean; message: string; masterAsset: any }> {
+  const apiUrl = getApiUrl();
+  const res = await fetch(
+    `${apiUrl}/api/character-studio/characters/${encodeURIComponent(characterId)}/master-reference/reject`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    },
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.message || "Could not reject the canonical master reference.");
   }
   return data;
 }

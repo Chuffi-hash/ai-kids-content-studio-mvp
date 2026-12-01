@@ -31,6 +31,7 @@ import {
   generateAllMissingCharacterReferencesDirect,
   syncCharacterToGoogleFlowDirect,
   approveCharacterMasterReferenceDirect,
+  rejectCharacterMasterReferenceDirect,
   fetchGenerationJob,
   fetchStoryCharacterMappings,
   cancelActiveFlowJob,
@@ -180,17 +181,8 @@ function getCharacterDirectionalPreviewViews(
 
 function getDisplayCharacterSpecies(character: StoryFlowCharacterItem): string {
   const canonical = character.canonicalAppearance || {};
-  const identityText = [
-    character.name,
-    character.visualDescription,
-    character.distinctiveFeatures,
-    canonical.species,
-    canonical.visualDescription,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  if (/(?:\bowl\b|उल्लू)/iu.test(identityText)) return "owl";
-  return character.species || "Character";
+  const explicitSpecies = String(character.species || canonical.species || "").trim();
+  return explicitSpecies || "Character";
 }
 
 function cleanScriptText(text?: string): string {
@@ -402,9 +394,12 @@ export default function GoogleFlowPage() {
   const [charErrors, setCharErrors] = useState<Record<string, string>>({});
   const [isBatchCharRunning, setIsBatchCharRunning] = useState(false);
   const [batchCharSummary, setBatchCharSummary] = useState<string | null>(null);
-  const [charFilter, setCharFilter] = useState<"all" | "ready" | "missing">(
-    "all",
-  );
+  const [charFilter, setCharFilter] = useState<
+    "all" | "approved" | "needs_review" | "rejected" | "missing" | "failed"
+  >("all");
+  const [reviewingMasterCharacterId, setReviewingMasterCharacterId] = useState<
+    string | null
+  >(null);
 
   const [characterGenerationProgress, setCharacterGenerationProgress] =
     useState<
@@ -962,7 +957,10 @@ export default function GoogleFlowPage() {
     }
   };
 
-  const handleApproveMasterReference = async (characterId: string) => {
+  const handleApproveMasterReference = async (
+    characterId: string,
+    override?: { assetId?: string | null; referenceUrl?: string | null },
+  ) => {
     const character = storyContext?.characters?.find((item) => item.id === characterId);
     if (!character?.hasMasterReference) {
       setCharErrors((prev) => ({
@@ -979,8 +977,14 @@ export default function GoogleFlowPage() {
       return next;
     });
     try {
-      const result = await approveCharacterMasterReferenceDirect(characterId);
+      const result = await approveCharacterMasterReferenceDirect(characterId, {
+        assetId: override?.assetId ?? character.masterReferenceAssetId,
+        referenceUrl: override?.referenceUrl ?? character.referenceImageUrl,
+      });
       if (selectedStoryId) await loadStoryContext(selectedStoryId);
+      setReviewingMasterCharacterId((current) =>
+        current === characterId ? null : current,
+      );
       setBatchCharSummary(
         result.message || "Canonical master approved. You can now sync it to Flow.",
       );
@@ -989,6 +993,51 @@ export default function GoogleFlowPage() {
       setCharErrors((prev) => ({
         ...prev,
         [characterId]: err.message || "Master reference approval failed.",
+      }));
+    } finally {
+      setSyncingCharIds((prev) => ({ ...prev, [characterId]: false }));
+    }
+  };
+
+  const handleRejectMasterReference = async (
+    characterId: string,
+    options?: {
+      assetId?: string | null;
+      referenceUrl?: string | null;
+      reason?: string;
+      regenerate?: boolean;
+    },
+  ) => {
+    const character = storyContext?.characters?.find((item) => item.id === characterId);
+    if (!character?.hasMasterReference) return;
+
+    setSyncingCharIds((prev) => ({ ...prev, [characterId]: true }));
+    setCharErrors((prev) => {
+      const next = { ...prev };
+      delete next[characterId];
+      return next;
+    });
+    try {
+      const result = await rejectCharacterMasterReferenceDirect(characterId, {
+        assetId: options?.assetId ?? character.masterReferenceAssetId,
+        referenceUrl: options?.referenceUrl ?? character.referenceImageUrl,
+        reason: options?.reason,
+      });
+      if (selectedStoryId) await loadStoryContext(selectedStoryId);
+      setReviewingMasterCharacterId((current) =>
+        current === characterId ? null : current,
+      );
+      setBatchCharSummary(
+        result.message || "Master reference marked as rejected.",
+      );
+      setTimeout(() => setBatchCharSummary(null), 6000);
+      if (options?.regenerate) {
+        await handleGenerateCharacterAsset(characterId, "master_reference");
+      }
+    } catch (err: any) {
+      setCharErrors((prev) => ({
+        ...prev,
+        [characterId]: err.message || "Master reference rejection failed.",
       }));
     } finally {
       setSyncingCharIds((prev) => ({ ...prev, [characterId]: false }));
@@ -3611,8 +3660,38 @@ export default function GoogleFlowPage() {
         <div className="flow-tab-content">
           {(() => {
             const allCharacters = storyContext?.characters || [];
+            const approvedCount = allCharacters.filter((ch) => ch.masterReferenceApproved).length;
+            const needsReviewCount = allCharacters.filter(
+              (ch) =>
+                ch.hasMasterReference &&
+                !ch.masterReferenceApproved &&
+                ch.masterReferenceValidationStatus !== "rejected" &&
+                ch.masterReferenceValidationStatus !== "failed",
+            ).length;
+            const rejectedCount = allCharacters.filter(
+              (ch) => ch.hasMasterReference && ch.masterReferenceValidationStatus === "rejected",
+            ).length;
+            const failedCount = allCharacters.filter(
+              (ch) => ch.masterReferenceValidationStatus === "failed",
+            ).length;
+            const missingCount = allCharacters.filter((ch) => !ch.hasMasterReference).length;
+
             const filteredCharacters = allCharacters.filter((ch) => {
-              if (charFilter === "ready") return ch.hasMasterReference;
+              if (charFilter === "approved") return ch.masterReferenceApproved;
+              if (charFilter === "needs_review") {
+                return (
+                  ch.hasMasterReference &&
+                  !ch.masterReferenceApproved &&
+                  ch.masterReferenceValidationStatus !== "rejected" &&
+                  ch.masterReferenceValidationStatus !== "failed"
+                );
+              }
+              if (charFilter === "rejected") {
+                return ch.hasMasterReference && ch.masterReferenceValidationStatus === "rejected";
+              }
+              if (charFilter === "failed") {
+                return ch.masterReferenceValidationStatus === "failed";
+              }
               if (charFilter === "missing") return !ch.hasMasterReference;
               return true;
             });
@@ -3647,11 +3726,13 @@ export default function GoogleFlowPage() {
                       <div className="flow-story-stat-badge">
                         <span>{allCharacters.length} Characters</span>
                         <span className="dot-divider">•</span>
-                        <span>
-                          {storyContext?.summary
-                            ?.charactersWithMasterReference || 0}{" "}
-                          Canonical References
-                        </span>
+                        <span>{approvedCount} Approved</span>
+                        {needsReviewCount > 0 && (
+                          <>
+                            <span className="dot-divider">•</span>
+                            <span>{needsReviewCount} Needs Review</span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -3738,7 +3819,7 @@ export default function GoogleFlowPage() {
                   {/* Bottom Bar: Filters & Batch Action */}
                   <div className="flow-production-toolbar-bottom">
                     <div className="flow-toolbar-filter-group">
-                      <div className="flow-segmented-control">
+                      <div className="flow-segmented-control" style={{ flexWrap: "wrap" }}>
                         <button
                           type="button"
                           className={`flow-segment-btn ${charFilter === "all" ? "active" : ""}`}
@@ -3751,15 +3832,32 @@ export default function GoogleFlowPage() {
                         </button>
                         <button
                           type="button"
-                          className={`flow-segment-btn ${charFilter === "ready" ? "active" : ""}`}
-                          onClick={() => setCharFilter("ready")}
+                          className={`flow-segment-btn ${charFilter === "approved" ? "active" : ""}`}
+                          onClick={() => setCharFilter("approved")}
                         >
-                          Master Ready{" "}
+                          Approved{" "}
                           <span className="flow-segment-count">
-                            (
-                            {storyContext?.summary
-                              ?.charactersWithMasterReference || 0}
-                            )
+                            ({approvedCount})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`flow-segment-btn ${charFilter === "needs_review" ? "active" : ""}`}
+                          onClick={() => setCharFilter("needs_review")}
+                        >
+                          Needs Review{" "}
+                          <span className="flow-segment-count">
+                            ({needsReviewCount})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`flow-segment-btn ${charFilter === "rejected" ? "active" : ""}`}
+                          onClick={() => setCharFilter("rejected")}
+                        >
+                          Rejected{" "}
+                          <span className="flow-segment-count">
+                            ({rejectedCount})
                           </span>
                         </button>
                         <button
@@ -3767,12 +3865,23 @@ export default function GoogleFlowPage() {
                           className={`flow-segment-btn ${charFilter === "missing" ? "active" : ""}`}
                           onClick={() => setCharFilter("missing")}
                         >
-                          Missing Ref{" "}
+                          Missing Reference{" "}
                           <span className="flow-segment-count">
-                            ({storyContext?.summary?.missingReferenceCount || 0}
-                            )
+                            ({missingCount})
                           </span>
                         </button>
+                        {failedCount > 0 && (
+                          <button
+                            type="button"
+                            className={`flow-segment-btn ${charFilter === "failed" ? "active" : ""}`}
+                            onClick={() => setCharFilter("failed")}
+                          >
+                            Failed{" "}
+                            <span className="flow-segment-count">
+                              ({failedCount})
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -4051,17 +4160,35 @@ export default function GoogleFlowPage() {
                                       display: "flex",
                                       gap: "6px",
                                       alignItems: "center",
+                                      flexWrap: "wrap",
                                     }}
                                   >
                                     <span
-                                      className={`flow-status-badge ${ch.masterReferenceApproved ? "ready" : ch.hasMasterReference ? "warning" : "missing"}`}
-                                      title={ch.hasMasterReference ? `Master image: ${ch.masterReferenceValidationStatus}` : "No canonical master image"}
+                                      className={`flow-status-badge ${
+                                        ch.masterReferenceApproved
+                                          ? "ready"
+                                          : ch.masterReferenceValidationStatus === "rejected" ||
+                                              ch.masterReferenceValidationStatus === "failed"
+                                            ? "missing"
+                                            : ch.hasMasterReference
+                                              ? "warning"
+                                              : "missing"
+                                      }`}
+                                      title={
+                                        ch.hasMasterReference
+                                          ? `Master image status: ${ch.masterReferenceValidationStatus}`
+                                          : "No canonical master image"
+                                      }
                                     >
                                       {ch.masterReferenceApproved
                                         ? "✓ Master Approved"
-                                        : ch.hasMasterReference
-                                          ? "⚠ Master Needs Review"
-                                          : "● Missing Ref"}
+                                        : ch.masterReferenceValidationStatus === "rejected"
+                                          ? "✕ Master Rejected"
+                                          : ch.masterReferenceValidationStatus === "failed"
+                                            ? "✕ Validation Failed"
+                                            : ch.hasMasterReference
+                                              ? "⚠ Needs Review"
+                                              : "● Missing Ref"}
                                     </span>
                                     {ch.flowMapping?.syncStatus === "synced" ? (
                                       <span
@@ -4092,7 +4219,7 @@ export default function GoogleFlowPage() {
 
                                 <div className="flow-char-tags-row">
                                   <span className="flow-tag">
-                                    👤 {ch.species || "Character"}
+                                    👤 {getDisplayCharacterSpecies(ch)}
                                   </span>
                                   <span className="flow-tag">
                                     ✨ {ch.personality || "Friendly"}
@@ -4111,8 +4238,21 @@ export default function GoogleFlowPage() {
                                   {cleanScriptText(
                                     ch.visualDescription ||
                                       ch.distinctiveFeatures,
-                                  ) || "Canonical cartoon look."}
+                                  ) || "No physical description yet."}
                                 </div>
+                                {ch.clothing && (
+                                  <div className="flow-char-description">
+                                    <span
+                                      style={{
+                                        fontWeight: 600,
+                                        color: "var(--color-text)",
+                                      }}
+                                    >
+                                      Outfit:{" "}
+                                    </span>
+                                    {ch.clothing}
+                                  </div>
+                                )}
                               </div>
                             </div>
 
@@ -4233,10 +4373,10 @@ export default function GoogleFlowPage() {
                                   type="button"
                                   className="flow-btn secondary sm"
                                   disabled={syncingCharIds[ch.id] || isGenerating || isBatchCharRunning}
-                                  onClick={() => handleApproveMasterReference(ch.id)}
-                                  title="I have visually reviewed this image and approve it as the canonical identity for this character"
+                                  onClick={() => setReviewingMasterCharacterId(ch.id)}
+                                  title="Open full master image and identity metadata for visual review before approving or rejecting"
                                 >
-                                  <span>{syncingCharIds[ch.id] ? "Saving..." : "✓ Approve Master"}</span>
+                                  <span>🔍 Review Master</span>
                                 </button>
                               )}
 
@@ -4633,6 +4773,211 @@ export default function GoogleFlowPage() {
           </div>
         </div>
       )}
+
+      {/* Master Reference Visual Review Modal */}
+      {reviewingMasterCharacterId &&
+        (() => {
+          const reviewChar = (storyContext?.characters || []).find(
+            (c) => c.id === reviewingMasterCharacterId,
+          );
+          if (!reviewChar) return null;
+          const canonical = (reviewChar.canonicalAppearance || {}) as Record<string, any>;
+          const reviewStatus = reviewChar.masterReferenceValidationStatus || "needs_review";
+          const isBusy =
+            Boolean(syncingCharIds[reviewChar.id]) ||
+            Boolean(generatingCharIds[reviewChar.id]);
+
+          return (
+            <div
+              className="flow-lightbox-backdrop"
+              onClick={() => setReviewingMasterCharacterId(null)}
+            >
+              <div
+                className="flow-lightbox-modal"
+                style={{ maxWidth: "860px", width: "95%" }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flow-lightbox-header">
+                  <div className="flow-lightbox-title-box">
+                    <h3 className="flow-lightbox-title">
+                      Review Master Reference: {reviewChar.name}
+                    </h3>
+                    <p className="flow-lightbox-subtitle">
+                      Species: {getDisplayCharacterSpecies(reviewChar)} • Status:{" "}
+                      {reviewStatus}
+                      {reviewChar.masterReferenceAssetId
+                        ? ` • Asset ID: ${reviewChar.masterReferenceAssetId}`
+                        : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="flow-lightbox-close"
+                    onClick={() => setReviewingMasterCharacterId(null)}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "minmax(240px, 1fr) minmax(240px, 1.2fr)",
+                    gap: "16px",
+                    padding: "16px",
+                    overflowY: "auto",
+                    maxHeight: "70vh",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      background: "rgba(0,0,0,0.25)",
+                      borderRadius: "10px",
+                      padding: "12px",
+                    }}
+                  >
+                    {reviewChar.referenceImageUrl ? (
+                      <img
+                        src={reviewChar.referenceImageUrl}
+                        alt={`${reviewChar.name} canonical master`}
+                        style={{
+                          maxWidth: "100%",
+                          maxHeight: "420px",
+                          objectFit: "contain",
+                          borderRadius: "8px",
+                        }}
+                      />
+                    ) : (
+                      <span>No master image available.</span>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "10px",
+                      fontSize: "12.5px",
+                      color: "var(--color-text-secondary, #cbd5e1)",
+                    }}
+                  >
+                    <div>
+                      <strong style={{ color: "var(--color-text, #fff)" }}>
+                        Canonical Identity Metadata
+                      </strong>
+                      <ul style={{ margin: "6px 0 0 16px", padding: 0, lineHeight: 1.55 }}>
+                        <li>Species: {getDisplayCharacterSpecies(reviewChar)}</li>
+                        {canonical.age && <li>Age / Stage: {String(canonical.age)}</li>}
+                        {canonical.gender && <li>Presentation: {String(canonical.gender)}</li>}
+                        {reviewChar.visualDescription && (
+                          <li>Appearance: {reviewChar.visualDescription}</li>
+                        )}
+                        {reviewChar.clothing && <li>Clothing: {reviewChar.clothing}</li>}
+                        {reviewChar.distinctiveFeatures && (
+                          <li>Distinctive Features: {reviewChar.distinctiveFeatures}</li>
+                        )}
+                        {canonical.accessories && (
+                          <li>
+                            Accessories:{" "}
+                            {typeof canonical.accessories === "string"
+                              ? canonical.accessories
+                              : JSON.stringify(canonical.accessories)}
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+
+                    {reviewChar.referenceImagePrompt && (
+                      <div>
+                        <strong style={{ color: "var(--color-text, #fff)" }}>
+                          Generation Prompt
+                        </strong>
+                        <pre
+                          style={{
+                            marginTop: "6px",
+                            padding: "8px 10px",
+                            background: "rgba(0,0,0,0.3)",
+                            borderRadius: "6px",
+                            whiteSpace: "pre-wrap",
+                            wordBreak: "break-word",
+                            fontSize: "11px",
+                            maxHeight: "160px",
+                            overflowY: "auto",
+                          }}
+                        >
+                          {reviewChar.referenceImagePrompt}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flow-lightbox-footer">
+                  <div className="flow-lightbox-meta">
+                    <span
+                      className={`flow-status-badge ${
+                        reviewStatus === "validated"
+                          ? "ready"
+                          : reviewStatus === "rejected" || reviewStatus === "failed"
+                            ? "missing"
+                            : "warning"
+                      }`}
+                    >
+                      {reviewStatus === "validated"
+                        ? "✓ Validated"
+                        : reviewStatus === "rejected"
+                          ? "✕ Rejected"
+                          : reviewStatus === "failed"
+                            ? "✕ Failed"
+                            : "⚠ Needs Review"}
+                    </span>
+                  </div>
+
+                  <div className="flow-lightbox-actions">
+                    <button
+                      type="button"
+                      className="flow-btn secondary sm"
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleRejectMasterReference(reviewChar.id, {
+                          assetId: reviewChar.masterReferenceAssetId,
+                          referenceUrl: reviewChar.referenceImageUrl,
+                          regenerate: true,
+                        })
+                      }
+                    >
+                      ✕ Reject / Regenerate
+                    </button>
+                    <button
+                      type="button"
+                      className="flow-btn primary sm"
+                      disabled={isBusy || reviewStatus === "failed"}
+                      onClick={() =>
+                        handleApproveMasterReference(reviewChar.id, {
+                          assetId: reviewChar.masterReferenceAssetId,
+                          referenceUrl: reviewChar.referenceImageUrl,
+                        })
+                      }
+                    >
+                      {syncingCharIds[reviewChar.id] ? "Approving..." : "✓ Approve Master"}
+                    </button>
+                    <button
+                      type="button"
+                      className="flow-btn secondary sm"
+                      onClick={() => setReviewingMasterCharacterId(null)}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Scene Directives & Prompt Studio Modal */}
       {activeDirectivesSceneId &&

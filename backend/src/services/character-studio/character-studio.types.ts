@@ -129,7 +129,7 @@ export interface CharacterAssetRecord {
   isMasterReference?: boolean;
   sourceCanonicalReferenceId?: string;
   jobId?: string;
-  validationStatus?: 'needs_review' | 'validated' | 'failed';
+  validationStatus?: 'needs_review' | 'validated' | 'rejected' | 'failed';
   validationDetails?: string;
   createdAt: string;
 }

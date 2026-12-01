@@ -338,9 +338,12 @@ export class CharacterReferenceService {
   /**
    * Explicitly approves the currently selected canonical master after visual review.
    * Merely importing or selecting an image never marks it as approved.
+   * Validates optional assetId and referenceUrl so a stale open review modal
+   * cannot approve a newer or different image.
    */
   public async approveMasterReference(
     characterId: string,
+    options?: { assetId?: string | null; referenceUrl?: string | null },
   ): Promise<{ character: any; masterAsset: CharacterAssetRecord }> {
     const character = await getCharacterById(characterId);
     if (!character) {
@@ -357,6 +360,12 @@ export class CharacterReferenceService {
       throw new Error('MASTER_REFERENCE_REQUIRED: Generate or upload a master image before approving it.');
     }
 
+    if (options?.referenceUrl && options.referenceUrl !== masterUrl) {
+      throw new Error(
+        'STALE_MASTER_REFERENCE: The master image changed since the review modal was opened. Reload and review the current master image.',
+      );
+    }
+
     const assets: CharacterAssetRecord[] = Array.isArray(canonical.assets)
       ? [...canonical.assets]
       : [];
@@ -365,6 +374,13 @@ export class CharacterReferenceService {
         asset.url === masterUrl &&
         (asset.isMasterReference || asset.assetType === 'main'),
     );
+
+    const currentAssetId = masterAsset?.id || references.masterAssetId || null;
+    if (options?.assetId && currentAssetId && options.assetId !== currentAssetId) {
+      throw new Error(
+        'STALE_MASTER_REFERENCE: The master asset ID changed since the review modal was opened. Reload and review the current master image.',
+      );
+    }
 
     if (masterAsset?.validationStatus === 'failed') {
       throw new Error('MASTER_REFERENCE_VALIDATION_FAILED: This master image failed validation. Regenerate or replace it before approval.');
@@ -412,6 +428,83 @@ export class CharacterReferenceService {
     });
 
     return { character: updated, masterAsset };
+  }
+
+  /**
+   * Explicitly rejects the currently selected canonical master after visual review.
+   * Keeps the asset in history so the user can regenerate/replace it, while
+   * clearing any approval so it cannot be synchronized to Google Flow.
+   */
+  public async rejectMasterReference(
+    characterId: string,
+    options?: { assetId?: string | null; referenceUrl?: string | null; reason?: string },
+  ): Promise<{ character: any; masterAsset: CharacterAssetRecord | null }> {
+    const character = await getCharacterById(characterId);
+    if (!character) {
+      throw new Error(`Character ${characterId} not found`);
+    }
+
+    const canonical =
+      typeof character.canonicalAppearance === 'object' && character.canonicalAppearance !== null
+        ? (character.canonicalAppearance as any)
+        : {};
+    const references = canonical.references || {};
+    const masterUrl = character.referenceImageUrl || references.mainUrl || null;
+    if (!masterUrl) {
+      throw new Error('MASTER_REFERENCE_REQUIRED: No master image exists to reject.');
+    }
+
+    if (options?.referenceUrl && options.referenceUrl !== masterUrl) {
+      throw new Error(
+        'STALE_MASTER_REFERENCE: The master image changed since the review modal was opened.',
+      );
+    }
+
+    const assets: CharacterAssetRecord[] = Array.isArray(canonical.assets)
+      ? [...canonical.assets]
+      : [];
+    let masterAsset = assets.find(
+      (asset) =>
+        asset.url === masterUrl &&
+        (asset.isMasterReference || asset.assetType === 'main'),
+    );
+
+    const currentAssetId = masterAsset?.id || references.masterAssetId || null;
+    if (options?.assetId && currentAssetId && options.assetId !== currentAssetId) {
+      throw new Error(
+        'STALE_MASTER_REFERENCE: The master asset ID changed since the review modal was opened.',
+      );
+    }
+
+    const rejectionReason =
+      String(options?.reason || '').trim() ||
+      'Rejected during visual review; regenerate or replace before Flow sync.';
+
+    if (masterAsset) {
+      masterAsset.validationStatus = 'rejected';
+      masterAsset.validationDetails = rejectionReason;
+    }
+
+    const updatedCanonical = {
+      ...canonical,
+      references: {
+        ...references,
+        mainUrl: masterUrl,
+        masterAssetId: masterAsset?.id || references.masterAssetId || null,
+        masterValidationStatus: 'rejected',
+        masterApprovedAt: null,
+        masterApprovedReferenceUrl: null,
+        masterRejectedAt: new Date().toISOString(),
+        masterRejectionReason: rejectionReason,
+      },
+      assets,
+    };
+
+    const updated = await updateCharacter(characterId, {
+      canonicalAppearance: updatedCanonical,
+    });
+
+    return { character: updated, masterAsset: masterAsset || null };
   }
 
   /**

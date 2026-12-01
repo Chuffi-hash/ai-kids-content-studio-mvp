@@ -1,50 +1,135 @@
 import { prisma } from '../database/database.service.js';
 import { isReservedMetadataKey, cleanSpeakerName } from '../story-generation/story-importer.service.js';
 
+const GENERIC_PLACEHOLDER_PATTERNS = [
+  /^storybook\s+character$/i,
+  /^character\s*[-–—:]\s*.+$/i,
+  /^(?:n\/a|none|unknown|unspecified|default|placeholder)$/i,
+];
+
+function isGenericPlaceholder(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  return GENERIC_PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+function formatMetadataFieldForContext(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return isGenericPlaceholder(trimmed) ? '' : trimmed;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => formatMetadataFieldForContext(item))
+      .filter(Boolean)
+      .join(', ');
+  }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const priorityKeys = ['top', 'bottom', 'outfit', 'name', 'type', 'color', 'colour', 'colors', 'material', 'details', 'description'];
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    for (const key of priorityKeys) {
+      if (obj[key] !== undefined && obj[key] !== null) {
+        seen.add(key);
+        const formatted = formatMetadataFieldForContext(obj[key]);
+        if (formatted) parts.push(formatted);
+      }
+    }
+    for (const [key, val] of Object.entries(obj)) {
+      if (seen.has(key) || key === 'id') continue;
+      const formatted = formatMetadataFieldForContext(val);
+      if (formatted) parts.push(formatted);
+    }
+    return parts.join(', ');
+  }
+  return '';
+}
+
 function resolveCharacterIdentityForContext(
   name: string,
   storedSpecies: string | null | undefined,
   visualDescription: string | null | undefined,
-  distinctiveFeatures: string | null | undefined,
+  _distinctiveFeatures: string | null | undefined,
   canonicalValue: unknown,
 ): { species: string; canonicalAppearance: Record<string, any> } {
   const canonical =
     canonicalValue && typeof canonicalValue === "object" && !Array.isArray(canonicalValue)
       ? { ...(canonicalValue as Record<string, any>) }
       : {};
-  const identityText = [
-    name,
-    visualDescription,
-    distinctiveFeatures,
-    canonical.species,
-    canonical.visualDescription,
-    canonical.distinctiveFeatures,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const isOwl = /(?:\bowl\b|उल्लू)/iu.test(identityText);
-  const isGrandfather =
-    /(?:grandfather|grandpa|granddad|dadaji|दादाजी|दादा)/iu.test(identityText);
-  const isGrandmother =
-    /(?:grandmother|grandma|granny|dadi|दादीजी|दादी)/iu.test(identityText);
-  const currentAge = canonical.age;
-  const currentAgeIsElderly =
-    currentAge !== undefined &&
-    /elderly|senior|older adult|\b(?:6[5-9]|7\d|8\d|9\d)\b/i.test(String(currentAge));
 
-  if (isOwl) canonical.species = "owl (anthropomorphic owl character)";
+  const explicitSpeciesRaw = String(storedSpecies || canonical.species || "").trim();
+  const explicitIsHuman = /^(?:human|person|man|woman|boy|girl|child|adult)$/i.test(explicitSpeciesRaw) ||
+    /\bhuman\b/i.test(explicitSpeciesRaw);
+  const explicitIsOwl = !explicitIsHuman && /(?:\bowl\b|उल्लू)/iu.test(explicitSpeciesRaw);
+
+  // Never classify a character as an animal based only on its name.
+  // Only treat as owl when explicit structured species establishes it.
+  const isOwl = explicitIsOwl;
+
+  const isMother =
+    /(?:की\s*माँ|की\s*माता|\bmother\b|\bmom\b|\bmummy\b|\bmaa\b|\bmata\b|माँ|माता)/iu.test(name);
+  const isFather =
+    /(?:के\s*पिता|के\s*पापा|\bfather\b|\bdad\b|\bpapa\b|पिता|पापा)/iu.test(name);
+  const isGrandfather =
+    /(?:grandfather|grandpa|granddad|dadaji|dada\b|दादाजी|दादा)/iu.test(name);
+  const isGrandmother =
+    /(?:grandmother|grandma|granny|dadi\b|दादीजी|दादी)/iu.test(name);
+
+  const currentAge = canonical.age;
+  const currentAgeStr = currentAge !== undefined && currentAge !== null ? String(currentAge).trim() : "";
+  const currentAgeIsElderly =
+    currentAgeStr.length > 0 &&
+    /elderly|senior|older adult|\b(?:6[5-9]|7\d|8\d|9\d)\b/i.test(currentAgeStr);
+  const currentAgeIsChildOrStale =
+    !currentAgeStr ||
+    /\b(?:child|kid|boy|girl|toddler|baby|infant|teen)\b|\b(?:[1-9]|1[0-7])\s*(?:years?\s*old|yr|yo)\b/i.test(currentAgeStr);
+
+  if (isOwl) {
+    canonical.species = "owl (anthropomorphic owl character)";
+  } else if (explicitIsHuman) {
+    canonical.species = "human";
+  }
+
   if (isGrandfather || isGrandmother) {
     if (!currentAgeIsElderly) {
       canonical.age =
         "elderly, approximately 70–80 years old; clearly an older adult, never childlike";
     }
     canonical.gender = isGrandfather ? "male" : "female";
+  } else if (isMother) {
+    canonical.gender = "female";
+    if (currentAgeIsChildOrStale) {
+      canonical.age = "adult woman";
+    }
+  } else if (isFather) {
+    canonical.gender = "male";
+    if (currentAgeIsChildOrStale) {
+      canonical.age = "adult man";
+    }
   }
 
+  // Flag genuine conflicts when a human character's description contains non-human anatomy
+  if (explicitIsHuman && visualDescription && /\b(?:beak|feathers|plumage|wings)\b/i.test(visualDescription)) {
+    canonical.identityNeedsReview = true;
+    canonical.identityConflictReason =
+      "Stored species is human, but visualDescription mentions non-human bird/owl anatomy.";
+  }
+
+  const resolvedSpecies = isOwl
+    ? "owl"
+    : explicitSpeciesRaw
+      ? explicitSpeciesRaw
+      : isMother || isFather || isGrandfather || isGrandmother
+        ? "human"
+        : "Unknown";
+
   return {
-    species: isOwl
-      ? "owl"
-      : String(storedSpecies || canonical.species || "Unknown"),
+    species: resolvedSpecies,
     canonicalAppearance: canonical,
   };
 }
@@ -52,7 +137,7 @@ function resolveCharacterIdentityForContext(
 export function resolveMasterReferenceApproval(
   canonicalValue: unknown,
   referenceUrl: string | null | undefined,
-): { status: 'needs_review' | 'validated' | 'failed'; approved: boolean; assetId: string | null } {
+): { status: 'needs_review' | 'validated' | 'rejected' | 'failed'; approved: boolean; assetId: string | null } {
   const canonical =
     canonicalValue && typeof canonicalValue === 'object' && !Array.isArray(canonicalValue)
       ? canonicalValue as Record<string, any>
@@ -66,13 +151,14 @@ export function resolveMasterReferenceApproval(
     (asset?.isMasterReference === true || asset?.assetType === 'main'),
   );
   const approvalMatchesCurrentUrl =
-    references.masterApprovedReferenceUrl === referenceUrl;
+    references.masterApprovedReferenceUrl === referenceUrl &&
+    (!references.masterAssetId || !masterAsset?.id || references.masterAssetId === masterAsset.id);
   const rawStatus =
     masterAsset?.validationStatus ||
-    (approvalMatchesCurrentUrl ? references.masterValidationStatus : null) ||
+    references.masterValidationStatus ||
     'needs_review';
   const status =
-    rawStatus === 'validated' || rawStatus === 'failed'
+    rawStatus === 'validated' || rawStatus === 'rejected' || rawStatus === 'failed'
       ? rawStatus
       : 'needs_review';
 
@@ -372,7 +458,7 @@ export interface CharacterContextItem {
   referenceImageUrl: string | null;
   referenceImagePrompt: string | null;
   hasMasterReference: boolean;
-  masterReferenceValidationStatus: 'needs_review' | 'validated' | 'failed';
+  masterReferenceValidationStatus: 'needs_review' | 'validated' | 'rejected' | 'failed';
   masterReferenceApproved: boolean;
   masterReferenceAssetId: string | null;
   scenesAppearedIn: Array<{ sceneId: string; number: number; title: string }>;
@@ -482,16 +568,17 @@ export class StoryContextService {
       const cleanName = cleanSpeakerName(char.name) || char.name.replace(/^[-–—•*_#\s]+|[-–—•*_#:\s]+$/g, '').trim();
       if (!cleanName || isReservedMetadataKey(cleanName)) continue;
 
-      const visualDesc = char.visualDescription || '';
-      const clothing = char.distinctiveFeatures || '';
+      const visualDesc = formatMetadataFieldForContext(char.visualDescription);
+      const distinctiveFeatures = formatMetadataFieldForContext(char.distinctiveFeatures);
       const mapping = mappingsMap.get(char.id);
       const resolvedIdentity = resolveCharacterIdentityForContext(
         cleanName,
         char.species,
         visualDesc,
-        clothing,
+        distinctiveFeatures,
         char.canonicalAppearance,
       );
+      const clothing = formatMetadataFieldForContext(resolvedIdentity.canonicalAppearance?.clothing);
       const canonicalMasterUrl =
         char.referenceImageUrl ||
         resolvedIdentity.canonicalAppearance.references?.mainUrl ||
@@ -508,7 +595,7 @@ export class StoryContextService {
         personality: char.personality || 'Friendly',
         visualDescription: visualDesc,
         clothing,
-        distinctiveFeatures: char.distinctiveFeatures || '',
+        distinctiveFeatures,
         canonicalAppearance: resolvedIdentity.canonicalAppearance,
         referenceImageUrl: canonicalMasterUrl,
         referenceImagePrompt: char.referenceImagePrompt || null,
@@ -691,6 +778,11 @@ export class StoryContextService {
                   extraChar.distinctiveFeatures,
                   extraChar.canonicalAppearance,
                 );
+                const extraClothing = formatMetadataFieldForContext(
+                  resolvedIdentity.canonicalAppearance?.clothing,
+                );
+                const extraVisualDesc = formatMetadataFieldForContext(extraChar.visualDescription);
+                const extraDistinctive = formatMetadataFieldForContext(extraChar.distinctiveFeatures);
                 const canonicalMasterUrl =
                   extraChar.referenceImageUrl ||
                   resolvedIdentity.canonicalAppearance.references?.mainUrl ||
@@ -705,9 +797,9 @@ export class StoryContextService {
                   name: cleanExtraName,
                 species: resolvedIdentity.species,
                 personality: extraChar.personality || 'Friendly',
-                visualDescription: extraChar.visualDescription || '',
-                clothing: extraChar.distinctiveFeatures || '',
-                distinctiveFeatures: extraChar.distinctiveFeatures || '',
+                visualDescription: extraVisualDesc,
+                clothing: extraClothing,
+                distinctiveFeatures: extraDistinctive,
                 canonicalAppearance: resolvedIdentity.canonicalAppearance,
                 referenceImageUrl: canonicalMasterUrl,
                 referenceImagePrompt: extraChar.referenceImagePrompt || null,

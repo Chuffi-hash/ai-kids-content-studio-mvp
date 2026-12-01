@@ -936,7 +936,7 @@ export class GenerationOrchestratorService {
         aspectRatio: scene.aspectRatio,
       },
       scene,
-      promptOverride || flowReferences.googleFlowPrompt || imageRecord.prompt,
+      promptOverride,
     );
 
     const jobId = `job-bg-regen-${Date.now()}-${randomUUID().slice(0, 6)}`;

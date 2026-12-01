@@ -25,6 +25,8 @@ export interface CanonicalCharacterIdentity {
   illustrationStyle: string;
   colourPalette?: string;
   canonicalReferenceUrl?: string | null;
+  identityNeedsReview?: boolean;
+  identityWarnings?: string[];
 }
 
 export const DIRECTIONAL_CAMERA_ORIENTATIONS: Record<
@@ -118,11 +120,90 @@ export function normalizeCharacterFacingDirection(
   return normalized;
 }
 
+const GENERIC_PLACEHOLDER_PATTERNS = [
+  /^storybook\s+character$/i,
+  /^character\s*[-–—:]\s*.+$/i,
+  /^(?:n\/a|none|unknown|unspecified|default|placeholder)$/i,
+];
+
+export function isGenericIdentityPlaceholder(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  return GENERIC_PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+/**
+ * Safely formats strings, arrays, nested objects, and optional fields into
+ * readable natural language. Never produces "[object Object]" or raw JSON blobs.
+ */
+export function formatStructuredMetadataValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return isGenericIdentityPlaceholder(trimmed) ? '' : trimmed;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => formatStructuredMetadataValue(item))
+      .filter(Boolean)
+      .join(', ');
+  }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    // Natural-language ordering for accessory/clothing objects: colour + material + name/type + details
+    const modifierKeys = ['colour', 'color', 'colors', 'material', 'style', 'top', 'bottom', 'outfit'];
+    const nounKeys = ['name', 'type', 'item', 'label'];
+    const detailKeys = ['details', 'description', 'notes'];
+    const orderedKeys = [...modifierKeys, ...nounKeys, ...detailKeys];
+    const parts: string[] = [];
+    const seen = new Set<string>(['id']);
+
+    const modifierParts: string[] = [];
+    for (const k of modifierKeys) {
+      seen.add(k);
+      const formatted = formatStructuredMetadataValue(obj[k]);
+      if (formatted) modifierParts.push(formatted);
+    }
+    const nounParts: string[] = [];
+    for (const k of nounKeys) {
+      seen.add(k);
+      const formatted = formatStructuredMetadataValue(obj[k]);
+      if (formatted) nounParts.push(formatted);
+    }
+    const detailParts: string[] = [];
+    for (const k of detailKeys) {
+      seen.add(k);
+      const formatted = formatStructuredMetadataValue(obj[k]);
+      if (formatted) detailParts.push(formatted);
+    }
+
+    if (modifierParts.length > 0 || nounParts.length > 0) {
+      const phrase = [...modifierParts, ...nounParts].join(' ').trim();
+      if (phrase) parts.push(phrase);
+    }
+    if (detailParts.length > 0) {
+      parts.push(detailParts.join(', '));
+    }
+
+    for (const [key, val] of Object.entries(obj)) {
+      if (seen.has(key)) continue;
+      const formatted = formatStructuredMetadataValue(val);
+      if (formatted) parts.push(formatted);
+    }
+
+    return parts.join(' — ');
+  }
+  return '';
+}
+
 function normalizeRoleDescription(
   rawValue: unknown,
-  options: { isOwl: boolean; isGrandparent: boolean },
+  options: { isOwl: boolean; isGrandparent: boolean; isAdultParent: boolean },
 ): string {
-  const raw = String(rawValue || "").trim();
+  const raw = formatStructuredMetadataValue(rawValue);
   if (!raw) return "";
 
   const staleHumanDescription =
@@ -134,7 +215,9 @@ function normalizeRoleDescription(
     return raw;
   }
 
-  if (options.isGrandparent && staleHumanDescription.test(raw)) return "";
+  if ((options.isGrandparent || options.isAdultParent) && /\b(?:boy|girl|child|children|kid|teen(?:ager)?|toddler|baby|infant|schoolboy|schoolgirl|youngster)\b|\b(?:[1-9]|1[0-7])[- ]year[- ]old\b/iu.test(raw)) {
+    return "";
+  }
   return raw;
 }
 
@@ -147,144 +230,168 @@ export function extractCanonicalCharacterIdentity(
       ? (character.canonicalAppearance as Record<string, any>)
       : {};
 
-  const clothingField =
-    typeof canonical.clothing === 'string'
-      ? canonical.clothing
-      : canonical.clothing && typeof canonical.clothing === 'object'
-        ? [
-            canonical.clothing.top,
-            canonical.clothing.bottom,
-            canonical.clothing.outfit,
-            canonical.clothing.colors,
-            canonical.clothing.details,
-          ]
-            .filter(Boolean)
-            .join(', ')
-        : '';
-
-  const eyeDetails = [canonical.eyeShape, canonical.eyeColor]
-    .filter(Boolean)
-    .join(', ');
-  const characterName = String(character.name || 'Character').trim();
-  const identityText = [
-    characterName,
-    character.species,
-    canonical.species,
-    character.visualDescription,
-    canonical.visualDescription,
-    character.distinctiveFeatures,
-    canonical.distinctiveFeatures,
+  const clothingField = formatStructuredMetadataValue(canonical.clothing);
+  const directClothing = formatStructuredMetadataValue(character.clothing);
+  const eyeDetails = [
+    formatStructuredMetadataValue(canonical.eyeShape),
+    formatStructuredMetadataValue(canonical.eyeColor),
   ]
     .filter(Boolean)
-    .join(' ');
-  const hasOwlIdentity = /(?:\bowl\b|उल्लू)/iu.test(identityText);
+    .join(', ');
+
+  const characterName = String(character.name || 'Character').trim();
+  const explicitSpeciesRaw = String(canonical.species || character.species || '').trim();
+  const explicitIsHuman =
+    /^(?:human|person|man|woman|boy|girl|child|adult)$/i.test(explicitSpeciesRaw) ||
+    /\bhuman\b/i.test(explicitSpeciesRaw);
+  const explicitIsOwl = !explicitIsHuman && /(?:\bowl\b|उल्लू)/iu.test(explicitSpeciesRaw);
+
+  // Never classify a character as an animal based only on its name.
+  const hasOwlIdentity = explicitIsOwl;
+
+  const isMother =
+    /(?:की\s*माँ|की\s*माता|\bmother\b|\bmom\b|\bmummy\b|\bmaa\b|\bmata\b|माँ|माता)/iu.test(characterName);
+  const isFather =
+    /(?:के\s*पिता|के\s*पापा|\bfather\b|\bdad\b|\bpapa\b|पिता|पापा)/iu.test(characterName);
   const isGrandfather =
-    /(?:grandfather|grandpa|granddad|dadaji|dada\b|दादाजी|दादा)/iu.test(identityText);
+    /(?:grandfather|grandpa|granddad|dadaji|dada\b|दादाजी|दादा)/iu.test(characterName);
   const isGrandmother =
-    /(?:grandmother|grandma|granny|dadi\b|दादीजी|दादी)/iu.test(identityText);
-  const explicitAge =
-    canonical.age || character.age || undefined;
+    /(?:grandmother|grandma|granny|dadi\b|दादीजी|दादी)/iu.test(characterName);
+
+  const explicitAgeRaw = formatStructuredMetadataValue(canonical.age || character.age);
   const inferredGrandparentAge =
     'elderly, approximately 70–80 years old; clearly an older adult, never childlike';
   const explicitAgeIsElderly =
-    explicitAge !== undefined &&
-    /elderly|senior|older adult|\b(?:6[5-9]|7\d|8\d|9\d)\b/i.test(String(explicitAge));
-  // The story role/name is authoritative for a named grandparent. Do not let
-  // stale character-builder metadata such as "8 years old" turn Dadaji into a child.
-  const resolvedAge =
-    isGrandfather || isGrandmother
-      ? explicitAgeIsElderly
-        ? String(explicitAge)
-        : inferredGrandparentAge
-      : explicitAge;
-  const inferredGender = isGrandfather
-    ? 'male'
-    : isGrandmother
-      ? 'female'
-      : undefined;
-  const storedSpecies = canonical.species || character.species || 'character';
+    explicitAgeRaw.length > 0 &&
+    /elderly|senior|older adult|\b(?:6[5-9]|7\d|8\d|9\d)\b/i.test(explicitAgeRaw);
+  const explicitAgeIsChildOrStale =
+    !explicitAgeRaw ||
+    /\b(?:child|kid|boy|girl|toddler|baby|infant|teen)\b|\b(?:[1-9]|1[0-7])\s*(?:years?\s*old|yr|yo)\b/i.test(explicitAgeRaw);
+
+  let resolvedAge: string | undefined = explicitAgeRaw || undefined;
+  if (isGrandfather || isGrandmother) {
+    resolvedAge = explicitAgeIsElderly ? explicitAgeRaw : inferredGrandparentAge;
+  } else if (isMother && explicitAgeIsChildOrStale) {
+    resolvedAge = 'adult woman';
+  } else if (isFather && explicitAgeIsChildOrStale) {
+    resolvedAge = 'adult man';
+  }
+
+  const rawGender = formatStructuredMetadataValue(canonical.gender || character.gender);
+  let resolvedGender: string | undefined = rawGender || undefined;
+  if (isGrandfather || isFather) {
+    resolvedGender = 'male';
+  } else if (isGrandmother || isMother) {
+    resolvedGender = 'female';
+  }
+
   const resolvedSpecies = hasOwlIdentity
     ? 'owl (anthropomorphic owl character)'
-    : String(storedSpecies).trim();
-  const roleFlags = { isOwl: hasOwlIdentity, isGrandparent: isGrandfather || isGrandmother };
-  const visualDescription = normalizeRoleDescription(
+    : explicitSpeciesRaw
+      ? explicitSpeciesRaw
+      : isMother || isFather || isGrandfather || isGrandmother
+        ? 'human'
+        : 'character';
+
+  const roleFlags = {
+    isOwl: hasOwlIdentity,
+    isGrandparent: isGrandfather || isGrandmother,
+    isAdultParent: isMother || isFather,
+  };
+  const rawVisualDesc = formatStructuredMetadataValue(
     character.visualDescription || canonical.visualDescription,
-    roleFlags,
   );
+  const visualDescription = normalizeRoleDescription(rawVisualDesc, roleFlags);
   const distinctiveFeatures = normalizeRoleDescription(
     character.distinctiveFeatures || canonical.distinctiveFeatures,
     roleFlags,
   );
-  const featherDetails = [
-    canonical.featherColor || canonical.featherColour || canonical.plumageColor,
-    canonical.featherPattern,
-    canonical.featherDetails,
-  ].filter(Boolean).join(', ');
+  const featherDetails = hasOwlIdentity
+    ? [
+        formatStructuredMetadataValue(
+          canonical.featherColor || canonical.featherColour || canonical.plumageColor,
+        ),
+        formatStructuredMetadataValue(canonical.featherPattern),
+        formatStructuredMetadataValue(canonical.featherDetails),
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+
+  const identityWarnings: string[] = [];
+  if (explicitIsHuman && rawVisualDesc && /\b(?:beak|feathers|plumage|wings)\b/i.test(rawVisualDesc)) {
+    identityWarnings.push('Stored species is human, but visualDescription mentions non-human anatomy.');
+  }
+  if ((isMother || isGrandmother) && /\b(?:boy|male)\b/i.test(rawGender)) {
+    identityWarnings.push(`Stale gender "${rawGender}" conflicted with female family role and was overridden.`);
+  }
+
+  const skinOrFurRaw = hasOwlIdentity
+    ? formatStructuredMetadataValue(
+        canonical.featherColor || canonical.featherColour || canonical.plumageColor || canonical.furColor,
+      )
+    : formatStructuredMetadataValue(canonical.skinColor || canonical.furColor || canonical.skinTone);
 
   return {
     characterId: character.id,
     name: characterName,
     speciesCategory: resolvedSpecies,
-    age: resolvedAge ? String(resolvedAge).trim() : undefined,
-    genderPresentation: isGrandfather
-      ? 'male'
-      : isGrandmother
-        ? 'female'
-        : canonical.gender
-          ? String(canonical.gender).trim()
-          : character.gender
-            ? String(character.gender).trim()
-            : inferredGender,
-    skinOrFurColour: hasOwlIdentity
-      ? (canonical.featherColor || canonical.featherColour || canonical.plumageColor || canonical.furColor)
-        ? String(canonical.featherColor || canonical.featherColour || canonical.plumageColor || canonical.furColor).trim()
-        : undefined
-      : (canonical.skinColor || canonical.furColor || canonical.skinTone)
-        ? String(canonical.skinColor || canonical.furColor || canonical.skinTone).trim()
-        : undefined,
+    age: resolvedAge,
+    genderPresentation: resolvedGender,
+    skinOrFurColour: skinOrFurRaw || undefined,
     featherDetails: featherDetails || undefined,
-    beakDescription: hasOwlIdentity && canonical.beakDescription
-      ? String(canonical.beakDescription).trim()
-      : undefined,
-    faceShape: canonical.owlFaceShape || (!hasOwlIdentity ? canonical.faceShape : undefined)
-      ? String(canonical.owlFaceShape || canonical.faceShape).trim()
-      : undefined,
+    beakDescription:
+      hasOwlIdentity && canonical.beakDescription
+        ? formatStructuredMetadataValue(canonical.beakDescription) || undefined
+        : undefined,
+    faceShape:
+      formatStructuredMetadataValue(
+        hasOwlIdentity ? canonical.owlFaceShape || canonical.faceShape : canonical.faceShape,
+      ) || undefined,
     eyeDetails: eyeDetails || undefined,
-    hairColour: !hasOwlIdentity && canonical.hairColor ? String(canonical.hairColor).trim() : undefined,
-    hairstyle: !hasOwlIdentity && canonical.hairstyle ? String(canonical.hairstyle).trim() : undefined,
-    bodyProportions: !hasOwlIdentity && canonical.bodyProportions
-      ? String(canonical.bodyProportions).trim()
+    hairColour: !hasOwlIdentity
+      ? formatStructuredMetadataValue(canonical.hairColor || canonical.hairColour) || undefined
       : undefined,
-    heightOrBuild: !hasOwlIdentity && (canonical.height || canonical.build)
-      ? String(canonical.height || canonical.build).trim()
+    hairstyle: !hasOwlIdentity
+      ? formatStructuredMetadataValue(canonical.hairstyle) || undefined
       : undefined,
-    clothing: String(
-      character.clothing ||
-        clothingField ||
-        'Preserve the established outfit and colours from the canonical reference',
-    ).trim(),
-    footwear: canonical.footwear ? String(canonical.footwear).trim() : undefined,
-    accessories: canonical.accessories ? String(canonical.accessories).trim() : undefined,
-    distinctiveFeatures: distinctiveFeatures ||
+    bodyProportions: !hasOwlIdentity
+      ? formatStructuredMetadataValue(canonical.bodyProportions) || undefined
+      : undefined,
+    heightOrBuild: !hasOwlIdentity
+      ? formatStructuredMetadataValue(canonical.height || canonical.build) || undefined
+      : undefined,
+    clothing:
+      directClothing ||
+      clothingField ||
+      'Preserve the established outfit and colours from the canonical reference',
+    footwear: formatStructuredMetadataValue(canonical.footwear) || undefined,
+    accessories: formatStructuredMetadataValue(canonical.accessories) || undefined,
+    distinctiveFeatures:
+      distinctiveFeatures ||
       (hasOwlIdentity
         ? 'Preserve the owl beak, feather pattern, owl eyes, wings and owl feet'
         : 'Preserve all established distinctive physical features'),
-    visualDescription: visualDescription ||
+    visualDescription:
+      visualDescription ||
       (hasOwlIdentity
         ? 'Elderly anthropomorphic owl with a feathered head and body, distinct owl beak, owl eyes, wings and owl feet'
         : isGrandfather || isGrandmother
           ? 'Clearly elderly grandparent with mature older-adult facial features and body proportions'
-          : 'Preserve the exact character appearance from the canonical reference'),
-    illustrationStyle: String(
-      canonical.artStyle ||
-        fallbackVisualStyle ||
-        'whimsical children book 2D cartoon illustration, soft cell shading, clean crisp outlines',
-    ).trim(),
-    colourPalette: canonical.colourPalette || canonical.colorPalette
-      ? String(canonical.colourPalette || canonical.colorPalette).trim()
-      : undefined,
+          : isMother
+            ? 'Adult woman with natural mature adult facial features and proportions'
+            : isFather
+              ? 'Adult man with natural mature adult facial features and proportions'
+              : 'Preserve the exact character appearance from the canonical reference'),
+    illustrationStyle:
+      formatStructuredMetadataValue(canonical.artStyle || fallbackVisualStyle) ||
+      'whimsical children book 2D cartoon illustration, soft cell shading, clean crisp outlines',
+    colourPalette:
+      formatStructuredMetadataValue(canonical.colourPalette || canonical.colorPalette) || undefined,
     canonicalReferenceUrl:
       character.referenceImageUrl || canonical.references?.mainUrl || null,
+    identityNeedsReview: Boolean(canonical.identityNeedsReview || identityWarnings.length > 0),
+    identityWarnings: identityWarnings.length > 0 ? identityWarnings : undefined,
   };
 }
 
@@ -397,9 +504,23 @@ export class GenerationPromptService {
     const aspectRatio = scene.aspectRatio || story.aspectRatio || '16:9';
     const dims = getDimensionsForRatio(aspectRatio);
 
-    const sceneDescription = normalizeBackgroundDescription(
-      promptOverride || scene.visualPrompt || scene.narration || scene.title || 'the scene'
-    );
+    const rawOverride = typeof promptOverride === 'string' ? promptOverride.trim() : '';
+    const isAlreadyRenderedProviderPrompt =
+      /^Create one premium cinematic storybook environment illustration/i.test(rawOverride) ||
+      /STRICT INSTRUCTION:\s*Environment only!/i.test(rawOverride);
+
+    const rawEnvironmentSource =
+      (!isAlreadyRenderedProviderPrompt && rawOverride) ||
+      scene.visualPrompt ||
+      scene.environmentDescription ||
+      (scene.narration
+        ? scene.narration.replace(/["“”][^"“”]{1,200}["“”]/g, ' ').replace(/\s{2,}/g, ' ').trim()
+        : '') ||
+      scene.location ||
+      scene.title ||
+      'the scene';
+
+    const sceneDescription = normalizeBackgroundDescription(rawEnvironmentSource);
 
     const preset = VisualStylesService.getPreset(story.visualStyle || stylePreset);
     const style = preset
@@ -408,25 +529,25 @@ export class GenerationPromptService {
 
     const sceneCues = [
       scene.location ? `Setting: ${scene.location}` : '',
-      scene.timeOfDay ? `Time: ${scene.timeOfDay}` : '',
+      scene.timeOfDay ? `Time of day: ${scene.timeOfDay}` : '',
       scene.lighting ? `Lighting: ${scene.lighting}` : '',
       scene.weather ? `Weather: ${scene.weather}` : '',
       scene.cameraDirection ? `Camera: ${scene.cameraDirection}` : 'Camera: Eye-level wide establishing shot',
     ].filter(Boolean).join('. ');
 
     const prompt = [
-      `Create one premium cinematic storybook environment illustration of ${scene.title || scene.location || 'the scene'}.`,
+      `Create one premium cinematic storybook environment illustration of ${scene.location || scene.title || 'the scene'}.`,
       `Style: ${style}`,
-      sceneDescription ? `Scene: ${sceneDescription}.` : '',
-      sceneCues ? `Atmospheric conditions: ${sceneCues}.` : '',
+      sceneDescription ? `Environment & Setting: ${sceneDescription}.` : '',
+      sceneCues ? `Atmosphere & Conditions: ${sceneCues}.` : '',
       `Format: Exactly one environment-only landscape image in ${aspectRatio} aspect ratio.`,
-      `Composition: Wide scenic backdrop with open central foreground reserved for character staging.`,
-      `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO faces, NO text, NO captions, NO logos, NO watermarks.`,
-      `Keep foreground and central areas suitable for independently animated characters.`
+      `Composition: Wide scenic backdrop with open central foreground and middle-ground space reserved for character staging.`,
+      `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
+      `Keep foreground and central areas uncluttered and suitable for independently animated characters.`
     ].filter(Boolean).join(' ');
 
     const negativePrompt =
-      'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, faces, hands, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise';
+      'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, character shadows, reflections, body parts, faces, hands, limbs, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise';
 
     return {
       prompt,
@@ -650,17 +771,17 @@ export class GenerationPromptService {
     };
 
     const identityInstruction = options?.isExistingFlowCharacter
-      ? 'IDENTITY LOCK: Edit the already-saved character open in this Google Flow Character editor. The image already in this editor is the canonical master reference. It is the ONLY visual identity source. Do not create a new character, replace the subject, reinterpret the age, change species or redesign any feature.'
+      ? 'IDENTITY LOCK: Edit the character using the image currently selected in this Google Flow editor as the ONLY visual identity source. Do not create a new subject or redesign any feature.'
       : identity.canonicalReferenceUrl
-        ? 'IDENTITY LOCK: Use the attached canonical master reference image as the ONLY visual source of truth. Create a directional view of that exact same character; do not invent a new person/creature or reinterpret the identity.'
-        : `Create the character described here: ${appearance}`;
+        ? 'IDENTITY LOCK: Use the attached canonical master reference image as the ONLY visual source of truth. Do not invent a new subject or reinterpret the identity.'
+        : 'IDENTITY LOCK: Create the character described here:';
 
     const customDetail = options?.promptOverride?.trim()
-      ? `Additional creative detail: ${options.promptOverride.trim()}.`
+      ? `Additional detail: ${options.promptOverride.trim()}.`
       : '';
 
     const angleInstruction = isTurnaround
-      ? `${flowDirectionInstructions[normalizedDirection]} Generate only this one camera angle; do not combine it with another angle.`
+      ? `${flowDirectionInstructions[normalizedDirection]} Generate only this one camera angle; never combine angles.`
       : assetType === 'expression'
         ? `Head-and-shoulders portrait with a ${variation || 'friendly neutral'} expression.`
         : assetType === 'pose'
@@ -670,32 +791,27 @@ export class GenerationPromptService {
     const fullBody = assetType !== 'expression';
     const promptParts = [
       identityInstruction,
-      `CANONICAL IDENTITY — MUST MATCH EXACTLY:\n${appearance}`,
+      `CANONICAL IDENTITY:\n${appearance}`,
       assetType === 'master_reference'
         ? 'Create one clean canonical full-body character reference.'
         : isTurnaround
-          ? 'Create ONE standalone directional character image. This is one image only, not a turnaround sheet, grid, contact sheet or collage.'
+          ? 'Create ONE standalone directional character image (one image only, not a grid or collage).'
           : assetType === 'expression'
             ? 'Create one expression variation of the same character.'
             : 'Create one pose variation of the same character.',
       angleInstruction,
       identity.speciesCategory.toLowerCase().includes('owl')
-        ? 'Preserve the same elderly owl identity: exact beak shape, facial disc, eye design, feather colours and pattern, wing structure, owl feet, outfit and accessories. Do not render human skin, human hair, human face or human body anatomy.'
-        : 'Preserve the exact same species, age, gender presentation, face/head shape, eyes, feather/fur/skin colour, hairstyle, body proportions, outfit, clothing patterns and colours, footwear, accessories and distinctive features. Do not add, remove or redesign any identifying feature.',
+        ? 'SPECIES LOCK: Preserve the exact owl identity, beak, facial disc, feathers, wings, owl feet, outfit and accessories. No human skin or anatomy.'
+        : 'Preserve exact species, age, gender presentation, face, eyes, hair, body proportions, outfit, footwear, accessories and distinctive features.',
       identity.age && /elderly|senior|70|80|old adult/i.test(identity.age)
-        ? 'AGE LOCK: The character is elderly and must visibly read as an older adult. Never render a child, toddler, teenager, youthful face or childlike body proportions.'
-        : '',
-      identity.speciesCategory.toLowerCase().includes('owl')
-        ? 'SPECIES LOCK: This is the same elderly anthropomorphic owl in every view. Preserve owl head, facial disc, hooked beak, feathers, wings and owl feet. No human face, human skin, hair or human anatomy. Never turn the owl into a child or another species.'
+        ? 'AGE LOCK: Elderly older adult; never childlike or youthful.'
         : '',
       fullBody
-        ? 'Keep the same simple neutral standing pose for every turnaround view: arms relaxed slightly away from the body, hands visible, legs natural and both feet fully visible. Show the complete character from head to toe.'
+        ? 'Neutral standing pose, arms relaxed slightly away from body, hands and both feet fully visible. Show the complete character from head to toe, centered at eye level with consistent scale.'
         : 'Keep the same face identity, hairstyle, colours and clothing; change only the facial expression.',
-      'Keep the camera at eye level, the character centered, and the full figure at a consistent scale and distance.',
-      `Match the original ${artStyle} illustration style, line quality, shading and colour palette.`,
-      'Use the same plain warm off-white background as the canonical reference. No scenery or props.',
+      `Style: ${artStyle}. Plain warm off-white studio background, no scenery or props.`,
       customDetail,
-      'Final image: one character, one view, no text, no name, no labels, no captions, no watermark, no logo, no panels, no grid and no collage.',
+      'One character, one view, no text, no labels, no watermark, no panels.',
     ].filter(Boolean);
 
     const prompt = promptParts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
