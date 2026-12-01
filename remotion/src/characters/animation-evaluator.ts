@@ -149,7 +149,9 @@ export function evaluateCharacterPose(
   // 1. Explicit user-authored active non-idle timeline animation clip.
   // 2. Shot-level character action (instance.action) when clip is absent or ambient idle.
   // 3. Default ambient idle breathing.
-  const isDefaultIdleClip = activeClip && (activeClip.action === 'idle' || (activeClip.clipId || (activeClip as any).id || '').startsWith('default-') || (activeClip.clipId || (activeClip as any).id || '').startsWith('auto-'));
+  // An auto/default clip is only a fallback while it is still idle. Once the user changes
+  // its action in the editor, it is an authored clip and must be rendered as authored.
+  const isDefaultIdleClip = Boolean(activeClip && activeClip.action === 'idle');
   if (isDefaultIdleClip && fallbackAction !== 'idle') {
     activeAction = fallbackAction;
   } else if (activeClip) {
