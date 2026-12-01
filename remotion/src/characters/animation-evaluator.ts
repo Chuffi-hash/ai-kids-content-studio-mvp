@@ -416,6 +416,7 @@ export function evaluateCharacterPose(
     rightLegAngle: Math.round(rightLegAngle * 10) / 10,
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
+    actionElapsedMs: Math.max(0, sceneRelativeMs - (activeClip?.startMs ?? 0)),
     expression,
     mouthState,
     speaking,
