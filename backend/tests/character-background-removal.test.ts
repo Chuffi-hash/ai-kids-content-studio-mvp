@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEdgeConnectedBackgroundMask } from '../../frontend/src/services/character-image.service.js';
+import { createEdgeConnectedBackgroundMask } from '../../frontend/src/utils/edgeConnectedBackgroundMask.js';
 
 test('plain background cutout allows small characters on large light 16:9-style mattes', () => {
   const width = 128;
