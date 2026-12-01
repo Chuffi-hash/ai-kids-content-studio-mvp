@@ -37,6 +37,13 @@ export interface CharacterInstance {
   instanceId: string;
   characterId: string;
   assetType?: string;
+  characterType?: 'vector' | 'raster';
+  imageUrl?: string;
+  directionalViews?: Partial<Record<'front' | 'front-left' | 'front-right' | 'left' | 'right' | 'back-left' | 'back-right' | 'back', string>>;
+  /** Mouth position in the 280×360 raster character coordinate space. */
+  mouthAnchor?: { x: number; y: number; size?: number };
+  facingDirection?: 'front' | 'front-left' | 'front-right' | 'left' | 'right' | 'back-left' | 'back-right' | 'back';
+  isSpeaker?: boolean;
   name?: string;
   x: number;
   y: number;
