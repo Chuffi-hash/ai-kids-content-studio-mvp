@@ -23,6 +23,16 @@ export function evaluateCharacterPose(
 ): EvaluatedCharacterPose {
   // Find clips assigned to this character instance
   const instanceClips = clips.filter((c) => c.instanceId === instance.instanceId);
+  const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
+  const rasterWalkSequence = instance.animationSequences?.walk?.[instance.facingDirection || 'front'] || instance.animationSequences?.walk?.front;
+  const hasApprovedRasterWalkCycle = Boolean(
+    !isRasterCharacter ||
+    (
+      rasterWalkSequence?.validationStatus === 'validated' &&
+      Array.isArray(rasterWalkSequence.frames) &&
+      rasterWalkSequence.frames.length >= 4
+    ),
+  );
 
   // Keep the character at the end of its most recently completed non-looping motion path.
   // This also provides the starting transform for later clips (for example, wave after walk).
@@ -30,6 +40,7 @@ export function evaluateCharacterPose(
     .filter(
       (c) =>
         c.action === 'walk' &&
+        hasApprovedRasterWalkCycle &&
         c.motionMode === 'motion_path' &&
         !!c.motionPath &&
         !c.loop &&
@@ -42,6 +53,7 @@ export function evaluateCharacterPose(
   for (const clip of instanceClips) {
     const endMs = clip.startMs + clip.durationMs;
     if (sceneRelativeMs >= clip.startMs && sceneRelativeMs <= endMs) {
+      if (clip.action === 'walk' && !hasApprovedRasterWalkCycle) continue;
       activeClip = clip;
       break;
     }
