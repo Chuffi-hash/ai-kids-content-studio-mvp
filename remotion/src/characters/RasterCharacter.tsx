@@ -36,11 +36,14 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
       activeSrc = frames[frameIndex] || activeSrc;
     }
   } else if ((pose as any).activeAction === 'turn') {
-    const turnaroundOrder = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left'];
+    const turnaroundOrder = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left', 'front'];
     const completeTurn = turnaroundOrder.map((direction) => views[direction]).filter(Boolean);
     if (completeTurn.length === turnaroundOrder.length) {
       const frameDurationMs = 180;
-      const frameIndex = Math.floor(actionElapsedMs / frameDurationMs) % completeTurn.length;
+      const frameIndex = Math.min(
+        Math.floor(actionElapsedMs / frameDurationMs),
+        completeTurn.length - 1,
+      );
       activeSrc = completeTurn[frameIndex] || activeSrc;
     }
   }
