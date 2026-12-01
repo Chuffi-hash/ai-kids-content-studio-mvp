@@ -1,5 +1,6 @@
 import React from 'react';
 import { CharacterInstance, EvaluatedCharacterPose, CharacterFacingDirection } from '../../../types/animation';
+import { resolveAssetUrl } from '../../../utils/urlHelper';
 
 interface RasterCharacterRendererProps {
   instance: CharacterInstance;
@@ -110,7 +111,7 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
 
       {/* 4. High-Quality AI Raster Character Image */}
       <image
-        href={activeSrc}
+        href={resolveAssetUrl(activeSrc)}
         x={-charWidth / 2}
         y={-charHeight / 2}
         width={charWidth}
