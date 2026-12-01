@@ -114,6 +114,10 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   const [previewingAudio, setPreviewingAudio] = useState<string | null>(null);
   const [musicTracks, setMusicTracks] = useState<MusicTrackInfo[]>([]);
   const [libraryCharacters, setLibraryCharacters] = useState<Character[]>([]);
+  const [isStoryAiListOpen, setIsStoryAiListOpen] = useState(true);
+  const [storyAiSearch, setStoryAiSearch] = useState('');
+  const [isVectorRigListOpen, setIsVectorRigListOpen] = useState(false);
+  const [vectorRigSearch, setVectorRigSearch] = useState('');
   const [isUploadingAudio, setIsUploadingAudio] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [draggedSceneIdx, setDraggedSceneIdx] = useState<number | null>(null);
@@ -419,262 +423,295 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
 
         {/* 2. CHARACTERS TAB */}
         {activeTab === 'characters' && (
-          <>
-            <div className="ed-asset-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>2D Vector Character Rigs</span>
-              {onOpenCharacterBuilder && (
-                <button
-                  type="button"
-                  className="ed-tool-btn"
-                  onClick={onOpenCharacterBuilder}
-                  style={{ fontSize: '10px', background: 'rgba(139, 92, 246, 0.16)', borderColor: '#8b5cf6', color: '#c4b5fd' }}
-                >
-                  + Rig Studio
-                </button>
-              )}
-            </div>
-
-            {/* Pip the Bear */}
-            <div className="ed-character-card" style={{ border: '1px solid #8b5cf6', background: 'rgba(139, 92, 246, 0.08)' }}>
-              <div className="ed-char-avatar" style={{ background: '#78350f', color: '#fef3c7', fontSize: '20px' }}>
-                🐻
-              </div>
-              <div className="ed-asset-info">
-                <div className="ed-asset-title">Pip the Bear</div>
-                <div className="ed-asset-subtitle">Friendly Grizzly • Fully Rigged Vector</div>
-                <div style={{ marginTop: '6px' }}>
-                  <button
-                    type="button"
-                    className="ed-btn-action primary"
-                    style={{ fontSize: '11px', padding: '4px 10px' }}
-                    onClick={() => activeScene && onAddCharacterToScene && onAddCharacterToScene(activeScene.sceneId, 'pip_the_bear')}
+          <div className="ed-character-library">
+            {/* Story-linked AI characters are the primary asset list. Keep this
+                section first so characters generated through Flow are visible
+                without scrolling past the built-in vector rig library. */}
+            <section className="ed-character-library-section">
+              <button
+                type="button"
+                className="ed-asset-section-title ed-character-accordion-trigger"
+                aria-expanded={isStoryAiListOpen}
+                onClick={() => setIsStoryAiListOpen((open) => !open)}
+                title={isStoryAiListOpen ? "Collapse Story AI Characters" : "Expand Story AI Characters"}
+              >
+                <span className="ed-character-accordion-label">
+                  <span className="ed-character-accordion-symbol">{isStoryAiListOpen ? '−' : '+'}</span>
+                  <span>Story AI Characters</span>
+                  <span className="ed-character-count">{story.characters?.length || 0}</span>
+                </span>
+                {onOpenProductionGuide && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="ed-tool-btn"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onOpenProductionGuide();
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onOpenProductionGuide();
+                      }
+                    }}
+                    title="Learn how to prepare, place, animate and export Story AI Characters"
+                    style={{ fontSize: '10px', whiteSpace: 'nowrap', fontWeight: 500 }}
                   >
-                    + Add to Active Scene
-                  </button>
-                </div>
-              </div>
-            </div>
+                    ? Guide
+                  </span>
+                )}
+              </button>
 
-            {/* Sammy the Kid */}
-            <div className="ed-character-card" style={{ border: '1px solid #10b981', background: 'rgba(16, 185, 129, 0.08)' }}>
-              <div className="ed-char-avatar" style={{ background: '#065f46', color: '#d1fae5', fontSize: '20px' }}>
-                🧒
-              </div>
-              <div className="ed-asset-info">
-                <div className="ed-asset-title">Sammy the Kid</div>
-                <div className="ed-asset-subtitle">Curious Explorer • Fully Rigged Vector</div>
-                <div style={{ marginTop: '6px' }}>
-                  <button
-                    type="button"
-                    className="ed-btn-action primary"
-                    style={{ fontSize: '11px', padding: '4px 10px', background: '#10b981', borderColor: '#10b981' }}
-                    onClick={() => activeScene && onAddCharacterToScene && onAddCharacterToScene(activeScene.sceneId, 'sammy_the_kid')}
-                  >
-                    + Add to Active Scene
-                  </button>
-                </div>
-              </div>
-            </div>
+              {isStoryAiListOpen && (
+                <div className="ed-character-accordion-content">
+                  <input
+                    type="search"
+                    className="ed-input ed-character-search"
+                    value={storyAiSearch}
+                    onChange={(event) => setStoryAiSearch(event.target.value)}
+                    placeholder="Search story characters..."
+                    aria-label="Search Story AI Characters"
+                  />
+                  {(story.characters || [])
+                    .filter((char) => {
+                      const query = storyAiSearch.trim().toLowerCase();
+                      return !query || [char.name, char.species, char.personality, char.description]
+                        .some((value) => String(value || '').toLowerCase().includes(query));
+                    })
+                    .map((char) => {
+                      const rawMasterUrl = char.referenceImageUrl || char.canonicalAppearance?.references?.mainUrl || '';
+                      const masterUrl = rawMasterUrl ? resolveAssetUrl(rawMasterUrl) : '';
+                      const canonical = char.canonicalAppearance || {};
+                      const references = canonical.references || {};
+                      const masterAssets = Array.isArray(canonical.assets) ? canonical.assets : [];
+                      const currentMasterAsset = masterAssets.find(
+                        (asset: any) =>
+                          asset?.url === rawMasterUrl &&
+                          (asset?.isMasterReference === true || asset?.assetType === 'main'),
+                      );
+                      const masterIsApproved = Boolean(
+                        rawMasterUrl &&
+                        references.masterApprovedReferenceUrl === rawMasterUrl &&
+                        (currentMasterAsset?.validationStatus || references.masterValidationStatus) === 'validated' &&
+                        (!references.masterAssetId || !currentMasterAsset?.id || references.masterAssetId === currentMasterAsset.id)
+                      );
+                      const existingInstance = activeScene?.animationData?.characterInstances?.find(
+                        (instance) => instance.characterId === char.id,
+                      );
+                      const isLegacyAttached = Boolean(activeScene?.characterIds?.includes(char.id));
+                      const isAttached = Boolean(existingInstance || (isLegacyAttached && !masterUrl));
+                      const rawViews = references.directionalViews || {};
+                      const directionalViews: Record<string, string> = {};
+                      if (masterUrl) directionalViews.front = masterUrl;
+                      for (const [direction, value] of Object.entries(rawViews)) {
+                        const url = typeof value === 'string' ? value : (value as any)?.url;
+                        if (url && direction !== 'front') directionalViews[direction] = resolveAssetUrl(String(url));
+                      }
+                      const viewCount = Object.keys(directionalViews).length;
 
-            {/* Custom Built Characters from Library */}
-            {libraryCharacters.filter((c) => c.canonicalAppearance?.version === 1).map((char) => (
-              <div key={char.id} className="ed-character-card" style={{ border: '1px solid #8b5cf6', background: 'rgba(139, 92, 246, 0.08)' }}>
-                <div className="ed-char-avatar" style={{ background: '#3b0764', color: '#f3e8ff', fontSize: '18px' }}>
-                  🎨
-                </div>
-                <div className="ed-asset-info">
-                  <div className="ed-asset-title">{char.name}</div>
-                  <div className="ed-asset-subtitle">{char.species} • Custom Vector Rig</div>
-                  <div style={{ marginTop: '6px' }}>
-                    <button
-                      type="button"
-                      className="ed-btn-action primary"
-                      style={{ fontSize: '11px', padding: '4px 10px', background: '#8b5cf6', borderColor: '#8b5cf6' }}
-                      onClick={() =>
-                        activeScene &&
-                        onAddCharacterToScene &&
-                        onAddCharacterToScene(activeScene.sceneId, char.id, {
+                      const handleToggleStoryCharacter = () => {
+                        if (!activeScene) return;
+                        if (existingInstance && onRemoveCharacterFromScene) {
+                          onRemoveCharacterFromScene(activeScene.sceneId, existingInstance.instanceId);
+                          return;
+                        }
+                        if (isLegacyAttached && !masterUrl) {
+                          onToggleCharacterForScene(char.id, activeScene.sceneId);
+                          return;
+                        }
+                        if (!masterUrl || !masterIsApproved) return;
+                        onAddCharacterToScene?.(activeScene.sceneId, char.id, {
                           name: char.name,
                           appearance: char.canonicalAppearance,
-                        })
-                      }
-                    >
-                      + Add to Active Scene
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
+                          imageUrl: masterUrl,
+                          directionalViews,
+                        });
+                      };
 
-            <div className="ed-asset-section-title" style={{ marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <span>Story AI Characters ({story.characters?.length || 0})</span>
-              {onOpenProductionGuide && (
-                <button
-                  type="button"
-                  className="ed-tool-btn"
-                  onClick={onOpenProductionGuide}
-                  title="Learn how to prepare, place, animate and export Story AI Characters"
-                  style={{ fontSize: '10px', whiteSpace: 'nowrap' }}
-                >
-                  ? Character Guide
-                </button>
-              )}
-            </div>
-            {story.characters && story.characters.length > 0 ? (
-              story.characters.map((char) => {
-                const rawMasterUrl = char.referenceImageUrl || char.canonicalAppearance?.references?.mainUrl || '';
-                const masterUrl = rawMasterUrl ? resolveAssetUrl(rawMasterUrl) : '';
-                const canonical = char.canonicalAppearance || {};
-                const references = canonical.references || {};
-                const masterAssets = Array.isArray(canonical.assets) ? canonical.assets : [];
-                const currentMasterAsset = masterAssets.find(
-                  (asset: any) =>
-                    asset?.url === rawMasterUrl &&
-                    (asset?.isMasterReference === true || asset?.assetType === 'main'),
-                );
-                const masterIsApproved = Boolean(
-                  rawMasterUrl &&
-                  references.masterApprovedReferenceUrl === rawMasterUrl &&
-                  (currentMasterAsset?.validationStatus || references.masterValidationStatus) === 'validated' &&
-                  (!references.masterAssetId || !currentMasterAsset?.id || references.masterAssetId === currentMasterAsset.id)
-                );
-                const existingInstance = activeScene?.animationData?.characterInstances?.find(
-                  (instance) => instance.characterId === char.id,
-                );
-                const isLegacyAttached = Boolean(activeScene?.characterIds?.includes(char.id));
-                // Older editor flows only stored characterIds without creating
-                // a visible image layer. Treat those as "needs placement" when
-                // an approved master exists so Add to Scene can upgrade the legacy link.
-                const isAttached = Boolean(existingInstance || (isLegacyAttached && !masterUrl));
-                const rawViews = references.directionalViews || {};
-                const directionalViews: Record<string, string> = {};
-                if (masterUrl) directionalViews.front = masterUrl;
-                for (const [direction, value] of Object.entries(rawViews)) {
-                  const url = typeof value === 'string' ? value : (value as any)?.url;
-                  if (url && direction !== 'front') directionalViews[direction] = resolveAssetUrl(String(url));
-                }
-
-                const handleToggleStoryCharacter = () => {
-                  if (!activeScene) return;
-                  if (existingInstance && onRemoveCharacterFromScene) {
-                    onRemoveCharacterFromScene(activeScene.sceneId, existingInstance.instanceId);
-                    return;
-                  }
-                  if (isLegacyAttached && !masterUrl) {
-                    onToggleCharacterForScene(char.id, activeScene.sceneId);
-                    return;
-                  }
-                  if (!masterUrl || !masterIsApproved) return;
-                  onAddCharacterToScene?.(activeScene.sceneId, char.id, {
-                    name: char.name,
-                    appearance: char.canonicalAppearance,
-                    imageUrl: masterUrl,
-                    directionalViews,
-                  });
-                };
-
-                return (
-                  <div key={char.id} className="ed-character-card">
-                    <div className="ed-char-avatar">
-                      {masterUrl ? (
-                        <img src={resolveAssetUrl(masterUrl)} alt={char.name} />
-                      ) : (
-                        <span>{char.name[0]}</span>
-                      )}
-                    </div>
-                    <div className="ed-asset-info">
-                      <div className="ed-asset-title">{char.name} ({char.species})</div>
-                      <div className="ed-asset-subtitle">{char.personality}</div>
-                      <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="ed-tool-btn"
-                          disabled={!activeScene || (!isAttached && (!masterUrl || !masterIsApproved))}
-                          style={{
-                            fontSize: '10px',
-                            background: isAttached ? 'rgba(139, 92, 246, 0.25)' : 'transparent',
-                            borderColor: isAttached ? '#8b5cf6' : 'var(--ed-border)',
-                          }}
-                          onClick={handleToggleStoryCharacter}
-                          title={
-                            isAttached
-                              ? "Remove this character layer from the active scene"
-                              : !masterUrl
-                                ? "Generate a canonical master reference in Flow Workspace before adding this character"
-                                : !masterIsApproved
-                                  ? "This master still needs review. Open Review Master in Flow Workspace and approve the exact current image first."
-                                  : "Add the approved canonical master image as a raster character layer with its available directional views"
-                          }
-                        >
-                          {isAttached ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                              <CheckIcon size={11} /> Remove from Scene
-                            </span>
-                          ) : (
-                            '+ Add to Scene'
-                          )}
-                        </button>
-                        {!masterUrl ? (
-                          <>
-                            <button
-                              type="button"
-                              className="ed-tool-btn"
-                              style={{ fontSize: '10px' }}
-                              onClick={() => onGenerateCharacterReference(char.id)}
-                              title="Generate an initial character image. For canonical approval and directional views, use Flow Workspace."
-                            >
-                              Gen Reference
-                            </button>
-                            {onOpenFlowWorkspace && (
+                      return (
+                        <article key={char.id} className="ed-character-card ed-story-ai-character-card">
+                          <div className="ed-char-avatar ed-story-ai-character-avatar">
+                            {masterUrl ? (
+                              <img src={masterUrl} alt={char.name} loading="lazy" />
+                            ) : (
+                              <span>{char.name?.[0] || '?'}</span>
+                            )}
+                          </div>
+                          <div className="ed-asset-info">
+                            <div className="ed-asset-title">{char.name}</div>
+                            <div className="ed-asset-subtitle">
+                              {char.species || 'Character'}{char.personality ? ` · ${char.personality}` : ''}
+                            </div>
+                            <div className="ed-character-meta-row">
+                              <span className={masterIsApproved ? 'ed-character-status is-ready' : masterUrl ? 'ed-character-status is-warning' : 'ed-character-status'}>
+                                {masterIsApproved ? 'Master approved' : masterUrl ? 'Review required' : 'No master image'}
+                              </span>
+                              {viewCount > 0 && <span className="ed-character-view-count">{viewCount}/8 views</span>}
+                              {existingInstance && <span className="ed-character-status is-added">In active scene</span>}
+                            </div>
+                            <div className="ed-character-card-actions">
                               <button
                                 type="button"
                                 className="ed-tool-btn"
-                                style={{ fontSize: '10px' }}
-                                onClick={() => onOpenFlowWorkspace(char.id)}
-                                title="Open this character in Google Flow Workspace to create and approve its canonical master."
+                                disabled={!activeScene || (!isAttached && (!masterUrl || !masterIsApproved))}
+                                onClick={handleToggleStoryCharacter}
+                                title={
+                                  isAttached
+                                    ? "Remove this character layer from the active scene"
+                                    : !masterUrl
+                                      ? "Prepare a canonical master in Flow Workspace before placing this character"
+                                      : !masterIsApproved
+                                        ? "Review and approve the current master in Flow Workspace before adding it"
+                                        : "Add the approved master image and available directions to the active scene"
+                                }
                               >
-                                Prepare in Flow ↗
+                                {isAttached ? '− Remove' : '+ Add to Scene'}
                               </button>
-                            )}
-                          </>
-                        ) : !masterIsApproved && onOpenFlowWorkspace ? (
+                              {!masterUrl && onOpenFlowWorkspace && (
+                                <button
+                                  type="button"
+                                  className="ed-tool-btn"
+                                  onClick={() => onOpenFlowWorkspace(char.id)}
+                                  title="Open this character in Google Flow Workspace"
+                                >
+                                  Prepare in Flow ↗
+                                </button>
+                              )}
+                              {masterUrl && !masterIsApproved && onOpenFlowWorkspace && (
+                                <button
+                                  type="button"
+                                  className="ed-tool-btn"
+                                  onClick={() => onOpenFlowWorkspace(char.id)}
+                                  title="Review and approve this character's canonical master"
+                                >
+                                  Review in Flow ↗
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  {storyAiSearch.trim() && !(story.characters || []).some((char) =>
+                    [char.name, char.species, char.personality, char.description]
+                      .some((value) => String(value || '').toLowerCase().includes(storyAiSearch.trim().toLowerCase()))
+                  ) && (
+                    <p className="ed-character-empty">No Story AI Characters match “{storyAiSearch}”.</p>
+                  )}
+                  {!(story.characters || []).length && (
+                    <p className="ed-character-empty">
+                      No AI characters are linked to this story yet. Generate or link them in Story Details or Flow Workspace.
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* Built-in and custom modular vector rigs are optional; collapse by
+                default so they do not push the story's actual AI characters away. */}
+            <section className="ed-character-library-section">
+              <button
+                type="button"
+                className="ed-asset-section-title ed-character-accordion-trigger"
+                aria-expanded={isVectorRigListOpen}
+                onClick={() => setIsVectorRigListOpen((open) => !open)}
+                title={isVectorRigListOpen ? "Collapse vector rig library" : "Expand vector rig library"}
+              >
+                <span className="ed-character-accordion-label">
+                  <span className="ed-character-accordion-symbol">{isVectorRigListOpen ? '−' : '+'}</span>
+                  <span>2D Vector Character Rigs</span>
+                  <span className="ed-character-count">{2 + libraryCharacters.filter((c) => c.canonicalAppearance?.version === 1).length}</span>
+                </span>
+                {onOpenCharacterBuilder && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="ed-tool-btn"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onOpenCharacterBuilder();
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onOpenCharacterBuilder();
+                      }
+                    }}
+                    style={{ fontSize: '10px', fontWeight: 500 }}
+                  >
+                    + Rig Studio
+                  </span>
+                )}
+              </button>
+
+              {isVectorRigListOpen && (
+                <div className="ed-character-accordion-content">
+                  <input
+                    type="search"
+                    className="ed-input ed-character-search"
+                    value={vectorRigSearch}
+                    onChange={(event) => setVectorRigSearch(event.target.value)}
+                    placeholder="Search vector rigs..."
+                    aria-label="Search 2D vector character rigs"
+                  />
+                  {(!vectorRigSearch.trim() || 'pip the bear bear grizzly fully rigged vector'.includes(vectorRigSearch.trim().toLowerCase())) && (
+                    <div className="ed-character-card" style={{ border: '1px solid #8b5cf6', background: 'rgba(139, 92, 246, 0.08)' }}>
+                      <div className="ed-char-avatar" style={{ background: '#78350f', color: '#fef3c7', fontSize: '20px' }}>🐻</div>
+                      <div className="ed-asset-info">
+                        <div className="ed-asset-title">Pip the Bear</div>
+                        <div className="ed-asset-subtitle">Friendly Grizzly · Fully rigged vector</div>
+                        <button type="button" className="ed-btn-action primary" disabled={!activeScene} style={{ fontSize: '11px', padding: '4px 10px' }} onClick={() => activeScene && onAddCharacterToScene?.(activeScene.sceneId, 'pip_the_bear')}>+ Add to Active Scene</button>
+                      </div>
+                    </div>
+                  )}
+                  {(!vectorRigSearch.trim() || 'sammy the kid kid boy fully rigged vector'.includes(vectorRigSearch.trim().toLowerCase())) && (
+                    <div className="ed-character-card" style={{ border: '1px solid #10b981', background: 'rgba(16, 185, 129, 0.08)' }}>
+                      <div className="ed-char-avatar" style={{ background: '#065f46', color: '#d1fae5', fontSize: '20px' }}>🧒</div>
+                      <div className="ed-asset-info">
+                        <div className="ed-asset-title">Sammy the Kid</div>
+                        <div className="ed-asset-subtitle">Curious Explorer · Fully rigged vector</div>
+                        <button type="button" className="ed-btn-action primary" disabled={!activeScene} style={{ fontSize: '11px', padding: '4px 10px', background: '#10b981', borderColor: '#10b981' }} onClick={() => activeScene && onAddCharacterToScene?.(activeScene.sceneId, 'sammy_the_kid')}>+ Add to Active Scene</button>
+                      </div>
+                    </div>
+                  )}
+                  {libraryCharacters
+                    .filter((char) => char.canonicalAppearance?.version === 1)
+                    .filter((char) => {
+                      const query = vectorRigSearch.trim().toLowerCase();
+                      return !query || [char.name, char.species, char.personality]
+                        .some((value) => String(value || '').toLowerCase().includes(query));
+                    })
+                    .map((char) => (
+                      <div key={char.id} className="ed-character-card">
+                        <div className="ed-char-avatar">🎨</div>
+                        <div className="ed-asset-info">
+                          <div className="ed-asset-title">{char.name}</div>
+                          <div className="ed-asset-subtitle">{char.species} · Custom vector rig</div>
                           <button
                             type="button"
-                            className="ed-tool-btn"
-                            style={{ fontSize: '10px', borderColor: '#d97706', color: '#d97706' }}
-                            onClick={() => onOpenFlowWorkspace(char.id)}
-                            title="Open Review Master in Google Flow Workspace. The current image must be approved before it can be used in a video."
+                            className="ed-btn-action primary"
+                            disabled={!activeScene}
+                            style={{ fontSize: '11px', padding: '4px 10px' }}
+                            onClick={() => activeScene && onAddCharacterToScene?.(activeScene.sceneId, char.id, { name: char.name, appearance: char.canonicalAppearance })}
                           >
-                            Review in Flow ↗
+                            + Add to Active Scene
                           </button>
-                        ) : null}
+                        </div>
                       </div>
-                      {isAttached && existingInstance?.characterType === 'raster' && (
-                        <div style={{ marginTop: '5px', fontSize: '10px', color: 'var(--ed-text-muted)' }}>
-                          Image layer · {Object.keys(existingInstance.directionalViews || {}).length} directional views linked
-                        </div>
-                      )}
-                      {!masterUrl ? (
-                        <div style={{ marginTop: '5px', fontSize: '10px', color: 'var(--ed-text-muted)' }}>
-                          No canonical master yet. Generate and approve one before placing this character in a scene.
-                        </div>
-                      ) : !masterIsApproved ? (
-                        <div style={{ marginTop: '5px', fontSize: '10px', color: '#d97706' }}>
-                          Master needs visual approval before it can be used in a video.
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <p style={{ fontSize: '12px', color: 'var(--ed-text-muted)' }}>
-                No characters found in this story.
-              </p>
-            )}
-          </>
+                    ))}
+                  {vectorRigSearch.trim() &&
+                    !['pip the bear bear grizzly fully rigged vector', 'sammy the kid kid boy fully rigged vector'].some((value) => value.includes(vectorRigSearch.trim().toLowerCase())) &&
+                    !libraryCharacters.some((char) => char.canonicalAppearance?.version === 1 && [char.name, char.species, char.personality].some((value) => String(value || '').toLowerCase().includes(vectorRigSearch.trim().toLowerCase()))) && (
+                      <p className="ed-character-empty">No vector rigs match “{vectorRigSearch}”.</p>
+                    )}
+                </div>
+              )}
+            </section>
+          </div>
         )}
-
         {/* 3. IMAGES TAB */}
         {activeTab === 'images' && (
           <>
