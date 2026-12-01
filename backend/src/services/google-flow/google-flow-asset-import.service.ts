@@ -665,8 +665,11 @@ export class GoogleFlowAssetImportService {
           : undefined);
 
       // Saving an image is not the same as validating its identity or angle.
-      const validationStatus =
-        options.validationStatus || "needs_review";
+      // Imported/generated master portraits always require explicit human review.
+      // A caller-supplied validation flag must never auto-approve a new identity anchor.
+      const validationStatus = isMaster
+        ? "needs_review"
+        : options.validationStatus || "needs_review";
       const validationDetails =
         width < 256 || height < 256
           ? `Low resolution (${width}x${height}px); visual review recommended.`
