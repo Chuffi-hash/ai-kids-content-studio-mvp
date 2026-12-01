@@ -27,6 +27,7 @@ export interface EvaluatedCharacterPose {
   rightLegAngle: number;
   chestScaleY: number;
   activeAction: AnimationAction;
+  actionElapsedMs: number;
   expression: FacialExpression;
   mouthState: MouthShape;
   speaking: boolean;
