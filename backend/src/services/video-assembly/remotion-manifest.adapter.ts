@@ -346,11 +346,10 @@ export class RemotionManifestAdapter {
       return 'image/webp';
     }
 
-    const textHead = fileBuf.subarray(0, Math.min(fileBuf.length, 2048))
-      .toString('utf8')
-      .replace(/^\\uFEFF/, '')
-      .trimStart();
-    if (/<svg(?:\\s|>)/i.test(textHead)) {
+    let textHead = fileBuf.subarray(0, Math.min(fileBuf.length, 2048)).toString('utf8');
+    if (textHead.charCodeAt(0) === 0xfeff) textHead = textHead.slice(1);
+    textHead = textHead.trimStart();
+    if (textHead.toLowerCase().includes('<svg')) {
       return 'image/svg+xml';
     }
 
@@ -375,7 +374,11 @@ export class RemotionManifestAdapter {
    */
   public convertLocalImageToDataUri(imagePathOrUrl?: string | null): string {
     if (!imagePathOrUrl) return '';
-    if (imagePathOrUrl.startsWith('data:') || /^https?:\\/\\//i.test(imagePathOrUrl)) {
+    if (
+      imagePathOrUrl.startsWith('data:') ||
+      imagePathOrUrl.startsWith('http://') ||
+      imagePathOrUrl.startsWith('https://')
+    ) {
       return imagePathOrUrl;
     }
 
@@ -401,7 +404,7 @@ export class RemotionManifestAdapter {
     if (
       imagePathOrUrl.startsWith('/storage/') ||
       imagePathOrUrl.startsWith('storage/') ||
-      /\\/storage\\//.test(imagePathOrUrl)
+      imagePathOrUrl.includes('/storage/')
     ) {
       console.warn(`[RemotionAdapter] Local storage image is missing; omitting it: ${imagePathOrUrl}`);
       return '';
@@ -409,7 +412,6 @@ export class RemotionManifestAdapter {
 
     return this.resolveAssetUrl(imagePathOrUrl);
   }
-
   /**
    * Converts a local audio file into a base64 Data URI if it exists,
    * allowing offline Remotion rendering without depending on a running HTTP server.
