@@ -57,6 +57,7 @@ interface LeftAssetPanelProps {
   ) => void;
   onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
   onOpenProductionGuide?: () => void;
+  onOpenFlowWorkspace?: (characterId: string) => void;
   onSetBackgroundForScene?: (sceneId: string, imageUrl: string) => void;
   activeTab?: AssetTab;
   onTabChange?: (tab: AssetTab) => void;
@@ -93,6 +94,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   onAddCharacterToScene,
   onRemoveCharacterFromScene,
   onOpenProductionGuide,
+  onOpenFlowWorkspace,
   onSetBackgroundForScene,
   activeTab: activeTabProp,
   onTabChange,
@@ -522,15 +524,28 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
               story.characters.map((char) => {
                 const rawMasterUrl = char.referenceImageUrl || char.canonicalAppearance?.references?.mainUrl || '';
                 const masterUrl = rawMasterUrl ? resolveAssetUrl(rawMasterUrl) : '';
+                const canonical = char.canonicalAppearance || {};
+                const references = canonical.references || {};
+                const masterAssets = Array.isArray(canonical.assets) ? canonical.assets : [];
+                const currentMasterAsset = masterAssets.find(
+                  (asset: any) =>
+                    asset?.url === rawMasterUrl &&
+                    (asset?.isMasterReference === true || asset?.assetType === 'main'),
+                );
+                const masterIsApproved = Boolean(
+                  rawMasterUrl &&
+                  references.masterApprovedReferenceUrl === rawMasterUrl &&
+                  (currentMasterAsset?.validationStatus || references.masterValidationStatus) === 'validated' &&
+                  (!references.masterAssetId || !currentMasterAsset?.id || references.masterAssetId === currentMasterAsset.id)
+                );
                 const existingInstance = activeScene?.animationData?.characterInstances?.find(
                   (instance) => instance.characterId === char.id,
                 );
                 const isLegacyAttached = Boolean(activeScene?.characterIds?.includes(char.id));
                 // Older editor flows only stored characterIds without creating
                 // a visible image layer. Treat those as "needs placement" when
-                // a master exists so Add to Scene can upgrade the legacy link.
+                // an approved master exists so Add to Scene can upgrade the legacy link.
                 const isAttached = Boolean(existingInstance || (isLegacyAttached && !masterUrl));
-                const references = char.canonicalAppearance?.references || {};
                 const rawViews = references.directionalViews || {};
                 const directionalViews: Record<string, string> = {};
                 if (masterUrl) directionalViews.front = masterUrl;
@@ -549,7 +564,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                     onToggleCharacterForScene(char.id, activeScene.sceneId);
                     return;
                   }
-                  if (!masterUrl) return;
+                  if (!masterUrl || !masterIsApproved) return;
                   onAddCharacterToScene?.(activeScene.sceneId, char.id, {
                     name: char.name,
                     appearance: char.canonicalAppearance,
@@ -574,7 +589,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                         <button
                           type="button"
                           className="ed-tool-btn"
-                          disabled={!activeScene || (!isAttached && !masterUrl)}
+                          disabled={!activeScene || (!isAttached && (!masterUrl || !masterIsApproved))}
                           style={{
                             fontSize: '10px',
                             background: isAttached ? 'rgba(139, 92, 246, 0.25)' : 'transparent',
@@ -584,9 +599,11 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                           title={
                             isAttached
                               ? "Remove this character layer from the active scene"
-                              : masterUrl
-                                ? "Add the canonical master image as a raster character layer with available directional views"
-                                : "Generate and approve a canonical master reference in Flow Workspace before adding this character"
+                              : !masterUrl
+                                ? "Generate a canonical master reference in Flow Workspace before adding this character"
+                                : !masterIsApproved
+                                  ? "This master still needs review. Open Review Master in Flow Workspace and approve the exact current image first."
+                                  : "Add the approved canonical master image as a raster character layer with its available directional views"
                           }
                         >
                           {isAttached ? (
@@ -597,28 +614,55 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                             '+ Add to Scene'
                           )}
                         </button>
-                        {!masterUrl && (
+                        {!masterUrl ? (
+                          <>
+                            <button
+                              type="button"
+                              className="ed-tool-btn"
+                              style={{ fontSize: '10px' }}
+                              onClick={() => onGenerateCharacterReference(char.id)}
+                              title="Generate an initial character image. For canonical approval and directional views, use Flow Workspace."
+                            >
+                              Gen Reference
+                            </button>
+                            {onOpenFlowWorkspace && (
+                              <button
+                                type="button"
+                                className="ed-tool-btn"
+                                style={{ fontSize: '10px' }}
+                                onClick={() => onOpenFlowWorkspace(char.id)}
+                                title="Open this character in Google Flow Workspace to create and approve its canonical master."
+                              >
+                                Prepare in Flow ↗
+                              </button>
+                            )}
+                          </>
+                        ) : !masterIsApproved && onOpenFlowWorkspace ? (
                           <button
                             type="button"
                             className="ed-tool-btn"
-                            style={{ fontSize: '10px' }}
-                            onClick={() => onGenerateCharacterReference(char.id)}
-                            title="Generate a character reference image. For strict identity review and directional views, use Flow Workspace."
+                            style={{ fontSize: '10px', borderColor: '#d97706', color: '#d97706' }}
+                            onClick={() => onOpenFlowWorkspace(char.id)}
+                            title="Open Review Master in Google Flow Workspace. The current image must be approved before it can be used in a video."
                           >
-                            Gen Reference
+                            Review in Flow ↗
                           </button>
-                        )}
+                        ) : null}
                       </div>
                       {isAttached && existingInstance?.characterType === 'raster' && (
                         <div style={{ marginTop: '5px', fontSize: '10px', color: 'var(--ed-text-muted)' }}>
                           Image layer · {Object.keys(existingInstance.directionalViews || {}).length} directional views linked
                         </div>
                       )}
-                      {!masterUrl && (
+                      {!masterUrl ? (
                         <div style={{ marginTop: '5px', fontSize: '10px', color: 'var(--ed-text-muted)' }}>
-                          No canonical master yet. Prepare this character in Flow Workspace.
+                          No canonical master yet. Generate and approve one before placing this character in a scene.
                         </div>
-                      )}
+                      ) : !masterIsApproved ? (
+                        <div style={{ marginTop: '5px', fontSize: '10px', color: '#d97706' }}>
+                          Master needs visual approval before it can be used in a video.
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 );
