@@ -9,6 +9,8 @@ export interface CanonicalCharacterIdentity {
   age?: string;
   genderPresentation?: string;
   skinOrFurColour?: string;
+  featherDetails?: string;
+  beakDescription?: string;
   faceShape?: string;
   eyeDetails?: string;
   hairColour?: string;
@@ -116,6 +118,26 @@ export function normalizeCharacterFacingDirection(
   return normalized;
 }
 
+function normalizeRoleDescription(
+  rawValue: unknown,
+  options: { isOwl: boolean; isGrandparent: boolean },
+): string {
+  const raw = String(rawValue || "").trim();
+  if (!raw) return "";
+
+  const staleHumanDescription =
+    /\\b(?:human|boy|girl|man|woman|child|children|kid|teen(?:ager)?|toddler|baby|infant|schoolboy|schoolgirl|youngster)\\b|\\b\\d{1,2}[- ]year[- ]old\\b/iu;
+
+  if (options.isOwl) {
+    const hasOwlAnatomy = /(?:\\bowl\\b|उल्लू|beak|feather|plumage)/iu.test(raw);
+    if (!hasOwlAnatomy || staleHumanDescription.test(raw)) return "";
+    return raw;
+  }
+
+  if (options.isGrandparent && staleHumanDescription.test(raw)) return "";
+  return raw;
+}
+
 export function extractCanonicalCharacterIdentity(
   character: Partial<CharacterContextItem> & Record<string, any>,
   fallbackVisualStyle?: string,
@@ -146,6 +168,8 @@ export function extractCanonicalCharacterIdentity(
   const characterName = String(character.name || 'Character').trim();
   const identityText = [
     characterName,
+    character.species,
+    canonical.species,
     character.visualDescription,
     canonical.visualDescription,
     character.distinctiveFeatures,
@@ -153,11 +177,11 @@ export function extractCanonicalCharacterIdentity(
   ]
     .filter(Boolean)
     .join(' ');
-  const hasOwlIdentity = /(?:\bowl\b|उल्लू)/iu.test(identityText);
+  const hasOwlIdentity = /(?:\\bowl\\b|उल्लू)/iu.test(identityText);
   const isGrandfather =
-    /(?:grandfather|grandpa|granddad|dadaji|दादाजी|दादा)/iu.test(identityText);
+    /(?:grandfather|grandpa|granddad|dadaji|dada\\b|दादाजी|दादा)/iu.test(identityText);
   const isGrandmother =
-    /(?:grandmother|grandma|granny|dadi|दादीजी|दादी)/iu.test(identityText);
+    /(?:grandmother|grandma|granny|dadi\\b|दादीजी|दादी)/iu.test(identityText);
   const explicitAge =
     canonical.age || character.age || undefined;
   const inferredGrandparentAge =
@@ -179,11 +203,23 @@ export function extractCanonicalCharacterIdentity(
       ? 'female'
       : undefined;
   const storedSpecies = canonical.species || character.species || 'character';
-  // The explicit Hindi/English species word in the character name/description
-  // must win over a generic or stale database category (e.g. "human" for "उल्लू दादाजी").
   const resolvedSpecies = hasOwlIdentity
     ? 'owl (anthropomorphic owl character)'
     : String(storedSpecies).trim();
+  const roleFlags = { isOwl: hasOwlIdentity, isGrandparent: isGrandfather || isGrandmother };
+  const visualDescription = normalizeRoleDescription(
+    character.visualDescription || canonical.visualDescription,
+    roleFlags,
+  );
+  const distinctiveFeatures = normalizeRoleDescription(
+    character.distinctiveFeatures || canonical.distinctiveFeatures,
+    roleFlags,
+  );
+  const featherDetails = [
+    canonical.featherColor || canonical.featherColour || canonical.plumageColor,
+    canonical.featherPattern,
+    canonical.featherDetails,
+  ].filter(Boolean).join(', ');
 
   return {
     characterId: character.id,
@@ -199,37 +235,46 @@ export function extractCanonicalCharacterIdentity(
           : character.gender
             ? String(character.gender).trim()
             : inferredGender,
-    skinOrFurColour: canonical.skinColor || canonical.furColor || canonical.skinTone
-      ? String(canonical.skinColor || canonical.furColor || canonical.skinTone).trim()
+    skinOrFurColour: hasOwlIdentity
+      ? (canonical.featherColor || canonical.featherColour || canonical.plumageColor || canonical.furColor)
+        ? String(canonical.featherColor || canonical.featherColour || canonical.plumageColor || canonical.furColor).trim()
+        : undefined
+      : (canonical.skinColor || canonical.furColor || canonical.skinTone)
+        ? String(canonical.skinColor || canonical.furColor || canonical.skinTone).trim()
+        : undefined,
+    featherDetails: featherDetails || undefined,
+    beakDescription: hasOwlIdentity && canonical.beakDescription
+      ? String(canonical.beakDescription).trim()
       : undefined,
-    faceShape: canonical.faceShape ? String(canonical.faceShape).trim() : undefined,
+    faceShape: canonical.owlFaceShape || (!hasOwlIdentity ? canonical.faceShape : undefined)
+      ? String(canonical.owlFaceShape || canonical.faceShape).trim()
+      : undefined,
     eyeDetails: eyeDetails || undefined,
-    hairColour: canonical.hairColor ? String(canonical.hairColor).trim() : undefined,
-    hairstyle: canonical.hairstyle ? String(canonical.hairstyle).trim() : undefined,
-    bodyProportions: canonical.bodyProportions
+    hairColour: !hasOwlIdentity && canonical.hairColor ? String(canonical.hairColor).trim() : undefined,
+    hairstyle: !hasOwlIdentity && canonical.hairstyle ? String(canonical.hairstyle).trim() : undefined,
+    bodyProportions: !hasOwlIdentity && canonical.bodyProportions
       ? String(canonical.bodyProportions).trim()
       : undefined,
-    heightOrBuild: canonical.height || canonical.build
+    heightOrBuild: !hasOwlIdentity && (canonical.height || canonical.build)
       ? String(canonical.height || canonical.build).trim()
       : undefined,
-    clothing:
-      String(
-        character.clothing ||
-          clothingField ||
-          'Preserve the established outfit and colours from the canonical reference',
-      ).trim(),
+    clothing: String(
+      character.clothing ||
+        clothingField ||
+        'Preserve the established outfit and colours from the canonical reference',
+    ).trim(),
     footwear: canonical.footwear ? String(canonical.footwear).trim() : undefined,
     accessories: canonical.accessories ? String(canonical.accessories).trim() : undefined,
-    distinctiveFeatures: String(
-      character.distinctiveFeatures ||
-        canonical.distinctiveFeatures ||
-        'Preserve all established distinctive physical features',
-    ).trim(),
-    visualDescription: String(
-      character.visualDescription ||
-        canonical.visualDescription ||
-        'Preserve the exact character appearance from the canonical reference',
-    ).trim(),
+    distinctiveFeatures: distinctiveFeatures ||
+      (hasOwlIdentity
+        ? 'Preserve the owl beak, feather pattern, owl eyes, wings and owl feet'
+        : 'Preserve all established distinctive physical features'),
+    visualDescription: visualDescription ||
+      (hasOwlIdentity
+        ? 'Elderly anthropomorphic owl with a feathered head and body, distinct owl beak, owl eyes, wings and owl feet'
+        : isGrandfather || isGrandmother
+          ? 'Clearly elderly grandparent with mature older-adult facial features and body proportions'
+          : 'Preserve the exact character appearance from the canonical reference'),
     illustrationStyle: String(
       canonical.artStyle ||
         fallbackVisualStyle ||
@@ -251,7 +296,9 @@ export function formatCanonicalIdentitySection(
     identity.age ? `Age: ${identity.age}` : '',
     identity.genderPresentation ? `Presentation: ${identity.genderPresentation}` : '',
     `Appearance: ${identity.visualDescription}`,
-    identity.skinOrFurColour ? `Skin/Fur Colour: ${identity.skinOrFurColour}` : '',
+    identity.skinOrFurColour ? `${identity.speciesCategory.toLowerCase().includes('owl') ? 'Feather/Fur Colour' : 'Skin/Fur Colour'}: ${identity.skinOrFurColour}` : '',
+    identity.featherDetails ? `Feather Details: ${identity.featherDetails}` : '',
+    identity.beakDescription ? `Beak: ${identity.beakDescription}` : '',
     identity.faceShape ? `Face Shape: ${identity.faceShape}` : '',
     identity.eyeDetails ? `Eyes: ${identity.eyeDetails}` : '',
     identity.hairColour || identity.hairstyle
@@ -632,12 +679,14 @@ export class GenerationPromptService {
             ? 'Create one expression variation of the same character.'
             : 'Create one pose variation of the same character.',
       angleInstruction,
-      'Preserve the exact same species, age, gender presentation, face/head shape, eyes, feather/fur/skin colour, hairstyle/feather pattern, body proportions, outfit, clothing patterns and colours, footwear, accessories and distinctive features. Do not add, remove or redesign any identifying feature.',
+      identity.speciesCategory.toLowerCase().includes('owl')
+        ? 'Preserve the same elderly owl identity: exact beak shape, facial disc, eye design, feather colours and pattern, wing structure, owl feet, outfit and accessories. Do not render human skin, human hair, human face or human body anatomy.'
+        : 'Preserve the exact same species, age, gender presentation, face/head shape, eyes, feather/fur/skin colour, hairstyle, body proportions, outfit, clothing patterns and colours, footwear, accessories and distinctive features. Do not add, remove or redesign any identifying feature.',
       identity.age && /elderly|senior|70|80|old adult/i.test(identity.age)
         ? 'AGE LOCK: The character is elderly and must visibly read as an older adult. Never render a child, toddler, teenager, youthful face or childlike body proportions.'
         : '',
       identity.speciesCategory.toLowerCase().includes('owl')
-        ? 'SPECIES LOCK: This is the same owl character in every view. Preserve owl anatomy, beak, feathered head/body, wing/arm structure and owl feet. Never turn the owl into a human child or a different animal.'
+        ? 'SPECIES LOCK: This is the same elderly anthropomorphic owl in every view. Preserve owl head, facial disc, hooked beak, feathers, wings and owl feet. No human face, human skin, hair or human anatomy. Never turn the owl into a child or another species.'
         : '',
       fullBody
         ? 'Keep the same simple neutral standing pose for every turnaround view: arms relaxed slightly away from the body, hands visible, legs natural and both feet fully visible. Show the complete character from head to toe.'
