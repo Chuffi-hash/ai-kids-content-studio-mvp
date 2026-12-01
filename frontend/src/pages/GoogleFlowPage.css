@@ -3398,3 +3398,137 @@ html[data-theme="light"] .flow-select option {
   font-size: 11px;
   line-height: 1.5;
 }
+
+
+/* Character lightbox prompt: keep long provider prompts inside the modal. */
+.flow-lightbox-content-with-prompt {
+  min-width: 0;
+  width: min(900px, 94vw);
+  max-width: 94vw;
+  max-height: 94vh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.flow-lightbox-content-with-prompt .flow-lightbox-stage {
+  height: min(46vh, 420px);
+  min-height: 220px;
+  max-height: 46vh;
+  flex: 0 1 auto;
+}
+
+.flow-lightbox-footer-with-prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.flow-lightbox-prompt-details {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 9px;
+  background: var(--color-surface-muted, rgba(15, 23, 42, 0.035));
+  color: var(--color-text, #1e293b);
+}
+
+.flow-lightbox-prompt-details summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  color: var(--color-text, #1e293b);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.flow-lightbox-prompt-details summary::marker {
+  color: var(--color-text-secondary, #64748b);
+}
+
+.flow-lightbox-prompt-details pre {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: min(190px, 26vh);
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 11px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-top: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 0 0 8px 8px;
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #1e293b);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  tab-size: 2;
+}
+
+.flow-lightbox-footer-with-prompt .flow-lightbox-meta {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.flow-lightbox-footer-with-prompt .flow-lightbox-actions {
+  min-width: 0;
+  max-width: 100%;
+  margin-left: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 700px) {
+  .flow-lightbox-backdrop {
+    padding: 10px;
+    align-items: center;
+    overflow-y: auto;
+  }
+
+  .flow-lightbox-content-with-prompt {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 20px);
+    min-height: 0;
+    padding: 14px;
+    gap: 11px;
+    overflow-y: auto;
+  }
+
+  .flow-lightbox-content-with-prompt .flow-lightbox-stage {
+    height: min(38vh, 340px);
+    min-height: 190px;
+    max-height: 38vh;
+  }
+
+  .flow-lightbox-prompt-details pre {
+    max-height: 24vh;
+    font-size: 10.5px;
+  }
+
+  .flow-lightbox-footer-with-prompt .flow-lightbox-actions {
+    justify-content: flex-start;
+  }
+}
