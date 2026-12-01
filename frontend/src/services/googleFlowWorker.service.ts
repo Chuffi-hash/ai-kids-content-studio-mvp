@@ -762,6 +762,10 @@ export async function generateCharacterAssetDirect(payload: {
   assetType?: "master_reference" | "turnaround" | "expression" | "pose";
   variation?: string;
   promptOverride?: string;
+  animationAction?: 'walk';
+  animationDirection?: string;
+  frameIndex?: number;
+  frameCount?: number;
 }): Promise<any> {
   const apiUrl = getApiUrl();
   const res = await fetch(
