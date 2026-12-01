@@ -2090,6 +2090,15 @@ export default function StoryDetailPage() {
           onAddCharacterToScene={handleAddCharacterToScene}
           onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
           onOpenProductionGuide={() => setIsProductionGuideOpen(true)}
+          onOpenFlowWorkspace={(characterId) => {
+            const currentStoryId = story?.storyId || storyId || '';
+            if (!currentStoryId) return;
+            window.open(
+              `/integrations/google-flow?storyId=${encodeURIComponent(currentStoryId)}&characterId=${encodeURIComponent(characterId)}&tab=character`,
+              '_blank',
+              'noopener,noreferrer',
+            );
+          }}
           onSetBackgroundForScene={handleSetBackgroundForScene}
           onOpenImportScript={() => setIsImportScriptOpen(true)}
           isOpen={isLeftDrawerOpen && ['scenes', 'characters', 'images', 'videos', 'audio'].includes(activeSidebarSection)}
