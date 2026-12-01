@@ -2010,7 +2010,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       <CollapsibleSection
         id="char-actions"
         title="Animation Action"
-        subtitle={isRasterCharacter ? "Whole-image movement and motion paths" : "Idle, walk, wave, jump or point"}
+        subtitle={isRasterCharacter ? "Reviewed pose cycles, directional turns and scene movement" : "Idle, walk, wave, jump or point"}
         badge={
           <span style={{ fontSize: '10px', color: '#c4b5fd', fontWeight: 600, textTransform: 'capitalize' }}>
             {clip?.action || 'idle'}
@@ -2020,6 +2020,41 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         onToggle={() => toggleSection('char-actions')}
         variant="card"
       >
+        {isRasterCharacter && (!hasApprovedWalkCycle || !hasCompleteTurnaround) && (
+          <div style={{ padding: '9px 10px', borderRadius: '7px', border: '1px solid rgba(217,119,6,.35)', background: 'rgba(245,158,11,.07)', marginBottom: '10px' }}>
+            <div style={{ fontSize: '10.5px', color: 'var(--ed-text)', fontWeight: 700, marginBottom: '4px' }}>
+              Character animation assets incomplete
+            </div>
+            {!hasApprovedWalkCycle && (
+              <div style={{ fontSize: '10px', color: 'var(--ed-text-muted)', lineHeight: 1.45 }}>
+                Walk cycle: not approved. Generate six full-body pose frames in Flow Workspace, inspect them and approve the sequence. The editor will not pretend that a sliding still image is a walk cycle.
+              </div>
+            )}
+            {!hasCompleteTurnaround && (
+              <div style={{ fontSize: '10px', color: 'var(--ed-text-muted)', lineHeight: 1.45, marginTop: '4px' }}>
+                Turnaround: {linkedDirectionalViewCount}/8 views linked. Generate and save the missing directions before using an animated turn.
+              </div>
+            )}
+            {onOpenFlowWorkspace && (
+              <button
+                type="button"
+                className="ed-tool-btn primary"
+                onClick={() => onOpenFlowWorkspace(instance.characterId)}
+                style={{ marginTop: '8px', fontSize: '10px' }}
+              >
+                Generate Walk Cycle & Turnaround in Flow ↗
+              </button>
+            )}
+          </div>
+        )}
+        {isRasterCharacter && clip?.action === 'walk' && !hasApprovedWalkCycle && (
+          <div role="alert" style={{ fontSize: '10px', lineHeight: 1.45, color: '#b45309', padding: '7px 9px', borderRadius: '6px', background: 'rgba(245,158,11,.1)', marginBottom: '9px' }}>
+            This scene has an old raster Walk clip but no approved pose frames. It will be treated as idle until a real walk cycle is approved.
+            <button type="button" className="ed-tool-btn" style={{ display: 'block', marginTop: '6px', fontSize: '10px' }} onClick={() => handleUpdateClip({ action: 'idle', motionMode: 'in_place', motionPath: undefined })}>
+              Replace slide with Idle
+            </button>
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(5, Math.max(1, availableAnimationActions.length))}, minmax(0, 1fr))`, gap: '4px', marginBottom: '12px' }}>
           {availableAnimationActions.map((action) => (
             <button
@@ -2052,11 +2087,11 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             }}
           >
             <span style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '8px' }}>
-              {isRasterCharacter ? 'Image Movement Mode' : 'Walking Mode'}
+              {isRasterCharacter ? 'Frame-based Walk Cycle' : 'Walking Mode'}
             </span>
             {isRasterCharacter && (
               <p style={{ margin: '0 0 8px', fontSize: '10px', lineHeight: 1.45, color: 'var(--ed-text-muted)' }}>
-                These controls move the complete character image between positions. They do not animate legs or a walking cycle.
+                The approved six-frame sequence changes the actual leg, foot, arm and body poses. The motion path controls where the walking character travels across the scene.
               </p>
             )}
             <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
