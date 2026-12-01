@@ -319,7 +319,7 @@ test("Character accessory metadata is formatted safely for Gemini and Google Flo
   assert.match(formatted, /Blush: yes/i);
   assert.match(formatted, /Glasses: none/i);
   assert.match(formatted, /Freckles: no/i);
-  assert.doesNotMatch(formatted, /\\[object Object\\]/i);
+  assert.doesNotMatch(formatted, /\[object Object\]/i);
   assert.equal(formatStructuredMetadataValue("[object Object]"), "");
 
   const character = {
@@ -358,7 +358,7 @@ test("Character accessory metadata is formatted safely for Gemini and Google Flo
     assert.match(prompt, /Blush: yes/i);
     assert.match(prompt, /Glasses: none/i);
     assert.match(prompt, /Freckles: no/i);
-    assert.doesNotMatch(prompt, /\\[object Object\\]/i);
+    assert.doesNotMatch(prompt, /\[object Object\]/i);
     assert.doesNotMatch(prompt, /Appearance: Character - भोलू की माँ/i);
     assert.doesNotMatch(prompt, /Clothing: Storybook character/i);
   }
