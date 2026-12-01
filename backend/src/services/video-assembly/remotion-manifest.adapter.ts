@@ -380,11 +380,29 @@ export class RemotionManifestAdapter {
    */
   public convertLocalImageToDataUri(imagePathOrUrl?: string | null): string {
     if (!imagePathOrUrl) return '';
-    if (
-      imagePathOrUrl.startsWith('data:') ||
-      imagePathOrUrl.startsWith('http://') ||
-      imagePathOrUrl.startsWith('https://')
-    ) {
+    if (imagePathOrUrl.startsWith('data:')) {
+      return imagePathOrUrl;
+    }
+    if (imagePathOrUrl.startsWith('http://') || imagePathOrUrl.startsWith('https://')) {
+      // Older editor scene instances may already contain a fully resolved
+      // backend URL (http://localhost:5001/storage/...). When that URL maps to
+      // a local storage file, embed the file for offline/container Remotion
+      // renders instead of asking Chromium to fetch localhost from itself.
+      try {
+        const parsed = new URL(imagePathOrUrl);
+        if (parsed.pathname.startsWith('/storage/')) {
+          const localStoragePath = this.resolveLocalPath(parsed.pathname);
+          if (fs.existsSync(localStoragePath)) {
+            const fileBuf = fs.readFileSync(localStoragePath);
+            const mimeType = this.detectImageMimeType(fileBuf, localStoragePath);
+            if (mimeType !== 'application/octet-stream') {
+              return `data:${mimeType};base64,${fileBuf.toString('base64')}`;
+            }
+          }
+        }
+      } catch {
+        // Keep the original URL fallback for externally hosted image assets.
+      }
       return imagePathOrUrl;
     }
 
