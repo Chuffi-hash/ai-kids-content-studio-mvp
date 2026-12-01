@@ -4034,6 +4034,7 @@ export default function GoogleFlowPage() {
                           generationProvider === "google_flow" &&
                           ch.masterReferenceApproved &&
                           isFlowProjectConnected &&
+                          ch.flowMapping?.syncStatus === "synced" &&
                           !isFlowMappingCurrent;
                         const canGenerateDirectionalViews =
                           ch.masterReferenceApproved &&
@@ -4045,7 +4046,7 @@ export default function GoogleFlowPage() {
                           : needsFlowProject
                             ? "Connect this story to a Google Flow project in the Project tab before syncing the character."
                             : generationProvider === "google_flow" && !isFlowMappingCurrent
-                              ? "The saved Google Flow Character is missing or linked to an older master. Click Resync Flow first."
+                              ? "This character is not synchronized to the current approved master. Click Sync to Flow or Resync Flow first."
                               : isGenerating || isBatchCharRunning
                                 ? "Wait for the current character generation to finish."
                                 : "Generate the missing directions; the approved master remains the Front view.";
@@ -4278,15 +4279,21 @@ export default function GoogleFlowPage() {
                                       >
                                         ⚠ Flow: Project needed
                                       </span>
-                                    ) : needsFlowResync || ch.flowMapping?.syncStatus === "synced" ? (
+                                    ) : ch.flowMapping?.syncStatus === "failed" ? (
+                                      <span
+                                        className="flow-status-badge missing"
+                                        title="Synchronization to Google Flow failed. Click Sync to Flow to retry."
+                                      >
+                                        ⚠️ Sync Failed
+                                      </span>
+                                    ) : needsFlowResync ? (
                                       <span
                                         className="flow-status-badge warning"
                                         title="A Flow character mapping exists, but it is missing required identifiers or does not match the current approved master. Click Resync Flow."
                                       >
                                         ⚠ Flow: Resync needed
                                       </span>
-                                    ) : ch.flowMapping?.syncStatus ===
-                                      "failed" ? (
+                                    ) : (
                                       <span
                                         className="flow-status-badge missing"
                                         title="Synchronization to Google Flow failed"
@@ -4505,7 +4512,15 @@ export default function GoogleFlowPage() {
                                   )
                                 }
                               >
-                                <span>🔄 Generate 8 Views</span>
+                                <span>
+                                  {isGenerating
+                                    ? "Generating Views..."
+                                    : missingDirectionalViewCount === 0
+                                      ? "✓ 8 Views Ready"
+                                      : missingDirectionalViewCount === 7
+                                        ? "🔄 Generate 8 Views"
+                                        : `Generate ${missingDirectionalViewCount} Missing Views`}
+                                </span>
                               </button>
 
                               <button
@@ -4524,9 +4539,20 @@ export default function GoogleFlowPage() {
                                 <strong>Connect a Flow project first.</strong> Open the Project tab, connect this story to its Google Flow project, then click Sync to Flow.
                               </div>
                             )}
-                            {needsFlowResync && (
+                            {generationProvider === "google_flow" &&
+                              ch.masterReferenceApproved &&
+                              !isFlowMappingCurrent &&
+                              !needsFlowProject &&
+                              ch.flowMapping?.syncStatus !== "failed" && (
                               <div className="flow-char-readiness-note" role="status">
-                                <strong>Flow sync needs attention.</strong> This master is approved, but the saved Flow Character is missing or linked to an older master. Click <b>Resync Flow</b>; Generate 8 Views will unlock after the current master is synchronized.
+                                <strong>Flow sync is required.</strong> Click <b>{needsFlowResync ? "Resync Flow" : "Sync to Flow"}</b> to link this exact approved master. Generate 8 Views will unlock when the current master is synchronized.
+                              </div>
+                            )}
+                            {generationProvider === "google_flow" &&
+                              ch.masterReferenceApproved &&
+                              ch.flowMapping?.syncStatus === "failed" && (
+                              <div className="flow-char-readiness-note is-warning" role="status">
+                                <strong>Flow sync failed.</strong> Retry with <b>Sync to Flow</b> before generating directional views.
                               </div>
                             )}
                             {!ch.masterReferenceApproved && ch.hasMasterReference && (
