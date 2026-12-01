@@ -760,7 +760,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         >
           <strong style={{ color: 'var(--ed-text)' }}>AI image character</strong>
           <div style={{ marginTop: '3px' }}>
-            This character uses transparent image layers. It switches between {linkedDirectionalViewCount} linked direction views, moves as a complete image, and now animates a mouth overlay from the generated dialogue visemes. Limb-by-limb skeletal movement still requires a vector rig.
+            This is an image-based character with {linkedDirectionalViewCount} linked direction views. Use Remove Background to create a transparent PNG for the selected direction; repeat for each direction that needs a cutout. The original reference stays available. The character moves as a complete image and animates a mouth overlay from generated dialogue visemes. Limb-by-limb skeletal movement still requires a vector rig.
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px', alignItems: 'center', marginTop: '9px' }}>
             <button
