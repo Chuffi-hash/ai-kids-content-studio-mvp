@@ -172,6 +172,11 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   onRemoveInstance,
 }) => {
   const rig = getVectorRig(instance.characterId);
+  const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
+  const linkedDirectionalViewCount = Object.keys(instance.directionalViews || {}).length;
+  const availableAnimationActions: AnimationActionType[] = isRasterCharacter
+    ? ['idle', 'walk']
+    : ['idle', 'walk', 'wave', 'jump', 'point'];
   const clips = animationData.animationClips || [];
 
   // Collapsible accordion state for character inspector sections
@@ -208,7 +213,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
     clip = {
       clipId: `clip-${Date.now()}`,
       instanceId: instance.instanceId,
-      action: 'walk',
+      action: isRasterCharacter ? 'idle' : 'walk',
       startMs: 0,
       durationMs: sceneDurationMs || 5000,
       loop: true,
@@ -218,12 +223,28 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
 
   const handleUpdateClip = (clipUpdates: Partial<AnimationClip>) => {
     const existingIndex = clips.findIndex((c) => c.instanceId === instance.instanceId);
+    const effectiveUpdates: Partial<AnimationClip> =
+      isRasterCharacter && clipUpdates.action === 'walk'
+        ? {
+            ...clipUpdates,
+            // Raster characters move as a complete image layer. Selecting Walk
+            // creates a gentle left-to-right path instead of implying limb rigging.
+            motionMode: 'motion_path',
+            motionPath: clipUpdates.motionPath || clip?.motionPath || {
+              startX: Math.max(100, instance.x - 220),
+              startY: instance.y,
+              endX: Math.min(1180, instance.x + 220),
+              endY: instance.y,
+              easing: 'easeInOut',
+            },
+          }
+        : clipUpdates;
     let updatedClips: AnimationClip[];
 
     if (existingIndex >= 0) {
-      updatedClips = clips.map((c, i) => (i === existingIndex ? { ...c, ...clipUpdates } : c));
+      updatedClips = clips.map((c, i) => (i === existingIndex ? { ...c, ...effectiveUpdates } : c));
     } else {
-      updatedClips = [...clips, { ...clip!, ...clipUpdates }];
+      updatedClips = [...clips, { ...clip!, ...effectiveUpdates }];
     }
 
     onUpdateAnimationData({
@@ -653,7 +674,9 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             {instance.name || rig.name}
           </h4>
           <span style={{ fontSize: '11px', color: 'var(--ed-text-muted)' }}>
-            Vector Rig • {rig.species}
+            {isRasterCharacter
+              ? `AI Image Character • ${linkedDirectionalViewCount}/8 views linked`
+              : `Vector Rig • ${rig.species}`}
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -679,7 +702,26 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         </div>
       </div>
 
-      {/* 2. Facial Expressions Selector */}
+      {isRasterCharacter ? (
+        <div
+          role="status"
+          style={{
+            padding: '10px 12px',
+            borderRadius: '8px',
+            border: '1px solid rgba(217, 119, 6, 0.35)',
+            background: 'rgba(245, 158, 11, 0.08)',
+            color: 'var(--ed-text-muted)',
+            fontSize: '11px',
+            lineHeight: 1.55,
+          }}
+        >
+          <strong style={{ color: 'var(--ed-text)' }}>Image-based character</strong>
+          <div>
+            The editor can switch between its {linkedDirectionalViewCount} saved direction images and move, scale, rotate and layer the whole image. Facial-expression changes and limb-by-limb motion are not available for this raster asset. Generate the missing directions in Flow Workspace for better turns.
+          </div>
+        </div>
+      ) : (
+        <>
       <CollapsibleSection
         id="char-expression"
         title="Facial Expression"
@@ -825,7 +867,15 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         </div>
       </CollapsibleSection>
 
+        </>
+      )}
+
       {/* 3. Character Voice Settings & Scene Performance (Kokoro-82M / Fish Audio) */}
+      {isRasterCharacter && (
+        <div style={{ fontSize: '10.5px', lineHeight: 1.5, color: 'var(--ed-text-muted)', padding: '8px 10px', borderRadius: '7px', background: 'var(--ed-surface-elevated)', border: '1px solid var(--ed-border)' }}>
+          Voice and dialogue audio can still be assigned to this character. The raster image does not animate its mouth; the speaker indicator is visual emphasis, not lip-sync.
+        </div>
+      )}
       <CollapsibleSection
         id="char-voice"
         title="Voice & Performance"
@@ -1495,22 +1545,24 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-            <div>
-              <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>Facial Expression Override</span>
-              <select
-                className="ed-select"
-                value={newDialogueFacialExpression}
-                onChange={(e) => setNewDialogueFacialExpression(e.target.value as FacialExpression)}
-                style={{ width: '100%', fontSize: '11px', marginTop: '2px' }}
-              >
-                {FACIAL_EXPRESSIONS.map((expr) => (
-                  <option key={expr.id} value={expr.id}>
-                    {expr.emoji} {expr.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div style={{ display: 'grid', gridTemplateColumns: isRasterCharacter ? '1fr' : '1fr 1fr', gap: '6px' }}>
+            {!isRasterCharacter && (
+              <div>
+                <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>Facial Expression Override</span>
+                <select
+                  className="ed-select"
+                  value={newDialogueFacialExpression}
+                  onChange={(e) => setNewDialogueFacialExpression(e.target.value as FacialExpression)}
+                  style={{ width: '100%', fontSize: '11px', marginTop: '2px' }}
+                >
+                  {FACIAL_EXPRESSIONS.map((expr) => (
+                    <option key={expr.id} value={expr.id}>
+                      {expr.emoji} {expr.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>Start Time (s)</span>
@@ -1535,7 +1587,13 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             style={{ fontSize: '11px', padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginTop: '2px' }}
           >
             <MicIcon size={12} />
-            <span>{isGeneratingDialogue ? 'Synthesizing Audio & Lip-Sync...' : '🎙️ Generate Dialogue & Lip-Sync'}</span>
+            <span>
+              {isGeneratingDialogue
+                ? (isRasterCharacter ? 'Synthesizing Dialogue Audio...' : 'Synthesizing Audio & Lip-Sync...')
+                : isRasterCharacter
+                  ? '🎙️ Generate Dialogue Audio'
+                  : '🎙️ Generate Dialogue & Lip-Sync'}
+            </span>
           </button>
 
           {dialogueError && (
@@ -1760,7 +1818,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       <CollapsibleSection
         id="char-actions"
         title="Animation Action"
-        subtitle="Idle, walk, wave, jump or point"
+        subtitle={isRasterCharacter ? "Whole-image movement and motion paths" : "Idle, walk, wave, jump or point"}
         badge={
           <span style={{ fontSize: '10px', color: '#c4b5fd', fontWeight: 600, textTransform: 'capitalize' }}>
             {clip?.action || 'idle'}
@@ -1771,7 +1829,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         variant="card"
       >
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '4px', marginBottom: '12px' }}>
-          {(['idle', 'walk', 'wave', 'jump', 'point'] as AnimationActionType[]).map((action) => (
+          {availableAnimationActions.map((action) => (
             <button
               key={action}
               type="button"
