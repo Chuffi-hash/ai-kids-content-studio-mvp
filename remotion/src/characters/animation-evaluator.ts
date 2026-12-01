@@ -87,7 +87,9 @@ export function evaluateCharacterPose(
   const completedDirectionalClip = instanceClips
     .filter((clip) => {
       const completed = sceneRelativeMs > clip.startMs + clip.durationMs;
-      return completed && (
+      const clipId = clip.clipId || (clip as any).id || '';
+      const isGeneratedIdle = clip.action === 'idle' && /^(default|auto)-/.test(clipId);
+      return completed && !isGeneratedIdle && (
         Boolean(clip.facingDirection) ||
         (clip.action === 'walk' && clip.motionMode === 'motion_path' && Boolean(clip.motionPath))
       );
@@ -96,11 +98,13 @@ export function evaluateCharacterPose(
 
   // Later timeline actions take precedence over a full-scene default idle clip.
   const activeClip: AnimationClip | null = instanceClips
-    .filter((clip) => {
+    .map((clip, index) => ({ clip, index }))
+    .filter(({ clip }) => {
       const active = sceneRelativeMs >= clip.startMs && sceneRelativeMs <= clip.startMs + clip.durationMs;
       return active && !(clip.action === 'walk' && !hasApprovedRasterWalkCycle);
     })
-    .sort((a, b) => b.startMs - a.startMs)[0] ?? null;
+    // For equal start times, the later timeline entry is the user's newer edit.
+    .sort((a, b) => b.clip.startMs - a.clip.startMs || b.index - a.index)[0]?.clip ?? null;
 
   let currentX = completedMotionPathClip?.motionPath?.endX ?? instance.x;
   let currentY = completedMotionPathClip?.motionPath?.endY ?? instance.y;
@@ -183,7 +187,7 @@ export function evaluateCharacterPose(
     const uRaw = clipOffsetMs / durationMs;
     const isLooping = activeClip ? activeClip.loop : true;
     const u = isLooping ? uRaw % 1.0 : Math.min(1.0, Math.max(0.0, uRaw));
-    if (activeClip?.action !== 'turn' && activeClip?.facingDirection) {
+    if (activeClip?.action !== 'turn' && activeClip?.facingDirection && !isDefaultIdleClip) {
       currentFacingDirection = activeClip.facingDirection;
     }
 
