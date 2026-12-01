@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { EditorStory, ExportJobStatus } from '../../types/editor';
-import { startExport, pollExportStatus } from '../../services/editor.service';
+import { startExport, pollExportStatus, getStoryProductionConfig } from '../../services/editor.service';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { getApiUrl, resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, AlertTriangleIcon, CheckIcon } from '../common/Icons';
@@ -29,7 +29,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 }) => {
   const normalizedInitial = initialFormat && initialFormat !== 'custom' ? initialFormat : '16:9';
   const [resolution, setResolution] = useState<'1080p' | '720p'>('720p');
-  const [renderer, setRenderer] = useState<'ffmpeg' | 'remotion'>('ffmpeg');
+  const [fps, setFps] = useState<number>(30);
+  const [renderer, setRenderer] = useState<'ffmpeg' | 'remotion'>('remotion');
   const [templateId, setTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>('kids-story');
   const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>('speech-bubble');
   const [format, setFormat] = useState<'16:9' | '9:16' | '1:1' | '4:5'>(normalizedInitial);
@@ -45,6 +46,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setFormat(initialFormat);
     }
   }, [isOpen, initialFormat]);
+
+  // Load the saved story production settings. Preview viewport changes are
+  // intentionally not treated as export settings; the persisted production
+  // configuration is authoritative for the initial export configuration.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    getStoryProductionConfig(story.storyId)
+      .then(({ config }) => {
+        if (cancelled || !config) return;
+        setResolution(config.renderSettings?.quality === '1080p' ? '1080p' : '720p');
+        setFps(Number.isInteger(config.renderSettings?.fps) ? config.renderSettings.fps : 30);
+        setRenderer(config.renderSettings?.renderer === 'ffmpeg' ? 'ffmpeg' : 'remotion');
+        setTemplateId(config.renderSettings?.templateId || 'kids-story');
+        setSubtitleTheme(config.renderSettings?.subtitleTheme || 'speech-bubble');
+        setFormat(config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9');
+      })
+      .catch((loadError) => {
+        console.warn('[ExportModal] Failed to load saved production settings:', loadError);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, story.storyId]);
 
   // Poll job status if processing
   useEffect(() => {
@@ -73,7 +100,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     try {
       const { job: startedJob } = await startExport(story.storyId, {
         resolution,
-        fps: 30,
+        fps,
         backgroundMusic: selectedMusic,
         musicVolume,
         format,
