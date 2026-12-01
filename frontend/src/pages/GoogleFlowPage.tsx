@@ -4692,7 +4692,9 @@ export default function GoogleFlowPage() {
                 activeLightboxView?.url || previewAsset.url;
 
               return (
-                <div className="flow-lightbox-footer">
+                <div
+                  className={`flow-lightbox-footer ${previewAsset.type === "character" ? "flow-lightbox-footer-with-prompt" : ""}`}
+                >
                   {previewAsset.type === "character" && (
                     <details className="flow-lightbox-prompt-details">
                       <summary>Show the exact prompt submitted for this image</summary>
