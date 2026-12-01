@@ -1,0 +1,218 @@
+import React from "react";
+import "./ProductionGuideModal.css";
+
+export type ProductionGuideMode = "flow" | "editor";
+
+interface ProductionGuideModalProps {
+  isOpen: boolean;
+  mode: ProductionGuideMode;
+  onClose: () => void;
+}
+
+type GuideStep = { title: string; description: string; action: string };
+type GuideAction = { name: string; purpose: string; next?: string };
+
+const FLOW_STEPS: GuideStep[] = [
+  {
+    title: "Choose the story and connect Flow",
+    description: "Select the Active Story. In Project, connect its Google Flow project. Confirm the Flow Worker is paired and the visible browser is signed in.",
+    action: "Active Story → Project → Connect to Story",
+  },
+  {
+    title: "Create the canonical master",
+    description: "Generate one clean, front-facing full-body character reference. This image is the identity anchor for the other directions and for the video editor.",
+    action: "Generate Ref",
+  },
+  {
+    title: "Review before approval",
+    description: "Open Review Master and compare the face, age, species, outfit, colours and accessories with the character profile. Reject / Regenerate if anything is wrong. Approve only an accurate image.",
+    action: "Review Master → Approve Master",
+  },
+  {
+    title: "Sync the exact approved master",
+    description: "Sync to Flow creates the saved Google Flow Character. Resync Flow updates that saved character when the approved master changes. The mapping must point to the current master image.",
+    action: "Sync to Flow / Resync Flow",
+  },
+  {
+    title: "Build the eight-view set",
+    description: "The approved master is the canonical Front view. Generate 8 Views creates the other seven directions: front-left, front-right, left, right, back-left, back-right and back. The complete set is eight views including the master.",
+    action: "Generate 8 Views",
+  },
+  {
+    title: "Create scene backgrounds separately",
+    description: "Use Background Studio to generate environment-only plates. Character images are added later in the editor as separate layers; do not bake characters into the background.",
+    action: "Background Studio → Generate Plate",
+  },
+  {
+    title: "Open the video editor",
+    description: "Use Studio on a character card or a scene chip to open the story editor. Add Story AI Characters to individual scenes, arrange them, set actions and dialogue, preview, then export.",
+    action: "Studio ↗ / Scene chip",
+  },
+];
+
+const FLOW_ACTIONS: GuideAction[] = [
+  { name: "Generate Ref / Redo Ref", purpose: "Create or replace the character's canonical front-facing master image.", next: "A new master must be reviewed again." },
+  { name: "Review Master", purpose: "Inspect the actual image, canonical identity fields and saved generation prompt.", next: "Opening the review does not approve the image." },
+  { name: "Approve Master", purpose: "Approve the exact master image currently displayed after visual inspection.", next: "Approval is required before Flow sync and directional generation." },
+  { name: "Reject / Regenerate", purpose: "Reject an inaccurate master and request a replacement from the current character profile.", next: "The replacement starts in Needs Review." },
+  { name: "Sync to Flow / Resync Flow", purpose: "Create or update the saved Google Flow Character using the currently approved master.", next: "For Google Flow view generation, the mapping must match the current master." },
+  { name: "Generate 8 Views", purpose: "Build a complete directional set: canonical master front plus seven generated directions.", next: "Google Flow requires a current Flow sync. Gemini generation does not require a Flow mapping." },
+  { name: "Studio ↗", purpose: "Open this story in the editor so its AI characters can be placed in scenes." },
+  { name: "Generate Plate / Directives", purpose: "Generate a character-free environment background or inspect and customize its scene prompt." },
+];
+
+const EDITOR_STEPS: GuideStep[] = [
+  {
+    title: "Prepare the story characters",
+    description: "Open Flow Workspace from the editor toolbar. For each AI character, generate a master, review and approve it, sync it when using Google Flow, and build the directional view set.",
+    action: "Flow Workspace ↗",
+  },
+  {
+    title: "Add an AI character to the active scene",
+    description: "Open the left asset drawer, choose Characters, find the character under Story AI Characters and click Add to Scene. The editor places its master image as a raster character layer and attaches its available directional views.",
+    action: "Left panel → Characters → Story AI Characters → Add to Scene",
+  },
+  {
+    title: "Position and direct the character",
+    description: "Select the character on the canvas. Use the Character inspector and canvas controls to adjust placement, scale, facing direction and available actions. Directional images are used when a matching view exists; otherwise the renderer falls back to the closest available view.",
+    action: "Select character → Properties Inspector",
+  },
+  {
+    title: "Add background, narration and dialogue",
+    description: "Set a scene background separately. Add narration and dialogue in the inspector, assign the speaking character and voice, then generate the corresponding audio. Keep character dialogue associated with the correct character.",
+    action: "Background / Narration / Dialogue sections",
+  },
+  {
+    title: "Arrange scenes and preview both formats",
+    description: "Use the timeline to adjust scene timing and character clips. Preview the composition in 16:9 and 9:16, and reposition subjects so faces and full bodies stay inside the safe area.",
+    action: "Timeline + Preview aspect-ratio selector",
+  },
+  {
+    title: "Render the final video",
+    description: "Open Export Video, select Remotion when rendering scene character layers and animation, choose the target format and resolution, then render and download the MP4.",
+    action: "Export Video → Remotion → Render & Export MP4",
+  },
+];
+
+const EDITOR_ACTIONS: GuideAction[] = [
+  { name: "Flow Workspace ↗", purpose: "Open the story-aware Google Flow workspace to create, review, approve, sync and generate character views." },
+  { name: "Characters → Add to Scene", purpose: "Insert the selected Story AI Character into the active scene as an image-based raster character layer." },
+  { name: "Properties Inspector", purpose: "Edit the selected character instance's placement, scale, direction, action, expression and voice/dialogue settings where supported." },
+  { name: "Timeline", purpose: "Control scene duration, character animation clips, dialogue, overlays and their timing." },
+  { name: "Preview aspect ratio", purpose: "Change the preview viewport between landscape and portrait to inspect framing. This is a preview control, not an automatic re-layout of every scene." },
+  { name: "Export Video", purpose: "Choose renderer, aspect ratio, resolution, template, subtitles and export scope before rendering the MP4." },
+];
+
+export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
+  isOpen,
+  mode,
+  onClose,
+}) => {
+  if (!isOpen) return null;
+
+  const isFlow = mode === "flow";
+  const steps = isFlow ? FLOW_STEPS : EDITOR_STEPS;
+  const actions = isFlow ? FLOW_ACTIONS : EDITOR_ACTIONS;
+
+  return (
+    <div className="production-guide-backdrop" onClick={onClose}>
+      <section
+        className="production-guide-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="production-guide-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="production-guide-header">
+          <div>
+            <span className="production-guide-eyebrow">AI KIDS CONTENT STUDIO · HELP CENTER</span>
+            <h2 id="production-guide-title">
+              {isFlow ? "Character & Background Production Guide" : "Story Editor & Video Production Guide"}
+            </h2>
+            <p>
+              {isFlow
+                ? "Follow this workflow to create consistent character references and prepare them for your video."
+                : "A practical walkthrough for placing Story AI Characters into scenes, directing them and exporting your video."}
+            </p>
+          </div>
+          <button type="button" className="production-guide-close" onClick={onClose} aria-label="Close guide">×</button>
+        </header>
+
+        <div className="production-guide-content">
+          <section className="production-guide-callout">
+            <strong>{isFlow ? "Recommended order" : "Important distinction"}</strong>
+            <p>
+              {isFlow
+                ? "Master reference → visual review → approval → Flow sync (Google Flow only) → directional views → editor."
+                : "Story AI Characters are image-based raster layers. They use the master and directional images; they are not automatically converted into fully articulated vector rigs."}
+            </p>
+          </section>
+
+          <section className="production-guide-section">
+            <div className="production-guide-section-title">
+              <div><span className="production-guide-kicker">WORKFLOW</span><h3>{isFlow ? "From character profile to video-ready assets" : "From story assets to finished video"}</h3></div>
+              <span className="production-guide-count">{steps.length} steps</span>
+            </div>
+            <div className="production-guide-steps">
+              {steps.map((step, index) => (
+                <article className="production-guide-step" key={step.title}>
+                  <span className="production-guide-step-number">{String(index + 1).padStart(2, "0")}</span>
+                  <div className="production-guide-step-body">
+                    <h4>{step.title}</h4>
+                    <p>{step.description}</p>
+                    <span className="production-guide-action-path">{step.action}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <section className="production-guide-section">
+            <div className="production-guide-section-title">
+              <div><span className="production-guide-kicker">BUTTON REFERENCE</span><h3>What each button does</h3></div>
+            </div>
+            <div className="production-guide-actions">
+              {actions.map((item) => (
+                <article className="production-guide-action" key={item.name}>
+                  <h4>{item.name}</h4>
+                  <p>{item.purpose}</p>
+                  {item.next && <small>{item.next}</small>}
+                </article>
+              ))}
+            </div>
+          </section>
+
+          {isFlow ? (
+            <section className="production-guide-section production-guide-troubleshooting">
+              <span className="production-guide-kicker">TROUBLESHOOTING</span>
+              <h3>Why is “Generate 8 Views” disabled?</h3>
+              <ul>
+                <li>The master image must exist and be explicitly approved.</li>
+                <li>When Google Flow is selected, the Flow Character must have a saved ID and URL and be synced to the current approved master.</li>
+                <li>If the Flow badge says “Resync required”, click Resync Flow, wait for it to finish, then refresh the story context.</li>
+                <li>If Gemini is selected, a Google Flow mapping is not required; the approved master is still required.</li>
+                <li>Wait for any current generation on that character to finish before starting another batch.</li>
+              </ul>
+            </section>
+          ) : (
+            <section className="production-guide-section production-guide-troubleshooting">
+              <span className="production-guide-kicker">CHARACTER RENDERING NOTES</span>
+              <h3>What works with Story AI Characters?</h3>
+              <ul>
+                <li>The editor places the approved master as the raster image layer and uses saved directional images for matching facing directions.</li>
+                <li>Position, scale, rotation and scene timing are editable. If a requested direction has no image, the renderer uses the closest available view and may fall back to the front image.</li>
+                <li>Image-based characters are not the same as 2D Vector Rigs. Automatic limb-by-limb skeletal animation requires a rigged/vector character or a separately implemented raster animation system.</li>
+                <li>Use Remotion export to render the scene character instances and their available animation data.</li>
+              </ul>
+            </section>
+          )}
+        </div>
+
+        <footer className="production-guide-footer">
+          <span>Tip: Hover over individual controls for a short explanation. Open this guide whenever you need the full workflow.</span>
+          <button type="button" className="production-guide-done" onClick={onClose}>Got it</button>
+        </footer>
+      </section>
+    </div>
+  );
+};
