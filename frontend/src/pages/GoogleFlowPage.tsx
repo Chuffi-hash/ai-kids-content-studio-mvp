@@ -1426,6 +1426,183 @@ export default function GoogleFlowPage() {
       });
     }
   };
+  const handleGenerateCharacterWalkCycle = async (characterId: string) => {
+    if (!selectedStoryId) return;
+
+    const context = await fetchStoryFlowContext(selectedStoryId);
+    const character = context.characters?.find((item: any) => item.id === characterId);
+    if (!character?.hasMasterReference || !character.masterReferenceApproved) {
+      setCharErrors((prev) => ({
+        ...prev,
+        [characterId]: "Approve the canonical master reference before generating a walk cycle.",
+      }));
+      return;
+    }
+
+    const flowMapping = character.flowMapping;
+    if (
+      generationProvider === "google_flow" &&
+      (
+        flowMapping?.syncStatus !== "synced" ||
+        !flowMapping?.flowCharacterId ||
+        !flowMapping?.flowCharacterUrl ||
+        flowMapping?.sourceReferenceUrl !== character.referenceImageUrl
+      )
+    ) {
+      setCharErrors((prev) => ({
+        ...prev,
+        [characterId]: "Sync this approved character to Google Flow before generating the walk cycle.",
+      }));
+      return;
+    }
+
+    const savedSequence = getCharacterWalkCycleSequence(character);
+    const requiredFrameCount = 6;
+    const existingIndexes = new Set(
+      savedSequence.frames
+        .filter((frame: any) => frame.assetId && frame.url)
+        .map((frame: any) => frame.index),
+    );
+    const missingIndexes = Array.from({ length: requiredFrameCount }, (_, index) => index)
+      .filter((index) => !existingIndexes.has(index));
+
+    if (missingIndexes.length === 0) {
+      setBatchCharSummary("All six walk-cycle poses are saved. Review the frames, then approve the cycle.");
+      return;
+    }
+
+    const frameInstructions = [
+      "Left heel strike: left foot reaches forward with heel contacting the ground, right leg trails behind, opposite arm swings forward.",
+      "Left weight transfer: body weight moves over the left foot, left knee slightly flexed, right heel begins lifting, arms counter-swing naturally.",
+      "Passing pose: right leg passes beneath the hips while the left leg supports the body; arms remain in natural opposition.",
+      "Right heel strike: right foot reaches forward with heel contacting the ground, left leg trails behind, opposite arm swings forward.",
+      "Right weight transfer: body weight moves over the right foot, right knee slightly flexed, left heel begins lifting, arms counter-swing naturally.",
+      "Passing pose: left leg passes beneath the hips while the right leg supports the body; arms remain in natural opposition.",
+    ];
+
+    setGeneratingCharIds((prev) => ({ ...prev, [characterId]: true }));
+    setCharErrors((prev) => {
+      const next = { ...prev };
+      delete next[characterId];
+      return next;
+    });
+
+    let successfulCount = 0;
+    let failedFrame: string | null = null;
+    try {
+      for (let position = 0; position < missingIndexes.length; position += 1) {
+        const frameIndex = missingIndexes[position];
+        const frameLabel = `Walk pose ${frameIndex + 1}/${requiredFrameCount}`;
+        setCharacterGenerationProgress((prev) => ({
+          ...prev,
+          [characterId]: {
+            current: position + 1,
+            total: missingIndexes.length,
+            direction: frameLabel,
+          },
+        }));
+        setBatchCharSummary(`Generating ${frameLabel}. Keep the same camera angle and canonical character identity.`);
+
+        const res = await generateCharacterAssetDirect({
+          storyId: selectedStoryId,
+          characterId,
+          provider: generationProvider,
+          assetType: "pose",
+          variation: `A single full-body walk-cycle key pose, frame ${frameIndex + 1} of ${requiredFrameCount}. ${frameInstructions[frameIndex]}`,
+          promptOverride: [
+            "Create exactly one full-body animation key pose of the existing canonical character.",
+            "This is one frame in a six-frame seamless walk cycle, not a character sheet or collage.",
+            "Keep camera, lens, camera distance, character scale, baseline, lighting, background and character identity identical across all six frames.",
+            "Keep the character facing directly forward toward the camera. Do not turn the character between frames.",
+            "Show both legs, both feet and both arms completely. The feet must contact the same ground baseline; no floating, sliding, duplicated limbs or extra joints.",
+            "Change only the leg, foot, arm and small torso pose required by this specific walk-cycle key pose.",
+            "Preserve the exact canonical face, age, species, hairstyle, clothing, accessories, colour palette and illustration style.",
+            "Plain uniform off-white background. No scenery, props, labels, numbers, text, watermark, panels or extra characters.",
+          ].join(" "),
+          animationAction: "walk",
+          animationDirection: "front",
+          frameIndex,
+          frameCount: requiredFrameCount,
+        });
+
+        if (!res || (res as any).success === false || res.status === "failed") {
+          throw new Error((res as any)?.message || `No image was generated for ${frameLabel}.`);
+        }
+        if (res.jobId && res.status !== "completed") {
+          const pollStart = Date.now();
+          let complete = false;
+          while (!complete) {
+            if (Date.now() - pollStart > 180000) {
+              throw new Error(`Timed out while generating ${frameLabel}. Previously saved frames were preserved.`);
+            }
+            const job = await fetchGenerationJob(res.jobId);
+            if (!job) {
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+              continue;
+            }
+            if (job.status === "completed") {
+              complete = true;
+            } else if (job.status === "failed" || job.status === "cancelled") {
+              throw new Error(job.error || `${frameLabel} generation ${job.status}.`);
+            } else if (job.status === "awaiting_manual_action") {
+              setBatchCharSummary(`Google Flow needs confirmation for ${frameLabel}. Complete the requested action in the Flow browser; this frame will continue polling.`);
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+            } else if (job.status === "awaiting_download") {
+              setBatchCharSummary(`${frameLabel} is generated. Complete Flow's Download action; the worker will import it when ready.`);
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+            } else {
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+            }
+          }
+        } else if (!res.jobId && res.status && res.status !== "completed") {
+          throw new Error(`${frameLabel} returned untrackable status: ${res.status}`);
+        }
+
+        successfulCount += 1;
+      }
+
+      await loadStoryContext(selectedStoryId);
+      getAllCharacters().then(setCharacters);
+      setBatchCharSummary(
+        `Walk-cycle generation finished: ${successfulCount} new frame(s) saved. Review all six poses and approve the sequence before using it in the editor.`,
+      );
+    } catch (error: any) {
+      failedFrame = error?.message || "Walk-cycle generation failed.";
+      setCharErrors((prev) => ({ ...prev, [characterId]: failedFrame || "Walk-cycle generation failed." }));
+      await loadStoryContext(selectedStoryId).catch(() => {});
+      getAllCharacters().then(setCharacters);
+      setBatchCharSummary(
+        `Walk-cycle generation stopped after ${successfulCount} new frame(s). Saved frames were preserved. Fix the error and continue the missing frames.`,
+      );
+    } finally {
+      setGeneratingCharIds((prev) => ({ ...prev, [characterId]: false }));
+      setCharacterGenerationProgress((prev) => {
+        const next = { ...prev };
+        delete next[characterId];
+        return next;
+      });
+    }
+  };
+
+  const handleApproveCharacterWalkCycle = async (characterId: string) => {
+    try {
+      setGeneratingCharIds((prev) => ({ ...prev, [characterId]: true }));
+      await approveCharacterAnimationSequence(characterId, "walk", "front");
+      if (selectedStoryId) {
+        await loadStoryContext(selectedStoryId);
+        getAllCharacters().then(setCharacters);
+      }
+      setBatchCharSummary("Walk cycle approved. The editor can now use the six reviewed pose frames.");
+    } catch (error: any) {
+      setCharErrors((prev) => ({
+        ...prev,
+        [characterId]: error?.message || "Could not approve this walk cycle.",
+      }));
+    } finally {
+      setGeneratingCharIds((prev) => ({ ...prev, [characterId]: false }));
+    }
+  };
+
   const handleBatchGenerateMissingCharacters = async () => {
     if (!selectedStoryId) return;
     setIsBatchCharRunning(true);
