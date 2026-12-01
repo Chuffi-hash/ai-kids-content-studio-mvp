@@ -608,11 +608,18 @@ export interface StoryFlowCharacterItem {
   referenceImagePrompt?: string | null;
   canonicalAppearance?: Record<string, any> | null;
   hasMasterReference: boolean;
+  masterReferenceValidationStatus: "needs_review" | "validated" | "failed";
+  masterReferenceApproved: boolean;
+  masterReferenceAssetId: string | null;
   scenesAppearedIn: Array<{ sceneId: string; number: number; title: string }>;
   scenesCount: number;
   flowMapping?: {
     flowCharacterName: string;
     flowProjectId: string;
+    flowCharacterId?: string | null;
+    flowCharacterUrl?: string | null;
+    sourceReferenceUrl?: string | null;
+    sourceFingerprint?: string | null;
     syncStatus: string;
     lastSyncedAt: string | null;
   } | null;
@@ -846,6 +853,24 @@ export async function syncCharacterToGoogleFlowDirect(
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
     throw new Error(data.message || "Character synchronization failed.");
+  }
+  return data;
+}
+
+export async function approveCharacterMasterReferenceDirect(
+  characterId: string,
+): Promise<{ success: boolean; message: string; masterAsset: any }> {
+  const apiUrl = getApiUrl();
+  const res = await fetch(
+    `${apiUrl}/api/character-studio/characters/${encodeURIComponent(characterId)}/master-reference/approve`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    },
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.message || "Could not approve the canonical master reference.");
   }
   return data;
 }
