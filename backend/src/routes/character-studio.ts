@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { randomUUID } from 'crypto';
+import { LocalStorageService } from '../services/storage/local-storage.service.js';
 import { CharacterGenerationService } from '../services/character-studio/character-generation.service.js';
 import {
   CharacterPromptBuilderService,
@@ -25,6 +26,7 @@ export const characterStudioRouter = Router();
 const characterGenService = new CharacterGenerationService();
 const promptBuilderService = new CharacterPromptBuilderService();
 const referenceService = new CharacterReferenceService();
+const processedImageStorage = new LocalStorageService();
 
 // GET capabilities & presets
 characterStudioRouter.get('/capabilities', (_req, res) => {
@@ -212,6 +214,63 @@ characterStudioRouter.post('/characters', async (req, res) => {
   } catch (err: any) {
     console.error('[CharacterStudio] Character creation failed:', err);
     res.status(500).json({ message: err.message || 'Failed to create character' });
+  }
+});
+
+// POST a non-destructive transparent cutout derived from a character view.
+characterStudioRouter.post('/characters/:id/processed-assets/background-removal', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { imageData, sourceUrl, sourceAssetId, direction } = req.body || {};
+
+    if (typeof imageData !== 'string' || !imageData.startsWith('data:image/png;base64,')) {
+      return res.status(400).json({ message: 'imageData must be a PNG data URL.' });
+    }
+    if (imageData.length > 22 * 1024 * 1024) {
+      return res.status(413).json({ message: 'Processed character image is too large (maximum 16 MB).' });
+    }
+    if (typeof sourceUrl !== 'string' || !sourceUrl.trim()) {
+      return res.status(400).json({ message: 'sourceUrl is required.' });
+    }
+
+    const character = await getCharacterById(id);
+    if (!character) {
+      return res.status(404).json({ message: 'Character not found.' });
+    }
+
+    const base64 = imageData.slice('data:image/png;base64,'.length);
+    const buffer = Buffer.from(base64, 'base64');
+    const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (buffer.length < 64 || !buffer.subarray(0, 8).equals(pngSignature)) {
+      return res.status(400).json({ message: 'The processed image is not a valid PNG.' });
+    }
+
+    const safeCharacterId = id.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filename = `character-${safeCharacterId}-cutout-${randomUUID().slice(0, 8)}.png`;
+    const stored = await processedImageStorage.saveFile(buffer, filename, 'image/png');
+    const saved = await referenceService.saveAssetToCharacter(id, {
+      id: `cutout-${randomUUID().slice(0, 10)}`,
+      assetType: 'custom',
+      direction: typeof direction === 'string' ? direction : 'front',
+      prompt: 'Transparent PNG cutout derived non-destructively from the original character reference.',
+      referenceImageUrl: sourceUrl,
+      referenceImageId: typeof sourceAssetId === 'string' ? sourceAssetId : undefined,
+      provider: 'local_background_removal',
+      model: 'edge-floodfill-v1',
+      url: stored.url,
+      storagePath: filename,
+      createdAt: new Date().toISOString(),
+    });
+
+    return res.status(201).json({
+      success: true,
+      imageUrl: stored.url,
+      asset: saved.asset,
+      message: 'Transparent character cutout saved. The original reference image was preserved.',
+    });
+  } catch (err: any) {
+    console.error('[CharacterStudio] Raster background removal save failed:', err);
+    return res.status(500).json({ message: err.message || 'Failed to save transparent character cutout.' });
   }
 });
 
