@@ -1235,6 +1235,12 @@ export default function GoogleFlowPage() {
         : [variation || (assetType === "master_reference" ? "front" : "")];
 
     if (assetType === "turnaround" && viewsToGenerate.length === 0) {
+      setGeneratingCharIds((prev) => ({ ...prev, [characterId]: false }));
+      setCharacterGenerationProgress((prev) => {
+        const next = { ...prev };
+        delete next[characterId];
+        return next;
+      });
       setBatchCharSummary("All seven directional views are already saved. The approved master is the canonical Front view.");
       return;
     }
