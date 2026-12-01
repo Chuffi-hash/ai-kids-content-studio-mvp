@@ -9,6 +9,12 @@ import {
   FacialExpression,
   MouthShape,
 } from '../types/animation';
+import {
+  evaluateMotionEasing,
+  evaluateTurnFacingDirection,
+  evaluateWalkCyclePhase,
+  resolveFacingDirectionFromVector,
+} from '../../../shared/animation-motion';
 
 /**
  * Deterministically calculates a character's pose, transform coordinates, and bone angles
@@ -48,29 +54,44 @@ export function evaluateCharacterPose(
     )
     .sort((a, b) => (b.startMs + b.durationMs) - (a.startMs + a.durationMs))[0];
 
-  // Find active clip at current timestamp
-  let activeClip: AnimationClip | null = null;
-  for (const clip of instanceClips) {
-    const endMs = clip.startMs + clip.durationMs;
-    if (sceneRelativeMs >= clip.startMs && sceneRelativeMs <= endMs) {
-      if (clip.action === 'walk' && !hasApprovedRasterWalkCycle) continue;
-      activeClip = clip;
-      break;
-    }
-  }
+  // A completed directional/turn clip establishes the facing for subsequent actions.
+  const completedDirectionalClip = instanceClips
+    .filter((clip) => {
+      const completed = sceneRelativeMs > clip.startMs + clip.durationMs;
+      return completed && (
+        Boolean(clip.facingDirection) ||
+        (clip.action === 'walk' && clip.motionMode === 'motion_path' && Boolean(clip.motionPath))
+      );
+    })
+    .sort((a, b) => (b.startMs + b.durationMs) - (a.startMs + a.durationMs))[0];
+
+  // Prefer the most recently-started active clip so a later authored action is not masked
+  // by a full-scene default idle clip.
+  const activeClip: AnimationClip | null = instanceClips
+    .filter((clip) => {
+      const active = sceneRelativeMs >= clip.startMs && sceneRelativeMs <= clip.startMs + clip.durationMs;
+      return active && !(clip.action === 'walk' && !hasApprovedRasterWalkCycle);
+    })
+    .sort((a, b) => b.startMs - a.startMs)[0] ?? null;
 
   // Base transform default values
   let currentX = completedMotionPathClip?.motionPath?.endX ?? instance.x;
   let currentY = completedMotionPathClip?.motionPath?.endY ?? instance.y;
   let currentScale = instance.scale || 1.0;
   let currentRotation = instance.rotation || 0;
-  let currentFlipX = completedMotionPathClip?.motionPath
-    ? completedMotionPathClip.motionPath.endX < completedMotionPathClip.motionPath.startX
-      ? true
-      : completedMotionPathClip.motionPath.endX > completedMotionPathClip.motionPath.startX
-        ? false
-        : instance.flipX || false
-    : instance.flipX || false;
+  // Directional rigs already contain left/right/back views. Do not mirror a profile
+  // a second time based solely on path direction.
+  let currentFlipX = instance.flipX || false;
+  let currentFacingDirection =
+    completedDirectionalClip?.facingDirection ||
+    (completedDirectionalClip?.motionPath
+      ? resolveFacingDirectionFromVector(
+          completedDirectionalClip.motionPath.endX - completedDirectionalClip.motionPath.startX,
+          completedDirectionalClip.motionPath.endY - completedDirectionalClip.motionPath.startY,
+        )
+      : undefined) ||
+    instance.facingDirection ||
+    'front';
 
   let torsoBobY = 0;
   let torsoAngle = 0;
@@ -116,54 +137,72 @@ export function evaluateCharacterPose(
     // Normalized progress in clip [0, 1]
     const uRaw = clipOffsetMs / durationMs;
     const u = activeClip.loop ? uRaw % 1.0 : Math.min(1.0, Math.max(0.0, uRaw));
+    if (activeClip.action !== 'turn' && activeClip.facingDirection) {
+      currentFacingDirection = activeClip.facingDirection;
+    }
 
     switch (activeClip.action) {
       case 'walk': {
-        const strideFreq = 1.6 * speed;
-        const phase = 2 * Math.PI * strideFreq * (clipOffsetMs / 1000);
+        const path = activeClip.motionMode === 'motion_path' ? activeClip.motionPath : undefined;
+        let pathProgress = u;
+
+        if (path) {
+          pathProgress = evaluateMotionEasing(path.easing, u);
+          currentX = path.startX + (path.endX - path.startX) * pathProgress;
+          currentY = path.startY + (path.endY - path.startY) * pathProgress;
+
+          if (!activeClip.facingDirection) {
+            currentFacingDirection =
+              resolveFacingDirectionFromVector(path.endX - path.startX, path.endY - path.startY) ||
+              currentFacingDirection;
+          }
+        } else if (activeClip.facingDirection) {
+          currentFacingDirection = activeClip.facingDirection;
+        }
+
+        const phase = evaluateWalkCyclePhase({
+          elapsedMs: clipOffsetMs,
+          speedMultiplier: speed,
+          motionPath: path,
+          easedProgress: pathProgress,
+          characterHeight: instance.customRig?.baseHeight,
+          scale: currentScale,
+        });
 
         if (isPlanet) {
-          torsoBobY = -10 * Math.sin(phase);
-          torsoAngle = 3 * Math.sin(phase * 0.7);
-          headAngle = 2.5 * Math.sin(phase);
+          torsoBobY = -8 * Math.pow(Math.sin(phase), 2);
+          torsoAngle = 2.5 * Math.sin(phase * 0.5);
+          headAngle = 1.5 * Math.sin(phase);
           leftArmAngle = 5 + 3 * Math.sin(phase);
           rightArmAngle = -5 - 3 * Math.sin(phase);
         } else {
-          leftLegAngle = 28 * Math.sin(phase);
-          rightLegAngle = -28 * Math.sin(phase);
-          leftArmAngle = -20 * Math.sin(phase);
-          rightArmAngle = 20 * Math.sin(phase);
-          torsoBobY = -7 * Math.abs(Math.sin(phase));
-          torsoAngle = 2.5 * Math.sin(phase);
-          headAngle = -2 * Math.sin(phase);
+          const stride = Math.sin(phase);
+          leftLegAngle = 26 * stride;
+          rightLegAngle = -26 * stride;
+          leftArmAngle = -18 * stride;
+          rightArmAngle = 18 * stride;
+          // The body is lowest at foot contact and rises through the passing phase.
+          torsoBobY = -5.5 * Math.pow(Math.sin(phase), 2);
+          torsoAngle = 1.8 * Math.sin(phase);
+          headAngle = -1.2 * Math.sin(phase);
         }
+        break;
+      }
 
-        // Motion Path walking vs In-Place walking
-        if (activeClip.motionMode === 'motion_path' && activeClip.motionPath) {
-          const path = activeClip.motionPath;
-          let progress = u;
-
-          // Apply easing if configured
-          if (path.easing === 'easeInOut') {
-            progress = progress < 0.5
-              ? 2 * progress * progress
-              : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-          } else if (path.easing === 'easeIn') {
-            progress = progress * progress;
-          } else if (path.easing === 'easeOut') {
-            progress = 1 - (1 - progress) * (1 - progress);
-          }
-
-          currentX = path.startX + (path.endX - path.startX) * progress;
-          currentY = path.startY + (path.endY - path.startY) * progress;
-
-          // Auto-flip orientation based on movement direction
-          if (path.endX < path.startX) {
-            currentFlipX = true;
-          } else if (path.endX > path.startX) {
-            currentFlipX = false;
-          }
-        }
+      case 'turn': {
+        const fromDirection = activeClip.turnFromDirection || currentFacingDirection;
+        const toDirection = activeClip.facingDirection || fromDirection;
+        currentFacingDirection = evaluateTurnFacingDirection(
+          fromDirection,
+          toDirection,
+          u,
+          activeClip.turnDirection || 'shortest',
+        );
+        const turnWeight = Math.sin(Math.PI * u);
+        torsoAngle = 4 * turnWeight;
+        headAngle = -2 * turnWeight;
+        leftArmAngle = -6 * turnWeight;
+        rightArmAngle = 6 * turnWeight;
         break;
       }
 
@@ -266,7 +305,7 @@ export function evaluateCharacterPose(
     scale: currentScale,
     rotation: currentRotation,
     flipX: currentFlipX,
-    facingDirection: activeClip?.facingDirection || instance.facingDirection || 'front',
+    facingDirection: currentFacingDirection,
     torsoBobY: Math.round(torsoBobY * 10) / 10,
     torsoAngle: Math.round(torsoAngle * 10) / 10,
     headAngle: Math.round(headAngle * 10) / 10,
