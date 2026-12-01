@@ -31,6 +31,8 @@ export interface CharacterInstance {
   characterType?: 'vector' | 'raster';
   imageUrl?: string;
   directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+  /** Mouth position in the 280×360 raster character coordinate space. */
+  mouthAnchor?: { x: number; y: number; size?: number };
   name: string;
   x: number;
   y: number;
