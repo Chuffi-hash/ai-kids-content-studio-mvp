@@ -962,6 +962,22 @@ export class RemotionManifestAdapter {
         const charType = inst.characterType || (inst.imageUrl ? 'raster' : 'vector');
         let imgUrl = inst.imageUrl;
         let directionalViews = inst.directionalViews;
+        let animationSequences = inst.animationSequences;
+        if (embedBase64Images && animationSequences) {
+          const convertedSequences: any = {};
+          for (const [action, directionalSequences] of Object.entries(animationSequences as Record<string, any>)) {
+            convertedSequences[action] = {};
+            for (const [direction, sequence] of Object.entries(directionalSequences || {}) as Array<[string, any]>) {
+              convertedSequences[action][direction] = {
+                ...sequence,
+                frames: Array.isArray(sequence?.frames)
+                  ? sequence.frames.map((frame: string) => this.convertLocalImageToDataUri(frame))
+                  : [],
+              };
+            }
+          }
+          animationSequences = convertedSequences;
+        }
         if (embedBase64Images && imgUrl) {
           imgUrl = this.convertLocalImageToDataUri(imgUrl);
         }
@@ -979,6 +995,7 @@ export class RemotionManifestAdapter {
           characterType: charType,
           imageUrl: imgUrl,
           directionalViews,
+          animationSequences,
           mouthAnchor: inst.mouthAnchor,
           name: inst.name,
           x: inst.x,
