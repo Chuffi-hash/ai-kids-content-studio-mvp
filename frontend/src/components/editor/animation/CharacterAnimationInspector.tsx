@@ -177,7 +177,8 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   const rig = getVectorRig(instance.characterId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
   const linkedDirectionalViewCount = Object.keys(instance.directionalViews || {}).length;
-  const savedWalkSequence = instance.animationSequences?.walk?.front;
+  const walkFacingDirection = instance.facingDirection || 'front';
+  const savedWalkSequence = instance.animationSequences?.walk?.[walkFacingDirection];
   const hasApprovedWalkCycle = Boolean(
     savedWalkSequence?.validationStatus === 'validated' &&
     savedWalkSequence.frames?.length >= 4,
@@ -242,7 +243,8 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             // The approved pose sequence animates the body; the optional path
             // controls where the complete character travels in the scene.
             motionMode: 'motion_path',
-            loop: true,
+            loop: false,
+            durationMs: Math.max(1000, Math.min(sceneDurationMs || 5000, 6000)),
             motionPath: clipUpdates.motionPath || clip?.motionPath || {
               startX: Math.max(100, instance.x - 220),
               startY: instance.y,
@@ -2099,7 +2101,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
                 type="button"
                 className={`ed-tool-btn ${clip.motionMode === 'in_place' || !clip.motionMode ? 'primary' : ''}`}
                 style={{ flex: 1, fontSize: '11px' }}
-                onClick={() => handleUpdateClip({ motionMode: 'in_place' })}
+                onClick={() => handleUpdateClip({ motionMode: 'in_place', loop: true })}
               >
                 {isRasterCharacter ? 'Stay in Place' : 'In-Place (Treadmill)'}
               </button>
@@ -2110,6 +2112,8 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
                 onClick={() =>
                   handleUpdateClip({
                     motionMode: 'motion_path',
+                    loop: false,
+                    durationMs: Math.max(1000, Math.min(sceneDurationMs || 5000, 6000)),
                     motionPath: clip?.motionPath || {
                       startX: Math.max(100, instance.x - 250),
                       startY: instance.y,
