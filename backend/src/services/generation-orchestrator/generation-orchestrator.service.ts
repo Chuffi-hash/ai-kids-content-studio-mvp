@@ -1176,6 +1176,10 @@ export class GenerationOrchestratorService {
     assetType?: "master_reference" | "turnaround" | "expression" | "pose";
     variation?: string;
     promptOverride?: string;
+    animationAction?: 'walk';
+    animationDirection?: string;
+    frameIndex?: number;
+    frameCount?: number;
     testMockBuffer?: Buffer;
   }): Promise<ImportAssetResult> {
     const {
@@ -1185,6 +1189,10 @@ export class GenerationOrchestratorService {
       assetType = "master_reference",
       variation,
       promptOverride,
+      animationAction,
+      animationDirection,
+      frameIndex,
+      frameCount,
       testMockBuffer,
     } = params;
 
@@ -1422,8 +1430,12 @@ export class GenerationOrchestratorService {
         status: "preparing",
         progress: 10,
         metadata: {
-          variation: normalizedVariation || null,
+          variation: normalizedVariation || variation || null,
           sourceCanonicalReferenceId: canonicalRefUrl,
+          animationAction: animationAction || null,
+          animationDirection: animationDirection || null,
+          frameIndex: Number.isInteger(frameIndex) ? frameIndex : null,
+          frameCount: Number.isInteger(frameCount) ? frameCount : null,
         },
       });
     } catch {}
@@ -1486,6 +1498,11 @@ export class GenerationOrchestratorService {
             assetType !== "master_reference"
               ? canonicalRefUrl || undefined
               : undefined,
+          assetType: assetType === 'master_reference' ? 'main' : assetType,
+          animationAction,
+          animationDirection,
+          frameIndex,
+          frameCount,
           filename: `gemini-${character.id}-${assetType}-${Date.now()}.png`,
         });
 
@@ -1542,10 +1559,20 @@ export class GenerationOrchestratorService {
           googleFlowCharacterUrl: hasSyncedFlowCharacter
             ? mapping?.flowCharacterUrl || undefined
             : undefined,
-          assetType: assetType === "master_reference" ? "main" : "turnaround",
+          assetType: assetType === "master_reference"
+            ? "main"
+            : assetType === "pose"
+              ? "pose"
+              : assetType === "expression"
+                ? "expression"
+                : "turnaround",
           isMasterReference: assetType === "master_reference",
           requireCanonicalReference: assetType !== "master_reference",
-          view: normalizedVariation || "front",
+          view: assetType === 'turnaround' ? (normalizedVariation || "front") : (animationDirection || "front"),
+          animationAction,
+          animationDirection: animationDirection || "front",
+          frameIndex,
+          frameCount,
           // When a mapped Flow Character exists, the saved editor image is the
           // trusted reference. Otherwise upload the canonical master into the
           // one-time character creation flow; the worker must verify the upload.
