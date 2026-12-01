@@ -31,6 +31,7 @@ import {
   generateAllMissingCharacterReferencesDirect,
   syncCharacterToGoogleFlowDirect,
   approveCharacterMasterReferenceDirect,
+  approveCharacterAnimationSequence,
   rejectCharacterMasterReferenceDirect,
   fetchGenerationJob,
   fetchStoryCharacterMappings,
@@ -169,6 +170,26 @@ function getCharacterDirectionalPreviewViews(
   // prevents a Back-only or single-profile asset from hiding the master view.
   if (masterReferenceUrl || views.some((view) => !view.isMissing)) return views;
   return [];
+}
+
+function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem) {
+  const canonical = character.canonicalAppearance || {};
+  const sequence = (canonical.references || {}).animationSequences?.walk?.front || null;
+  const frameRecords = Array.isArray(sequence?.frames) ? sequence.frames : [];
+  const frames = frameRecords.map((frame: any, index: number) => ({
+    index,
+    url: typeof frame === "string" ? frame : String(frame?.url || ""),
+    assetId: typeof frame === "string" ? undefined : frame?.assetId,
+    validationStatus: typeof frame === "string" ? "needs_review" : frame?.validationStatus || "needs_review",
+  })).filter((frame: any) => Boolean(frame.url));
+
+  return {
+    frames,
+    frameCount: Number(sequence?.frameCount) || 6,
+    frameDurationMs: Number(sequence?.frameDurationMs) || 125,
+    validationStatus: sequence?.validationStatus || "needs_review",
+    isComplete: Boolean(sequence?.isComplete && frames.length >= 4 && frames.every((frame: any) => frame.assetId)),
+  };
 }
 
 function getDisplayCharacterSpecies(character: StoryFlowCharacterItem): string {
