@@ -60,6 +60,7 @@ import {
 import { getAllCharacters, Character } from "../services/character.service";
 import { EditorStory, EditorScene } from "../types/editor";
 import { resolveAssetUrl } from "../utils/urlHelper";
+import { removeCharacterImageBackground } from "../services/character-image.service";
 import { useGoogleFlowConnection } from "../context/useGoogleFlowConnection";
 import { CollapsibleSection } from "../components/editor/CollapsibleSection";
 import GoogleFlowCharacterPanel from "../components/characters/GoogleFlowCharacterPanel";
@@ -86,6 +87,8 @@ type CharacterPreviewView = {
   validationStatus?: "needs_review" | "validated" | "failed" | "missing";
   validationDetails?: string | null;
   createdAt?: string | null;
+  backgroundRemoved?: boolean;
+  cutoutAssetId?: string | null;
 };
 
 const CHARACTER_TURNAROUND_DIRECTIONS = [
@@ -133,7 +136,7 @@ function getCharacterDirectionalPreviewViews(
     // generated directional "front" must never replace the identity anchor.
     const isCanonicalMaster = direction === "front" && Boolean(masterReferenceUrl);
     const url = isCanonicalMaster
-      ? masterReferenceUrl
+      ? (references.masterCutoutUrl || masterReferenceUrl)
       : mappedUrl || savedAsset?.url || "";
 
     return {
@@ -161,6 +164,12 @@ function getCharacterDirectionalPreviewViews(
       createdAt: isCanonicalMaster
         ? masterAsset?.createdAt || null
         : meta.updatedAt || savedAsset?.createdAt || null,
+      backgroundRemoved: isCanonicalMaster
+        ? Boolean(references.masterCutoutUrl)
+        : Boolean(meta.backgroundRemoved || meta.cutoutAssetId),
+      cutoutAssetId: isCanonicalMaster
+        ? references.masterCutoutAssetId || null
+        : meta.cutoutAssetId || null,
       prompt: isCanonicalMaster
         ? masterAsset?.prompt || character.referenceImagePrompt || ""
         : meta.prompt || savedAsset?.prompt || "",
@@ -181,6 +190,8 @@ function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem) {
     index,
     url: typeof frame === "string" ? frame : String(frame?.url || ""),
     assetId: typeof frame === "string" ? undefined : frame?.assetId,
+    cutoutAssetId: typeof frame === "string" ? undefined : frame?.cutoutAssetId,
+    backgroundRemoved: typeof frame === "string" ? false : Boolean(frame?.backgroundRemoved || frame?.cutoutAssetId),
     validationStatus: typeof frame === "string" ? "needs_review" : frame?.validationStatus || "needs_review",
   })).filter((frame: any) => Boolean(frame.url));
 
