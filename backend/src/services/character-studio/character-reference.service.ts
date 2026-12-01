@@ -316,6 +316,102 @@ export class CharacterReferenceService {
   }
 
   /**
+   * Points a canonical animation frame or directional view at its processed
+   * transparent cutout while preserving the original source asset and identity.
+   */
+  public async replaceProcessedAssetUrl(
+    characterId: string,
+    sourceAssetId: string,
+    processedUrl: string,
+    processedAssetId?: string,
+  ): Promise<any> {
+    if (!sourceAssetId || !processedUrl) {
+      throw new Error('A source asset ID and processed image URL are required.');
+    }
+    const character = await getCharacterById(characterId);
+    if (!character) throw new Error(`Character ${characterId} not found`);
+
+    const canonical =
+      typeof character.canonicalAppearance === 'object' && character.canonicalAppearance !== null
+        ? (character.canonicalAppearance as any)
+        : {};
+    const references = { ...(canonical.references || {}) };
+    const assets: CharacterAssetRecord[] = Array.isArray(canonical.assets)
+      ? [...canonical.assets]
+      : [];
+    const sourceAsset = assets.find((asset) => asset.id === sourceAssetId);
+    if (!sourceAsset) throw new Error(`Source character asset ${sourceAssetId} was not found.`);
+
+    let updatedSequence = false;
+    const animations = { ...(references.animationSequences || {}) };
+    for (const [action, directionalSequences] of Object.entries(animations) as Array<[string, any]>) {
+      const nextDirectionalSequences = { ...(directionalSequences || {}) };
+      for (const [direction, sequence] of Object.entries(nextDirectionalSequences) as Array<[string, any]>) {
+        if (!Array.isArray(sequence?.frames)) continue;
+        const nextFrames = sequence.frames.map((frame: any) => {
+          if (frame?.assetId !== sourceAssetId) return frame;
+          updatedSequence = true;
+          return {
+            ...frame,
+            url: processedUrl,
+            cutoutAssetId: processedAssetId || undefined,
+            backgroundRemoved: true,
+          };
+        });
+        if (nextFrames.some((frame: any, index: number) => frame !== sequence.frames[index])) {
+          nextDirectionalSequences[direction] = { ...sequence, frames: nextFrames };
+        }
+      }
+      animations[action] = nextDirectionalSequences;
+    }
+
+    if (updatedSequence) {
+      references.animationSequences = animations;
+    } else if (sourceAsset.isMasterReference || sourceAsset.assetType === 'main') {
+      // The canonical master remains untouched for future identity-conditioned
+      // generation. Only the compositor-facing cutout pointer is updated.
+      references.masterCutoutUrl = processedUrl;
+      references.masterCutoutAssetId = processedAssetId || null;
+      references.masterCutoutSourceAssetId = sourceAssetId;
+    } else if (sourceAsset.direction) {
+      const direction = String(sourceAsset.direction);
+      const supportedDirections = new Set([
+        'front', 'front-left', 'front-right', 'left', 'right',
+        'back-left', 'back-right', 'back',
+      ]);
+      if (supportedDirections.has(direction)) {
+        references.directionalViews = {
+          ...(references.directionalViews || {}),
+          [direction]: processedUrl,
+        };
+        references.directionalViewMetadata = {
+          ...(references.directionalViewMetadata || {}),
+          [direction]: {
+            ...(references.directionalViewMetadata?.[direction] || {}),
+            assetId: sourceAssetId,
+            direction,
+            url: processedUrl,
+            cutoutAssetId: processedAssetId || null,
+            backgroundRemoved: true,
+          },
+        };
+      } else {
+        throw new Error(`Asset ${sourceAssetId} is neither an animation frame nor a supported directional view.`);
+      }
+    } else {
+      throw new Error(`Asset ${sourceAssetId} is not linked to a character view or animation frame.`);
+    }
+
+    const updatedCharacter = await updateCharacter(characterId, {
+      canonicalAppearance: {
+        ...canonical,
+        references,
+      },
+    });
+    return updatedCharacter;
+  }
+
+  /**
    * Approves a complete, reviewed raster animation sequence.
    * Every stored frame must exist before the sequence can be activated.
    */
