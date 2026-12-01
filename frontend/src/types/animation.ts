@@ -27,6 +27,10 @@ export interface CharacterInstance {
   instanceId: string;
   characterId: string;
   assetType: CharacterAssetType;
+  /** Raster Story AI Characters use their approved master plus optional directional view images. */
+  characterType?: 'vector' | 'raster';
+  imageUrl?: string;
+  directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
   name: string;
   x: number;
   y: number;
