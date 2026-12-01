@@ -520,6 +520,28 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   // Character Dialogue & Lip-Sync Management
   // -------------------------------------------------------------
   const allDialogues = animationData.dialogueLines || [];
+  const unassignedNarratorDialogues = allDialogues.filter((dialogue) => {
+    const speaker = String(dialogue.characterName || '').trim().toLowerCase();
+    return !dialogue.characterId &&
+      !dialogue.characterInstanceId &&
+      (!speaker || ['narrator', 'सूत्रधार', 'कथावाचक'].includes(speaker));
+  });
+  const handleAssignDialogueToSelectedCharacter = (dialogueId: string) => {
+    const nextDialogueLines = allDialogues.map((dialogue) =>
+      dialogue.id === dialogueId
+        ? {
+            ...dialogue,
+            characterId: instance.characterId,
+            characterInstanceId: instance.instanceId,
+            characterName: instance.name,
+          }
+        : dialogue,
+    );
+    onUpdateAnimationData({
+      ...animationData,
+      dialogueLines: nextDialogueLines,
+    });
+  };
   const characterDialogues = allDialogues.filter(
     (d) =>
       d.characterInstanceId === instance.instanceId ||
@@ -618,7 +640,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       onUpdateInstance(instance.instanceId, {
         imageUrl: directionToProcess === 'front' ? nextUrl : (instance.imageUrl || nextUrl),
         directionalViews: nextViews,
-        mouthAnchor: instance.mouthAnchor || { x: 0, y: -58, size: 10 },
+        mouthAnchor: instance.mouthAnchor || { x: 0, y: -88, size: 11 },
       });
       setRasterImageError(
         `Background removed from the ${directionToProcess} view. Original reference preserved; transparent cutout saved as a new asset.`,
@@ -788,7 +810,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
                 onChange={(event) => onUpdateInstance(instance.instanceId, {
                   mouthAnchor: {
                     x: Math.max(-140, Math.min(140, Number(event.target.value) || 0)),
-                    y: instance.mouthAnchor?.y ?? -58,
+                    y: instance.mouthAnchor?.y ?? -28,
                     size: instance.mouthAnchor?.size ?? 10,
                   },
                 })}
@@ -801,7 +823,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
                 type="number"
                 min="-180"
                 max="180"
-                value={instance.mouthAnchor?.y ?? -58}
+                value={instance.mouthAnchor?.y ?? -28}
                 onChange={(event) => onUpdateInstance(instance.instanceId, {
                   mouthAnchor: {
                     x: instance.mouthAnchor?.x ?? 0,
@@ -1336,6 +1358,33 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         onToggle={() => toggleSection('char-dialogue')}
         variant="card"
       >
+
+        {unassignedNarratorDialogues.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', marginBottom: '10px', border: '1px solid rgba(217,119,6,.35)', borderRadius: '7px', background: 'rgba(245,158,11,.06)' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ed-text)' }}>
+              Narrator lines not attached to a character ({unassignedNarratorDialogues.length})
+            </div>
+            <div style={{ fontSize: '10px', color: 'var(--ed-text-muted)', lineHeight: 1.45 }}>
+              These lines currently play as voice-over, so no character mouth can move. Assign only the lines that this character visibly speaks.
+            </div>
+            {unassignedNarratorDialogues.map((dialogue) => (
+              <div key={dialogue.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '7px' }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: '10px', color: 'var(--ed-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {dialogue.text}
+                </span>
+                <button
+                  type="button"
+                  className="ed-tool-btn primary"
+                  onClick={() => handleAssignDialogueToSelectedCharacter(dialogue.id)}
+                  title={`Assign this dialogue line to ${instance.name} so its visemes animate this character`}
+                  style={{ flex: '0 0 auto', fontSize: '9px', padding: '3px 6px' }}
+                >
+                  Assign to {instance.name}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Existing Dialogue Lines */}
         {characterDialogues.length > 0 && (
