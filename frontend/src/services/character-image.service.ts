@@ -68,6 +68,86 @@ function estimateBackgroundColor(
   return average;
 }
 
+export interface EdgeBackgroundMask {
+  mask: Uint8Array;
+  removedPixels: number;
+  totalPixels: number;
+}
+
+/**
+ * Pure, deterministic edge-connected matte detection. Kept separate from the
+ * browser canvas/storage code so the background-selection logic can be tested.
+ */
+export function createEdgeConnectedBackgroundMask(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): EdgeBackgroundMask {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 3 || height < 3) {
+    throw new Error('The source image is too small for background removal.');
+  }
+  const totalPixels = width * height;
+  if (pixels.length !== totalPixels * 4) {
+    throw new Error('The image pixel buffer does not match its dimensions.');
+  }
+
+  const background = estimateBackgroundColor(pixels, width, height);
+  const visited = new Uint8Array(totalPixels);
+  const backgroundMask = new Uint8Array(totalPixels);
+  const queue = new Int32Array(totalPixels);
+  let read = 0;
+  let write = 0;
+
+  const isConnectedBackground = (pixel: number) => {
+    const index = pixel * 4;
+    if (pixels[index + 3] < 12) return true;
+    const r = pixels[index], g = pixels[index + 1], b = pixels[index + 2];
+    const luma = r * 0.299 + g * 0.587 + b * 0.114;
+    const sat = saturation(r, g, b);
+    return luma > 58 && sat < 0.48 && colorDistance(pixels, index, background) <= 86;
+  };
+
+  const enqueue = (pixel: number) => {
+    if (visited[pixel]) return;
+    visited[pixel] = 1;
+    if (isConnectedBackground(pixel)) {
+      backgroundMask[pixel] = 1;
+      queue[write++] = pixel;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    enqueue(x);
+    enqueue((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    enqueue(y * width);
+    enqueue(y * width + width - 1);
+  }
+
+  while (read < write) {
+    const pixel = queue[read++];
+    const x = pixel % width;
+    const y = Math.floor(pixel / width);
+    if (x > 0) enqueue(pixel - 1);
+    if (x + 1 < width) enqueue(pixel + 1);
+    if (y > 0) enqueue(pixel - width);
+    if (y + 1 < height) enqueue(pixel + width);
+  }
+
+  if (write < totalPixels * 0.005) {
+    throw new Error('No removable edge-connected background was found. Use a simple, uniform background and try again.');
+  }
+  // A large uniform matte is normal for full-body character references.
+  // Stop only if the remaining subject would be almost completely erased.
+  const remainingSubjectPixels = totalPixels - write;
+  if (remainingSubjectPixels < Math.max(64, Math.ceil(totalPixels * 0.005))) {
+    throw new Error('The cutout would leave too little visible subject. No image was saved; the original remains unchanged.');
+  }
+
+  return { mask: backgroundMask, removedPixels: write, totalPixels };
+}
+
 /**
  * Removes only a flat, neutral background that is connected to the image edges.
  * It deliberately does not erase enclosed light areas inside the character.
@@ -105,64 +185,8 @@ export async function removeCharacterImageBackground(
     context.drawImage(bitmap, 0, 0, width, height);
     const image = context.getImageData(0, 0, width, height);
     const pixels = image.data;
-    const totalPixels = width * height;
-    const background = estimateBackgroundColor(pixels, width, height);
-    const visited = new Uint8Array(totalPixels);
-    const backgroundMask = new Uint8Array(totalPixels);
-    const queue = new Int32Array(totalPixels);
-    let read = 0;
-    let write = 0;
-
-    const isConnectedBackground = (pixel: number) => {
-      const index = pixel * 4;
-      if (pixels[index + 3] < 12) return true;
-      const r = pixels[index], g = pixels[index + 1], b = pixels[index + 2];
-      const luma = r * 0.299 + g * 0.587 + b * 0.114;
-      const sat = saturation(r, g, b);
-      return luma > 58 && sat < 0.48 && colorDistance(pixels, index, background) <= 86;
-    };
-
-    const enqueue = (pixel: number) => {
-      if (visited[pixel]) return;
-      visited[pixel] = 1;
-      if (isConnectedBackground(pixel)) {
-        backgroundMask[pixel] = 1;
-        queue[write++] = pixel;
-      }
-    };
-
-    // Seed the entire perimeter so corners with a little antialiasing do not
-    // leave isolated strips of the original matte around the character.
-    for (let x = 0; x < width; x++) {
-      enqueue(x);
-      enqueue((height - 1) * width + x);
-    }
-    for (let y = 1; y < height - 1; y++) {
-      enqueue(y * width);
-      enqueue(y * width + width - 1);
-    }
-
-    while (read < write) {
-      const pixel = queue[read++];
-      const x = pixel % width;
-      const y = Math.floor(pixel / width);
-      if (x > 0) enqueue(pixel - 1);
-      if (x + 1 < width) enqueue(pixel + 1);
-      if (y > 0) enqueue(pixel - width);
-      if (y + 1 < height) enqueue(pixel + width);
-    }
-
-    if (write < totalPixels * 0.005) {
-      throw new Error('No removable edge-connected background was found. Use a simple, uniform background and try again.');
-    }
-    // Character reference sheets often place a small full-body subject in a
-    // large 16:9 or 1:1 canvas. A high background percentage is expected.
-    // Reject only when less than 0.5% of the pixels remain as a potential
-    // subject; this prevents saving an entirely transparent image.
-    const remainingSubjectPixels = totalPixels - write;
-    if (remainingSubjectPixels < Math.max(64, Math.ceil(totalPixels * 0.005))) {
-      throw new Error('The cutout would leave too little visible subject. No image was saved; the original remains unchanged.');
-    }
+    const { mask: backgroundMask, removedPixels: write } =
+      createEdgeConnectedBackgroundMask(pixels, width, height);
 
     // Only pixels belonging to the edge-connected background mask are removed.
     // Enclosed light pixels inside clothing, eyes or props remain untouched.
