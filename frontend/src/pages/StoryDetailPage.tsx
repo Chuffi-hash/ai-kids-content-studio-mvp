@@ -2241,6 +2241,15 @@ export default function StoryDetailPage() {
           onSaveCharacterDefault={handleSaveCharacterDefault}
           onAddCharacterToScene={handleAddCharacterToScene}
           onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
+          onOpenFlowWorkspace={(characterId) => {
+            const currentStoryId = story?.storyId || storyId || '';
+            if (!currentStoryId) return;
+            window.open(
+              `/integrations/google-flow?storyId=${encodeURIComponent(currentStoryId)}&characterId=${encodeURIComponent(characterId)}&tab=character`,
+              '_blank',
+              'noopener,noreferrer',
+            );
+          }}
           isRippleOn={isRippleOn}
           onToggleRipple={() => setIsRippleOn((prev) => !prev)}
           isOpen={isInspectorOpen}
