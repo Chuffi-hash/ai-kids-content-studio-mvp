@@ -49,6 +49,40 @@ function resolveCharacterIdentityForContext(
   };
 }
 
+export function resolveMasterReferenceApproval(
+  canonicalValue: unknown,
+  referenceUrl: string | null | undefined,
+): { status: 'needs_review' | 'validated' | 'failed'; approved: boolean; assetId: string | null } {
+  const canonical =
+    canonicalValue && typeof canonicalValue === 'object' && !Array.isArray(canonicalValue)
+      ? canonicalValue as Record<string, any>
+      : {};
+  const references = canonical.references || {};
+  if (!referenceUrl) return { status: 'needs_review', approved: false, assetId: null };
+
+  const assets = Array.isArray(canonical.assets) ? canonical.assets : [];
+  const masterAsset = assets.find((asset: any) =>
+    asset?.url === referenceUrl &&
+    (asset?.isMasterReference === true || asset?.assetType === 'main'),
+  );
+  const approvalMatchesCurrentUrl =
+    references.masterApprovedReferenceUrl === referenceUrl;
+  const rawStatus =
+    masterAsset?.validationStatus ||
+    (approvalMatchesCurrentUrl ? references.masterValidationStatus : null) ||
+    'needs_review';
+  const status =
+    rawStatus === 'validated' || rawStatus === 'failed'
+      ? rawStatus
+      : 'needs_review';
+
+  return {
+    status,
+    approved: status === 'validated' && approvalMatchesCurrentUrl,
+    assetId: masterAsset?.id || references.masterAssetId || null,
+  };
+}
+
 export interface GoogleFlowVersionMetadata {
   projectId: string | null;
   editId: string | null;
@@ -338,6 +372,9 @@ export interface CharacterContextItem {
   referenceImageUrl: string | null;
   referenceImagePrompt: string | null;
   hasMasterReference: boolean;
+  masterReferenceValidationStatus: 'needs_review' | 'validated' | 'failed';
+  masterReferenceApproved: boolean;
+  masterReferenceAssetId: string | null;
   scenesAppearedIn: Array<{ sceneId: string; number: number; title: string }>;
   scenesCount: number;
   flowMapping?: {
@@ -457,6 +494,10 @@ export class StoryContextService {
         char.referenceImageUrl ||
         resolvedIdentity.canonicalAppearance.references?.mainUrl ||
         null;
+      const masterApproval = resolveMasterReferenceApproval(
+        resolvedIdentity.canonicalAppearance,
+        canonicalMasterUrl,
+      );
 
       charactersMap.set(char.id, {
         id: char.id,
@@ -470,8 +511,22 @@ export class StoryContextService {
         referenceImageUrl: canonicalMasterUrl,
         referenceImagePrompt: char.referenceImagePrompt || null,
         hasMasterReference: Boolean(
+
           typeof canonicalMasterUrl === "string" && canonicalMasterUrl.trim().length > 0,
+
         ),
+
+        masterReferenceValidationStatus: masterApproval.status,
+
+        masterReferenceApproved: masterApproval.approved,
+
+        masterReferenceAssetId: masterApproval.assetId,
+
+        masterReferenceValidationStatus: masterApproval.status,
+
+        masterReferenceApproved: masterApproval.approved,
+
+        masterReferenceAssetId: masterApproval.assetId,
         scenesAppearedIn: [],
         scenesCount: 0,
         flowMapping: mapping
@@ -644,6 +699,10 @@ export class StoryContextService {
                   extraChar.referenceImageUrl ||
                   resolvedIdentity.canonicalAppearance.references?.mainUrl ||
                   null;
+                const masterApproval = resolveMasterReferenceApproval(
+                  resolvedIdentity.canonicalAppearance,
+                  canonicalMasterUrl,
+                );
                 charContext = {
                   id: extraChar.id,
                   name: cleanExtraName,
@@ -656,8 +715,16 @@ export class StoryContextService {
                 referenceImageUrl: canonicalMasterUrl,
                 referenceImagePrompt: extraChar.referenceImagePrompt || null,
                 hasMasterReference: Boolean(
+
                   typeof canonicalMasterUrl === "string" && canonicalMasterUrl.trim().length > 0,
+
                 ),
+
+                masterReferenceValidationStatus: masterApproval.status,
+
+                masterReferenceApproved: masterApproval.approved,
+
+                masterReferenceAssetId: masterApproval.assetId,
                 scenesAppearedIn: [],
                 scenesCount: 0,
               };
