@@ -592,8 +592,9 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
 
   const handleRemoveRasterBackground = async () => {
     const facing = instance.facingDirection || 'front';
+    const directionToProcess = instance.directionalViews?.[facing] ? facing : 'front';
     const sourceUrl =
-      instance.directionalViews?.[facing] ||
+      instance.directionalViews?.[directionToProcess] ||
       instance.directionalViews?.front ||
       instance.imageUrl;
     if (!sourceUrl) {
@@ -607,20 +608,20 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       const result = await removeCharacterImageBackground({
         characterId: instance.characterId,
         imageUrl: resolveAssetUrl(sourceUrl),
-        direction: facing,
+        direction: directionToProcess,
       });
       const nextUrl = resolveAssetUrl(result.imageUrl);
       const nextViews = {
         ...(instance.directionalViews || {}),
-        [facing]: nextUrl,
+        [directionToProcess]: nextUrl,
       };
       onUpdateInstance(instance.instanceId, {
-        imageUrl: facing === 'front' ? nextUrl : (instance.imageUrl || nextUrl),
+        imageUrl: directionToProcess === 'front' ? nextUrl : (instance.imageUrl || nextUrl),
         directionalViews: nextViews,
         mouthAnchor: instance.mouthAnchor || { x: 0, y: -58, size: 10 },
       });
       setRasterImageError(
-        `Background removed from the ${facing} view. Original reference preserved; transparent cutout saved as a new asset.`,
+        `Background removed from the ${directionToProcess} view. Original reference preserved; transparent cutout saved as a new asset.`,
       );
     } catch (error: any) {
       setRasterImageError(error?.message || 'Background removal failed.');
