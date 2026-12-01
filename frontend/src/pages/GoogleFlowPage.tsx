@@ -30,6 +30,7 @@ import {
   generateAllMissingBackgroundsDirect,
   generateAllMissingCharacterReferencesDirect,
   syncCharacterToGoogleFlowDirect,
+  approveCharacterMasterReferenceDirect,
   fetchGenerationJob,
   fetchStoryCharacterMappings,
   cancelActiveFlowJob,
@@ -151,12 +152,26 @@ function getCharacterDirectionalPreviewViews(
   const masterReferenceUrl =
     character.referenceImageUrl || references.mainUrl || "";
   if (masterReferenceUrl) {
+    const masterAsset = assets.find(
+      (asset: any) =>
+        asset?.url === masterReferenceUrl &&
+        (asset?.isMasterReference || asset?.assetType === "main"),
+    );
     return [
       {
         direction: "master",
         label: "Master reference",
         url: masterReferenceUrl,
-        validationStatus: "needs_review",
+        assetId: masterAsset?.id || character.masterReferenceAssetId || undefined,
+        validationStatus:
+          masterAsset?.validationStatus ||
+          (references.masterApprovedReferenceUrl === masterReferenceUrl
+            ? references.masterValidationStatus
+            : null) ||
+          character.masterReferenceValidationStatus ||
+          "needs_review",
+        validationDetails: masterAsset?.validationDetails || null,
+        prompt: masterAsset?.prompt || character.referenceImagePrompt || "",
       },
     ];
   }
@@ -947,8 +962,50 @@ export default function GoogleFlowPage() {
     }
   };
 
+  const handleApproveMasterReference = async (characterId: string) => {
+    const character = storyContext?.characters?.find((item) => item.id === characterId);
+    if (!character?.hasMasterReference) {
+      setCharErrors((prev) => ({
+        ...prev,
+        [characterId]: "Generate or upload a master reference before approving it.",
+      }));
+      return;
+    }
+
+    setSyncingCharIds((prev) => ({ ...prev, [characterId]: true }));
+    setCharErrors((prev) => {
+      const next = { ...prev };
+      delete next[characterId];
+      return next;
+    });
+    try {
+      const result = await approveCharacterMasterReferenceDirect(characterId);
+      if (selectedStoryId) await loadStoryContext(selectedStoryId);
+      setBatchCharSummary(
+        result.message || "Canonical master approved. You can now sync it to Flow.",
+      );
+      setTimeout(() => setBatchCharSummary(null), 6000);
+    } catch (err: any) {
+      setCharErrors((prev) => ({
+        ...prev,
+        [characterId]: err.message || "Master reference approval failed.",
+      }));
+    } finally {
+      setSyncingCharIds((prev) => ({ ...prev, [characterId]: false }));
+    }
+  };
+
   const handleSyncCharacterToFlow = async (characterId: string) => {
     if (!selectedStoryId) return;
+    const character = storyContext?.characters?.find((item) => item.id === characterId);
+    if (!character?.masterReferenceApproved) {
+      setCharErrors((prev) => ({
+        ...prev,
+        [characterId]:
+          "Review the current master image and click Approve Master before synchronizing it to Google Flow.",
+      }));
+      return;
+    }
     setSyncingCharIds((prev) => ({ ...prev, [characterId]: true }));
     setCharErrors((prev) => {
       const next = { ...prev };
@@ -1046,13 +1103,26 @@ export default function GoogleFlowPage() {
         setCharErrors((prev) => ({
           ...prev,
           [characterId]:
-            "A canonical master reference is required first. Generate or upload the character's approved master image before creating directional, expression or pose views.",
+            "A canonical master reference is required first. Generate or upload the character's master image before creating directional, expression or pose views.",
+        }));
+        return;
+      }
+      if (!targetCharacter.masterReferenceApproved) {
+        setCharErrors((prev) => ({
+          ...prev,
+          [characterId]:
+            "The current master image still needs visual approval. Open it, inspect the character's identity and outfit, then click Approve Master before generating more views.",
         }));
         return;
       }
       if (
         generationProvider === "google_flow" &&
-        targetCharacter.flowMapping?.syncStatus !== "synced"
+        (
+          targetCharacter.flowMapping?.syncStatus !== "synced" ||
+          !targetCharacter.flowMapping?.flowCharacterId ||
+          !targetCharacter.flowMapping?.flowCharacterUrl ||
+          targetCharacter.flowMapping?.sourceReferenceUrl !== targetCharacter.referenceImageUrl
+        )
       ) {
         setCharErrors((prev) => ({
           ...prev,
@@ -3984,11 +4054,14 @@ export default function GoogleFlowPage() {
                                     }}
                                   >
                                     <span
-                                      className={`flow-status-badge ${ch.hasMasterReference ? "ready" : "missing"}`}
+                                      className={`flow-status-badge ${ch.masterReferenceApproved ? "ready" : ch.hasMasterReference ? "warning" : "missing"}`}
+                                      title={ch.hasMasterReference ? `Master image: ${ch.masterReferenceValidationStatus}` : "No canonical master image"}
                                     >
-                                      {ch.hasMasterReference
-                                        ? "✓ Master Ready"
-                                        : "● Missing Ref"}
+                                      {ch.masterReferenceApproved
+                                        ? "✓ Master Approved"
+                                        : ch.hasMasterReference
+                                          ? "⚠ Master Needs Review"
+                                          : "● Missing Ref"}
                                     </span>
                                     {ch.flowMapping?.syncStatus === "synced" ? (
                                       <span
@@ -4138,9 +4211,13 @@ export default function GoogleFlowPage() {
                               <button
                                 type="button"
                                 className="flow-btn primary sm"
-                                disabled={syncingCharIds[ch.id] || isGenerating}
+                                disabled={syncingCharIds[ch.id] || isGenerating || !ch.masterReferenceApproved}
                                 onClick={() => handleSyncCharacterToFlow(ch.id)}
-                                title="Synchronize this character and master reference into the connected Google Flow project"
+                                title={
+                                  ch.masterReferenceApproved
+                                    ? "Synchronize the approved master image with Google Flow; changed masters update the existing saved character"
+                                    : "Approve the current master image before synchronizing it to Google Flow"
+                                }
                               >
                                 <span>
                                   {syncingCharIds[ch.id]
@@ -4150,6 +4227,18 @@ export default function GoogleFlowPage() {
                                       : "⚡ Sync to Flow"}
                                 </span>
                               </button>
+
+                              {ch.hasMasterReference && !ch.masterReferenceApproved && (
+                                <button
+                                  type="button"
+                                  className="flow-btn secondary sm"
+                                  disabled={syncingCharIds[ch.id] || isGenerating || isBatchCharRunning}
+                                  onClick={() => handleApproveMasterReference(ch.id)}
+                                  title="I have visually reviewed this image and approve it as the canonical identity for this character"
+                                >
+                                  <span>{syncingCharIds[ch.id] ? "Saving..." : "✓ Approve Master"}</span>
+                                </button>
+                              )}
 
                               <button
                                 type="button"
@@ -4177,7 +4266,12 @@ export default function GoogleFlowPage() {
                                 type="button"
                                 className="flow-btn secondary sm"
                                 disabled={
-                                  !ch.hasMasterReference || isGenerating
+                                  !ch.masterReferenceApproved ||
+                                  (generationProvider === "google_flow" &&
+                                    (ch.flowMapping?.syncStatus !== "synced" ||
+                                      ch.flowMapping?.sourceReferenceUrl !== ch.referenceImageUrl ||
+                                      !ch.flowMapping?.flowCharacterId)) ||
+                                  isGenerating
                                 }
                                 onClick={() =>
                                   handleGenerateCharacterAsset(
