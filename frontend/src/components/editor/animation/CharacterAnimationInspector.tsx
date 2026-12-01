@@ -50,6 +50,7 @@ export interface CharacterAnimationInspectorProps {
   onUpdateInstance: (instanceId: string, updates: Partial<CharacterInstance>) => void;
   onUpdateAnimationData: (newData: VectorSceneData) => void;
   onRemoveInstance: (instanceId: string) => void;
+  onOpenFlowWorkspace?: (characterId: string) => void;
 }
 
 const FACIAL_EXPRESSIONS: Array<{ id: FacialExpression; label: string; emoji: string; desc: string }> = [
@@ -171,12 +172,22 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   onUpdateInstance,
   onUpdateAnimationData,
   onRemoveInstance,
+  onOpenFlowWorkspace,
 }) => {
   const rig = getVectorRig(instance.characterId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
   const linkedDirectionalViewCount = Object.keys(instance.directionalViews || {}).length;
+  const savedWalkSequence = instance.animationSequences?.walk?.front;
+  const hasApprovedWalkCycle = Boolean(
+    savedWalkSequence?.validationStatus === 'validated' &&
+    savedWalkSequence.frames?.length >= 4,
+  );
+  const facingDirections = ['front', 'front-left', 'front-right', 'left', 'right', 'back-left', 'back-right', 'back'];
+  const hasCompleteTurnaround = isRasterCharacter && facingDirections.every(
+    (direction) => Boolean(instance.directionalViews?.[direction as CharacterFacingDirection]),
+  );
   const availableAnimationActions: AnimationActionType[] = isRasterCharacter
-    ? ['idle', 'walk']
+    ? ['idle', ...(hasApprovedWalkCycle ? ['walk' as const] : []), ...(hasCompleteTurnaround ? ['turn' as const] : [])]
     : ['idle', 'walk', 'wave', 'jump', 'point'];
   const clips = animationData.animationClips || [];
 
@@ -228,9 +239,10 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       isRasterCharacter && clipUpdates.action === 'walk'
         ? {
             ...clipUpdates,
-            // Raster characters move as a complete image layer. Selecting Walk
-            // creates a gentle left-to-right path instead of implying limb rigging.
+            // The approved pose sequence animates the body; the optional path
+            // controls where the complete character travels in the scene.
             motionMode: 'motion_path',
+            loop: true,
             motionPath: clipUpdates.motionPath || clip?.motionPath || {
               startX: Math.max(100, instance.x - 220),
               startY: instance.y,
@@ -239,7 +251,15 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
               easing: 'easeInOut',
             },
           }
-        : clipUpdates;
+        : isRasterCharacter && clipUpdates.action === 'turn'
+          ? {
+              ...clipUpdates,
+              motionMode: 'in_place',
+              loop: false,
+              durationMs: 9 * 180,
+              motionPath: undefined,
+            }
+          : clipUpdates;
     let updatedClips: AnimationClip[];
 
     if (existingIndex >= 0) {
@@ -1870,7 +1890,9 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
           const isRaster = (instance as any).characterType === 'raster' || Boolean((instance as any).imageUrl) || Boolean((instance as any).directionalViews);
           const views = (instance as any).directionalViews || {};
           const currentFacing = instance.facingDirection || 'front';
-          const hasCurrentDirectionView = isRaster ? (currentFacing === 'front' ? true : Boolean(views[currentFacing])) : true;
+          const hasCurrentDirectionView = isRaster
+            ? (currentFacing === 'front' ? Boolean(views.front || instance.imageUrl) : Boolean(views[currentFacing]))
+            : true;
 
           return (
             <div style={{ marginTop: '10px', marginBottom: '8px' }}>
@@ -1889,8 +1911,13 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
                       key={dir.id}
                       type="button"
                       className={`ed-tool-btn ${isActive ? 'primary active' : ''}`}
-                      onClick={() => onUpdateInstance(instance.instanceId, { facingDirection: dir.id })}
-                      title={isRaster && !hasCustomView && dir.id !== 'front' ? `${dir.desc} (front fallback)` : dir.desc}
+                      disabled={isRaster && (dir.id === 'front' ? !Boolean(views.front || instance.imageUrl) : !hasCustomView)}
+                      onClick={() => {
+                        if (!isRaster || hasCustomView || (dir.id === 'front' && instance.imageUrl)) {
+                          onUpdateInstance(instance.instanceId, { facingDirection: dir.id });
+                        }
+                      }}
+                      title={isRaster && !hasCustomView && dir.id !== 'front' ? `${dir.desc} is unavailable. Generate and approve this view in Flow Workspace first.` : dir.desc}
                       style={{
                         fontSize: '10px',
                         padding: '5px 2px',
@@ -1993,7 +2020,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         onToggle={() => toggleSection('char-actions')}
         variant="card"
       >
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '4px', marginBottom: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(5, Math.max(1, availableAnimationActions.length))}, minmax(0, 1fr))`, gap: '4px', marginBottom: '12px' }}>
           {availableAnimationActions.map((action) => (
             <button
               key={action}
