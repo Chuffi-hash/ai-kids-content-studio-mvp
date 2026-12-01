@@ -248,8 +248,9 @@ characterStudioRouter.post('/characters/:id/processed-assets/background-removal'
     const safeCharacterId = id.replace(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `character-${safeCharacterId}-cutout-${randomUUID().slice(0, 8)}.png`;
     const stored = await processedImageStorage.saveFile(buffer, filename, 'image/png');
+    const processedAssetId = `cutout-${randomUUID().slice(0, 10)}`;
     const saved = await referenceService.saveAssetToCharacter(id, {
-      id: `cutout-${randomUUID().slice(0, 10)}`,
+      id: processedAssetId,
       assetType: 'custom',
       direction: typeof direction === 'string' ? direction : 'front',
       prompt: 'Transparent PNG cutout derived non-destructively from the original character reference.',
@@ -261,12 +262,16 @@ characterStudioRouter.post('/characters/:id/processed-assets/background-removal'
       storagePath: filename,
       createdAt: new Date().toISOString(),
     });
+    const updatedCharacter = typeof sourceAssetId === 'string' && sourceAssetId.trim()
+      ? await referenceService.replaceProcessedAssetUrl(id, sourceAssetId, stored.url, processedAssetId)
+      : saved.character;
 
     return res.status(201).json({
       success: true,
       imageUrl: stored.url,
       asset: saved.asset,
-      message: 'Transparent character cutout saved. The original reference image was preserved.',
+      character: updatedCharacter,
+      message: 'Transparent character cutout saved and linked to its source frame/view. The original source asset was preserved.',
     });
   } catch (err: any) {
     console.error('[CharacterStudio] Raster background removal save failed:', err);
