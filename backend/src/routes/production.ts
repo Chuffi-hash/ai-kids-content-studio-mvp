@@ -371,16 +371,16 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
   try {
     const { storyId } = req.params;
     const {
-      resolution: effectiveResolution,
-      fps: effectiveFps,
+      resolution,
+      fps,
       backgroundMusic,
       musicVolume,
-      format: effectiveFormat,
+      format,
       selectedSceneIds,
       targetDurationSec,
       renderer = 'ffmpeg',
-      templateId: effectiveTemplateId,
-      subtitleTheme: effectiveSubtitleTheme,
+      templateId,
+      subtitleTheme,
     } = req.body;
 
     const story = await getStoryByStoryId(storyId);
@@ -396,6 +396,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     const effectiveFormat = format || outputFormatToAspectRatio(productionConfig.activeOutputFormat);
     const effectiveTemplateId = templateId || productionConfig.renderSettings.templateId || 'kids-story';
     const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme;
+
     if (renderer !== 'ffmpeg' && renderer !== 'remotion') {
       return res.status(400).json({ message: 'renderer must be either "ffmpeg" or "remotion"' });
     }
@@ -408,10 +409,10 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     if (!['16:9', '9:16', '1:1', '4:5', 'custom'].includes(effectiveFormat)) {
       return res.status(400).json({ message: 'Unsupported export format' });
     }
-    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro'].includes(templateId)) {
+    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro'].includes(effectiveTemplateId)) {
       return res.status(400).json({ message: 'Unsupported video template' });
     }
-    if (subtitleTheme !== undefined && !['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(subtitleTheme)) {
+    if (!['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(effectiveSubtitleTheme)) {
       return res.status(400).json({ message: 'Unsupported subtitle theme' });
     }
     if (renderer === 'remotion' && effectiveFormat === 'custom') {
@@ -422,16 +423,16 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
 
     const job = videoAssemblyService.startExportJob({
       storyId,
-      resolution,
-      fps,
+      resolution: effectiveResolution,
+      fps: effectiveFps,
       backgroundMusic,
       musicVolume,
-      format,
+      format: effectiveFormat,
       selectedSceneIds,
       targetDurationSec,
       renderer,
-      templateId,
-      subtitleTheme,
+      templateId: effectiveTemplateId,
+      subtitleTheme: effectiveSubtitleTheme,
       idempotencyKey,
     });
 
