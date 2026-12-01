@@ -83,9 +83,10 @@ test("Character Canonical Identity & Directional Prompt Consistency Suite", asyn
       ...SAMPLE_CHARACTER,
       name: "उल्लू दादाजी",
       species: "human",
-      visualDescription:
-        "A wise elderly anthropomorphic owl grandfather with a hooked beak, round spectacles and soft brown feathers",
-      distinctiveFeatures: "elderly owl grandfather, kind eyes and white facial feathers",
+      // Deliberately retain stale Character Studio data to reproduce the real bug:
+      // an owl name/role paired with an old human-child description and traits.
+      visualDescription: "8-year-old Indian boy with warm brown skin, short black hair and a round human face",
+      distinctiveFeatures: "small mole on left cheek, messy black hair",
       clothing: "deep maroon kurta, beige dhoti and a cream wool shawl",
       canonicalAppearance: {
         ...SAMPLE_CHARACTER.canonicalAppearance,
@@ -99,6 +100,16 @@ test("Character Canonical Identity & Directional Prompt Consistency Suite", asyn
     assert.match(identity.speciesCategory, /owl/i);
     assert.match(identity.age || "", /elderly|70|80/i);
     assert.equal(identity.genderPresentation, "male");
+    assert.match(identity.visualDescription, /elderly anthropomorphic owl/i);
+    assert.match(identity.distinctiveFeatures, /owl beak|feather/i);
+    assert.equal(identity.hairColour, undefined);
+    assert.equal(identity.hairstyle, undefined);
+    assert.equal(identity.skinOrFurColour, undefined);
+
+    const formattedIdentity = (await import("../src/services/google-flow/generation-prompt.service.js"))
+      .formatCanonicalIdentitySection(identity);
+    assert.doesNotMatch(formattedIdentity, /8-year-old|Indian boy|human skin|black hair/i);
+    assert.match(formattedIdentity, /owl/i);
 
     const flowPrompt = GenerationPromptService.buildGoogleFlowCharacterPrompt(
       { visualStyle: "2D storybook illustration" },
