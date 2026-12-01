@@ -398,19 +398,36 @@ export class RemotionManifestAdapter {
       }
     }
 
-    // Storage paths are owned by this renderer process. Never emit a localhost
-    // URL for a missing local file: an unavailable optional logo should not
-    // cancel the entire MP4 render, and missing scene art can use its fallback.
+    // Preserve the existing URL fallback for scene, shot and character assets:
+    // the production renderer may be able to fetch these from the backend.
+    return this.resolveAssetUrl(imagePathOrUrl);
+  }
+
+  /**
+   * Resolves optional branding art. A missing local logo/badge must not produce
+   * an unreachable localhost URL that causes Remotion's <Img> to cancel a render.
+   * Required scene/shot/character assets continue using convertLocalImageToDataUri.
+   */
+  public convertOptionalLocalImageToDataUri(imagePathOrUrl?: string | null): string {
+    if (!imagePathOrUrl) return '';
     if (
-      imagePathOrUrl.startsWith('/storage/') ||
-      imagePathOrUrl.startsWith('storage/') ||
-      imagePathOrUrl.includes('/storage/')
+      imagePathOrUrl.startsWith('data:') ||
+      imagePathOrUrl.startsWith('http://') ||
+      imagePathOrUrl.startsWith('https://')
     ) {
-      console.warn(`[RemotionAdapter] Local storage image is missing; omitting it: ${imagePathOrUrl}`);
-      return '';
+      return imagePathOrUrl;
     }
 
-    return this.resolveAssetUrl(imagePathOrUrl);
+    const isStoragePath =
+      imagePathOrUrl.startsWith('/storage/') ||
+      imagePathOrUrl.startsWith('storage/') ||
+      imagePathOrUrl.includes('/storage/');
+    const localPath = this.resolveLocalPath(imagePathOrUrl);
+    if (isStoragePath && !fs.existsSync(localPath)) {
+      console.warn(`[RemotionAdapter] Optional local branding asset is missing; omitting it: ${imagePathOrUrl}`);
+      return '';
+    }
+    return this.convertLocalImageToDataUri(imagePathOrUrl);
   }
   /**
    * Converts a local audio file into a base64 Data URI if it exists,
@@ -551,13 +568,13 @@ export class RemotionManifestAdapter {
       resolvedBranding = {
         ...rawBranding,
         logoUrl: embedBase64Images
-          ? this.convertLocalImageToDataUri(rawBranding.logoUrl)
+          ? this.convertOptionalLocalImageToDataUri(rawBranding.logoUrl)
           : this.resolveAssetUrl(rawBranding.logoUrl),
         secondaryLogoUrl: rawBranding.secondaryLogoUrl
-          ? (embedBase64Images ? this.convertLocalImageToDataUri(rawBranding.secondaryLogoUrl) : this.resolveAssetUrl(rawBranding.secondaryLogoUrl))
+          ? (embedBase64Images ? this.convertOptionalLocalImageToDataUri(rawBranding.secondaryLogoUrl) : this.resolveAssetUrl(rawBranding.secondaryLogoUrl))
           : undefined,
         subscribeBadgeUrl: rawBranding.subscribeBadgeUrl
-          ? (embedBase64Images ? this.convertLocalImageToDataUri(rawBranding.subscribeBadgeUrl) : this.resolveAssetUrl(rawBranding.subscribeBadgeUrl))
+          ? (embedBase64Images ? this.convertOptionalLocalImageToDataUri(rawBranding.subscribeBadgeUrl) : this.resolveAssetUrl(rawBranding.subscribeBadgeUrl))
           : undefined,
       };
     }
