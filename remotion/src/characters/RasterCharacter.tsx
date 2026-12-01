@@ -23,9 +23,7 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   // A turn-around uses the saved eight approved directional views in sequence.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
   if ((pose as any).activeAction === 'walk') {
-    const walkSequence =
-      (instance as any).animationSequences?.walk?.[facing] ||
-      (instance as any).animationSequences?.walk?.front;
+    const walkSequence = (instance as any).animationSequences?.walk?.[facing];
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
     if (frames.length >= 4 && walkSequence?.validationStatus === 'validated') {
       const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
