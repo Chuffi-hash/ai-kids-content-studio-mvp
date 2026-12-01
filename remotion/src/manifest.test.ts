@@ -298,6 +298,16 @@ test('raster motion-path walking requires the approved cycle for its travel dire
   const pose = evaluateCharacterPose(instance, [clip], 500);
   assert.equal(pose.activeAction, 'walk');
   assert.equal(pose.facingDirection, 'right');
+  assert.equal(
+    pose.walkCyclePhase,
+    evaluateWalkCyclePhase({
+      elapsedMs: 500,
+      motionPath: { startX: 100, startY: 100, endX: 900, endY: 100 },
+      easedProgress: 0.5,
+      characterHeight: 360,
+      scale: 1,
+    }),
+  );
 
   const wrongDirectionOnly = {
     ...instance,
