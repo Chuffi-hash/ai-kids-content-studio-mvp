@@ -507,11 +507,11 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                         frontAsset.assetType !== 'main' &&
                         !frontAsset.isMasterReference,
                       );
-                      if (hasDerivedFront) directionalViews.front = resolveAssetUrl(String(rawFrontUrl));
-                      else if (masterUrl) directionalViews.front = masterUrl;
+                      if (hasDerivedFront) directionalViews.front = String(rawFrontUrl);
+                      else if (rawMasterUrl) directionalViews.front = rawMasterUrl;
                       for (const [direction, value] of Object.entries(rawViews)) {
                         const url = typeof value === 'string' ? value : (value as any)?.url;
-                        if (url && direction !== 'front') directionalViews[direction] = resolveAssetUrl(String(url));
+                        if (url && direction !== 'front') directionalViews[direction] = String(url);
                       }
                       const viewCount = Object.keys(directionalViews).length;
 
@@ -529,7 +529,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                         onAddCharacterToScene?.(activeScene.sceneId, char.id, {
                           name: char.name,
                           appearance: char.canonicalAppearance,
-                          imageUrl: masterUrl,
+                          imageUrl: directionalViews.front || rawMasterUrl,
                           directionalViews,
                         });
                       };
