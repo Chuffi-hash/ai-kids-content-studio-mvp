@@ -4808,15 +4808,15 @@ export default function GoogleFlowPage() {
             Boolean(generatingCharIds[reviewChar.id]);
           const savedMasterPrompt = reviewChar.referenceImagePrompt || "";
           const isMotherCharacter =
-            /(?:की\\s*माँ|की\\s*माता|\\bmother\\b|\\bmom\\b|\\bmummy\\b|\\bmaa\\b|माँ|माता)/iu.test(
+            /(?:की\s*माँ|की\s*माता|\bmother\b|\bmom\b|\bmummy\b|\bmaa\b|माँ|माता)/iu.test(
               reviewChar.name,
             );
           const hasMalformedSavedPrompt =
-            /\\[object(?:\\s+[^\\]]+)?\\]/i.test(savedMasterPrompt) ||
-            /(?:Appearance:\\s*Character\\s*[-–—:]|Clothing:\\s*Storybook\\s+character)/i.test(
+            /\[object(?:\s+[^\]]+)?\]/i.test(savedMasterPrompt) ||
+            /(?:Appearance:\s*Character\s*[-–—:]|Clothing:\s*Storybook\s+character)/i.test(
               savedMasterPrompt,
             ) ||
-            (isMotherCharacter && /Presentation:\\s*(?:boy|male)\\b/i.test(savedMasterPrompt));
+            (isMotherCharacter && /Presentation:\s*(?:boy|male)\b/i.test(savedMasterPrompt));
           const identityFields = [
             { label: "Species", value: getDisplayCharacterSpecies(reviewChar) },
             { label: "Age / stage", value: formatMasterReviewValue(canonical.age) },
