@@ -382,6 +382,8 @@ export interface CharacterContextItem {
     flowProjectId: string;
     flowCharacterId?: string | null;
     flowCharacterUrl?: string | null;
+    sourceReferenceUrl?: string | null;
+    sourceFingerprint?: string | null;
     syncStatus: string;
     lastSyncedAt: string | null;
   } | null;
@@ -535,6 +537,8 @@ export class StoryContextService {
               flowProjectId: mapping.flowProjectId,
               flowCharacterId: mapping.flowCharacterId || null,
               flowCharacterUrl: mapping.flowCharacterUrl || null,
+              sourceReferenceUrl: mapping.sourceReferenceUrl || null,
+              sourceFingerprint: mapping.sourceFingerprint || null,
               syncStatus: mapping.syncStatus,
               lastSyncedAt: mapping.lastSyncedAt ? mapping.lastSyncedAt.toISOString() : null,
             }
@@ -703,6 +707,7 @@ export class StoryContextService {
                   resolvedIdentity.canonicalAppearance,
                   canonicalMasterUrl,
                 );
+                const extraMapping = mappingsMap.get(extraChar.id);
                 charContext = {
                   id: extraChar.id,
                   name: cleanExtraName,
@@ -727,6 +732,20 @@ export class StoryContextService {
                 masterReferenceAssetId: masterApproval.assetId,
                 scenesAppearedIn: [],
                 scenesCount: 0,
+                flowMapping: extraMapping
+                  ? {
+                      flowCharacterName: extraMapping.flowCharacterName,
+                      flowProjectId: extraMapping.flowProjectId,
+                      flowCharacterId: extraMapping.flowCharacterId || null,
+                      flowCharacterUrl: extraMapping.flowCharacterUrl || null,
+                      sourceReferenceUrl: extraMapping.sourceReferenceUrl || null,
+                      sourceFingerprint: extraMapping.sourceFingerprint || null,
+                      syncStatus: extraMapping.syncStatus,
+                      lastSyncedAt: extraMapping.lastSyncedAt
+                        ? extraMapping.lastSyncedAt.toISOString()
+                        : null,
+                    }
+                  : null,
               };
               charactersMap.set(extraChar.id, charContext);
               }
