@@ -289,8 +289,10 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
               motionMode: 'in_place',
               loop: false,
               durationMs: clipUpdates.durationMs || 1000,
-              turnFromDirection: clipUpdates.turnFromDirection || instance.facingDirection || 'front',
-              facingDirection: clipUpdates.facingDirection || getOppositeFacingDirection(instance.facingDirection || 'front'),
+              // Start from the last evaluated walk direction when one exists, not only the
+              // character's original instance orientation.
+              turnFromDirection: clipUpdates.turnFromDirection || clip?.turnFromDirection || walkFacingDirection,
+              facingDirection: clipUpdates.facingDirection || getOppositeFacingDirection(walkFacingDirection),
               turnDirection: clipUpdates.turnDirection || 'shortest',
               motionPath: undefined,
             }
@@ -2129,9 +2131,9 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
               </label>
               <select
                 className="ed-input"
-                value={clip.facingDirection || getOppositeFacingDirection(instance.facingDirection || 'front')}
+                value={clip.facingDirection || getOppositeFacingDirection(clip.turnFromDirection || walkFacingDirection)}
                 onChange={(e) => handleUpdateClip({
-                  turnFromDirection: clip.turnFromDirection || instance.facingDirection || 'front',
+                  turnFromDirection: clip.turnFromDirection || walkFacingDirection,
                   facingDirection: e.target.value as CharacterFacingDirection,
                 })}
               >
