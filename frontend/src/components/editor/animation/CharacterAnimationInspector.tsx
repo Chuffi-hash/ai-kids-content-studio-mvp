@@ -1860,8 +1860,13 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             }}
           >
             <span style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '8px' }}>
-              Walking Mode
+              {isRasterCharacter ? 'Image Movement Mode' : 'Walking Mode'}
             </span>
+            {isRasterCharacter && (
+              <p style={{ margin: '0 0 8px', fontSize: '10px', lineHeight: 1.45, color: 'var(--ed-text-muted)' }}>
+                These controls move the complete character image between positions. They do not animate legs or a walking cycle.
+              </p>
+            )}
             <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
               <button
                 type="button"
@@ -1869,7 +1874,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
                 style={{ flex: 1, fontSize: '11px' }}
                 onClick={() => handleUpdateClip({ motionMode: 'in_place' })}
               >
-                In-Place (Treadmill)
+                {isRasterCharacter ? 'Stay in Place' : 'In-Place (Treadmill)'}
               </button>
               <button
                 type="button"
