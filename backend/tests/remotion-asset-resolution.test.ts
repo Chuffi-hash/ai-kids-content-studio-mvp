@@ -13,7 +13,7 @@ test('Remotion image asset resolution detects SVG bytes and omits missing local 
   await fs.mkdir(fixtureDir, { recursive: true });
   await fs.writeFile(
     svgWithPngExtension,
-    '\uFEFF  <?xml version="1.0" encoding="UTF-8"?>\\n  <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#0f172a"/></svg>',
+    '\uFEFF  <?xml version="1.0" encoding="UTF-8"?>  <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#0f172a"/></svg>',
     'utf8',
   );
 
@@ -28,7 +28,7 @@ test('Remotion image asset resolution detects SVG bytes and omits missing local 
 
   assert.ok(encoded.startsWith('data:image/svg+xml;base64,'), 'SVG bytes must never be mislabeled as PNG');
   const decoded = Buffer.from(encoded.slice(encoded.indexOf(',') + 1), 'base64').toString('utf8');
-  assert.match(decoded, /<svg\\b/i);
+  assert.match(decoded, /<svg/i);
 
   const missingLocalStorageAsset = adapter.convertLocalImageToDataUri(
     `/storage/branding/missing-${fixtureId}.png`,
