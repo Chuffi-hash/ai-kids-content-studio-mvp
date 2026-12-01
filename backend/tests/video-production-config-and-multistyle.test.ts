@@ -93,7 +93,7 @@ test("Multi-Style, Multi-Format, Multi-Animation Production System Suite", async
       visualDescription: "8-year-old boy with brown skin and messy black hair",
       clothing: "yellow kurta and blue shorts",
       distinctiveFeatures: "bright smile",
-      canonicalAppearance: { species: "human", clothing: "yellow kurta and blue shorts" },
+      canonicalAppearance: { species: "human", clothing: "yellow kurta and blue shorts", artStyle: "legacy 2D cartoon illustration" },
       referenceImageUrl: "/storage/mohan-master.png",
     } as any;
 
@@ -137,7 +137,23 @@ test("Multi-Style, Multi-Format, Multi-Animation Production System Suite", async
         "turnaround",
         { variation: "front-right" },
       );
+      const flowCharPrompt = GenerationPromptService.buildGoogleFlowCharacterPrompt(
+        { visualStyle: style, productionConfig: config },
+        sampleChar,
+        "master_reference",
+      );
       assert.ok(charPrompt.prompt.includes("yellow kurta and blue shorts"), "Canonical character identity must be preserved");
+      assert.ok(!charPrompt.prompt.includes("legacy 2D cartoon illustration"), "Legacy canonical artStyle must not override the selected production profile");
+      assert.ok(!flowCharPrompt.prompt.includes("legacy 2D cartoon illustration"), "Google Flow must honor the selected production profile too");
+
+      const expectedStyleDirective: Record<typeof style, string> = {
+        stylized_3d: "Stylized high-quality 3D animated",
+        illustrated_2d: "2D illustrated storybook",
+        cinematic_hybrid: "Stylized animated character",
+        reference_match: "Gouache storybook cel",
+      };
+      assert.ok(charPrompt.prompt.includes(expectedStyleDirective[style]), `Gemini prompt must use the selected ${style} profile`);
+      assert.ok(flowCharPrompt.prompt.includes(expectedStyleDirective[style]), `Google Flow prompt must use the selected ${style} profile`);
       if (style === "reference_match") {
         assert.ok(charPrompt.prompt.includes("Gouache storybook cel"));
         assert.ok(bgPortrait.prompt.includes("Layered painted woodland"));
