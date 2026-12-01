@@ -274,6 +274,30 @@ characterStudioRouter.post('/characters/:id/processed-assets/background-removal'
   }
 });
 
+// POST approve a complete character animation sequence after visual review.
+characterStudioRouter.post('/characters/:id/animation-sequences/:action/:direction/approve', async (req, res) => {
+  try {
+    const { id, action, direction } = req.params;
+    if (action !== 'walk') {
+      return res.status(400).json({ message: 'Unsupported animation sequence action.' });
+    }
+    const result = await referenceService.approveAnimationSequence(
+      id,
+      'walk',
+      String(direction || 'front'),
+    );
+    return res.json({
+      success: true,
+      sequence: result.sequence,
+      character: result.character,
+      message: 'Walk cycle approved and ready for the editor.',
+    });
+  } catch (err: any) {
+    console.error('[CharacterStudio] Animation sequence approval failed:', err);
+    return res.status(400).json({ message: err.message || 'Failed to approve animation sequence.' });
+  }
+});
+
 // GET all asset variations for a character
 characterStudioRouter.get('/characters/:id/assets', async (req, res) => {
   try {
