@@ -18,6 +18,32 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   // 4. Default instance imageUrl
   let activeSrc: string | undefined = views[facing];
   const isDirectMatch = Boolean(activeSrc);
+
+  // Real raster walk cycle: switch complete, reference-conditioned pose frames.
+  // A turn-around uses the saved eight approved directional views in sequence.
+  const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
+  if ((pose as any).activeAction === 'walk') {
+    const walkSequence =
+      (instance as any).animationSequences?.walk?.[facing] ||
+      (instance as any).animationSequences?.walk?.front;
+    const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
+    if (frames.length >= 4 && walkSequence?.validationStatus === 'validated') {
+      const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
+      const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
+      const frameIndex = walkSequence.loop === false
+        ? Math.min(rawFrame, frames.length - 1)
+        : rawFrame % frames.length;
+      activeSrc = frames[frameIndex] || activeSrc;
+    }
+  } else if ((pose as any).activeAction === 'turn') {
+    const turnaroundOrder = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left'];
+    const completeTurn = turnaroundOrder.map((direction) => views[direction]).filter(Boolean);
+    if (completeTurn.length === turnaroundOrder.length) {
+      const frameDurationMs = 180;
+      const frameIndex = Math.floor(actionElapsedMs / frameDurationMs) % completeTurn.length;
+      activeSrc = completeTurn[frameIndex] || activeSrc;
+    }
+  }
   if (!activeSrc) {
     if (facing.includes('left') && views['left']) {
       activeSrc = views['left'];
