@@ -25,6 +25,7 @@ import { StoryDetailsModal } from '../components/editor/StoryDetailsModal';
 import { ImportScriptModal } from '../components/editor/ImportScriptModal';
 import { CharacterBuilderModal } from '../components/characters/CharacterBuilderModal';
 import GoogleFlowProjectModal from '../components/common/GoogleFlowProjectModal';
+import { ProductionGuideModal } from '../components/common/ProductionGuideModal';
 import { ChannelLogoModal } from '../components/editor/ChannelLogoModal';
 import { fetchBrandingConfig, saveBrandingConfig, ChannelBrandingConfig, DEFAULT_BRANDING_CONFIG } from '../services/branding.service';
 import { previewCoordinator } from '../utils/previewPlaybackCoordinator';
@@ -51,6 +52,7 @@ export default function StoryDetailPage() {
   const [isCharacterBuilderOpen, setIsCharacterBuilderOpen] = useState<boolean>(false);
   const [isFlowModalOpen, setIsFlowModalOpen] = useState<boolean>(false);
   const [isChannelLogoOpen, setIsChannelLogoOpen] = useState<boolean>(false);
+  const [isProductionGuideOpen, setIsProductionGuideOpen] = useState<boolean>(false);
   const [branding, setBranding] = useState<ChannelBrandingConfig | null>(null);
 
   // Layout & Sidebar states
@@ -1347,7 +1349,13 @@ export default function StoryDetailPage() {
     (
       sceneId: string,
       characterId: string,
-      customData?: { name: string; appearance?: any; rig?: any }
+      customData?: {
+        name: string;
+        appearance?: any;
+        rig?: any;
+        imageUrl?: string;
+        directionalViews?: Record<string, string>;
+      }
     ) => {
       const targetScene = scenes.find((s) => s.sceneId === sceneId);
       if (!targetScene) return;
@@ -1360,8 +1368,26 @@ export default function StoryDetailPage() {
         animationClips: [],
       };
 
+      // Avoid inserting the same character twice into a scene.
+      const existingInstance = currentAnimData.characterInstances.find(
+        (instance) => instance.characterId === characterId,
+      );
+      if (existingInstance) {
+        setSelectedInstanceId(existingInstance.instanceId);
+        setActiveSidebarSection('rig');
+        setActiveInspectorTab('animation');
+        setIsInspectorOpen(true);
+        return;
+      }
+
       const newInstanceId = `char-${characterId}-${Date.now().toString(36)}`;
-      let newName = characterId === 'pip_the_bear' ? 'Pip the Bear' : characterId === 'sammy_the_kid' ? 'Sammy the Kid' : 'Custom Hero';
+      const isRasterCharacter = Boolean(customData?.imageUrl);
+      let newName =
+        characterId === 'pip_the_bear'
+          ? 'Pip the Bear'
+          : characterId === 'sammy_the_kid'
+            ? 'Sammy the Kid'
+            : 'Custom Hero';
       let customRig: any = undefined;
       let appearance: any = undefined;
 
@@ -1369,13 +1395,18 @@ export default function StoryDetailPage() {
         if (customData.name) newName = customData.name;
         if (customData.appearance) {
           appearance = customData.appearance;
-          customRig = customData.rig || buildRigFromAppearance(characterId, newName, customData.appearance);
+          // Raster Story AI Characters use the approved master image. Do not
+          // build a fake vector rig from their appearance metadata.
+          if (!isRasterCharacter) {
+            customRig =
+              customData.rig ||
+              buildRigFromAppearance(characterId, newName, customData.appearance);
+          }
         } else if (customData.rig) {
           customRig = customData.rig;
         }
       }
 
-      // Stagger initial position if other characters exist
       const count = currentAnimData.characterInstances.length;
       const initialX = 640 + (count % 2 === 0 ? count * 120 : -count * 120);
       const initialY = 460;
@@ -1383,13 +1414,17 @@ export default function StoryDetailPage() {
       const newInstance: CharacterInstance = {
         instanceId: newInstanceId,
         characterId,
-        assetType: 'vector_rig',
+        assetType: isRasterCharacter ? 'image' : 'vector_rig',
+        characterType: isRasterCharacter ? 'raster' : 'vector',
+        imageUrl: customData?.imageUrl,
+        directionalViews: customData?.directionalViews,
         name: newName,
         x: Math.max(200, Math.min(1080, initialX)),
         y: initialY,
         scale: 1.0,
         rotation: 0,
         flipX: false,
+        facingDirection: 'front',
         zIndex: count + 1,
         customRig,
         appearance,
@@ -1411,35 +1446,64 @@ export default function StoryDetailPage() {
         characterInstances: [...currentAnimData.characterInstances, newInstance],
         animationClips: [...currentAnimData.animationClips, defaultClip],
       };
+      const nextCharacterIds = Array.from(
+        new Set([...(targetScene.characterIds || []), characterId]),
+      );
 
-      handleUpdateAnimationData(sceneId, updatedAnimData);
+      // Persist the visual instance and the story/scene relationship together.
+      handleUpdateActiveScene(sceneId, {
+        animationData: updatedAnimData,
+        characterIds: nextCharacterIds,
+      });
       setSelectedInstanceId(newInstanceId);
+      setActiveSidebarSection('rig');
+      setActiveInspectorTab('animation');
+      setIsInspectorOpen(true);
     },
-    [scenes, handleUpdateAnimationData]
+    [scenes, handleUpdateActiveScene]
   );
 
   const handleRemoveCharacterFromScene = useCallback(
     (sceneId: string, instanceId: string) => {
       const targetScene = scenes.find((s) => s.sceneId === sceneId);
-      if (!targetScene || !targetScene.animationData) return;
+      if (!targetScene) return;
+
+      const currentAnimData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+      const removedInstance = currentAnimData.characterInstances.find(
+        (instance) => instance.instanceId === instanceId,
+      );
 
       const updatedAnimData: VectorSceneData = {
-        ...targetScene.animationData,
-        characterInstances: targetScene.animationData.characterInstances.filter(
-          (i) => i.instanceId !== instanceId
+        ...currentAnimData,
+        characterInstances: currentAnimData.characterInstances.filter(
+          (instance) => instance.instanceId !== instanceId
         ),
-        animationClips: targetScene.animationData.animationClips.filter(
-          (c) => c.instanceId !== instanceId
+        animationClips: currentAnimData.animationClips.filter(
+          (clip) => clip.instanceId !== instanceId
         ),
       };
+      const remainingCharacterIds = removedInstance
+        ? (targetScene.characterIds || []).filter(
+            (characterId) => characterId !== removedInstance.characterId,
+          )
+        : targetScene.characterIds || [];
 
-      handleUpdateAnimationData(sceneId, updatedAnimData);
+      handleUpdateActiveScene(sceneId, {
+        animationData: updatedAnimData,
+        characterIds: remainingCharacterIds,
+      });
       if (selectedInstanceId === instanceId) {
         setSelectedInstanceId(null);
       }
     },
-    [scenes, selectedInstanceId, handleUpdateAnimationData]
+    [scenes, selectedInstanceId, handleUpdateActiveScene]
   );
+
 
   const handleUploadBackground = useCallback(
     async (sceneId: string, file: File, fit: 'cover' | 'contain' = 'cover') => {
@@ -1969,6 +2033,7 @@ export default function StoryDetailPage() {
         validationMessage={validationMessage}
         branding={branding}
         onOpenChannelLogo={() => setIsChannelLogoOpen(true)}
+        onOpenProductionGuide={() => setIsProductionGuideOpen(true)}
       />
 
       {/* 2. Main Middle Workspace Area (Left Persistent Sidebar + Left Drawer + Center Preview Canvas + Right Inspector) */}
@@ -2018,6 +2083,8 @@ export default function StoryDetailPage() {
           generatingVideoForScene={generatingVideoForScene}
           onGenerateCharacterReference={handleGenerateCharacterReference}
           onAddCharacterToScene={handleAddCharacterToScene}
+          onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
+          onOpenProductionGuide={() => setIsProductionGuideOpen(true)}
           onSetBackgroundForScene={handleSetBackgroundForScene}
           onOpenImportScript={() => setIsImportScriptOpen(true)}
           isOpen={isLeftDrawerOpen && ['scenes', 'characters', 'images', 'videos', 'audio'].includes(activeSidebarSection)}
@@ -2294,6 +2361,12 @@ export default function StoryDetailPage() {
           }}
         />
       )}
+
+      <ProductionGuideModal
+        isOpen={isProductionGuideOpen}
+        mode="editor"
+        onClose={() => setIsProductionGuideOpen(false)}
+      />
 
       {/* 9. Channel Logo & Watermark Branding Modal */}
       {story && (
