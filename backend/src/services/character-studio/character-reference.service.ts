@@ -316,6 +316,84 @@ export class CharacterReferenceService {
   }
 
   /**
+   * Approves a complete, reviewed raster animation sequence.
+   * Every stored frame must exist before the sequence can be activated.
+   */
+  public async approveAnimationSequence(
+    characterId: string,
+    action: 'walk',
+    direction: string = 'front',
+  ): Promise<{ character: any; sequence: any }> {
+    const character = await getCharacterById(characterId);
+    if (!character) throw new Error(`Character ${characterId} not found`);
+
+    const canonical =
+      typeof character.canonicalAppearance === 'object' && character.canonicalAppearance !== null
+        ? (character.canonicalAppearance as any)
+        : {};
+    const references = { ...(canonical.references || {}) };
+    const animations = { ...(references.animationSequences || {}) };
+    const actionSequences = { ...(animations[action] || {}) };
+    const sequence = actionSequences[direction];
+
+    if (!sequence || !Array.isArray(sequence.frames) || sequence.frames.length < 4) {
+      throw new Error('A walk cycle requires at least four generated frames.');
+    }
+    if (sequence.frames.some((frame: any) => !frame?.url || !frame?.assetId)) {
+      throw new Error('The walk cycle is incomplete. Generate every frame before approving.');
+    }
+
+    const assets: CharacterAssetRecord[] = Array.isArray(canonical.assets)
+      ? [...canonical.assets]
+      : [];
+    const frameIds = new Set(sequence.frames.map((frame: any) => frame.assetId));
+    for (const frame of sequence.frames) {
+      const asset = assets.find((item) => item.id === frame.assetId);
+      if (!asset || asset.assetType !== 'pose' || asset.animationAction !== action) {
+        throw new Error(`Walk frame asset ${frame.assetId} is missing or has the wrong asset type.`);
+      }
+    }
+
+    const approvedAt = new Date().toISOString();
+    const updatedAssets = assets.map((asset) =>
+      frameIds.has(asset.id)
+        ? {
+            ...asset,
+            validationStatus: 'validated' as const,
+            validationDetails: 'Walk-cycle frame reviewed and approved by the user.',
+          }
+        : asset,
+    );
+    const approvedFrames = sequence.frames.map((frame: any) => ({
+      ...frame,
+      validationStatus: 'validated',
+      validationDetails: 'Walk-cycle frame reviewed and approved by the user.',
+      approvedAt,
+    }));
+    const approvedSequence = {
+      ...sequence,
+      frames: approvedFrames,
+      isComplete: true,
+      validationStatus: 'validated',
+      approvedAt,
+    };
+
+    actionSequences[direction] = approvedSequence;
+    animations[action] = actionSequences;
+    references.animationSequences = animations;
+
+    const updatedCharacter = await updateCharacter(characterId, {
+      canonicalAppearance: {
+        ...canonical,
+        references,
+        assets: updatedAssets,
+      },
+    });
+
+    return { character: updatedCharacter, sequence: approvedSequence };
+  }
+
+  /**
    * Sets or replaces the master reference image for a character.
    */
   public async setMasterReference(
