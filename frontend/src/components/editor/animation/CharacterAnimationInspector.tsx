@@ -20,6 +20,7 @@ import { getVectorRig } from '../../../assets/characters/defaultCharacters';
 import { TrashIcon, CheckIcon, PlayIcon, PauseIcon, SparklesIcon, MicIcon } from '../../common/Icons';
 import { CollapsibleSection } from '../CollapsibleSection';
 import { resolveAssetUrl } from '../../../utils/urlHelper';
+import { removeCharacterImageBackground } from '../../../services/character-image.service';
 import {
   generateSceneDialogueAudio,
   generateAllSceneDialogueAudios,
@@ -544,6 +545,8 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   const [isSuggestingEmotion, setIsSuggestingEmotion] = useState<boolean>(false);
   const [suggestionBadge, setSuggestionBadge] = useState<string | null>(null);
   const [dialogueError, setDialogueError] = useState<string | null>(null);
+  const [isRemovingRasterBackground, setIsRemovingRasterBackground] = useState(false);
+  const [rasterImageError, setRasterImageError] = useState<string | null>(null);
   const [activeDialogueAudioId, setActiveDialogueAudioId] = useState<string | null>(null);
   const dialogueAudioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -585,6 +588,45 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       onEnd: () => setActiveDialogueAudioId(null),
       onError: () => setActiveDialogueAudioId(null),
     });
+  };
+
+  const handleRemoveRasterBackground = async () => {
+    const facing = instance.facingDirection || 'front';
+    const sourceUrl =
+      instance.directionalViews?.[facing] ||
+      instance.directionalViews?.front ||
+      instance.imageUrl;
+    if (!sourceUrl) {
+      setRasterImageError('No image is linked to this character view.');
+      return;
+    }
+
+    setIsRemovingRasterBackground(true);
+    setRasterImageError(null);
+    try {
+      const result = await removeCharacterImageBackground({
+        characterId: instance.characterId,
+        imageUrl: resolveAssetUrl(sourceUrl),
+        direction: facing,
+      });
+      const nextUrl = resolveAssetUrl(result.imageUrl);
+      const nextViews = {
+        ...(instance.directionalViews || {}),
+        [facing]: nextUrl,
+      };
+      onUpdateInstance(instance.instanceId, {
+        imageUrl: facing === 'front' ? nextUrl : (instance.imageUrl || nextUrl),
+        directionalViews: nextViews,
+        mouthAnchor: instance.mouthAnchor || { x: 0, y: -58, size: 10 },
+      });
+      setRasterImageError(
+        `Background removed from the ${facing} view. Original reference preserved; transparent cutout saved as a new asset.`,
+      );
+    } catch (error: any) {
+      setRasterImageError(error?.message || 'Background removal failed.');
+    } finally {
+      setIsRemovingRasterBackground(false);
+    }
   };
 
   const handleGenerateDialogue = async () => {
@@ -715,10 +757,85 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             lineHeight: 1.55,
           }}
         >
-          <strong style={{ color: 'var(--ed-text)' }}>Image-based character</strong>
-          <div>
-            The editor can switch between its {linkedDirectionalViewCount} saved direction images and move, scale, rotate and layer the whole image. Facial-expression changes and limb-by-limb motion are not available for this raster asset. Generate the missing directions in Flow Workspace for better turns.
+          <strong style={{ color: 'var(--ed-text)' }}>AI image character</strong>
+          <div style={{ marginTop: '3px' }}>
+            This character uses transparent image layers. It switches between {linkedDirectionalViewCount} linked direction views, moves as a complete image, and now animates a mouth overlay from the generated dialogue visemes. Limb-by-limb skeletal movement still requires a vector rig.
           </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px', alignItems: 'center', marginTop: '9px' }}>
+            <button
+              type="button"
+              className="ed-tool-btn"
+              disabled={isRemovingRasterBackground}
+              onClick={handleRemoveRasterBackground}
+              title="Remove the plain edge-connected matte from the currently selected direction and save a transparent PNG without changing the original."
+            >
+              {isRemovingRasterBackground ? 'Removing background...' : '✂ Remove Background'}
+            </button>
+            <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>
+              Current view: {(instance.facingDirection || 'front').replace('-', ' ')}
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '7px', marginTop: '10px' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+              <span style={{ fontSize: '9px', color: 'var(--ed-text-muted)' }}>Mouth X</span>
+              <input
+                className="ed-input"
+                type="number"
+                min="-140"
+                max="140"
+                value={instance.mouthAnchor?.x ?? 0}
+                onChange={(event) => onUpdateInstance(instance.instanceId, {
+                  mouthAnchor: {
+                    x: Math.max(-140, Math.min(140, Number(event.target.value) || 0)),
+                    y: instance.mouthAnchor?.y ?? -58,
+                    size: instance.mouthAnchor?.size ?? 10,
+                  },
+                })}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+              <span style={{ fontSize: '9px', color: 'var(--ed-text-muted)' }}>Mouth Y</span>
+              <input
+                className="ed-input"
+                type="number"
+                min="-180"
+                max="180"
+                value={instance.mouthAnchor?.y ?? -58}
+                onChange={(event) => onUpdateInstance(instance.instanceId, {
+                  mouthAnchor: {
+                    x: instance.mouthAnchor?.x ?? 0,
+                    y: Math.max(-180, Math.min(180, Number(event.target.value) || 0)),
+                    size: instance.mouthAnchor?.size ?? 10,
+                  },
+                })}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+              <span style={{ fontSize: '9px', color: 'var(--ed-text-muted)' }}>Mouth Size</span>
+              <input
+                className="ed-input"
+                type="number"
+                min="4"
+                max="28"
+                value={instance.mouthAnchor?.size ?? 10}
+                onChange={(event) => onUpdateInstance(instance.instanceId, {
+                  mouthAnchor: {
+                    x: instance.mouthAnchor?.x ?? 0,
+                    y: instance.mouthAnchor?.y ?? -58,
+                    size: Math.max(4, Math.min(28, Number(event.target.value) || 10)),
+                  },
+                })}
+              />
+            </label>
+          </div>
+          <div style={{ fontSize: '9.5px', color: 'var(--ed-text-muted)', marginTop: '4px' }}>
+            Adjust Mouth X/Y/Size to align the talking mouth with the face. Coordinates are relative to the 280×360 character image.
+          </div>
+          {rasterImageError && (
+            <div role="status" style={{ marginTop: '7px', fontSize: '10px', lineHeight: 1.45, color: rasterImageError.startsWith('Background removed') ? '#059669' : '#b45309' }}>
+              {rasterImageError}
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -1589,10 +1706,8 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             <MicIcon size={12} />
             <span>
               {isGeneratingDialogue
-                ? (isRasterCharacter ? 'Synthesizing Dialogue Audio...' : 'Synthesizing Audio & Lip-Sync...')
-                : isRasterCharacter
-                  ? '🎙️ Generate Dialogue Audio'
-                  : '🎙️ Generate Dialogue & Lip-Sync'}
+                ? 'Synthesizing Audio & Lip-Sync...'
+                : '🎙️ Generate Dialogue & Lip-Sync'}
             </span>
           </button>
 
