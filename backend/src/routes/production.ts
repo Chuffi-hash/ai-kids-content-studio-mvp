@@ -378,7 +378,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
       format,
       selectedSceneIds,
       targetDurationSec,
-      renderer = 'ffmpeg',
+      renderer,
       templateId,
       subtitleTheme,
     } = req.body;
@@ -392,6 +392,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
       visualBible: (story.visualBible || {}) as Record<string, any>,
     });
     const effectiveResolution = resolution || productionConfig.renderSettings.quality || '720p';
+    const effectiveRenderer = renderer || productionConfig.renderSettings.renderer || 'ffmpeg';
     const effectiveFps = fps || productionConfig.renderSettings.fps || 30;
     const legacyAspectRatio =
       (story.visualBible as any)?.projectVisualSettings?.aspectRatio ||
@@ -404,7 +405,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     const effectiveTemplateId = templateId || productionConfig.renderSettings.templateId || 'kids-story';
     const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme;
 
-    if (renderer !== 'ffmpeg' && renderer !== 'remotion') {
+    if (effectiveRenderer !== 'ffmpeg' && effectiveRenderer !== 'remotion') {
       return res.status(400).json({ message: 'renderer must be either "ffmpeg" or "remotion"' });
     }
     if (!['720p', '1080p'].includes(effectiveResolution)) {
@@ -422,7 +423,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     if (!['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(effectiveSubtitleTheme)) {
       return res.status(400).json({ message: 'Unsupported subtitle theme' });
     }
-    if (renderer === 'remotion' && effectiveFormat === 'custom') {
+    if (effectiveRenderer === 'remotion' && effectiveFormat === 'custom') {
       return res.status(400).json({ message: 'Remotion currently supports 16:9, 9:16, 1:1 and 4:5 formats' });
     }
 
@@ -437,7 +438,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
       format: effectiveFormat,
       selectedSceneIds,
       targetDurationSec,
-      renderer,
+      renderer: effectiveRenderer,
       templateId: effectiveTemplateId,
       subtitleTheme: effectiveSubtitleTheme,
       idempotencyKey,
