@@ -428,41 +428,31 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                 section first so characters generated through Flow are visible
                 without scrolling past the built-in vector rig library. */}
             <section className="ed-character-library-section">
-              <button
-                type="button"
-                className="ed-asset-section-title ed-character-accordion-trigger"
-                aria-expanded={isStoryAiListOpen}
-                onClick={() => setIsStoryAiListOpen((open) => !open)}
-                title={isStoryAiListOpen ? "Collapse Story AI Characters" : "Expand Story AI Characters"}
-              >
-                <span className="ed-character-accordion-label">
-                  <span className="ed-character-accordion-symbol">{isStoryAiListOpen ? '−' : '+'}</span>
-                  <span>Story AI Characters</span>
-                  <span className="ed-character-count">{story.characters?.length || 0}</span>
-                </span>
+              <div className="ed-character-accordion-header">
+                <button
+                  type="button"
+                  className="ed-asset-section-title ed-character-accordion-trigger"
+                  aria-expanded={isStoryAiListOpen}
+                  onClick={() => setIsStoryAiListOpen((open) => !open)}
+                  title={isStoryAiListOpen ? "Collapse Story AI Characters" : "Expand Story AI Characters"}
+                >
+                  <span className="ed-character-accordion-label">
+                    <span className="ed-character-accordion-symbol">{isStoryAiListOpen ? '−' : '+'}</span>
+                    <span>Story AI Characters</span>
+                    <span className="ed-character-count">{story.characters?.length || 0}</span>
+                  </span>
+                </button>
                 {onOpenProductionGuide && (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    className="ed-tool-btn"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onOpenProductionGuide();
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onOpenProductionGuide();
-                      }
-                    }}
+                  <button
+                    type="button"
+                    className="ed-tool-btn ed-character-header-action"
+                    onClick={onOpenProductionGuide}
                     title="Learn how to prepare, place, animate and export Story AI Characters"
-                    style={{ fontSize: '10px', whiteSpace: 'nowrap', fontWeight: 500 }}
                   >
                     ? Guide
-                  </span>
+                  </button>
                 )}
-              </button>
+              </div>
 
               {isStoryAiListOpen && (
                 <div className="ed-character-accordion-content">
@@ -626,40 +616,31 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
             {/* Built-in and custom modular vector rigs are optional; collapse by
                 default so they do not push the story's actual AI characters away. */}
             <section className="ed-character-library-section">
-              <button
-                type="button"
-                className="ed-asset-section-title ed-character-accordion-trigger"
-                aria-expanded={isVectorRigListOpen}
-                onClick={() => setIsVectorRigListOpen((open) => !open)}
-                title={isVectorRigListOpen ? "Collapse vector rig library" : "Expand vector rig library"}
-              >
-                <span className="ed-character-accordion-label">
-                  <span className="ed-character-accordion-symbol">{isVectorRigListOpen ? '−' : '+'}</span>
-                  <span>2D Vector Character Rigs</span>
-                  <span className="ed-character-count">{2 + libraryCharacters.filter((c) => c.canonicalAppearance?.version === 1).length}</span>
-                </span>
+              <div className="ed-character-accordion-header">
+                <button
+                  type="button"
+                  className="ed-asset-section-title ed-character-accordion-trigger"
+                  aria-expanded={isVectorRigListOpen}
+                  onClick={() => setIsVectorRigListOpen((open) => !open)}
+                  title={isVectorRigListOpen ? "Collapse vector rig library" : "Expand vector rig library"}
+                >
+                  <span className="ed-character-accordion-label">
+                    <span className="ed-character-accordion-symbol">{isVectorRigListOpen ? '−' : '+'}</span>
+                    <span>2D Vector Character Rigs</span>
+                    <span className="ed-character-count">{2 + libraryCharacters.filter((c) => c.canonicalAppearance?.version === 1).length}</span>
+                  </span>
+                </button>
                 {onOpenCharacterBuilder && (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    className="ed-tool-btn"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onOpenCharacterBuilder();
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        onOpenCharacterBuilder();
-                      }
-                    }}
-                    style={{ fontSize: '10px', fontWeight: 500 }}
+                  <button
+                    type="button"
+                    className="ed-tool-btn ed-character-header-action"
+                    onClick={onOpenCharacterBuilder}
+                    title="Open Rig Studio to create an articulated vector character"
                   >
                     + Rig Studio
-                  </span>
+                  </button>
                 )}
-              </button>
+              </div>
 
               {isVectorRigListOpen && (
                 <div className="ed-character-accordion-content">
