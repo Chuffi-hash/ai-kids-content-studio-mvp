@@ -343,6 +343,11 @@ export class StoryImporterService {
         narration: s.narration || '',
         dialogue,
         characterActions: Array.isArray(s.characterActions) ? s.characterActions : [],
+        charactersPresent: Array.isArray(s.charactersPresent)
+          ? s.charactersPresent.map((value: any) => typeof value === 'string' ? value : value?.name).filter(Boolean)
+          : Array.isArray(s.characters)
+            ? s.characters.map((value: any) => typeof value === 'string' ? value : value?.name).filter(Boolean)
+            : [],
         durationSeconds: s.durationSeconds || Math.max(4, Math.round((s.narration?.length || 20) / 12)),
       };
     });
@@ -394,6 +399,7 @@ export class StoryImporterService {
         emotion: d.emotion || 'cheerful',
       })),
       characterActions: s.characterActions || [],
+      charactersPresent: s.charactersPresent || [],
       durationSeconds: s.durationSeconds,
     }));
 
