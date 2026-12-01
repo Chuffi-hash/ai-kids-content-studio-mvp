@@ -792,6 +792,25 @@ export async function generateCharacterAssetDirect(payload: {
   return data.asset;
 }
 
+export async function approveCharacterAnimationSequence(
+  characterId: string,
+  action: 'walk' = 'walk',
+  direction: string = 'front',
+): Promise<any> {
+  const apiUrl = getApiUrl();
+  const url =
+    `${apiUrl}/api/character-studio/characters/${encodeURIComponent(characterId)}/animation-sequences/${action}/${encodeURIComponent(direction)}/approve`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || 'Could not approve the animation sequence.');
+  }
+  return data;
+}
+
 export async function generateAllMissingBackgroundsDirect(
   storyId: string,
   provider?: "gemini_api" | "google_flow",
