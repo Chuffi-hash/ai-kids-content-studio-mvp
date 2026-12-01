@@ -69,12 +69,12 @@ const EDITOR_STEPS: GuideStep[] = [
   },
   {
     title: "Add an AI character to the active scene",
-    description: "Open the left asset drawer, choose Characters, find the character under Story AI Characters and click Add to Scene. The editor places its master image as a raster character layer and attaches its available directional views.",
+    description: "Open the left asset drawer, choose Characters, find the character under Story AI Characters and click Add to Scene. Only a character with a current approved master can be placed. If the master is awaiting approval, click Review in Flow, inspect it, approve it and return to the editor. The editor inserts the master as a raster image layer and attaches its available directional views.",
     action: "Left panel → Characters → Story AI Characters → Add to Scene",
   },
   {
     title: "Position and direct the character",
-    description: "Select the character on the canvas. Use the Character inspector and canvas controls to adjust placement, scale, facing direction and available actions. Directional images are used when a matching view exists; otherwise the renderer falls back to the closest available view.",
+    description: "Select the character on the canvas. Use the Character inspector to adjust position, scale, rotation, layer order and facing direction. Raster characters move as a complete image and switch among saved directional views; they do not have limb-by-limb skeletal animation or pixel-level facial expression changes. Vector-rig characters have the separate rig and expression controls.",
     action: "Select character → Properties Inspector",
   },
   {
@@ -96,7 +96,8 @@ const EDITOR_STEPS: GuideStep[] = [
 
 const EDITOR_ACTIONS: GuideAction[] = [
   { name: "Flow Workspace ↗", purpose: "Open the story-aware Google Flow workspace to create, review, approve, sync and generate character views." },
-  { name: "Characters → Add to Scene", purpose: "Insert the selected Story AI Character into the active scene as an image-based raster character layer." },
+  { name: "Characters → Add to Scene", purpose: "Insert the approved master as a raster character layer and link its available directional images. The button stays disabled until the current master is approved." },
+  { name: "Review in Flow ↗", purpose: "Open the selected character in the Flow workspace. Inspect the canonical master and approve it there before adding the character to a scene." },
   { name: "Properties Inspector", purpose: "Edit the selected character instance's placement, scale, direction, action, expression and voice/dialogue settings where supported." },
   { name: "Timeline", purpose: "Control scene duration, character animation clips, dialogue, overlays and their timing." },
   { name: "Preview aspect ratio", purpose: "Change the preview viewport between landscape and portrait to inspect framing. This is a preview control, not an automatic re-layout of every scene." },
@@ -199,9 +200,11 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
               <span className="production-guide-kicker">CHARACTER RENDERING NOTES</span>
               <h3>What works with Story AI Characters?</h3>
               <ul>
-                <li>The editor places the approved master as the raster image layer and uses saved directional images for matching facing directions.</li>
+                <li>Add to Scene requires the current canonical master to be explicitly approved. Use Review in Flow ↗ from the character card when approval is still pending.</li>
+                <li>The approved master is the Front image. Saved directional views are used for matching facing directions; missing directions fall back to the closest available view.</li>
                 <li>Position, scale, rotation, opacity and scene timing are editable. The renderer selects a matching saved view for Front, left/right and back-facing directions; if that view is absent it uses the closest available view and may fall back to Front.</li>
-                <li>Image-based characters are not the same as 2D Vector Rigs. Automatic limb-by-limb skeletal animation requires a rigged/vector character or a separately implemented raster animation system.</li>
+                <li>Raster characters are whole-image layers: position, scale, rotation, movement paths and directional-view switching are supported. They do not have limb-by-limb skeletal animation, raster facial-expression changes or true mouth animation for lip sync.</li>
+                <li>Vector-rig characters use the separate articulated body and facial-expression controls.</li>
                 <li>Use Remotion export to render the scene character instances and their available animation data.</li>
               </ul>
             </section>
