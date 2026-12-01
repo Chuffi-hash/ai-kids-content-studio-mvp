@@ -961,11 +961,24 @@ export class StoryImporterService {
           }
 
           const rig = buildRigFromAppearance(char.id, char.name, app);
+          const references = (char.canonicalAppearance as any)?.references || {};
+          const masterImageUrl = char.referenceImageUrl || references.mainUrl || '';
+          const directionalViews: Record<string, string> = {};
+          if (masterImageUrl) directionalViews.front = masterImageUrl;
+          for (const [direction, value] of Object.entries(references.directionalViews || {})) {
+            const url = typeof value === 'string' ? value : (value as any)?.url;
+            if (url && direction !== 'front') directionalViews[direction] = String(url);
+          }
+          const isRasterCharacter = Boolean(masterImageUrl);
 
           return {
             instanceId,
             characterId: char.id,
-            assetType: 'vector_rig',
+            assetType: isRasterCharacter ? 'image' : 'vector_rig',
+            characterType: isRasterCharacter ? 'raster' : 'vector',
+            imageUrl: isRasterCharacter ? masterImageUrl : undefined,
+            directionalViews: isRasterCharacter ? directionalViews : undefined,
+            facingDirection: 'front',
             name: char.name?.toLowerCase() === 'earth' ? 'Earth' : char.name,
             x: Math.round(xPos),
             y: 470,
@@ -973,7 +986,7 @@ export class StoryImporterService {
             rotation: 0,
             flipX: count === 2 && cIdx === 1,
             zIndex: cIdx + 1,
-            customRig: rig,
+            customRig: isRasterCharacter ? undefined : rig,
             appearance: app,
           };
         });
