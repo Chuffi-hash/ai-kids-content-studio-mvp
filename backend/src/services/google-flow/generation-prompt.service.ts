@@ -145,6 +145,9 @@ export function formatStructuredMetadataValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') {
     const trimmed = value.trim();
+    // Old prompt records can contain JavaScript's accidental object coercion.
+    // Never pass that placeholder back to an image model as character metadata.
+    if (/^\\[object(?:\\s+[^\\]]+)?\\]$/i.test(trimmed)) return '';
     return isGenericIdentityPlaceholder(trimmed) ? '' : trimmed;
   }
   if (typeof value === 'number' || typeof value === 'boolean') {
@@ -196,7 +199,20 @@ export function formatStructuredMetadataValue(value: unknown): string {
     for (const [key, val] of Object.entries(obj)) {
       if (seen.has(key)) continue;
       const formatted = formatStructuredMetadataValue(val);
-      if (formatted) parts.push(formatted);
+      if (!formatted) continue;
+
+      const label = key
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/[_-]+/g, ' ')
+        .replace(/^./, (letter) => letter.toUpperCase());
+
+      if (typeof val === 'boolean') {
+        parts.push(`${label}: ${val ? 'yes' : 'no'}`);
+      } else if (typeof val === 'string' && /^(?:none|n\\/?a|not applicable)$/i.test(val.trim())) {
+        parts.push(`${label}: none`);
+      } else {
+        parts.push(`${label}: ${formatted}`);
+      }
     }
 
     return parts.join(' — ');
