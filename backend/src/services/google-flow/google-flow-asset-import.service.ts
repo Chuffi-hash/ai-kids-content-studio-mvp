@@ -59,6 +59,11 @@ export interface ImportAssetOptions {
   characterName?: string;
   view?: string;
   isMasterReference?: boolean;
+  assetType?: 'main' | 'turnaround' | 'expression' | 'pose' | 'custom';
+  animationAction?: 'walk';
+  animationDirection?: string;
+  frameIndex?: number;
+  frameCount?: number;
   googleFlowCharacterId?: string;
   flowCharacterId?: string;
   flowCharacterUrl?: string;
@@ -645,7 +650,19 @@ export class GoogleFlowAssetImportService {
       const isMaster = Boolean(
         options.isMasterReference || target === "character_reference",
       );
-      const assetId = `flow-${options.characterId}-${view}-${Date.now()}`;
+      const isAnimationFrame = Boolean(
+        options.animationAction === 'walk' &&
+        Number.isInteger(options.frameIndex) &&
+        Number.isInteger(options.frameCount) &&
+        Number(options.frameIndex) >= 0 &&
+        Number(options.frameIndex) < Number(options.frameCount),
+      );
+      if (options.animationAction && !isAnimationFrame) {
+        throw new Error('Invalid animation frame metadata. A walk frame requires a valid frameIndex and frameCount.');
+      }
+      const assetId = isAnimationFrame
+        ? `flow-${options.characterId}-walk-${options.animationDirection || view}-${options.frameIndex}-${Date.now()}`
+        : `flow-${options.characterId}-${view}-${Date.now()}`;
 
       const provider = options.provider || "google_flow";
       const model =
@@ -685,8 +702,14 @@ export class GoogleFlowAssetImportService {
             // Every non-master Flow image is an individual directional view,
             // including the front view generated as part of an 8-view set.
             // It must never replace the canonical master image.
-            assetType: isMaster ? "main" : "turnaround",
-            direction: view,
+            assetType: isMaster ? "main" : isAnimationFrame ? "pose" : (options.assetType === 'pose' ? 'pose' : "turnaround"),
+            direction: isAnimationFrame
+              ? `walk-frame-${String(Number(options.frameIndex) + 1).padStart(2, '0')}`
+              : view,
+            animationAction: isAnimationFrame ? options.animationAction : undefined,
+            animationDirection: isAnimationFrame ? (options.animationDirection || view) : undefined,
+            frameIndex: isAnimationFrame ? Number(options.frameIndex) : undefined,
+            frameCount: isAnimationFrame ? Number(options.frameCount) : undefined,
             prompt:
               options.prompt || `${character.name} reference view (${view})`,
             provider,
