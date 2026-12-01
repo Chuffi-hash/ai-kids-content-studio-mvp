@@ -53,8 +53,10 @@ interface LeftAssetPanelProps {
   onAddCharacterToScene?: (
     sceneId: string,
     characterId: string,
-    customData?: { name: string; appearance?: any; rig?: any }
+    customData?: { name: string; appearance?: any; rig?: any; imageUrl?: string; directionalViews?: Record<string, string> }
   ) => void;
+  onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
+  onOpenProductionGuide?: () => void;
   onSetBackgroundForScene?: (sceneId: string, imageUrl: string) => void;
   activeTab?: AssetTab;
   onTabChange?: (tab: AssetTab) => void;
@@ -89,6 +91,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   generatingVideoForScene,
   onGenerateCharacterReference,
   onAddCharacterToScene,
+  onRemoveCharacterFromScene,
+  onOpenProductionGuide,
   onSetBackgroundForScene,
   activeTab: activeTabProp,
   onTabChange,
@@ -500,18 +504,61 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
               </div>
             ))}
 
-            <div className="ed-asset-section-title" style={{ marginTop: '12px' }}>
+            <div className="ed-asset-section-title" style={{ marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
               <span>Story AI Characters ({story.characters?.length || 0})</span>
+              {onOpenProductionGuide && (
+                <button
+                  type="button"
+                  className="ed-tool-btn"
+                  onClick={onOpenProductionGuide}
+                  title="Learn how to prepare, place, animate and export Story AI Characters"
+                  style={{ fontSize: '10px', whiteSpace: 'nowrap' }}
+                >
+                  ? Character Guide
+                </button>
+              )}
             </div>
             {story.characters && story.characters.length > 0 ? (
               story.characters.map((char) => {
-                const isAttached = activeScene?.characterIds?.includes(char.id);
+                const masterUrl = char.referenceImageUrl || char.canonicalAppearance?.references?.mainUrl || '';
+                const existingInstance = activeScene?.animationData?.characterInstances?.find(
+                  (instance) => instance.characterId === char.id,
+                );
+                const isLegacyAttached = Boolean(activeScene?.characterIds?.includes(char.id));
+                const isAttached = Boolean(existingInstance || isLegacyAttached);
+                const references = char.canonicalAppearance?.references || {};
+                const rawViews = references.directionalViews || {};
+                const directionalViews: Record<string, string> = {};
+                if (masterUrl) directionalViews.front = masterUrl;
+                for (const [direction, value] of Object.entries(rawViews)) {
+                  const url = typeof value === 'string' ? value : (value as any)?.url;
+                  if (url && direction !== 'front') directionalViews[direction] = String(url);
+                }
+
+                const handleToggleStoryCharacter = () => {
+                  if (!activeScene) return;
+                  if (existingInstance && onRemoveCharacterFromScene) {
+                    onRemoveCharacterFromScene(activeScene.sceneId, existingInstance.instanceId);
+                    return;
+                  }
+                  if (isLegacyAttached) {
+                    onToggleCharacterForScene(char.id, activeScene.sceneId);
+                    return;
+                  }
+                  if (!masterUrl) return;
+                  onAddCharacterToScene?.(activeScene.sceneId, char.id, {
+                    name: char.name,
+                    appearance: char.canonicalAppearance,
+                    imageUrl: masterUrl,
+                    directionalViews,
+                  });
+                };
 
                 return (
                   <div key={char.id} className="ed-character-card">
                     <div className="ed-char-avatar">
-                      {char.referenceImageUrl ? (
-                        <img src={resolveAssetUrl(char.referenceImageUrl)} alt={char.name} />
+                      {masterUrl ? (
+                        <img src={resolveAssetUrl(masterUrl)} alt={char.name} />
                       ) : (
                         <span>{char.name[0]}</span>
                       )}
@@ -521,32 +568,53 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                       <div className="ed-asset-subtitle">{char.personality}</div>
                       <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                         <button
+                          type="button"
                           className="ed-tool-btn"
+                          disabled={!activeScene || (!isAttached && !masterUrl)}
                           style={{
                             fontSize: '10px',
                             background: isAttached ? 'rgba(139, 92, 246, 0.25)' : 'transparent',
                             borderColor: isAttached ? '#8b5cf6' : 'var(--ed-border)',
                           }}
-                          onClick={() => activeScene && onToggleCharacterForScene(char.id, activeScene.sceneId)}
+                          onClick={handleToggleStoryCharacter}
+                          title={
+                            isAttached
+                              ? "Remove this character layer from the active scene"
+                              : masterUrl
+                                ? "Add the canonical master image as a raster character layer with available directional views"
+                                : "Generate and approve a canonical master reference in Flow Workspace before adding this character"
+                          }
                         >
                           {isAttached ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                              <CheckIcon size={11} /> In Scene
+                              <CheckIcon size={11} /> Remove from Scene
                             </span>
                           ) : (
                             '+ Add to Scene'
                           )}
                         </button>
-                        {!char.referenceImageUrl && (
+                        {!masterUrl && (
                           <button
+                            type="button"
                             className="ed-tool-btn"
                             style={{ fontSize: '10px' }}
                             onClick={() => onGenerateCharacterReference(char.id)}
+                            title="Generate a character reference image. For strict identity review and directional views, use Flow Workspace."
                           >
                             Gen Reference
                           </button>
                         )}
                       </div>
+                      {isAttached && existingInstance?.characterType === 'raster' && (
+                        <div style={{ marginTop: '5px', fontSize: '10px', color: 'var(--ed-text-muted)' }}>
+                          Image layer · {Object.keys(existingInstance.directionalViews || {}).length} directional views linked
+                        </div>
+                      )}
+                      {!masterUrl && (
+                        <div style={{ marginTop: '5px', fontSize: '10px', color: 'var(--ed-text-muted)' }}>
+                          No canonical master yet. Prepare this character in Flow Workspace.
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
