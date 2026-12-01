@@ -76,6 +76,7 @@ type CharacterPreviewView = {
   url: string;
   prompt?: string;
   isMissing?: boolean;
+  isCanonicalMaster?: boolean;
   assetId?: string;
   jobId?: string | null;
   sourceCanonicalReferenceId?: string | null;
@@ -100,82 +101,72 @@ function getCharacterDirectionalPreviewViews(
 ): CharacterPreviewView[] {
   const canonical = character.canonicalAppearance || {};
   const references = (canonical.references || {}) as Record<string, any>;
-  const directionalViews = (references.directionalViews || {}) as Record<
-    string,
-    any
-  >;
-  const directionalMeta = (references.directionalViewMetadata || {}) as Record<
-    string,
-    any
-  >;
+  const directionalViews = (references.directionalViews || {}) as Record<string, any>;
+  const directionalMeta = (references.directionalViewMetadata || {}) as Record<string, any>;
   const assets = Array.isArray(canonical.assets) ? canonical.assets : [];
 
-  const resolved = CHARACTER_TURNAROUND_DIRECTIONS.map(
-    ({ direction, label }) => {
-      const mapped = directionalViews[direction];
-      const mappedUrl = typeof mapped === "string" ? mapped : mapped?.url;
-      const savedAsset = assets.find(
+  const masterReferenceUrl = character.referenceImageUrl || references.mainUrl || "";
+  const masterAsset = masterReferenceUrl
+    ? assets.find(
         (asset: any) =>
-          asset?.direction === direction &&
-          asset?.url &&
-          asset?.assetType !== "main",
-      );
-      const meta = directionalMeta[direction] || {};
-      const url = mappedUrl || savedAsset?.url;
+          asset?.url === masterReferenceUrl &&
+          (asset?.isMasterReference || asset?.assetType === "main"),
+      )
+    : undefined;
 
-      return {
-        direction,
-        label,
-        url: url ? String(url) : "",
-        isMissing: !url,
-        assetId: meta.assetId || savedAsset?.id,
-        jobId: meta.jobId || savedAsset?.jobId || null,
-        sourceCanonicalReferenceId:
-          meta.sourceCanonicalReferenceId ||
-          savedAsset?.sourceCanonicalReferenceId ||
-          null,
-        validationStatus: url
-          ? meta.validationStatus || savedAsset?.validationStatus || "needs_review"
-          : "missing" as const,
-        validationDetails:
-          meta.validationDetails || savedAsset?.validationDetails || null,
-        createdAt: meta.updatedAt || savedAsset?.createdAt || null,
-        prompt: meta.prompt || savedAsset?.prompt || "",
-      };
-    },
-  );
-
-  // Once at least one directional asset exists, keep all eight named slots
-  // visible. Missing directions must not silently disappear from the index.
-  const hasDirectionalAssets = resolved.some((view) => !view.isMissing);
-  if (hasDirectionalAssets) return resolved;
-
-  const masterReferenceUrl =
-    character.referenceImageUrl || references.mainUrl || "";
-  if (masterReferenceUrl) {
-    const masterAsset = assets.find(
+  const views = CHARACTER_TURNAROUND_DIRECTIONS.map(({ direction, label }) => {
+    const meta = directionalMeta[direction] || {};
+    const mapped = directionalViews[direction];
+    const mappedUrl = typeof mapped === "string" ? mapped : mapped?.url;
+    const savedAsset = assets.find(
       (asset: any) =>
-        asset?.url === masterReferenceUrl &&
-        (asset?.isMasterReference || asset?.assetType === "main"),
+        asset?.direction === direction &&
+        asset?.url &&
+        asset?.assetType !== "main" &&
+        !asset?.isMasterReference,
     );
-    return [
-      {
-        direction: "master",
-        label: "Master reference",
-        url: masterReferenceUrl,
-        assetId: masterAsset?.id || character.masterReferenceAssetId || undefined,
-        validationStatus:
-          masterAsset?.validationStatus ||
-          (references.masterApprovedReferenceUrl === masterReferenceUrl
-            ? references.masterValidationStatus
-            : null) ||
-          character.masterReferenceValidationStatus ||
-          "needs_review",
-        validationDetails: masterAsset?.validationDetails || null,
-        prompt: masterAsset?.prompt || character.referenceImagePrompt || "",
-      },
-    ];
-  }
+
+    // The approved canonical master is always the Front view. A previously
+    // generated directional "front" must never replace the identity anchor.
+    const isCanonicalMaster = direction === "front" && Boolean(masterReferenceUrl);
+    const url = isCanonicalMaster
+      ? masterReferenceUrl
+      : mappedUrl || savedAsset?.url || "";
+
+    return {
+      direction,
+      label: isCanonicalMaster ? "Front · Master" : label,
+      url: url ? String(url) : "",
+      isMissing: !url,
+      isCanonicalMaster,
+      assetId: isCanonicalMaster
+        ? masterAsset?.id || character.masterReferenceAssetId || undefined
+        : meta.assetId || savedAsset?.id,
+      jobId: isCanonicalMaster ? masterAsset?.jobId || null : meta.jobId || savedAsset?.jobId || null,
+      sourceCanonicalReferenceId:
+        isCanonicalMaster
+          ? null
+          : meta.sourceCanonicalReferenceId || savedAsset?.sourceCanonicalReferenceId || null,
+      validationStatus: url
+        ? isCanonicalMaster
+          ? character.masterReferenceValidationStatus || masterAsset?.validationStatus || "needs_review"
+          : meta.validationStatus || savedAsset?.validationStatus || "needs_review"
+        : "missing" as const,
+      validationDetails: isCanonicalMaster
+        ? masterAsset?.validationDetails || null
+        : meta.validationDetails || savedAsset?.validationDetails || null,
+      createdAt: isCanonicalMaster
+        ? masterAsset?.createdAt || null
+        : meta.updatedAt || savedAsset?.createdAt || null,
+      prompt: isCanonicalMaster
+        ? masterAsset?.prompt || character.referenceImagePrompt || ""
+        : meta.prompt || savedAsset?.prompt || "",
+    };
+  });
+
+  // Keep the canonical front plus all seven named directions together. This
+  // prevents a Back-only or single-profile asset from hiding the master view.
+  if (masterReferenceUrl || views.some((view) => !view.isMissing)) return views;
   return [];
 }
 
