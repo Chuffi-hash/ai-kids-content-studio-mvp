@@ -491,7 +491,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                         (instance) => instance.characterId === char.id,
                       );
                       const isLegacyAttached = Boolean(activeScene?.characterIds?.includes(char.id));
-                      const isAttached = Boolean(existingInstance || (isLegacyAttached && !masterUrl));
+                      const isPlacedOnStage = Boolean(existingInstance);
+                      const isAttached = Boolean(isPlacedOnStage || (isLegacyAttached && !masterUrl));
                       const rawViews = references.directionalViews || {};
                       const directionalViews: Record<string, string> = {};
                       const rawFront = rawViews.front;
@@ -553,25 +554,28 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                                 {masterIsApproved ? 'Master approved' : masterUrl ? 'Review required' : 'No master image'}
                               </span>
                               {viewCount > 0 && <span className="ed-character-view-count">{viewCount}/8 views</span>}
-                              {existingInstance && <span className="ed-character-status is-added">In active scene</span>}
+                              {isPlacedOnStage && <span className="ed-character-status is-added">On 2D stage</span>}
+                              {isLegacyAttached && !isPlacedOnStage && <span className="ed-character-status is-warning">Script-linked · not placed</span>}
                             </div>
                             <div className="ed-character-card-actions">
                               <button
                                 type="button"
                                 className="ed-tool-btn"
-                                disabled={!activeScene || (!isAttached && (!masterUrl || !masterIsApproved))}
+                                disabled={!activeScene || (!isPlacedOnStage && (!masterUrl || !masterIsApproved))}
                                 onClick={handleToggleStoryCharacter}
                                 title={
-                                  isAttached
+                                  isPlacedOnStage
                                     ? "Remove this character layer from the active scene"
                                     : !masterUrl
                                       ? "Prepare a canonical master in Flow Workspace before placing this character"
                                       : !masterIsApproved
                                         ? "Review and approve the current master in Flow Workspace before adding it"
-                                        : "Add the approved master image and available directions to the active scene"
+                                        : isLegacyAttached
+                                          ? "This character is linked to the scene script but has no visual layer yet. Place it on the 2D stage."
+                                          : "Add the approved master image and available directions to the active scene"
                                 }
                               >
-                                {isAttached ? '− Remove' : '+ Add to Scene'}
+                                {isPlacedOnStage ? '− Remove' : isLegacyAttached ? '+ Place in 2D Scene' : '+ Add to Scene'}
                               </button>
                               {!masterUrl && onOpenFlowWorkspace && (
                                 <button
