@@ -393,7 +393,14 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     });
     const effectiveResolution = resolution || productionConfig.renderSettings.quality || '720p';
     const effectiveFps = fps || productionConfig.renderSettings.fps || 30;
-    const effectiveFormat = format || outputFormatToAspectRatio(productionConfig.activeOutputFormat);
+    const legacyAspectRatio =
+      (story.visualBible as any)?.projectVisualSettings?.aspectRatio ||
+      (story.visualBible as any)?.compositionRules?.defaultAspectRatio ||
+      (story.visualBible as any)?.aspectRatio;
+    const savedFormat = (story.visualBible as any)?.productionConfig?.activeOutputFormat
+      ? outputFormatToAspectRatio(productionConfig.activeOutputFormat)
+      : legacyAspectRatio || outputFormatToAspectRatio(productionConfig.activeOutputFormat);
+    const effectiveFormat = format || savedFormat;
     const effectiveTemplateId = templateId || productionConfig.renderSettings.templateId || 'kids-story';
     const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme;
 
