@@ -3532,3 +3532,26 @@ html[data-theme="light"] .flow-select option {
     justify-content: flex-start;
   }
 }
+
+
+.flow-char-readiness-note {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--color-text-secondary, #64748b);
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.flow-char-readiness-note strong,
+.flow-char-readiness-note b {
+  color: var(--color-text, #334155);
+}
+
+.flow-char-readiness-note.is-warning {
+  border-color: rgba(217, 119, 6, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+}
