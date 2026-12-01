@@ -23,6 +23,13 @@ export type CharacterFacingDirection =
   | 'back-right'
   | 'back';
 
+export interface RasterAnimationSequence {
+  frames: string[];
+  frameDurationMs: number;
+  loop?: boolean;
+  validationStatus?: 'needs_review' | 'validated';
+}
+
 export interface CharacterInstance {
   instanceId: string;
   characterId: string;
@@ -31,6 +38,8 @@ export interface CharacterInstance {
   characterType?: 'vector' | 'raster';
   imageUrl?: string;
   directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+  /** Reviewed raster pose frames, keyed by action and facing direction. */
+  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
   mouthAnchor?: { x: number; y: number; size?: number };
   name: string;
@@ -48,7 +57,7 @@ export interface CharacterInstance {
   isSpeaker?: boolean;
 }
 
-export type AnimationActionType = 'idle' | 'walk' | 'wave' | 'jump' | 'point';
+export type AnimationActionType = 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
 
 export interface AnimationClip {
   clipId: string;
@@ -359,6 +368,8 @@ export interface EvaluatedCharacterPose {
   rightLegAngle: number;
   chestScaleY: number;
   activeAction: AnimationActionType;
+  /** Milliseconds elapsed within the current action; used by raster frame sequences. */
+  actionElapsedMs: number;
   expression?: FacialExpression;
   mouthState?: MouthShape;
   speaking?: boolean;
