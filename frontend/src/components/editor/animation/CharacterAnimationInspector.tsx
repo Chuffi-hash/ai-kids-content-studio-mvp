@@ -32,6 +32,7 @@ import {
   updateCharacterVoice,
   getCharacterVoice,
 } from '../../../services/character.service';
+import { resolveFacingDirectionFromVector } from '../../../../../shared/animation-motion';
 import {
   EMOTION_OPTIONS,
   EMOTION_TO_FACIAL_EXPRESSION,
@@ -192,7 +193,20 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   const rig = getVectorRig(instance.characterId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
   const linkedDirectionalViewCount = Object.keys(instance.directionalViews || {}).length;
-  const walkFacingDirection = instance.facingDirection || 'front';
+  const clips = animationData.animationClips || [];
+  const latestWalkClip = clips
+    .filter((candidate) => candidate.instanceId === instance.instanceId && candidate.action === 'walk')
+    .sort((a, b) => b.startMs - a.startMs)[0];
+  const walkFacingDirection =
+    latestWalkClip?.facingDirection ||
+    (latestWalkClip?.motionMode === 'motion_path' && latestWalkClip.motionPath
+      ? resolveFacingDirectionFromVector(
+          latestWalkClip.motionPath.endX - latestWalkClip.motionPath.startX,
+          latestWalkClip.motionPath.endY - latestWalkClip.motionPath.startY,
+        )
+      : undefined) ||
+    instance.facingDirection ||
+    'front';
   const savedWalkSequence = instance.animationSequences?.walk?.[walkFacingDirection];
   const hasApprovedWalkCycle = Boolean(
     savedWalkSequence?.validationStatus === 'validated' &&
@@ -205,7 +219,6 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   const availableAnimationActions: AnimationActionType[] = isRasterCharacter
     ? ['idle', ...(hasApprovedWalkCycle ? ['walk' as const] : []), ...(hasCompleteTurnaround ? ['turn' as const] : [])]
     : ['idle', 'walk', 'turn', 'wave', 'jump', 'point'];
-  const clips = animationData.animationClips || [];
 
   // Collapsible accordion state for character inspector sections
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -236,7 +249,9 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   // -------------------------------------------------------------
   // Animation Clip Management
   // -------------------------------------------------------------
-  let clip = clips.find((c) => c.instanceId === instance.instanceId);
+  let clip = clips
+    .filter((c) => c.instanceId === instance.instanceId)
+    .sort((a, b) => b.startMs - a.startMs)[0];
   if (!clip) {
     clip = {
       clipId: `clip-${Date.now()}`,
@@ -250,7 +265,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   }
 
   const handleUpdateClip = (clipUpdates: Partial<AnimationClip>) => {
-    const existingIndex = clips.findIndex((c) => c.instanceId === instance.instanceId);
+    const existingIndex = clips.findIndex((c) => c.clipId === clip?.clipId);
     const effectiveUpdates: Partial<AnimationClip> =
       isRasterCharacter && clipUpdates.action === 'walk'
         ? {
