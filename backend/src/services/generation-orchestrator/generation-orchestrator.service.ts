@@ -1,10 +1,11 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
 import {
   StoryContextService,
   SceneContextItem,
   CharacterContextItem,
+  resolveMasterReferenceApproval,
 } from "../google-flow/story-context.service.js";
 import {
   GenerationPromptService,
@@ -1305,57 +1306,82 @@ export class GenerationOrchestratorService {
       null;
     const localCanonicalRefPath =
       this.resolveLocalReferencePath(canonicalRefUrl);
-    const hasSyncedFlowCharacter = Boolean(
-      mapping?.syncStatus === "synced" && mapping.flowCharacterId,
+    const masterApproval = resolveMasterReferenceApproval(
+      character.canonicalAppearance,
+      canonicalRefUrl,
     );
 
     let canonicalReferenceBuffer: Buffer | undefined;
     let canonicalReferenceMime: string | undefined;
+    let canonicalReferenceFingerprint: string | undefined;
     if (assetType !== "master_reference" && !testMockBuffer) {
       if (!canonicalRefUrl) {
         throw new Error(
-          "CHARACTER_MASTER_REFERENCE_REQUIRED: Generate or upload and approve a canonical master reference before creating directional views. The generator will not invent a new character for each angle.",
+          "CHARACTER_MASTER_REFERENCE_REQUIRED: Generate or upload a canonical master reference before creating directional views.",
         );
       }
-
-      if (provider === "gemini_api") {
-        try {
-          if (localCanonicalRefPath) {
-            canonicalReferenceBuffer = await fs.promises.readFile(localCanonicalRefPath);
-            canonicalReferenceMime =
-              /\.(?:jpe?g)$/i.test(localCanonicalRefPath)
-                ? "image/jpeg"
-                : /\.webp$/i.test(localCanonicalRefPath)
-                  ? "image/webp"
-                  : "image/png";
-          } else if (canonicalRefUrl.startsWith("data:image/")) {
-            const match = canonicalRefUrl.match(
-              /^data:(image\/[a-zA-Z0-9.+_-]+);base64,(.+)$/
-            );
-            if (match) {
-              canonicalReferenceMime = match[1];
-              canonicalReferenceBuffer = Buffer.from(match[2], "base64");
-            }
-          }
-        } catch (error) {
-          throw new Error(
-            "CHARACTER_MASTER_REFERENCE_UNREADABLE: Could not read the canonical master image: " +
-              (error instanceof Error ? error.message : String(error)),
-          );
-        }
-
-        if (!canonicalReferenceBuffer || canonicalReferenceBuffer.length < 100) {
-          throw new Error(
-            "CHARACTER_MASTER_REFERENCE_UNAVAILABLE: The saved master reference cannot be opened by the backend. Repair or re-upload the master image before generating directional views. Text-only generation is blocked to prevent character drift.",
-          );
-        }
-      }
-
-      if (provider === "google_flow" && !hasSyncedFlowCharacter) {
+      if (!masterApproval.approved) {
         throw new Error(
-          "FLOW_CHARACTER_NOT_SYNCED: This character does not have a saved Google Flow Character mapping. Sync the canonical master reference to Google Flow once, confirm the saved Flow Character, and then generate directional views. The editor will not create a new Flow character for each angle.",
+          `MASTER_REFERENCE_NOT_APPROVED: The current master image is ${masterApproval.status}. Open the master image, visually review it, and approve it before generating directions or syncing it to Google Flow.`,
         );
       }
+
+      try {
+        if (localCanonicalRefPath) {
+          canonicalReferenceBuffer = await fs.promises.readFile(localCanonicalRefPath);
+          canonicalReferenceMime =
+            /\\.(?:jpe?g)$/i.test(localCanonicalRefPath)
+              ? "image/jpeg"
+              : /\\.webp$/i.test(localCanonicalRefPath)
+                ? "image/webp"
+                : "image/png";
+        } else if (provider === "gemini_api" && canonicalRefUrl.startsWith("data:image/")) {
+          const match = canonicalRefUrl.match(
+            /^data:(image\\/[a-zA-Z0-9.+_-]+);base64,(.+)$/,
+          );
+          if (match) {
+            canonicalReferenceMime = match[1];
+            canonicalReferenceBuffer = Buffer.from(match[2], "base64");
+          }
+        }
+      } catch (error) {
+        throw new Error(
+          "CHARACTER_MASTER_REFERENCE_UNREADABLE: Could not read the canonical master image: " +
+            (error instanceof Error ? error.message : String(error)),
+        );
+      }
+
+      if (!canonicalReferenceBuffer || canonicalReferenceBuffer.length < 100) {
+        throw new Error(
+          "CHARACTER_MASTER_REFERENCE_UNAVAILABLE: The approved master image cannot be opened by the backend. Re-upload it before generating directional views.",
+        );
+      }
+      canonicalReferenceFingerprint = createHash("sha256")
+        .update(canonicalReferenceBuffer)
+        .digest("hex");
+
+      if (provider === "google_flow" && !localCanonicalRefPath) {
+        throw new Error(
+          "CHARACTER_MASTER_REFERENCE_UNREADABLE: Google Flow sync requires the approved master image to exist as a readable local storage file.",
+        );
+      }
+    }
+
+    const hasSyncedFlowCharacter = Boolean(
+      mapping?.syncStatus === "synced" &&
+        mapping.flowCharacterId &&
+        mapping.flowCharacterUrl &&
+        mapping.flowProjectId === context.story.flowProjectId &&
+        mapping.sourceReferenceUrl === canonicalRefUrl &&
+        mapping.sourceFingerprint &&
+        mapping.sourceFingerprint === canonicalReferenceFingerprint,
+    );
+
+    if (assetType !== "master_reference" && !testMockBuffer &&
+        provider === "google_flow" && !hasSyncedFlowCharacter) {
+      throw new Error(
+        "FLOW_CHARACTER_NOT_SYNCED: The saved Google Flow Character is missing or does not match the currently approved master image. Click Resync Flow before generating directional views.",
+      );
     }
 
     const jobId = `job-char-${Date.now()}-${randomUUID().slice(0, 6)}`;
@@ -1502,14 +1528,12 @@ export class GenerationOrchestratorService {
           backendJobId: jobId,
           characterId: character.id,
           characterName: flowCharacterName,
-          googleFlowCharacterId:
-            mapping?.syncStatus === "synced"
-              ? mapping.flowCharacterId || undefined
-              : undefined,
-          googleFlowCharacterUrl:
-            mapping?.syncStatus === "synced"
-              ? mapping.flowCharacterUrl || undefined
-              : undefined,
+          googleFlowCharacterId: hasSyncedFlowCharacter
+            ? mapping?.flowCharacterId || undefined
+            : undefined,
+          googleFlowCharacterUrl: hasSyncedFlowCharacter
+            ? mapping?.flowCharacterUrl || undefined
+            : undefined,
           assetType: assetType === "master_reference" ? "main" : "turnaround",
           isMasterReference: assetType === "master_reference",
           requireCanonicalReference: assetType !== "master_reference",
@@ -1760,34 +1784,60 @@ export class GenerationOrchestratorService {
       throw new Error(`Character not found: ${characterId}`);
     }
 
-    // Check existing mapping
+    // A Flow mapping is valid only for the exact approved master bytes and project.
     const existingMapping = await getFlowCharacterMapping(storyId, characterId);
     const referenceUrl =
       character.referenceImageUrl ||
       (character.canonicalAppearance as any)?.references?.mainUrl ||
       null;
+    const masterApproval = resolveMasterReferenceApproval(
+      character.canonicalAppearance,
+      referenceUrl,
+    );
+    if (!masterApproval.approved) {
+      throw new Error(
+        `MASTER_REFERENCE_NOT_APPROVED: The current master image is ${masterApproval.status}. Review and approve the master image before syncing it to Google Flow.`,
+      );
+    }
 
     const localImagePath = this.resolveLocalReferencePath(referenceUrl);
     if (!referenceUrl || !localImagePath) {
-      const error = new Error(
-        "CHARACTER_MASTER_REFERENCE_REQUIRED: A readable canonical master image is required before creating a reusable Google Flow Character. Generate or upload the master reference first.",
+      throw new Error(
+        "CHARACTER_MASTER_REFERENCE_REQUIRED: A readable canonical master image is required before creating or updating a Google Flow Character.",
       );
-      throw error;
     }
 
-    // A mapping is only valid when it contains the real saved Flow Character ID.
-    // Legacy rows that only stored a name are deliberately re-synchronized.
+    let referenceBuffer: Buffer;
+    try {
+      referenceBuffer = await fs.promises.readFile(localImagePath);
+    } catch (error) {
+      throw new Error(
+        "CHARACTER_MASTER_REFERENCE_UNREADABLE: Could not read the approved master image: " +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    }
+    if (referenceBuffer.length < 100) {
+      throw new Error(
+        "CHARACTER_MASTER_REFERENCE_UNAVAILABLE: The approved master image is empty or invalid.",
+      );
+    }
+    const sourceFingerprint = createHash("sha256")
+      .update(referenceBuffer)
+      .digest("hex");
+
     if (
       !options?.force &&
       existingMapping?.syncStatus === "synced" &&
       existingMapping.flowCharacterId &&
       existingMapping.flowCharacterUrl &&
-      existingMapping.sourceReferenceUrl === referenceUrl
+      existingMapping.flowProjectId === flowProjectId &&
+      existingMapping.sourceReferenceUrl === referenceUrl &&
+      existingMapping.sourceFingerprint === sourceFingerprint
     ) {
       return {
         success: true,
         mapping: existingMapping,
-        message: `Character "${character.name}" is already synchronized with Google Flow project ${flowProjectId}.`,
+        message: `Character "${character.name}" is already synchronized with the currently approved master image.`,
       };
     }
 
@@ -1815,6 +1865,11 @@ export class GenerationOrchestratorService {
           extractCanonicalCharacterIdentity(character as any),
         ),
         referenceImagePath: localImagePath,
+        sourceFingerprint,
+        // When a Flow character already exists, update that exact saved ID.
+        // Never fall back to a name-only lookup after a master image changes.
+        googleFlowCharacterId: existingMapping?.flowCharacterId || undefined,
+        googleFlowCharacterUrl: existingMapping?.flowCharacterUrl || undefined,
         projectUrl,
         storyId,
       }),
@@ -1870,6 +1925,7 @@ export class GenerationOrchestratorService {
       flowCharacterUrl,
       syncStatus: "synced",
       sourceReferenceUrl: referenceUrl,
+      sourceFingerprint,
       lastSyncedAt: new Date(),
       lastError: null,
     });
