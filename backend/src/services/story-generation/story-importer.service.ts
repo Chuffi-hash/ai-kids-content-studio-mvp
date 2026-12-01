@@ -969,6 +969,22 @@ export class StoryImporterService {
             const url = typeof value === 'string' ? value : (value as any)?.url;
             if (url && direction !== 'front') directionalViews[direction] = String(url);
           }
+          const rawWalkSequence = references.animationSequences?.walk?.front;
+          const walkFrameRecords = Array.isArray(rawWalkSequence?.frames) ? rawWalkSequence.frames : [];
+          const animationSequences = rawWalkSequence
+            ? {
+                walk: {
+                  front: {
+                    frames: walkFrameRecords.map((frame: any) =>
+                      typeof frame === 'string' ? frame : frame?.url,
+                    ).filter(Boolean),
+                    frameDurationMs: Number(rawWalkSequence.frameDurationMs) || 125,
+                    loop: rawWalkSequence.loop !== false,
+                    validationStatus: rawWalkSequence.validationStatus || 'needs_review',
+                  },
+                },
+              }
+            : undefined;
           const isRasterCharacter = Boolean(masterImageUrl);
 
           return {
@@ -978,6 +994,7 @@ export class StoryImporterService {
             characterType: isRasterCharacter ? 'raster' : 'vector',
             imageUrl: isRasterCharacter ? masterImageUrl : undefined,
             directionalViews: isRasterCharacter ? directionalViews : undefined,
+            animationSequences: isRasterCharacter ? animationSequences : undefined,
             facingDirection: 'front',
             name: char.name?.toLowerCase() === 'earth' ? 'Earth' : char.name,
             x: Math.round(xPos),
