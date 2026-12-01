@@ -4806,6 +4806,9 @@ export default function GoogleFlowPage() {
           const isBusy =
             Boolean(syncingCharIds[reviewChar.id]) ||
             Boolean(generatingCharIds[reviewChar.id]);
+          const hasMalformedSavedPrompt = /\\[object Object\\]/.test(
+            reviewChar.referenceImagePrompt || "",
+          );
           const identityFields = [
             { label: "Species", value: getDisplayCharacterSpecies(reviewChar) },
             { label: "Age / stage", value: formatMasterReviewValue(canonical.age) },
@@ -4925,6 +4928,12 @@ export default function GoogleFlowPage() {
                           <span>View exact generation prompt</span>
                           <span className="flow-master-review-prompt-meta">Advanced details</span>
                         </summary>
+                        {hasMalformedSavedPrompt && (
+                          <p className="flow-master-review-prompt-warning">
+                            This saved prompt contains malformed metadata from an earlier generation.
+                            Reject / Regenerate to create a fresh prompt from the current character profile.
+                          </p>
+                        )}
                         <pre>{reviewChar.referenceImagePrompt}</pre>
                       </details>
                     )}
