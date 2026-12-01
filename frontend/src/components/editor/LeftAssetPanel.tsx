@@ -53,7 +53,7 @@ interface LeftAssetPanelProps {
   onAddCharacterToScene?: (
     sceneId: string,
     characterId: string,
-    customData?: { name: string; appearance?: any; rig?: any; imageUrl?: string; directionalViews?: Record<string, string> }
+    customData?: { name: string; appearance?: any; rig?: any; imageUrl?: string; directionalViews?: Record<string, string>; animationSequences?: any }
   ) => void;
   onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
   onOpenProductionGuide?: () => void;
@@ -515,6 +515,22 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                         if (url && direction !== 'front') directionalViews[direction] = String(url);
                       }
                       const viewCount = Object.keys(directionalViews).length;
+                      const rawWalkSequence = references.animationSequences?.walk?.front;
+                      const walkFrameRecords = Array.isArray(rawWalkSequence?.frames) ? rawWalkSequence.frames : [];
+                      const animationSequences = rawWalkSequence
+                        ? {
+                            walk: {
+                              front: {
+                                frames: walkFrameRecords.map((frame: any) =>
+                                  typeof frame === 'string' ? frame : frame?.url,
+                                ).filter(Boolean),
+                                frameDurationMs: Number(rawWalkSequence.frameDurationMs) || 125,
+                                loop: rawWalkSequence.loop !== false,
+                                validationStatus: rawWalkSequence.validationStatus || 'needs_review',
+                              },
+                            },
+                          }
+                        : undefined;
 
                       const handleToggleStoryCharacter = () => {
                         if (!activeScene) return;
@@ -532,6 +548,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                           appearance: char.canonicalAppearance,
                           imageUrl: directionalViews.front || rawMasterUrl,
                           directionalViews,
+                          animationSequences,
                         });
                       };
 
