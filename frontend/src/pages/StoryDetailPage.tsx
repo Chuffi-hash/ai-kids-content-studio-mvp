@@ -1360,7 +1360,7 @@ export default function StoryDetailPage() {
         directionalViews?: Record<string, string>;
         animationSequences?: CharacterInstance['animationSequences'];
       }
-    ) => {
+    ) ) => string | undefined => {
       // Use the latest ref so bulk placement can add several characters in
       // one interaction without each call overwriting the previous instance.
       const currentScenes = latestScenesRef.current;
@@ -1383,7 +1383,7 @@ export default function StoryDetailPage() {
         setActiveSidebarSection('rig');
         setActiveInspectorTab('animation');
         setIsInspectorOpen(true);
-        return;
+        return existingInstance.instanceId;
       }
 
       const newInstanceId = `char-${characterId}-${Date.now().toString(36)}`;
@@ -1453,6 +1453,7 @@ export default function StoryDetailPage() {
       setActiveSidebarSection('rig');
       setActiveInspectorTab('animation');
       setIsInspectorOpen(true);
+      return newInstanceId;
     },
     [pushHistorySnapshot, triggerDebouncedSave]
   );
