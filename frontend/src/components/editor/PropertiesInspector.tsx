@@ -1503,10 +1503,10 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   }, [activeInspectorTabProp]);
 
   useEffect(() => {
-    if (selectedInstanceId) {
+    if (selectedInstanceId && !selectedDialogueId) {
       handleSectionChange('characters');
     }
-  }, [selectedInstanceId]);
+  }, [selectedInstanceId, selectedDialogueId]);
 
   useEffect(() => {
     if (selectedDialogueId) {
