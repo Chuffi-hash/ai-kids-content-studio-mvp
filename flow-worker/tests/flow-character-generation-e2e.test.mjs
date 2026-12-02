@@ -1,11 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import {
   FlowBrowserWorker,
   FLOW_TAB_ROLES,
   FLOW_TAB_METADATA_KEY,
   extractGoogleFlowCharacterReference,
 } from "../src/flow-browser.mjs";
+
+async function createPngReferenceFixture(filename) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "flow-reference-test-"));
+  const bytes = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(64, 7),
+  ]);
+  const referencePath = path.join(directory, filename);
+  await fs.writeFile(referencePath, bytes);
+  return {
+    path: referencePath,
+    size: bytes.length,
+    cleanup: () => fs.rm(directory, { recursive: true, force: true }),
+  };
+}
 
 function createMockPage(initialUrl = "https://flow.google.com/project/proj-1/character") {
   let currentUrl = initialUrl;
@@ -317,36 +335,48 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
     assert.equal(filledText, "Little red fox");
   });
 
-  await t.test("Condition 9: Character reference upload works", async () => {
+  await t.test("Condition 9: Character reference upload works through the prompt ingredients menu", async () => {
     const worker = new FlowBrowserWorker();
     const page = createMockPage("https://flow.google.com/project/proj-100/character");
+    const fixture = await createPngReferenceFixture("fox-ref.png");
 
     let uploadedFiles = null;
-    page.registerElement('input[type="file"]', {
+    page.registerElement('button[aria-label="Add ingredients to the prompt box"]', {
       isVisible: async () => true,
-      setInputFiles: async (files) => {
-        uploadedFiles = files;
+      click: async () => {
+        page.registerElement('flow-character-prompt-box input[type="file"]', {
+          isVisible: async () => false,
+          setInputFiles: async (files) => {
+            uploadedFiles = files;
+          },
+          evaluate: async () => [{
+            name: "fox-ref.png",
+            size: fixture.size,
+            type: "image/png",
+          }],
+        });
       },
-      evaluate: async () => [{
-        name: "fox-ref.png",
-        size: 1024,
-        type: "image/png",
-      }],
     });
 
     const job = {
       id: "char-job-ref",
-      uploadedReferences: ["/path/to/fox-ref.png"],
+      uploadedReferences: [fixture.path],
     };
 
-    await worker.attachCharacterReferences(page, job);
-    assert.deepEqual(uploadedFiles, ["/path/to/fox-ref.png"]);
-    assert.deepEqual(job.characterReferences, ["/path/to/fox-ref.png"]);
+    try {
+      await worker.attachCharacterReferences(page, job);
+      assert.deepEqual(uploadedFiles, [fixture.path]);
+      assert.deepEqual(job.characterReferences, [fixture.path]);
+      assert.equal(job.referenceAttachmentVerified, true);
+    } finally {
+      await fixture.cleanup();
+    }
   });
 
-  await t.test("Condition 9b: Character reference upload opens Add ingredients before resolving the lazy file input", async () => {
+  await t.test("Condition 9b: A blank browser MIME is accepted only when local image signature and selected file match", async () => {
     const worker = new FlowBrowserWorker();
     const page = createMockPage("https://flow.google.com/project/proj-100/character");
+    const fixture = await createPngReferenceFixture("approved-master.png");
 
     let addIngredientsClicked = false;
     let uploadedFiles = null;
@@ -355,16 +385,16 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
       isVisible: async () => true,
       click: async () => {
         addIngredientsClicked = true;
-        // Flow mounts its hidden image input only after the ingredients menu opens.
-        page.registerElement('input[type="file"]', {
+        // Flow mounts its prompt-specific input only after Add ingredients opens.
+        page.registerElement('flow-character-prompt-box input[type="file"]', {
           isVisible: async () => false,
           setInputFiles: async (files) => {
             uploadedFiles = files;
           },
           evaluate: async () => [{
             name: "approved-master.png",
-            size: 4096,
-            type: "image/png",
+            size: fixture.size,
+            type: "",
           }],
         });
       },
@@ -372,16 +402,19 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
 
     const job = {
       id: "char-job-lazy-ref",
-      uploadedReferences: ["/path/to/approved-master.png"],
+      uploadedReferences: [fixture.path],
       requireCanonicalReference: true,
     };
 
-    await worker.attachCharacterReferences(page, job);
-
-    assert.equal(addIngredientsClicked, true, "The worker must open Add ingredients before searching again");
-    assert.deepEqual(uploadedFiles, ["/path/to/approved-master.png"]);
-    assert.equal(job.referenceAttachmentVerified, true);
-    assert.deepEqual(job.characterReferences, ["/path/to/approved-master.png"]);
+    try {
+      await worker.attachCharacterReferences(page, job);
+      assert.equal(addIngredientsClicked, true, "The worker must open Add ingredients before searching again");
+      assert.deepEqual(uploadedFiles, [fixture.path]);
+      assert.equal(job.referenceAttachmentVerified, true);
+      assert.deepEqual(job.characterReferences, [fixture.path]);
+    } finally {
+      await fixture.cleanup();
+    }
   });
 
   await t.test("Condition 10: Add from project works", async () => {
