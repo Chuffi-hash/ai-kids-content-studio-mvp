@@ -30,7 +30,7 @@ export function buildCanonicalCharacterMasterPrompt({
   const identityDescription = String(description || "").trim();
   return [
     isExistingFlowCharacter
-      ? "Update the already-saved Google Flow Character using the newly approved canonical master reference image attached to this request. This is an identity refresh of the same character, not creation of a new character. The existing Flow character is only the update target; its old displayed image, pose and camera orientation must not override the newly attached master."
+      ? "Update the already-saved Google Flow Character using the newly approved canonical master reference image attached to this request. This is an identity refresh of the same character, not creation of a new character. The existing saved Google Flow Character is only the update target; its old displayed image, pose and camera orientation must not override the newly attached master."
       : "Create and save exactly one Google Flow Character using the attached approved canonical master image.",
     "IDENTITY SOURCE OF TRUTH: The attached approved image defines the character identity. Preserve the same species, apparent age, gender presentation, face and head shape, eyes, hair or feathers, skin/fur colours, body proportions, silhouette, outfit, clothing details, footwear, accessories and distinctive features. Do not reinterpret, modernize, beautify, de-age, humanize an animal, or redesign the subject.",
     identityDescription ? "CANONICAL CHARACTER DESCRIPTION:\n" + identityDescription : "",
