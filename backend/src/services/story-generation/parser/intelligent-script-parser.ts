@@ -1001,9 +1001,13 @@ export class IntelligentScriptParser {
       const dialogueLines: ParsedDialogueLine[] = [];
       if (Array.isArray(sc.dialogue)) {
         for (const dlg of sc.dialogue) {
-          const speakerRaw =
+          const speakerValue =
             dlg.speakerKey ?? dlg.characterKey ?? dlg.characterName ?? dlg.speakerName ??
             dlg.speaker ?? dlg.character ?? dlg.actor ?? dlg.characterId ?? dlg.speakerId ?? '';
+          const speakerRaw = typeof speakerValue === 'string'
+            ? speakerValue
+            : speakerValue?.characterName || speakerValue?.name || speakerValue?.characterKey ||
+              speakerValue?.key || speakerValue?.characterId || speakerValue?.id || '';
           const resolved = resolveUnlabelledDialogueSpeaker({
             rawSpeaker: speakerRaw,
             sceneCharacterNames,
@@ -1029,6 +1033,23 @@ export class IntelligentScriptParser {
               });
             }
           }
+          if (resolved.inferred) {
+            warnings.push({
+              code: 'INFERRED_DIALOGUE_SPEAKER',
+              message: `Scene ${sceneNumber}: Unlabelled dialogue was safely assigned to ${res.name}.`,
+              line: sceneNumber,
+              severity: 'info',
+            });
+          } else if (isGenericDialogueSpeaker(speakerRaw)) {
+            warnings.push({
+              code: 'UNRESOLVED_SPEAKER',
+              message: `Scene ${sceneNumber}: Dialogue has no unambiguous speaker and remains Narrator.`,
+              line: sceneNumber,
+              severity: 'warning',
+              suggestion: 'Add a speaker name or a single Characters Present entry for this scene.',
+            });
+          }
+
           dialogueLines.push({
             id: randomUUID(),
             characterName: res.name,
