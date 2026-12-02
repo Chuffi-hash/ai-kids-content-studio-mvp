@@ -344,6 +344,46 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
     assert.deepEqual(job.characterReferences, ["/path/to/fox-ref.png"]);
   });
 
+  await t.test("Condition 9b: Character reference upload opens Add ingredients before resolving the lazy file input", async () => {
+    const worker = new FlowBrowserWorker();
+    const page = createMockPage("https://flow.google.com/project/proj-100/character");
+
+    let addIngredientsClicked = false;
+    let uploadedFiles = null;
+
+    page.registerElement('button[aria-label="Add ingredients to the prompt box"]', {
+      isVisible: async () => true,
+      click: async () => {
+        addIngredientsClicked = true;
+        // Flow mounts its hidden image input only after the ingredients menu opens.
+        page.registerElement('input[type="file"]', {
+          isVisible: async () => false,
+          setInputFiles: async (files) => {
+            uploadedFiles = files;
+          },
+          evaluate: async () => [{
+            name: "approved-master.png",
+            size: 4096,
+            type: "image/png",
+          }],
+        });
+      },
+    });
+
+    const job = {
+      id: "char-job-lazy-ref",
+      uploadedReferences: ["/path/to/approved-master.png"],
+      requireCanonicalReference: true,
+    };
+
+    await worker.attachCharacterReferences(page, job);
+
+    assert.equal(addIngredientsClicked, true, "The worker must open Add ingredients before searching again");
+    assert.deepEqual(uploadedFiles, ["/path/to/approved-master.png"]);
+    assert.equal(job.referenceAttachmentVerified, true);
+    assert.deepEqual(job.characterReferences, ["/path/to/approved-master.png"]);
+  });
+
   await t.test("Condition 10: Add from project works", async () => {
     const worker = new FlowBrowserWorker();
     const page = createMockPage("https://flow.google.com/project/proj-100/character");
