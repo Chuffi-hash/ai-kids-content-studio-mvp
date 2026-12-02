@@ -874,7 +874,9 @@ export class GenerationPromptService {
     const angleInstruction = isTurnaround
       ? `${flowDirectionInstructions[normalizedDirection]} Generate only this one camera angle; never combine angles.`
       : assetType === 'master_reference'
-        ? 'CANONICAL MASTER CAMERA LOCK: straight-on full-body FRONT view, camera yaw 0 degrees and camera pitch 0 degrees. The face, shoulders, chest, hips, knees and feet all face directly toward the camera. The attached source image defines identity only, NOT camera orientation. Reconstruct the same character from the front even when the attached source shows a side or three-quarter profile. Do not preserve or copy the source image angle.'
+        ? options?.isExistingFlowCharacter
+          ? 'CANONICAL MASTER CAMERA LOCK: straight-on full-body FRONT view, camera yaw 0 degrees and camera pitch 0 degrees. The face, shoulders, chest, hips, knees and feet all face directly toward the camera. The existing saved character image defines identity only, NOT camera orientation. Reconstruct the same character from the front even when the saved image shows a side or three-quarter profile. Do not preserve or copy the saved image angle.'
+          : 'CANONICAL MASTER CAMERA LOCK: straight-on full-body FRONT view, camera yaw 0 degrees and camera pitch 0 degrees. The face, shoulders, chest, hips, knees and feet all face directly toward the camera. The approved source reference defines identity only, NOT camera orientation. Reconstruct the same character from the front even when the source shows a side or three-quarter profile. Do not preserve or copy the source image angle.'
         : assetType === 'expression'
           ? `Head-and-shoulders portrait with a ${variation || 'friendly neutral'} expression.`
           : assetType === 'pose'
