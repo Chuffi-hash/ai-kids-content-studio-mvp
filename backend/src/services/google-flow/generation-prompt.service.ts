@@ -862,11 +862,9 @@ export class GenerationPromptService {
     };
 
     const identityInstruction = options?.isExistingFlowCharacter
-      ? identity.canonicalReferenceUrl
-        ? 'IDENTITY REFRESH: The newly approved canonical master image attached to this request is the sole source of truth for the character identity. The currently saved Google Flow Character is only the update target. Do not copy its old displayed image, camera angle, pose or stale appearance when they conflict with the attached canonical master.'
-        : 'IDENTITY LOCK: Use the currently saved Google Flow Character only as the identity source because no replacement canonical reference was supplied. Do not create a new subject or redesign any feature.'
+      ? 'IDENTITY LOCK: Use the existing saved Google Flow Character, which has been verified against the currently approved canonical master reference, as the identity source. The saved character establishes appearance only; it does NOT lock the camera angle. Rotate the complete character to the exact requested view without changing identity, age, species, face, clothing or proportions.'
       : identity.canonicalReferenceUrl
-        ? 'IDENTITY LOCK: Use the attached canonical master reference image as the ONLY visual source of truth. Do not invent a new subject or reinterpret the identity.'
+        ? 'IDENTITY LOCK: The approved canonical master is the identity source for this request. Use the approved saved Flow character/reference as the visual input; do not invent a new subject or reinterpret the identity.'
         : 'IDENTITY LOCK: Create the character described here:';
 
     const customDetail = options?.promptOverride?.trim()
