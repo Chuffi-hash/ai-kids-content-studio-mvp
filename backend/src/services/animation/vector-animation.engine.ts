@@ -56,10 +56,12 @@ export interface CharacterInstance {
   assetType?: string;
   characterType?: 'vector' | 'raster';
   imageUrl?: string;
-  directionalViews?: Partial<Record<'front' | 'front-left' | 'front-right' | 'left' | 'right' | 'back-left' | 'back-right' | 'back', string>>;
+  directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+  /** Approved raster animation frames, grouped by action and facing direction. */
+  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
   mouthAnchor?: { x: number; y: number; size?: number };
-  facingDirection?: 'front' | 'front-left' | 'front-right' | 'left' | 'right' | 'back-left' | 'back-right' | 'back';
+  facingDirection?: CharacterFacingDirection;
   isSpeaker?: boolean;
   name?: string;
   x: number;
