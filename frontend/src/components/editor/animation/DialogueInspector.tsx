@@ -73,19 +73,32 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
   const selectedDialogue = dialogues.find((d) => d.id === selectedDialogueId) || null;
   const sceneCharacterInstances = scene.animationData?.characterInstances || [];
   const isNarratorSpeaker = (name?: string) =>
-    ['narrator', 'voice over', 'voiceover', 'vo', 'सूत्रधार', 'कथावाचक', 'कथावाचिका']
-      .includes((name || '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' '));
+    ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक']
+      .includes((name || '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim());
   const allDialogueLinesAreNarrator = dialogues.length > 0 &&
     dialogues.every((line) => isNarratorSpeaker(line.characterName));
 
   const handleAssignDialogueSpeaker = (selection: string) => {
-    if (!selectedDialogue || !selection || selection === 'unassigned') return;
+    if (!selectedDialogue || !selection) return;
+
+    if (selection === 'unassigned') {
+      onUpdateDialogue(selectedDialogue.id, {
+        characterName: '',
+        characterId: undefined,
+        characterInstanceId: undefined,
+        audioUrl: undefined,
+        audioMeta: undefined,
+      });
+      return;
+    }
 
     if (selection === 'voiceover') {
       onUpdateDialogue(selectedDialogue.id, {
         characterName: 'Narrator',
         characterId: undefined,
         characterInstanceId: undefined,
+        audioUrl: undefined,
+        audioMeta: undefined,
       });
       return;
     }
@@ -713,6 +726,23 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Resolve a legacy dialogue line that has a characterId but no visual instance yet. */}
+      {selectedDialogue.characterId &&
+        !sceneCharacterInstances.some((item) => item.instanceId === selectedDialogue.characterInstanceId || item.characterId === selectedDialogue.characterId) &&
+        (() => {
+          const linkedCharacter = characters.find((item) => item.id === selectedDialogue.characterId);
+          return linkedCharacter ? (
+            <button
+              type="button"
+              className="ed-tool-btn"
+              style={{ width: '100%', justifyContent: 'center', borderColor: 'var(--ed-accent)', color: 'var(--ed-accent)' }}
+              onClick={() => handleAssignDialogueSpeaker(`character:${linkedCharacter.id}`)}
+            >
+              + Place {linkedCharacter.name} on scene and link lip-sync
+            </button>
+          ) : null;
+        })()}
 
       {/* Assign the real scene speaker so editor and Remotion can match dialogue to a character instance. */}
       <div
