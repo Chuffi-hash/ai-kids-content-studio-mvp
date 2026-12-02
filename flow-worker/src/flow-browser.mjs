@@ -5893,6 +5893,10 @@ export class FlowBrowserWorker {
               typeof chooser.element === "function"
                 ? await chooser.element().catch(() => null)
                 : null;
+          } else {
+            // A few Flow builds mount the real prompt input only after the
+            // Upload menu item is clicked and do not dispatch a filechooser event.
+            fileInputMatch = await findFileInput();
           }
         }
       }
