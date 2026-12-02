@@ -247,4 +247,48 @@ test("Character Canonical Identity & Directional Prompt Consistency Suite", asyn
       /Invalid or unknown dimensions/i
     );
   });
+
+  await t.test("6. Existing Flow character master refresh uses the attached canonical identity and resets camera to front", () => {
+    const result = GenerationPromptService.buildGoogleFlowCharacterPrompt(
+      { visualStyle: "2D storybook cartoon illustration" },
+      SAMPLE_CHARACTER as any,
+      "master_reference",
+      { isExistingFlowCharacter: true },
+    );
+
+    assert.match(result.prompt, /IDENTITY LOCK/i);
+    assert.match(result.prompt, /existing saved Google Flow Character/i);
+    assert.match(result.prompt, /verified against the currently approved canonical master reference/i);
+    assert.match(result.prompt, /does NOT lock the camera angle/i);
+    assert.doesNotMatch(result.prompt, /master image attached to this request/i);
+    assert.match(result.prompt, /camera yaw 0 degrees/i);
+    assert.match(result.prompt, /straight-on full-body FRONT view/i);
+  });
+
+  await t.test("7. Opposite directional views use explicit, non-overlapping image-edge instructions", () => {
+    const flowPrompt = (direction: typeof ALL_8_DIRECTIONS[number]) =>
+      GenerationPromptService.buildGoogleFlowCharacterPrompt(
+        { visualStyle: "2D storybook cartoon illustration" },
+        SAMPLE_CHARACTER as any,
+        "turnaround",
+        { variation: direction, isExistingFlowCharacter: true },
+      ).prompt;
+
+    const left = flowPrompt("left");
+    const right = flowPrompt("right");
+    const frontLeft = flowPrompt("front-left");
+    const frontRight = flowPrompt("front-right");
+    const backLeft = flowPrompt("back-left");
+    const backRight = flowPrompt("back-right");
+
+    assert.match(left, /LEFT EDGE OF THE IMAGE/i);
+    assert.match(right, /RIGHT EDGE OF THE IMAGE/i);
+    assert.match(frontLeft, /LEFT EDGE OF THE IMAGE/i);
+    assert.match(frontRight, /RIGHT EDGE OF THE IMAGE/i);
+    assert.match(backLeft, /LEFT EDGE OF THE IMAGE/i);
+    assert.match(backRight, /RIGHT EDGE OF THE IMAGE/i);
+    assert.notEqual(left, right);
+    assert.notEqual(frontLeft, frontRight);
+    assert.notEqual(backLeft, backRight);
+  });
 });
