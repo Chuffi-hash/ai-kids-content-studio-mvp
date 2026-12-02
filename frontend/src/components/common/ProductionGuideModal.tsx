@@ -166,7 +166,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
 
     const firstFrame = window.requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
-      target?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+      target?.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "center" });
       window.setTimeout(updateSpotlight, 220);
     });
 
