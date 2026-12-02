@@ -41,8 +41,10 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
       activeSrc = frames[frameIndex] || activeSrc;
     }
   } else if ((pose as any).activeAction === 'turn') {
-    const turnaroundOrder = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left', 'front'];
-    const completeTurn = turnaroundOrder.map((direction) => views[direction]).filter(Boolean);
+    const turnaroundOrder: CharacterFacingDirection[] = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left', 'front'];
+    const completeTurn = turnaroundOrder
+      .map((direction) => views[direction])
+      .filter((source): source is string => Boolean(source));
     if (completeTurn.length === turnaroundOrder.length) {
       const frameDurationMs = 180;
       const frameIndex = Math.min(
