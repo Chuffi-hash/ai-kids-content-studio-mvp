@@ -47,37 +47,37 @@ export const DIRECTIONAL_CAMERA_ORIENTATIONS: Record<
   'front-left': {
     label: 'Front three-quarter left',
     orientation:
-      'A front three-quarter view turned approximately 45 degrees toward the character’s left. Both eyes remain visible, with the left side slightly angled away.',
+      'Front three-quarter view at approximately 45 degrees: rotate the whole character toward the LEFT EDGE OF THE IMAGE. The nose and chest point diagonally toward image-left; both eyes remain visible.',
     suppressFace: false,
   },
   'front-right': {
     label: 'Front three-quarter right',
     orientation:
-      'A front three-quarter view turned approximately 45 degrees toward the character’s right. Both eyes remain visible, with the right side slightly angled away.',
+      'Front three-quarter view at approximately 45 degrees: rotate the whole character toward the RIGHT EDGE OF THE IMAGE. The nose and chest point diagonally toward image-right; both eyes remain visible.',
     suppressFace: false,
   },
   left: {
     label: 'Left profile',
     orientation:
-      'True left side profile (90 degrees). Character facing strictly to the left of the frame, showing only the left side of the face and full side silhouette.',
+      'True 90-degree left-facing side profile: the nose, chest and feet point directly toward the LEFT EDGE OF THE IMAGE. Show the left-facing silhouette and only the near-side eye.',
     suppressFace: false,
   },
   right: {
     label: 'Right profile',
     orientation:
-      'True right side profile (90 degrees). Character facing strictly to the right of the frame, showing only the right side of the face and full side silhouette.',
+      'True 90-degree right-facing side profile: the nose, chest and feet point directly toward the RIGHT EDGE OF THE IMAGE. Show the opposite side silhouette and only the near-side eye.',
     suppressFace: false,
   },
   'back-left': {
     label: 'Back three-quarter left',
     orientation:
-      'Rear three-quarter view turned approximately 135 degrees away from the camera toward the character’s left. Show the back of the head, shoulders and outfit. The eyes, nose and mouth must not be visible; at most show an ear/feather contour, never a front-facing face.',
+      'Back-left three-quarter view at approximately 135 degrees from the front: turn the whole character away from the camera toward the LEFT EDGE OF THE IMAGE. Show the back of the head and outfit with the left rear side visible. No eyes, nose or mouth.',
     suppressFace: true,
   },
   'back-right': {
     label: 'Back three-quarter right',
     orientation:
-      'Rear three-quarter view turned approximately 135 degrees away from the camera toward the character’s right. Show the back of the head, shoulders and outfit. The eyes, nose and mouth must not be visible; at most show an ear/feather contour, never a front-facing face.',
+      'Back-right three-quarter view at approximately 135 degrees from the front: turn the whole character away from the camera toward the RIGHT EDGE OF THE IMAGE. Show the back of the head and outfit with the right rear side visible. No eyes, nose or mouth.',
     suppressFace: true,
   },
   back: {
@@ -851,20 +851,20 @@ export class GenerationPromptService {
     const appearance = formatCanonicalIdentitySection(identity);
     const directionSpec = DIRECTIONAL_CAMERA_ORIENTATIONS[normalizedDirection];
     const flowDirectionInstructions: Record<CharacterFacingDirection, string> = {
-      front: 'Front view: the character faces straight toward the viewer; face, chest, hips and feet point forward.',
-      'front-left': 'Front three-quarter LEFT view: rotate the whole character about 45 degrees so the nose and chest point toward the LEFT side of the image. Keep the same face and both eyes visible.',
-      'front-right': 'Front three-quarter RIGHT view: rotate the whole character about 45 degrees so the nose and chest point toward the RIGHT side of the image. Keep the same face and both eyes visible.',
-      left: 'LEFT side profile: rotate the entire character 90 degrees. The nose points directly LEFT; show only the same character’s side silhouette.',
-      right: 'RIGHT side profile: rotate the entire character 90 degrees. The nose points directly RIGHT; show only the same character’s side silhouette.',
-      'back-left': 'BACK three-quarter LEFT view: rotate the entire character about 135 degrees away from the camera. Show mostly the back of the head and outfit. No eyes, nose or mouth may be visible.',
-      'back-right': 'BACK three-quarter RIGHT view: rotate the entire character about 135 degrees away from the camera. Show mostly the back of the head and outfit. No eyes, nose or mouth may be visible.',
-      back: 'Direct BACK view: show the back of the head and the full back of the outfit. No face, eyes, nose or mouth visible.',
+      front: 'FRONT VIEW: camera yaw 0 degrees. The character faces the camera; face, shoulders, chest, hips, knees and feet point straight forward.',
+      'front-left': 'FRONT-LEFT VIEW: rotate the complete character approximately 45 degrees toward the LEFT EDGE OF THE IMAGE. The nose and chest point diagonally toward image-left; keep both eyes visible.',
+      'front-right': 'FRONT-RIGHT VIEW: rotate the complete character approximately 45 degrees toward the RIGHT EDGE OF THE IMAGE. The nose and chest point diagonally toward image-right; keep both eyes visible.',
+      left: 'LEFT PROFILE: rotate the complete character 90 degrees so the nose, chest and feet point directly toward the LEFT EDGE OF THE IMAGE. Show a true side profile, not a three-quarter view.',
+      right: 'RIGHT PROFILE: rotate the complete character 90 degrees so the nose, chest and feet point directly toward the RIGHT EDGE OF THE IMAGE. This must be the opposite profile from LEFT.',
+      'back-left': 'BACK-LEFT THREE-QUARTER: rotate the whole character approximately 135 degrees away from the front, toward the LEFT EDGE OF THE IMAGE. Show the back of the head and outfit with the left rear side visible; no eyes, nose or mouth.',
+      'back-right': 'BACK-RIGHT THREE-QUARTER: rotate the whole character approximately 135 degrees away from the front, toward the RIGHT EDGE OF THE IMAGE. Show the back of the head and outfit with the right rear side visible; no eyes, nose or mouth.',
+      back: 'DIRECT BACK VIEW: rotate the complete character 180 degrees. Show the back of the head and the full back of the outfit. No face, eyes, nose or mouth.',
     };
 
     const identityInstruction = options?.isExistingFlowCharacter
-      ? 'IDENTITY LOCK: Edit the character using the image currently selected in this Google Flow editor as the ONLY visual identity source. Do not create a new subject or redesign any feature.'
+      ? 'IDENTITY LOCK: Use the existing saved Google Flow Character, which has been verified against the currently approved canonical master reference, as the identity source. The saved character establishes appearance only; it does NOT lock the camera angle. Rotate the complete character to the exact requested view without changing identity, age, species, face, clothing or proportions.'
       : identity.canonicalReferenceUrl
-        ? 'IDENTITY LOCK: Use the attached canonical master reference image as the ONLY visual source of truth. Do not invent a new subject or reinterpret the identity.'
+        ? 'IDENTITY LOCK: The approved canonical master is the identity source for this request. Use the approved saved Flow character/reference as the visual input; do not invent a new subject or reinterpret the identity.'
         : 'IDENTITY LOCK: Create the character described here:';
 
     const customDetail = options?.promptOverride?.trim()
@@ -873,18 +873,22 @@ export class GenerationPromptService {
 
     const angleInstruction = isTurnaround
       ? `${flowDirectionInstructions[normalizedDirection]} Generate only this one camera angle; never combine angles.`
-      : assetType === 'expression'
-        ? `Head-and-shoulders portrait with a ${variation || 'friendly neutral'} expression.`
-        : assetType === 'pose'
-          ? `Full-body view showing this pose: ${variation || 'a relaxed neutral standing pose'}.`
-          : directionSpec.orientation;
+      : assetType === 'master_reference'
+        ? options?.isExistingFlowCharacter
+          ? 'CANONICAL MASTER CAMERA LOCK: straight-on full-body FRONT view, camera yaw 0 degrees and camera pitch 0 degrees. The face, shoulders, chest, hips, knees and feet all face directly toward the camera. The existing saved character image defines identity only, NOT camera orientation. Reconstruct the same character from the front even when the saved image shows a side or three-quarter profile. Do not preserve or copy the saved image angle.'
+          : 'CANONICAL MASTER CAMERA LOCK: straight-on full-body FRONT view, camera yaw 0 degrees and camera pitch 0 degrees. The face, shoulders, chest, hips, knees and feet all face directly toward the camera. The approved source reference defines identity only, NOT camera orientation. Reconstruct the same character from the front even when the source shows a side or three-quarter profile. Do not preserve or copy the source image angle.'
+        : assetType === 'expression'
+          ? `Head-and-shoulders portrait with a ${variation || 'friendly neutral'} expression.`
+          : assetType === 'pose'
+            ? `Full-body view showing this pose: ${variation || 'a relaxed neutral standing pose'}.`
+            : directionSpec.orientation;
 
     const fullBody = assetType !== 'expression';
     const promptParts = [
       identityInstruction,
       `CANONICAL IDENTITY:\n${appearance}`,
       assetType === 'master_reference'
-        ? 'Create one clean canonical full-body character reference.'
+        ? 'Create exactly ONE clean canonical full-body character reference, centered from the top of the head to both feet, in a neutral balanced standing pose with both arms and hands visible.'
         : isTurnaround
           ? 'Create ONE standalone directional character image (one image only, not a grid or collage).'
           : assetType === 'expression'
