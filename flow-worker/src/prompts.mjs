@@ -4,8 +4,8 @@ export const CHARACTER_VIEW_LABELS = Object.freeze({
   front: "straight-on front view, with the face and entire body facing the camera (0 degrees)",
   "front-left": "front-left three-quarter view, with the nose and chest pointing toward the LEFT EDGE OF THE IMAGE (approximately 45 degrees)",
   "front-right": "front-right three-quarter view, with the nose and chest pointing toward the RIGHT EDGE OF THE IMAGE (approximately 45 degrees)",
-  left: "true left-facing side profile, with the nose, chest and feet pointing toward the LEFT EDGE OF THE IMAGE (90 degrees)",
-  right: "true right-facing side profile, with the nose, chest and feet pointing toward the RIGHT EDGE OF THE IMAGE (90 degrees)",
+  left: "left side profile (true 90-degree left-facing profile), with the nose, chest and feet pointing toward the LEFT EDGE OF THE IMAGE",
+  right: "right side profile (true 90-degree right-facing profile), with the nose, chest and feet pointing toward the RIGHT EDGE OF THE IMAGE",
   "back-left": "back-left three-quarter view, showing the rear of the head and outfit turned toward the LEFT EDGE OF THE IMAGE (approximately 135 degrees)",
   "back-right": "back-right three-quarter view, showing the rear of the head and outfit turned toward the RIGHT EDGE OF THE IMAGE (approximately 135 degrees)",
   back: "direct full rear view, with the back of the head and outfit facing the camera (180 degrees)"
