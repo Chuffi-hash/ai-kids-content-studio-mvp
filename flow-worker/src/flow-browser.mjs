@@ -5954,8 +5954,9 @@ export class FlowBrowserWorker {
 
       // Flow can replace input elements during UI updates. Verify the actual
       // selected files by name and exact byte-size against the source bytes.
-      // A blank browser MIME is acceptable only because the local image
-      // signature has already been checked above.
+      // Do not gate on File.type: Windows/Chromium may report an empty or
+      // generic MIME even for a valid image, which is already signature-checked
+      // from the exact local path supplied to setInputFiles().
       const selectedFiles = Array.isArray(inputState)
         ? inputState
         : inputState?.selectedFiles;
@@ -5965,8 +5966,7 @@ export class FlowBrowserWorker {
         expectedFiles.every((expected) =>
           selectedFiles.some((selected) =>
             String(selected.name || "").toLowerCase() === expected.name.toLowerCase() &&
-            Number(selected.size) === expected.size &&
-            (!selected.type || String(selected.type).toLowerCase().startsWith("image/")),
+            Number(selected.size) === expected.size,
           ),
         );
 
