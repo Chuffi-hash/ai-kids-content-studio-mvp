@@ -53,6 +53,56 @@ test("Structured Story Generation - Schema Validation & Robust Parsing", () => {
   });
 });
 
+test("Structured Story Generation - Narrator remains voice-over and scene cast is preserved", () => {
+  const result = validateAndNormalizeStory({
+    title: "Maya's River Day",
+    logline: "Maya learns about a river.",
+    lesson: "Stay curious.",
+    targetAudience: "4-7 years",
+    genre: "Educational",
+    estimatedDurationSeconds: 20,
+    characters: [
+      {
+        name: "Maya",
+        role: "protagonist",
+        species: "human",
+        description: "A curious young girl.",
+        personality: ["curious"],
+      },
+    ],
+    scenes: [
+      {
+        sceneNumber: 1,
+        title: "The River",
+        visualDescription: "Maya stands beside a bright blue river.",
+        narration: "The morning sun shines over the river.",
+        charactersPresent: ["Maya", "Narrator"],
+        dialogue: [{ characterName: "Narrator", text: "The river sparkles in the morning light." }],
+        characterActions: [{ characterName: "Narrator", action: "idle" }],
+        durationSeconds: 10,
+      },
+      {
+        sceneNumber: 2,
+        title: "Maya Speaks",
+        visualDescription: "Maya points toward the water.",
+        narration: "Maya looks closely at the current.",
+        charactersPresent: ["Maya"],
+        dialogue: [{ characterName: "Maya", text: "Look at the tiny fish!" }],
+        characterActions: [{ characterName: "Maya", action: "point" }],
+        durationSeconds: 10,
+      },
+    ],
+  });
+
+  assert.equal(result.success, true, result.errors?.join("; "));
+  const story = result.data!;
+  assert.deepStrictEqual(story.characters.map((character) => character.name), ["Maya"]);
+  assert.deepStrictEqual(story.scenes[0].charactersPresent, ["Maya"]);
+  assert.equal(story.scenes[0].dialogue[0].characterName, "Narrator");
+  assert.deepStrictEqual(story.scenes[0].characterActions, []);
+  assert.equal(story.scenes[1].dialogue[0].characterName, "Maya");
+});
+
 test("Structured Story Generation - Deterministic Provider Output Adheres to Schema", async () => {
   const provider = new DeterministicStoryProvider();
   const input = {
