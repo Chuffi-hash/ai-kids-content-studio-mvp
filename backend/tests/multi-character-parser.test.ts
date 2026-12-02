@@ -524,7 +524,7 @@ test('14. P0 — Project Look DNA Prompt Composition (Format, Camera, Lensing, L
   assert.ok(hindiPrompt.includes('no text, no captions, no watermark, no characters'));
 });
 
-test('15. P0 — Unresolved Speaker Handling (Defaults to Narrator, Emits Warning, No Phantom Earth)', async () => {
+test('15. P0 — Unresolved Speaker Handling (Retains Text as Narration and Emits Warning)', async () => {
   const script = `# Title: Unlabelled Dialogue Script
 Language: Hindi
 
@@ -535,13 +535,13 @@ Visual: Ancient misty woods.
 
   const draft = StoryImporterService.parseScriptForDraft(script);
 
-  // Must not fabricate Earth
+  // An unlabelled quote must not fabricate a character or silently become character dialogue.
   assert.strictEqual(draft.characters.length, 0, 'Must have 0 characters for unlabelled single dialogue');
   assert.strictEqual(draft.scenes.length, 1);
 
   const s1 = draft.scenes[0];
-  assert.strictEqual(s1.dialogue.length, 1);
-  assert.strictEqual(s1.dialogue[0].characterName, 'Narrator', 'Unlabelled dialogue must default to Narrator');
+  assert.strictEqual(s1.dialogue.length, 0, 'Unlabelled dialogue must not be attributed to a character');
+  assert.ok(s1.narration.includes('किसने पुकारा मुझे इस घने जंगल में?'), 'Original speech must remain available as narration for review');
 
   // Must emit UNRESOLVED_SPEAKER diagnostic warning
   assert.ok(
