@@ -33,16 +33,35 @@ export interface MotionPath {
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
 }
 
+export type CharacterFacingDirection =
+  | 'front'
+  | 'front-left'
+  | 'front-right'
+  | 'left'
+  | 'right'
+  | 'back-left'
+  | 'back-right'
+  | 'back';
+
+export interface RasterAnimationSequence {
+  frames: string[];
+  frameDurationMs: number;
+  loop?: boolean;
+  validationStatus?: 'needs_review' | 'validated';
+}
+
 export interface CharacterInstance {
   instanceId: string;
   characterId: string;
   assetType?: string;
   characterType?: 'vector' | 'raster';
   imageUrl?: string;
-  directionalViews?: Partial<Record<'front' | 'front-left' | 'front-right' | 'left' | 'right' | 'back-left' | 'back-right' | 'back', string>>;
+  directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+  /** Approved raster animation frames, grouped by action and facing direction. */
+  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
   mouthAnchor?: { x: number; y: number; size?: number };
-  facingDirection?: 'front' | 'front-left' | 'front-right' | 'left' | 'right' | 'back-left' | 'back-right' | 'back';
+  facingDirection?: CharacterFacingDirection;
   isSpeaker?: boolean;
   name?: string;
   x: number;
