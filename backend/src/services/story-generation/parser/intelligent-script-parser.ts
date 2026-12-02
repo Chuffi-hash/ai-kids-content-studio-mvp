@@ -467,7 +467,16 @@ export class IntelligentScriptParser {
             }
           }
         } else if (castInstruction.key === 'character_action') {
-          const actor = String(castInstruction.actor || castInstruction.metadata?.characterName || castInstruction.metadata?.actor || '').trim();
+          let actor = String(castInstruction.actor || castInstruction.metadata?.characterName || castInstruction.metadata?.actor || '').trim();
+          if (!actor) {
+            const actionText = String(castInstruction.value || '').trim().toLowerCase();
+            const knownNames = [
+              ...declaredCharacters.map((character) => character.name),
+              ...Array.from(storyCharacterNames),
+              ...Array.from(sceneCharacterNames),
+            ];
+            actor = knownNames.find((name) => actionText.startsWith(`${name.toLowerCase()} `)) || '';
+          }
           if (actor && !isReservedMetadataKey(actor) && !isNarratorSpeakerName(actor) && !isGenericDialogueSpeaker(actor)) {
             sceneCharacterNames.add(actor);
             storyCharacterNames.add(actor);
