@@ -439,6 +439,15 @@ export default function GoogleFlowPage() {
   const [isBatchCharRunning, setIsBatchCharRunning] = useState(false);
   const [batchCharSummary, setBatchCharSummary] = useState<string | null>(null);
   const [isProductionGuideOpen, setIsProductionGuideOpen] = useState(false);
+  const handleProductionGuideNavigate = useCallback((target: string) => {
+    if (target === "flow-project-connect" || target === "flow-project-tab") {
+      setActiveTab("project");
+    } else if (target === "background-tab") {
+      setActiveTab("background");
+    } else {
+      setActiveTab("character");
+    }
+  }, []);
   const [charFilter, setCharFilter] = useState<
     "all" | "approved" | "needs_review" | "rejected" | "missing" | "failed"
   >("all");
@@ -5439,6 +5448,7 @@ export default function GoogleFlowPage() {
         isOpen={isProductionGuideOpen}
         mode="flow"
         onClose={() => setIsProductionGuideOpen(false)}
+        onNavigate={handleProductionGuideNavigate}
       />
 
       {/* Scene Directives & Prompt Studio Modal */}
