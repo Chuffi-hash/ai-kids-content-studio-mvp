@@ -276,6 +276,56 @@ export function resolveCanonicalVoiceForCharacter(
     return lang === "hi" ? "hm_psi" : "bm_lewis";
   }
 
+  // Match Elder Male / Dadaji / Grandfather / दादाजी / नाना
+  if (
+    norm.includes("dadaji") ||
+    norm.includes("dada") ||
+    norm.includes("grandpa") ||
+    norm.includes("grandfather") ||
+    norm.includes("nana") ||
+    norm.includes("दादा") ||
+    norm.includes("नाना")
+  ) {
+    return lang === "hi" ? "hm_omega" : "bm_george";
+  }
+
+  // Match Chutki / Dadi / Grandma / चुटकी / दादी / नानी
+  if (
+    norm.includes("chutki") ||
+    norm.includes("dadi") ||
+    norm.includes("grandma") ||
+    norm.includes("grandmother") ||
+    norm.includes("nani") ||
+    norm.includes("चुटकी") ||
+    norm.includes("दादी") ||
+    norm.includes("नानी")
+  ) {
+    return lang === "hi" ? "hf_beta" : "af_bella";
+  }
+
+  // Explicit Narrator voice
+  if (
+    norm === "narrator" ||
+    norm === "voiceover" ||
+    norm === "vo" ||
+    norm.includes("सूत्रधार") ||
+    norm.includes("कथावाचक")
+  ) {
+    return lang === "hi" ? "hf_alpha" : "af_heart";
+  }
+
+  // Deterministic distinct fallback per character name so different speakers get distinct voices
+  if (norm.length > 0) {
+    const hiPool = ["hm_omega", "hf_beta", "hm_psi", "hf_alpha"];
+    const enPool = ["am_adam", "af_bella", "bm_george", "af_heart", "bm_lewis", "bf_emma"];
+    const pool = lang === "hi" ? hiPool : enPool;
+    let hash = 0;
+    for (let i = 0; i < norm.length; i++) {
+      hash = (hash * 31 + norm.charCodeAt(i)) >>> 0;
+    }
+    return pool[hash % pool.length];
+  }
+
   // Default fallbacks
   return lang === "hi" ? "hf_alpha" : "af_heart";
 }

@@ -200,6 +200,22 @@ export class FountainParser {
       // 4. Explicit Production Instruction or Block Dialogue Header
       const prodOrCue = this.matchProductionInstruction(trimmed, lineNum, range, rawLine);
       if (prodOrCue) {
+        const isInlineDialogueModifier =
+          currentCharacterCue !== null &&
+          pendingDialogueLines.length === 0 &&
+          prodOrCue.type === 'production_instruction' &&
+          (prodOrCue.key === 'speaking_emotion' ||
+            prodOrCue.key === 'facial_expression' ||
+            prodOrCue.key === 'character_action');
+
+        if (isInlineDialogueModifier) {
+          if (prodOrCue.key === 'speaking_emotion' && prodOrCue.value && !currentCharacterCue!.parenthetical) {
+            currentCharacterCue!.parenthetical = prodOrCue.value.trim();
+          }
+          this.nodes.push(prodOrCue);
+          continue;
+        }
+
         flushPendingDialogue(lineNum);
         flushPendingInstruction();
         if (prodOrCue.type === 'character') {
@@ -563,11 +579,22 @@ export class FountainParser {
       const lowerSpeaker = rawSpeaker.toLowerCase().trim();
       let cleanSpeaker = rawSpeaker;
       const genericModifiers = ['closing', 'opening', 'final', 'intro', 'outro', 'अंतिम', 'प्रारंभिक', 'dialogue', 'speech', 'संवाद', 'लाइन', 'unspecified', 'unknown'];
-      if (genericModifiers.includes(lowerSpeaker)) {
-        cleanSpeaker = ''; // speaker unspecified, let scene character resolution attribute it
+      const isGenericUnspecified = genericModifiers.includes(lowerSpeaker);
+      if (isGenericUnspecified) {
+        cleanSpeaker = '';
       }
 
       if (speech.length > 0) {
+        if (!cleanSpeaker) {
+          this.warnings.push({
+            code: 'UNRESOLVED_SPEAKER',
+            message: `Line ${lineNum}: Dialogue line uses generic label "${rawSpeaker}" without specifying an explicit character or Narrator.`,
+            line: lineNum,
+            severity: 'error',
+            suggestion: 'Specify an explicit declared character name or Narrator before the dialogue.',
+            sourceContext: rawLine,
+          });
+        }
         return {
           type: 'production_instruction',
           key: 'dialogue_inline',
@@ -576,7 +603,7 @@ export class FountainParser {
           raw: rawLine,
           range,
           actor: cleanSpeaker || undefined,
-          metadata: { speaker: cleanSpeaker, emotion, speech },
+          metadata: { speaker: cleanSpeaker, rawSpeaker, unresolvedSpeaker: !cleanSpeaker, emotion, speech },
         };
       } else if (cleanSpeaker.length > 0) {
         // Block-style dialogue header: treat as a character cue so following line(s) become dialogue
@@ -594,6 +621,14 @@ export class FountainParser {
     // 5b. Unlabelled Quoted Dialogue Line: e.g. "किसने पुकारा मुझे इस घने जंगल में?"
     const standaloneQuoteMatch = trimmed.match(/^["“']([^"”']{2,})["”']$/);
     if (standaloneQuoteMatch) {
+      this.warnings.push({
+        code: 'UNRESOLVED_SPEAKER',
+        message: `Line ${lineNum}: Unlabelled quoted dialogue has no explicit speaker.`,
+        line: lineNum,
+        severity: 'error',
+        suggestion: 'Prefix the dialogue line with an explicit character name or Narrator.',
+        sourceContext: rawLine,
+      });
       return {
         type: 'production_instruction',
         key: 'dialogue_inline',
@@ -602,7 +637,7 @@ export class FountainParser {
         raw: rawLine,
         range,
         actor: undefined,
-        metadata: { speaker: '', emotion: 'cheerful', speech: standaloneQuoteMatch[1].trim() },
+        metadata: { speaker: '', unresolvedSpeaker: true, emotion: 'cheerful', speech: standaloneQuoteMatch[1].trim() },
       };
     }
 
@@ -641,6 +676,21 @@ export class FountainParser {
         // Check for extension like (V.O.) or (CONT'D)
         const extMatch = trimmed.match(/\((V\.O\.|O\.S\.|CONT'D)\)/i);
         const parenMatch = capsMatch[2] ? capsMatch[2].trim() : undefined;
+        const lowerRawName = rawName.toLowerCase();
+        const isExplicitNarratorCue = ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerRawName);
+
+        if (isExplicitNarratorCue) {
+          return {
+            type: 'character',
+            characterName: 'Narrator',
+            extension: extMatch ? extMatch[1] : undefined,
+            parenthetical: parenMatch,
+            text: 'Narrator',
+            raw: rawLine,
+            range,
+            metadata: { speakerType: 'narrator' },
+          };
+        }
 
         // Ensure it's not a common screenplay heading prefix like "FADE IN" or a production metadata instruction
         if (

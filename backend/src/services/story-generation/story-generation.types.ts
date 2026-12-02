@@ -29,6 +29,9 @@ export interface StoryGenerationInput {
 
 export interface StructuredDialogue {
   id?: string;
+  speakerType?: 'character' | 'narrator';
+  characterId?: string;
+  characterInstanceId?: string;
   characterName: string;
   text: string;
   emotion?: string;

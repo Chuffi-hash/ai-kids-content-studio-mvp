@@ -11,6 +11,10 @@ import {
   SPEECH_GAP_MS,
 } from '../audio-generation/speech-schedule.types.js';
 import {
+  generateVisemeCues,
+  rescaleVisemeCues,
+} from '../audio-generation/viseme-generator.js';
+import {
   outputFormatToAspectRatio,
   resolveVideoProductionConfig,
 } from '../production-config/video-production-config.service.js';
@@ -900,7 +904,18 @@ export class RemotionManifestAdapter {
           facialExpression: line.facialExpression,
           emotion: line.emotion,
           speakingDirection: line.speakingDirection,
-          visemeCues: line.visemeCues,
+          visemeCues: (() => {
+            const rawCues = Array.isArray(line.visemeCues) ? line.visemeCues : [];
+            if (rawCues.length === 0) {
+              return generateVisemeCues(line.text || '', lineDurationMs);
+            }
+            const lastCue = rawCues[rawCues.length - 1];
+            const cueSpanMs = lastCue.timeMs + (lastCue.durationMs || 0);
+            if (Math.abs(cueSpanMs - lineDurationMs) > 80) {
+              return rescaleVisemeCues(rawCues, lineDurationMs);
+            }
+            return rawCues;
+          })(),
           wordTimings: Array.isArray(line.wordTimings) && line.wordTimings.length > 0
             ? line.wordTimings
             : estimateWordTimings(line.text || '', lineDurationMs),
@@ -1137,7 +1152,9 @@ export class RemotionManifestAdapter {
         cameraRotationDegrees,
         narration: caps.narration ? narrationConfig : undefined,
         dialogues: caps.dialogue ? adaptedDialogues : [],
-        audioSchedule,
+        audioSchedule: audioSchedule.filter((entry) =>
+          entry.speakerType === 'narrator' ? caps.narration : caps.dialogue
+        ),
         characterInstances: (adaptedInstances || []).map((inst: any) => ({
           ...inst,
           expression: caps.facialExpressions ? inst.expression : 'neutral',

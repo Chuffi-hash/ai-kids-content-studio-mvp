@@ -8,7 +8,7 @@ import ffprobeStatic from '@ffprobe-installer/ffprobe';
 import { updateScene, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
 import { TTSProviderFactory } from './tts-provider.factory.js';
 import { AudioEffectType, SupportedVoice } from './tts-provider.interface.js';
-import { generateVisemeCues } from './viseme-generator.js';
+import { generateAudioAlignedVisemeCues } from './viseme-generator.js';
 import { SceneDialogue, SpeakingDirection, FacialExpression } from '../animation/vector-animation.engine.js';
 import { EMOTION_DELIVERY_MAP, SpeakingEmotion, calculateEmotionDelivery, normalizeEmotionIntensity } from './emotion-suggester.service.js';
 import {
@@ -563,8 +563,8 @@ export class AudioGenerationService {
         charVoiceId = isHindiContext ? 'hm_omega' : 'am_adam';
         charLang = isHindiContext ? 'hi' : (charLang || 'en');
       } else if (lowerName.includes('robot')) {
-        charVoiceId = 'bm_lewis';
-        charLang = charLang || 'en';
+        charVoiceId = isHindiContext ? 'hm_psi' : 'bm_lewis';
+        charLang = isHindiContext ? 'hi' : (charLang || 'en');
       } else if (lowerName.includes('girl')) {
         charVoiceId = isHindiContext ? 'hf_beta' : 'af_bella';
         charLang = isHindiContext ? 'hi' : (charLang || 'en');
@@ -731,8 +731,8 @@ export class AudioGenerationService {
       durationMs = Math.round((words * 400 + 400) / delivery.calibratedSpeed);
     }
 
-    // 4. Derive deterministic lip-sync viseme cues
-    const visemeCues = generateVisemeCues(textToSpeak, durationMs);
+    // 4. Derive audio-aligned lip-sync viseme cues (uses real WAV energy envelope when available)
+    const visemeCues = generateAudioAlignedVisemeCues(textToSpeak, durationMs, ttsResult.audioBuffer);
 
     const dialogueItem: SceneDialogue = {
       id: randomUUID(),
@@ -830,7 +830,7 @@ export class AudioGenerationService {
       // If audio already exists and we are not forcing regeneration, verify file existence and settings compatibility
       if (line.audioUrl && !options.forceRegenerate) {
         const localRel = line.audioUrl.startsWith('/') ? line.audioUrl.slice(1) : line.audioUrl;
-        const absPath = path.join(process.cwd(), localRel);
+        const absPath = path.join(this.audioDir, path.basename(localRel));
         const meta = (line as any).audioMeta;
         const targetIntensity = normalizeEmotionIntensity(line.emotionIntensity, line.emotion);
         const targetLang = resolveEffectiveLanguage({
@@ -886,11 +886,14 @@ export class AudioGenerationService {
           speed: line.speed,
           startMs: line.startMs,
           effect: line.effect || options.effect || 'normal',
+          volume: line.volume,
+          allowSimultaneous: line.allowSimultaneous,
           provider: effectiveLineProvider,
         });
 
-        // Preserve original id and startMs
+        // Preserve original id, speakerType, and startMs
         generated.id = line.id || generated.id;
+        generated.speakerType = line.speakerType || generated.speakerType;
         generated.startMs = typeof line.startMs === 'number' ? line.startMs : generated.startMs;
         updatedDialogueLines[i] = generated;
       } catch (err) {
@@ -898,15 +901,42 @@ export class AudioGenerationService {
       }
     }
 
-    // Save updated dialogue lines to scene
+    // Recompute authoritative speechSchedule so dialogue timings & scene schedule stay in sync
+    const narrationDurationMs = scene.actualAudioDurationMs || 0;
+    const speechSchedule = calculateAuthoritativeSpeechSchedule({
+      narration: scene.narration && (scene.audioUrl || narrationDurationMs > 0)
+        ? { text: scene.narration, durationMs: narrationDurationMs || 3000, startMs: INITIAL_PAUSE_MS }
+        : undefined,
+      dialogues: updatedDialogueLines.map((d) => ({
+        id: d.id,
+        characterId: d.characterId,
+        characterInstanceId: d.characterInstanceId,
+        characterName: d.characterName,
+        text: d.text,
+        durationMs: d.durationMs || 3000,
+        startMs: d.startMs,
+        allowSimultaneous: d.allowSimultaneous,
+        isEstimate: !Boolean(d.audioUrl),
+      })),
+      initialPauseMs: INITIAL_PAUSE_MS,
+      speechGapMs: SPEECH_GAP_MS,
+    });
+    const scheduledMap = new Map(speechSchedule.items.map((it) => [it.id, it]));
+    const alignedDialogueLines = updatedDialogueLines.map((dlg) => {
+      const scheduled = scheduledMap.get(dlg.id);
+      return scheduled ? { ...dlg, startMs: scheduled.startMs, durationMs: scheduled.durationMs } : dlg;
+    });
+
+    // Save updated dialogue lines & speechSchedule to scene
     await updateScene(scene.sceneId, {
       animationData: {
         ...animData,
-        dialogueLines: updatedDialogueLines,
+        dialogueLines: alignedDialogueLines,
+        speechSchedule,
       },
     });
 
-    return updatedDialogueLines;
+    return alignedDialogueLines;
   }
 
   /**
@@ -961,10 +991,13 @@ export class AudioGenerationService {
           speed: line.speed,
           startMs: line.startMs,
           effect: line.effect || 'normal',
+          volume: line.volume,
+          allowSimultaneous: line.allowSimultaneous,
           provider: options.provider,
         });
 
         generated.id = line.id || generated.id;
+        generated.speakerType = line.speakerType || generated.speakerType;
         generated.startMs = typeof line.startMs === 'number' ? line.startMs : generated.startMs;
         updatedDialogueLines[i] = generated;
       } catch (err) {
@@ -972,14 +1005,40 @@ export class AudioGenerationService {
       }
     }
 
+    const narrationDurationMs = scene.actualAudioDurationMs || 0;
+    const speechSchedule = calculateAuthoritativeSpeechSchedule({
+      narration: scene.narration && (scene.audioUrl || narrationDurationMs > 0)
+        ? { text: scene.narration, durationMs: narrationDurationMs || 3000, startMs: INITIAL_PAUSE_MS }
+        : undefined,
+      dialogues: updatedDialogueLines.map((d) => ({
+        id: d.id,
+        characterId: d.characterId,
+        characterInstanceId: d.characterInstanceId,
+        characterName: d.characterName,
+        text: d.text,
+        durationMs: d.durationMs || 3000,
+        startMs: d.startMs,
+        allowSimultaneous: d.allowSimultaneous,
+        isEstimate: !Boolean(d.audioUrl),
+      })),
+      initialPauseMs: INITIAL_PAUSE_MS,
+      speechGapMs: SPEECH_GAP_MS,
+    });
+    const scheduledMap = new Map(speechSchedule.items.map((it) => [it.id, it]));
+    const alignedDialogueLines = updatedDialogueLines.map((dlg) => {
+      const scheduled = scheduledMap.get(dlg.id);
+      return scheduled ? { ...dlg, startMs: scheduled.startMs, durationMs: scheduled.durationMs } : dlg;
+    });
+
     await updateScene(scene.sceneId, {
       animationData: {
         ...animData,
-        dialogueLines: updatedDialogueLines,
+        dialogueLines: alignedDialogueLines,
+        speechSchedule,
       },
     });
 
-    return updatedDialogueLines;
+    return alignedDialogueLines;
   }
 
   /**

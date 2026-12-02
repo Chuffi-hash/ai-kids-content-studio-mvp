@@ -115,17 +115,9 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
         height={charHeight}
         preserveAspectRatio="xMidYMid meet"
       />
-      {pose.speaking && !isBackFacing && (
+      {pose.speaking && !isBackFacing && mouthState !== 'rest' && (
         <g transform={`translate(${mouthAnchor.x}, ${mouthAnchor.y})`} pointerEvents="none">
-          {mouthState === 'rest' ? (
-            <path
-              d={`M ${-mouthSize} 0 Q 0 ${mouthSize * 0.65} ${mouthSize} 0`}
-              fill="none"
-              stroke="#4b1d1d"
-              strokeWidth={Math.max(1.5, mouthSize * 0.22)}
-              strokeLinecap="round"
-            />
-          ) : mouthState === 'closed' ? (
+          {mouthState === 'closed' ? (
             <path
               d={`M ${-mouthSize} 0 L ${mouthSize} 0`}
               fill="none"

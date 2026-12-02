@@ -42,11 +42,7 @@ export class TTSProviderFactory {
       return this.googleProvider;
     }
 
-    if (pref === 'kokoro') {
-      return this.kokoroProvider;
-    }
-
-    // Default to Kokoro, with automatic fallback
+    // Default to Kokoro (including when pref === 'kokoro'), with automatic availability check & fallback
     const kokoroOk = await this.kokoroProvider.isAvailable();
     if (kokoroOk) {
       return this.kokoroProvider;

@@ -144,7 +144,7 @@ export interface ParseScriptOptions {
   visualStyle?: string;
   genre?: string;
   look?: Partial<ProjectLookDNA>;
-  existingCharacters?: Array<{ id: string; name: string; species?: string }>;
+  existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string }>;
 }
 
 export class IntelligentScriptParser {
@@ -465,145 +465,54 @@ export class IntelligentScriptParser {
             } else {
               pendingExpression = expr;
             }
-          } else if (pi.key === 'dialogue_inline') {
+          } else if (pi.key === 'dialogue_inline' || false) {
             const meta = pi.metadata || {};
-            let speaker = (meta.speaker || pi.actor || '').trim();
-            const lowerSpeaker = speaker.toLowerCase();
-            const isDisallowed = [
-              'narrator',
-              'voiceover',
-              'vo',
-              'suggested',
-              'facial expression',
-              'facial expressions',
-              'character action',
-              'character actions',
-              'visual prompt',
-              'camera direction',
-              'opening caption',
-              'closing caption',
-              'notes',
-              'director note',
-            ].some((d) => lowerSpeaker === d || lowerSpeaker.includes(d)) || isReservedMetadataKey(speaker);
-
-            if (!isDisallowed) {
-              if (!speaker) {
-                if (dialogueLines.length > 0) {
-                  speaker = dialogueLines[dialogueLines.length - 1].characterName;
-                } else {
-                  speaker = 'Narrator';
-                  warnings.push({
-                    code: 'UNRESOLVED_SPEAKER',
-                    message: 'Dialogue line has no character name specified. Defaulting to Narrator.',
-                    line: node.range.start.line,
-                    severity: 'warning',
-                    suggestion: 'Specify character name before dialogue line.',
-                  });
-                }
-              }
-              if (speaker.toLowerCase() !== 'narrator') {
-                sceneCharacterNames.add(speaker);
-                storyCharacterNames.add(speaker);
-
-                const isDeclaredOrExisting =
-                  declaredCharacters.some((c) => c.name.toLowerCase() === speaker.toLowerCase()) ||
-                  options.existingCharacters?.some((c) => c.name.toLowerCase() === speaker.toLowerCase());
-                if (!isDeclaredOrExisting) {
-                  warnings.push({
-                    code: 'UNRESOLVED_SPEAKER',
-                    message: `Speaker "${speaker}" on line ${node.range.start.line} was not declared in script character list.`,
-                    line: node.range.start.line,
-                    severity: 'warning',
-                    suggestion: `Declare "${speaker}" in the script Characters section.`,
-                  });
-                }
-              }
-
-              const emo = meta.emotion || pendingEmotion || 'cheerful';
-              const expr = pendingExpression;
-              pendingEmotion = undefined;
-              pendingExpression = undefined;
-
-              dialogueLines.push({
-                id: randomUUID(),
-                characterName: speaker,
-                text: meta.speech || pi.value,
-                emotion: emo,
-                expression: expr,
-                voice: IntelligentScriptParser.resolveDefaultVoice(speaker, language),
-                sourceRange: node.range,
-              });
-            }
-          }
-        } else if (node.type === 'dialogue') {
-          const dNode = node as any;
-          let speaker = (dNode.characterName || '').trim();
-          const lowerSpeaker = speaker.toLowerCase();
-          const isDisallowed = [
-            'narrator',
-            'voiceover',
-            'vo',
-            'suggested',
-            'facial expression',
-            'facial expressions',
-            'character action',
-            'character actions',
-            'visual prompt',
-            'camera direction',
-            'opening caption',
-            'closing caption',
-            'notes',
-            'director note',
-          ].some((d) => lowerSpeaker === d || lowerSpeaker.includes(d)) || isReservedMetadataKey(speaker);
-
-          if (!isDisallowed) {
-            if (!speaker) {
-              if (dialogueLines.length > 0) {
-                speaker = dialogueLines[dialogueLines.length - 1].characterName;
-              } else {
-                speaker = 'Narrator';
-                warnings.push({
-                  code: 'UNRESOLVED_SPEAKER',
-                  message: 'Dialogue line has no character name specified. Defaulting to Narrator.',
-                  line: node.range.start.line,
-                  severity: 'warning',
-                  suggestion: 'Specify character name before dialogue line.',
-                });
-              }
-            }
-            if (speaker.toLowerCase() !== 'narrator') {
-              sceneCharacterNames.add(speaker);
-              storyCharacterNames.add(speaker);
-
-              const isDeclaredOrExisting =
-                declaredCharacters.some((c) => c.name.toLowerCase() === speaker.toLowerCase()) ||
-                options.existingCharacters?.some((c) => c.name.toLowerCase() === speaker.toLowerCase());
-              if (!isDeclaredOrExisting) {
-                warnings.push({
-                  code: 'UNRESOLVED_SPEAKER',
-                  message: `Speaker "${speaker}" on line ${node.range.start.line} was not declared in script character list.`,
-                  line: node.range.start.line,
-                  severity: 'warning',
-                  suggestion: `Declare "${speaker}" in the script Characters section.`,
-                });
-              }
-            }
-
-            const emo = dNode.emotion || pendingEmotion || 'cheerful';
+            const rawSpeaker = (meta.speaker || pi.actor || '').trim();
+            const speechText = meta.speech || pi.value;
+            const emo = meta.emotion || pendingEmotion || 'cheerful';
             const expr = pendingExpression;
             pendingEmotion = undefined;
             pendingExpression = undefined;
 
-            dialogueLines.push({
-              id: randomUUID(),
-              characterName: speaker,
-              text: dNode.speech,
+            IntelligentScriptParser.pushStrictDialogueLine({
+              speaker: rawSpeaker,
+              text: speechText,
               emotion: emo,
               expression: expr,
-              voice: IntelligentScriptParser.resolveDefaultVoice(speaker, language),
+              line: node.range.start.line,
               sourceRange: node.range,
+              language,
+              declaredCharacters,
+              existingCharacters: options.existingCharacters,
+              dialogueLines,
+              sceneCharacterNames,
+              storyCharacterNames,
+              warnings,
             });
           }
+        } else if (node.type === 'dialogue') {
+          const dNode = node as any;
+          const rawSpeaker = (dNode.characterName || '').trim();
+          const emo = dNode.emotion || pendingEmotion || 'cheerful';
+          const expr = pendingExpression;
+          pendingEmotion = undefined;
+          pendingExpression = undefined;
+
+          IntelligentScriptParser.pushStrictDialogueLine({
+            speaker: rawSpeaker,
+            text: dNode.speech,
+            emotion: emo,
+            expression: expr,
+            line: node.range.start.line,
+            sourceRange: node.range,
+            language,
+            declaredCharacters,
+            existingCharacters: options.existingCharacters,
+            dialogueLines,
+            sceneCharacterNames,
+            storyCharacterNames,
+            warnings,
+          });
         } else if (node.type === 'action') {
           // If no narration yet, and this looks like real narration (not a production instruction)
           const raw = (node.raw || node.text || '').trim();
@@ -827,18 +736,21 @@ export class IntelligentScriptParser {
       }
     }
 
-    const resolveCharacter = (keyOrName: string): { name: string; voice: string } => {
+    const resolveCharacter = (keyOrName: string): { name: string; voice: string; speakerType?: 'character' | 'narrator' } => {
       // Strip leading bullet markers, dashes, or numbered lists: e.g. "- चिंटू" -> "चिंटू"
       const cleaned = (keyOrName || '').replace(/^[-*•\d.)\s]+/, '').trim();
       const lower = cleaned.toLowerCase();
-      if (!cleaned || lower === 'narrator' || lower === 'सूत्रधार' || lower === 'कथावाचक') {
-        return { name: 'Narrator', voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language) };
+      if (!cleaned) {
+        return { name: '', voice: '' };
+      }
+      if (['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lower)) {
+        return { name: 'Narrator', voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language), speakerType: 'narrator' };
       }
       const found = keyToCharMap.get(lower);
       if (found) {
-        return { name: found.name, voice: found.voice || IntelligentScriptParser.resolveDefaultVoice(found.name, language) };
+        return { name: found.name, voice: found.voice || IntelligentScriptParser.resolveDefaultVoice(found.name, language), speakerType: 'character' };
       }
-      return { name: cleaned, voice: IntelligentScriptParser.resolveDefaultVoice(cleaned, language) };
+      return { name: cleaned, voice: IntelligentScriptParser.resolveDefaultVoice(cleaned, language), speakerType: 'character' };
     };
 
     const parsedScenes: ParsedScene[] = [];
@@ -886,26 +798,111 @@ export class IntelligentScriptParser {
       const dialogueLines: ParsedDialogueLine[] = [];
       if (Array.isArray(sc.dialogue)) {
         for (const dlg of sc.dialogue) {
-          const speakerRaw = dlg.speakerKey || dlg.characterName || dlg.speaker || 'Narrator';
-          const res = resolveCharacter(speakerRaw);
-          if (res.name.toLowerCase() !== 'narrator' && !isReservedMetadataKey(res.name)) {
-            sceneCharNames.add(res.name);
-            if (!keyToCharMap.has(speakerRaw.toLowerCase()) && !keyToCharMap.has(res.name.toLowerCase())) {
+          const explicitCharacterId = typeof dlg.characterId === 'string' ? dlg.characterId.trim() : '';
+          const speakerRaw = (dlg.speakerKey || dlg.characterName || dlg.speaker || '').trim();
+          const lowerRaw = speakerRaw.toLowerCase();
+          const isExplicitNarrator =
+            dlg.speakerType === 'narrator' ||
+            ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerRaw);
+
+          if (isExplicitNarrator) {
+            dialogueLines.push({
+              id: randomUUID(),
+              speakerType: 'narrator',
+              characterName: 'Narrator',
+              text: dlg.text || '',
+              emotion: dlg.emotion || 'cheerful',
+              expression: dlg.expression,
+              voice: dlg.voice || IntelligentScriptParser.resolveDefaultVoice('Narrator', language),
+            });
+            continue;
+          }
+
+          if (explicitCharacterId) {
+            const matchedById = options.existingCharacters?.find((c) => c.id === explicitCharacterId);
+            if (options.existingCharacters && options.existingCharacters.length > 0 && !matchedById) {
+              warnings.push({
+                code: 'INVALID_CHARACTER_ID',
+                message: `Scene ${sceneNumber}: Dialogue references unknown characterId "${explicitCharacterId}".`,
+                line: sceneNumber,
+                severity: 'error',
+              });
+              continue;
+            }
+            const resolvedName = matchedById?.name || speakerRaw;
+            if (!resolvedName) {
               warnings.push({
                 code: 'UNRESOLVED_SPEAKER',
-                message: `Scene ${sceneNumber}: Speaker "${speakerRaw}" is not declared in the characters roster.`,
+                message: `Scene ${sceneNumber}: Dialogue line has characterId "${explicitCharacterId}" but no speaker name.`,
                 line: sceneNumber,
-                severity: 'warning',
+                severity: 'error',
               });
+              continue;
             }
+            sceneCharNames.add(resolvedName);
+            dialogueLines.push({
+              id: randomUUID(),
+              speakerType: 'character',
+              characterId: explicitCharacterId,
+              characterInstanceId: dlg.characterInstanceId,
+              characterName: resolvedName,
+              text: dlg.text || '',
+              emotion: dlg.emotion || 'cheerful',
+              expression: dlg.expression,
+              voice: dlg.voice || matchedById?.voice || IntelligentScriptParser.resolveDefaultVoice(resolvedName, language),
+            });
+            continue;
           }
+
+          if (!speakerRaw) {
+            warnings.push({
+              code: 'UNRESOLVED_SPEAKER',
+              message: `Scene ${sceneNumber}: Dialogue line is missing an explicit speaker.`,
+              line: sceneNumber,
+              severity: 'error',
+            });
+            continue;
+          }
+
+          const res = resolveCharacter(speakerRaw);
+          if (!res.name || isReservedMetadataKey(res.name)) {
+            warnings.push({
+              code: 'UNRESOLVED_SPEAKER',
+              message: `Scene ${sceneNumber}: Dialogue speaker "${speakerRaw}" is invalid or reserved.`,
+              line: sceneNumber,
+              severity: 'error',
+            });
+            continue;
+          }
+
+          const matchedExisting = options.existingCharacters?.find(
+            (c) => c.name.toLowerCase().trim() === res.name.toLowerCase().trim()
+          );
+          const isDeclared =
+            keyToCharMap.has(speakerRaw.toLowerCase()) ||
+            keyToCharMap.has(res.name.toLowerCase()) ||
+            Boolean(matchedExisting);
+
+          if (!isDeclared && (declaredCharacters.length > 0 || (options.existingCharacters?.length ?? 0) > 0)) {
+            warnings.push({
+              code: 'UNRESOLVED_SPEAKER',
+              message: `Scene ${sceneNumber}: Speaker "${speakerRaw}" is not declared in the characters roster.`,
+              line: sceneNumber,
+              severity: 'error',
+            });
+            continue;
+          }
+
+          sceneCharNames.add(res.name);
           dialogueLines.push({
             id: randomUUID(),
-            characterName: res.name,
+            speakerType: 'character',
+            characterId: matchedExisting?.id,
+            characterName: matchedExisting?.name || res.name,
             text: dlg.text || '',
             emotion: dlg.emotion || 'cheerful',
             expression: dlg.expression,
-            voice: dlg.voice || res.voice,
+            voice: dlg.voice || matchedExisting?.voice || res.voice,
           });
         }
       }
@@ -1079,6 +1076,123 @@ export class IntelligentScriptParser {
   public static resolveDefaultVoice(characterName: string, language: string = 'Hindi'): string {
     const effLang = resolveEffectiveLanguage({ lang: language });
     return resolveCanonicalVoiceForCharacter(characterName, effLang);
+  }
+
+  private static pushStrictDialogueLine(params: {
+    speaker: string;
+    text: string;
+    emotion: string;
+    expression?: string;
+    line: number;
+    sourceRange?: SourceRange;
+    language: string;
+    declaredCharacters: Array<{ name: string; voice?: string }>;
+    existingCharacters?: Array<{ id?: string; name: string; voice?: string }>;
+    dialogueLines: ParsedDialogueLine[];
+    sceneCharacterNames: Set<string>;
+    storyCharacterNames: Set<string>;
+    warnings: ScriptWarning[];
+  }): void {
+    const {
+      speaker,
+      text,
+      emotion,
+      expression,
+      line,
+      sourceRange,
+      language,
+      declaredCharacters,
+      existingCharacters,
+      dialogueLines,
+      sceneCharacterNames,
+      storyCharacterNames,
+      warnings,
+    } = params;
+
+    const trimmedSpeaker = speaker.trim();
+    const lowerSpeaker = trimmedSpeaker.toLowerCase();
+    const isExplicitNarrator = ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerSpeaker);
+
+    const isDisallowedMetadata =
+      !isExplicitNarrator &&
+      trimmedSpeaker.length > 0 &&
+      ([
+        'suggested',
+        'facial expression',
+        'facial expressions',
+        'character action',
+        'character actions',
+        'visual prompt',
+        'camera direction',
+        'opening caption',
+        'closing caption',
+        'notes',
+        'director note',
+      ].some((d) => lowerSpeaker === d || lowerSpeaker.includes(d)) ||
+        isReservedMetadataKey(trimmedSpeaker));
+
+    if (isDisallowedMetadata) {
+      return;
+    }
+
+    if (!trimmedSpeaker) {
+      const alreadyReported = warnings.some((w) => w.code === 'UNRESOLVED_SPEAKER' && w.line === line);
+      if (!alreadyReported) {
+        warnings.push({
+          code: 'UNRESOLVED_SPEAKER',
+          message: `Line ${line}: Dialogue line has no explicit speaker. Specify a declared character name or 'Narrator'.`,
+          line,
+          severity: 'error',
+          suggestion: 'Specify a declared character name or Narrator before the dialogue line.',
+        });
+      }
+      return;
+    }
+
+    if (isExplicitNarrator) {
+      dialogueLines.push({
+        id: randomUUID(),
+        speakerType: 'narrator',
+        characterName: 'Narrator',
+        text,
+        emotion,
+        expression,
+        voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language),
+        sourceRange,
+      });
+      return;
+    }
+
+    const declaredMatch = declaredCharacters.find((c) => c.name.toLowerCase().trim() === lowerSpeaker);
+    const existingMatch = existingCharacters?.find((c) => c.name.toLowerCase().trim() === lowerSpeaker);
+    const hasRoster = declaredCharacters.length > 0 || (existingCharacters?.length ?? 0) > 0;
+
+    if (hasRoster && !declaredMatch && !existingMatch) {
+      warnings.push({
+        code: 'UNRESOLVED_SPEAKER',
+        message: `Line ${line}: Speaker "${trimmedSpeaker}" was not declared in the character roster.`,
+        line,
+        severity: 'error',
+        suggestion: `Declare "${trimmedSpeaker}" in the script Characters section or select an existing character.`,
+      });
+      return;
+    }
+
+    const canonicalName = existingMatch?.name || declaredMatch?.name || trimmedSpeaker;
+    sceneCharacterNames.add(canonicalName);
+    storyCharacterNames.add(canonicalName);
+
+    dialogueLines.push({
+      id: randomUUID(),
+      speakerType: 'character',
+      characterId: existingMatch?.id,
+      characterName: canonicalName,
+      text,
+      emotion,
+      expression,
+      voice: existingMatch?.voice || declaredMatch?.voice || IntelligentScriptParser.resolveDefaultVoice(canonicalName, language),
+      sourceRange,
+    });
   }
 
   /**

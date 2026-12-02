@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluateCharacterPose } from './animation-evaluator';
+import { CharacterInstance, DialogueLine } from '../manifest';
+
+test('evaluateCharacterPose targets only the exact characterInstanceId when multiple instances share characterId and name', () => {
+  const inst1: CharacterInstance = {
+    instanceId: 'inst-dadaji-1',
+    characterId: 'char-dadaji',
+    name: 'Dadaji',
+    characterType: 'vector',
+    x: 300,
+    y: 400,
+    scale: 1,
+    isSpeaker: true, // stale static flag must not keep mouth/speaker active outside dialogue
+  };
+
+  const inst2: CharacterInstance = {
+    instanceId: 'inst-dadaji-2',
+    characterId: 'char-dadaji',
+    name: 'Dadaji',
+    characterType: 'vector',
+    x: 700,
+    y: 400,
+    scale: 1,
+  };
+
+  const dialogues: DialogueLine[] = [
+    {
+      id: 'dlg-1',
+      characterId: 'char-dadaji',
+      characterInstanceId: 'inst-dadaji-2',
+      characterName: 'Dadaji',
+      text: 'Hello!',
+      startMs: 500,
+      durationMs: 1000,
+      emotion: 'happy',
+      visemeCues: [
+        { timeMs: 0, shape: 'open', durationMs: 500 },
+        { timeMs: 500, shape: 'wide', durationMs: 500 },
+      ],
+    },
+  ];
+
+  // During dialogue: ONLY inst-dadaji-2 should speak
+  const pose1During = evaluateCharacterPose(inst1, [], 700, [], dialogues);
+  const pose2During = evaluateCharacterPose(inst2, [], 700, [], dialogues);
+
+  assert.equal(pose1During.speaking, false);
+  assert.equal(pose1During.mouthState, 'rest');
+  assert.equal(pose1During.isSpeaker, false);
+
+  assert.equal(pose2During.speaking, true);
+  assert.equal(pose2During.mouthState, 'open');
+  assert.equal(pose2During.isSpeaker, true);
+  assert.equal(pose2During.expression, 'happy');
+
+  // Outside dialogue: BOTH must have mouthState 'rest' and speaking false
+  const pose2After = evaluateCharacterPose(inst2, [], 1500, [], dialogues);
+  assert.equal(pose2After.speaking, false);
+  assert.equal(pose2After.mouthState, 'rest');
+  assert.equal(pose2After.isSpeaker, false);
+});
+
+test('evaluateCharacterPose ignores Narrator lines and switches cleanly at adjacent dialogue boundaries', () => {
+  const inst: CharacterInstance = {
+    instanceId: 'inst-chutki',
+    characterId: 'char-chutki',
+    name: 'Chutki',
+    characterType: 'vector',
+    x: 400,
+    y: 400,
+    scale: 1,
+  };
+
+  const dialogues: DialogueLine[] = [
+    {
+      id: 'narr-1',
+      characterName: 'Narrator',
+      text: 'In the garden...',
+      startMs: 0,
+      durationMs: 1000,
+    },
+    {
+      id: 'dlg-chutki-1',
+      characterId: 'char-chutki',
+      characterInstanceId: 'inst-chutki',
+      characterName: 'Chutki',
+      text: 'Look!',
+      startMs: 1000,
+      durationMs: 1000,
+      emotion: 'excited',
+      visemeCues: [{ timeMs: 0, shape: 'round', durationMs: 1000 }],
+    },
+  ];
+
+  const duringNarrator = evaluateCharacterPose(inst, [], 500, [], dialogues);
+  assert.equal(duringNarrator.speaking, false);
+  assert.equal(duringNarrator.mouthState, 'rest');
+
+  const atBoundary = evaluateCharacterPose(inst, [], 1000, [], dialogues);
+  assert.equal(atBoundary.speaking, true);
+  assert.equal(atBoundary.mouthState, 'round');
+  assert.equal(atBoundary.expression, 'surprised');
+});

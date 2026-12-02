@@ -260,6 +260,41 @@ export function evaluateCharacterPose(
     }
   }
 
+  const doesDialogueTargetInstance = (d: SceneDialogue): boolean => {
+    if (d.speakerType === 'narrator') return false;
+    if (!d.characterInstanceId && !d.characterId && d.characterName?.trim().toLowerCase() === 'narrator') {
+      return false;
+    }
+    if (d.characterInstanceId) {
+      return d.characterInstanceId === instance.instanceId;
+    }
+    if (d.characterId) {
+      return d.characterId === instance.characterId;
+    }
+    if (d.characterName && instance.name) {
+      return d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase();
+    }
+    return false;
+  };
+
+  const doesCueTargetInstance = (c: ExpressionCue): boolean => {
+    const explicitInstId = (c as any).instanceId || c.characterInstanceId;
+    if (explicitInstId) {
+      return explicitInstId === instance.instanceId;
+    }
+    if (c.characterId) {
+      return c.characterId === instance.characterId;
+    }
+    return false;
+  };
+
+  const activeDialogue = dialogueLines.find(
+    (d) =>
+      doesDialogueTargetInstance(d) &&
+      sceneRelativeMs >= d.startMs &&
+      sceneRelativeMs < d.startMs + d.durationMs
+  );
+
   return {
     x: Math.round(currentX * 10) / 10,
     y: Math.round(currentY * 10) / 10,
@@ -280,35 +315,10 @@ export function evaluateCharacterPose(
     activeAction,
     actionElapsedMs: Math.max(0, sceneRelativeMs - (activeClip?.startMs ?? 0)),
     expression: (() => {
-      // 1. Check if active dialogue line has an explicit facialExpression override
-      const activeDialogue = dialogueLines.find((d) => {
-        const isSpeaker =
-          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
-          (d.characterId && d.characterId === instance.characterId) ||
-          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
-        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
-      });
       if (activeDialogue?.facialExpression) {
         return activeDialogue.facialExpression;
       }
 
-      // 2. Check timeline active expression cue
-      const activeExpCue = (expressionCues || []).find((c) => {
-        const matchesChar =
-          c.instanceId === instance.instanceId ||
-          c.characterInstanceId === instance.instanceId ||
-          (c.characterId && c.characterId === instance.characterId);
-        if (!matchesChar) return false;
-        const start = c.startMs ?? 0;
-        const dur = c.durationMs ?? 999999;
-        return sceneRelativeMs >= start && sceneRelativeMs <= start + dur;
-      });
-      if (activeExpCue) return activeExpCue.expression;
-
-      // 3. Check direct character instance expression (scene default expression)
-      if (instance.expression) return instance.expression;
-
-      // 4. Fallback to active dialogue speaking direction / emotion mapping
       const emotionOrDir = activeDialogue?.emotion || activeDialogue?.speakingDirection;
       if (emotionOrDir) {
         const dirMap: Record<string, FacialExpression> = {
@@ -333,25 +343,19 @@ export function evaluateCharacterPose(
         }
       }
 
-      // 5. Fallback to any expression cue set on this character in the scene
-      const charCue = (expressionCues || []).find(
-        (c) =>
-          c.instanceId === instance.instanceId ||
-          c.characterInstanceId === instance.instanceId ||
-          (c.characterId && c.characterId === instance.characterId)
-      );
-      if (charCue) return charCue.expression;
+      const activeExpCue = (expressionCues || []).find((c) => {
+        if (!doesCueTargetInstance(c)) return false;
+        const start = c.startMs ?? 0;
+        const dur = c.durationMs ?? 999999;
+        return sceneRelativeMs >= start && sceneRelativeMs < start + dur;
+      });
+      if (activeExpCue) return activeExpCue.expression;
+
+      if (instance.expression) return instance.expression;
 
       return 'neutral';
     })(),
     mouthState: (() => {
-      const activeDialogue = dialogueLines.find((d) => {
-        const isSpeaker =
-          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
-          (d.characterId && d.characterId === instance.characterId) ||
-          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
-        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
-      });
       if (!activeDialogue) return 'rest';
 
       const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
@@ -359,9 +363,9 @@ export function evaluateCharacterPose(
         const activeViseme = activeDialogue.visemeCues.find(
           (v) =>
             dialogueOffsetMs >= v.timeMs &&
-            dialogueOffsetMs <= v.timeMs + v.durationMs
+            dialogueOffsetMs < v.timeMs + v.durationMs
         );
-        return activeViseme ? activeViseme.shape : 'open';
+        return activeViseme ? activeViseme.shape : 'rest';
       }
 
       // Default rhythmic syllable cadence
@@ -370,15 +374,7 @@ export function evaluateCharacterPose(
       const cadenceShapes: MouthShape[] = ['open', 'wide', 'round', 'closed'];
       return cadenceShapes[step] || 'open';
     })(),
-    speaking: Boolean(
-      dialogueLines.find((d) => {
-        const isSpeaker =
-          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
-          (d.characterId && d.characterId === instance.characterId) ||
-          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
-        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
-      })
-    ),
+    speaking: Boolean(activeDialogue),
   };
 }
 

@@ -1194,7 +1194,7 @@ contentRouter.post("/scenes/:sceneId/voice", async (req, res) => {
     const result = await audioGenerationService.generateNarrationAudio({
       sceneId,
       narration: textToSpeak,
-      lang: lang || "hi",
+      lang: lang || undefined,
       provider,
       voice,
       speed: speed ? parseFloat(speed) : undefined,
@@ -1311,31 +1311,34 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
       allowSimultaneous: Boolean(allowSimultaneous),
     });
 
-    // Update scene animationData.dialogueLines if animationData exists
-    if ((scene as any).animationData) {
-      const animData = (scene as any).animationData;
-      const existingLines = Array.isArray(animData.dialogueLines) ? [...animData.dialogueLines] : [];
-      const lineId = req.body.id || req.body.dialogueId;
-      const matchIdx = existingLines.findIndex((l: any) =>
-        (lineId && l.id === lineId) ||
-        (l.characterName === dialogue.characterName && l.text === dialogue.text)
-      );
-      if (matchIdx >= 0) {
-        existingLines[matchIdx] = {
-          ...existingLines[matchIdx],
-          ...dialogue,
-          id: existingLines[matchIdx].id || dialogue.id,
-        };
-      } else {
-        existingLines.push(dialogue);
-      }
-      await updateScene(scene.sceneId, {
-        animationData: {
-          ...animData,
-          dialogueLines: existingLines,
-        },
-      });
+    // Update scene animationData.dialogueLines (initialize animationData if null)
+    const animData = ((scene as any).animationData && typeof (scene as any).animationData === "object")
+      ? { ...(scene as any).animationData }
+      : { dialogueLines: [] };
+    const existingLines = Array.isArray(animData.dialogueLines) ? [...animData.dialogueLines] : [];
+    const lineId = req.body.id || req.body.dialogueId;
+    if (lineId) {
+      dialogue.id = lineId;
     }
+    const matchIdx = existingLines.findIndex((l: any) =>
+      (lineId && l.id === lineId) ||
+      (l.characterName === dialogue.characterName && l.text === dialogue.text)
+    );
+    if (matchIdx >= 0) {
+      existingLines[matchIdx] = {
+        ...existingLines[matchIdx],
+        ...dialogue,
+        id: existingLines[matchIdx].id || dialogue.id,
+      };
+    } else {
+      existingLines.push(dialogue);
+    }
+    await updateScene(scene.sceneId, {
+      animationData: {
+        ...animData,
+        dialogueLines: existingLines,
+      },
+    });
 
     return res.json({
       success: true,
@@ -1824,7 +1827,7 @@ contentRouter.post("/story/director", async (req, res) => {
           });
           if (hasUnbuiltDialogue) {
             try {
-              await effectiveAudioGeneration.generateAllSceneDialogues(sc.sceneId || sc.id);
+              await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id);
             } catch (dlgErr) {
               if (isTerminated()) return;
               console.warn(`[AIDirector] Dialogue audio notice for scene ${sc.sceneId}:`, dlgErr);

@@ -167,6 +167,7 @@ export interface CharacterPerformanceOverride {
 
 export interface SceneDialogue {
   id: string;
+  speakerType?: 'character' | 'narrator';
   characterId?: string;
   characterInstanceId?: string;
   characterName: string;

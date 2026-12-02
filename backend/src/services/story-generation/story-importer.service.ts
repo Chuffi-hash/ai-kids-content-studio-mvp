@@ -327,7 +327,7 @@ export class StoryImporterService {
     const scenes: StructuredScene[] = (parsed.scenes || []).map((s: any, idx: number) => {
       const dialogue: StructuredDialogue[] = Array.isArray(s.dialogue)
         ? s.dialogue.map((d: any) => ({
-            characterName: d.characterName || d.speaker || 'Narrator',
+            characterName: (d.characterName || d.speaker || '').trim(),
             text: d.text || '',
             emotion: d.emotion || 'neutral',
           }))
@@ -1017,23 +1017,40 @@ export class StoryImporterService {
         for (const d of draft.dialogue || []) {
           if (!d.text || !d.text.trim()) continue;
           const cleanedName = cleanSpeakerName(d.characterName || '');
-          if (isReservedMetadataKey(cleanedName) && cleanedName.toLowerCase() !== 'narrator') continue;
-          const isNarratorOrEmpty = !cleanedName || cleanedName.toLowerCase() === 'narrator';
-          const charNameLower = cleanedName.toLowerCase();
+          const lowerCleaned = cleanedName.toLowerCase();
+          const isExplicitNarrator =
+            (d as any).speakerType === 'narrator' ||
+            ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerCleaned);
+          if (isReservedMetadataKey(cleanedName) && !isExplicitNarrator) continue;
 
-          // Resolve speaker by exact name against scene characters, then globally resolved characters
-          const matchedChar = isNarratorOrEmpty
+          if (!cleanedName && !isExplicitNarrator) {
+            throw new Error(`Scene ${draft.sceneNumber}: Dialogue line "${d.text.slice(0, 40)}" is missing an explicit speaker.`);
+          }
+
+          // Resolve speaker by exact characterId first (if provided), then exact name against scene/resolved characters
+          const explicitCharId = (d as any).characterId as string | undefined;
+          const matchedChar = isExplicitNarrator
             ? undefined
-            : (sceneCharRecords.find((c) => c.name.toLowerCase() === charNameLower) || (cleanedName ? resolvedCharsMap.get(charNameLower) : undefined));
-          const matchedInst = isNarratorOrEmpty
+            : explicitCharId
+              ? (sceneCharRecords.find((c) => c.id === explicitCharId) || allLinkedChars.find((c) => c.id === explicitCharId))
+              : (sceneCharRecords.find((c) => c.name.toLowerCase() === lowerCleaned) || (cleanedName ? resolvedCharsMap.get(lowerCleaned) : undefined));
+
+          if (!isExplicitNarrator && explicitCharId && !matchedChar) {
+            throw new Error(`Scene ${draft.sceneNumber}: Dialogue line references invalid characterId "${explicitCharId}".`);
+          }
+          if (!isExplicitNarrator && !matchedChar) {
+            throw new Error(`Scene ${draft.sceneNumber}: Dialogue speaker "${cleanedName}" could not be resolved to any character in the story.`);
+          }
+
+          const matchedInst = isExplicitNarrator
             ? undefined
             : characterInstances.find(
-                (ci) => ci.name?.toLowerCase() === charNameLower || (matchedChar && ci.characterId === matchedChar.id)
+                (ci) => (matchedChar && ci.characterId === matchedChar.id) || ci.name?.toLowerCase() === lowerCleaned
               );
 
           let charVoice = d.voice;
           if (!charVoice) {
-            charVoice = resolveDefaultVoiceForCharacter(isNarratorOrEmpty ? 'Narrator' : (cleanedName || matchedChar?.name || 'Narrator'), isHindi);
+            charVoice = resolveDefaultVoiceForCharacter(isExplicitNarrator ? 'Narrator' : matchedChar!.name, isHindi);
           }
 
           const { speakingDirection, facialExpression } = mapEmotionToDirectionAndExpression(d.emotion || 'cheerful');
@@ -1042,9 +1059,10 @@ export class StoryImporterService {
 
           const dialogueItem: SceneDialogue = {
             id: d.id || randomUUID(),
+            speakerType: isExplicitNarrator ? 'narrator' : 'character',
             characterId: matchedChar?.id,
             characterInstanceId: matchedInst?.instanceId,
-            characterName: isNarratorOrEmpty ? 'Narrator' : (cleanedName || matchedChar?.name || 'Narrator'),
+            characterName: isExplicitNarrator ? 'Narrator' : matchedChar!.name,
             text: d.text,
             lang: isHindi ? 'hi' : 'en',
             voice: charVoice,

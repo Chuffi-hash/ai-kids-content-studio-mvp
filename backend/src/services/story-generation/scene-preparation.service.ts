@@ -185,17 +185,39 @@ export class ScenePreparationService {
         if (!d.text || !d.text.trim()) continue;
 
         const charNameLower = (d.characterName || '').trim().toLowerCase();
-        let matchedChar = sceneCharacters.find((c) => c.name.toLowerCase() === charNameLower);
-        if (!matchedChar) {
-          matchedChar =
-            CharacterResolutionService.findMatchingCharacter(charNameLower, sceneCharacters) ||
-            CharacterResolutionService.findMatchingCharacter(charNameLower, allResolvedCharacters);
+        const isExplicitNarrator =
+          d.speakerType === 'narrator' ||
+          ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(charNameLower);
+
+        if (!isExplicitNarrator && !charNameLower && !d.characterId) {
+          throw new Error(`Scene ${sc.sceneNumber}: Dialogue line "${d.text.slice(0, 40)}" has no explicit speaker.`);
         }
-        const matchedInst = characterInstances.find(
-          (ci) =>
-            (ci.name || '').toLowerCase() === charNameLower ||
-            (matchedChar && ci.characterId === matchedChar.id)
-        );
+
+        let matchedChar: ResolvedCharacterInfo | undefined;
+        if (!isExplicitNarrator) {
+          if (d.characterId) {
+            matchedChar =
+              CharacterResolutionService.findMatchingCharacter(d.characterName || '', sceneCharacters, d.characterId) ||
+              CharacterResolutionService.findMatchingCharacter(d.characterName || '', allResolvedCharacters, d.characterId);
+            if (!matchedChar) {
+              throw new Error(`Scene ${sc.sceneNumber}: Dialogue references invalid characterId "${d.characterId}".`);
+            }
+          } else {
+            matchedChar =
+              CharacterResolutionService.findMatchingCharacter(charNameLower, sceneCharacters) ||
+              CharacterResolutionService.findMatchingCharacter(charNameLower, allResolvedCharacters);
+          }
+        }
+
+        const matchedInst = isExplicitNarrator
+          ? undefined
+          : d.characterInstanceId
+            ? characterInstances.find((ci) => ci.instanceId === d.characterInstanceId)
+            : characterInstances.find(
+                (ci) =>
+                  (matchedChar && ci.characterId === matchedChar.id) ||
+                  (ci.name || '').toLowerCase() === charNameLower
+              );
 
         // Resolve language and voice configuration (Hindi by default)
         const effectiveLang = resolveEffectiveLanguage({
@@ -209,8 +231,8 @@ export class ScenePreparationService {
 
         const charVoice = resolveEffectiveVoice({
           requestedVoice: d.voice || voiceConfig?.voiceId,
-          characterName: d.characterName || matchedChar?.name,
-          species: matchedChar?.species,
+          characterName: isExplicitNarrator ? 'Narrator' : (matchedChar?.name || d.characterName),
+          species: isExplicitNarrator ? undefined : matchedChar?.species,
           lang: effectiveLang,
         });
 
@@ -257,9 +279,10 @@ export class ScenePreparationService {
 
         const dialogueItem: SceneDialogue = {
           id: d.id || randomUUID(),
-          characterId: matchedChar?.id,
-          characterInstanceId: matchedInst?.instanceId,
-          characterName: d.characterName || matchedChar?.name || 'Narrator',
+          speakerType: isExplicitNarrator ? 'narrator' : 'character',
+          characterId: isExplicitNarrator ? undefined : matchedChar?.id,
+          characterInstanceId: isExplicitNarrator ? undefined : matchedInst?.instanceId,
+          characterName: isExplicitNarrator ? 'Narrator' : (matchedChar?.name || d.characterName),
           text: d.text,
           lang: effectiveLang,
           voice: charVoice,
