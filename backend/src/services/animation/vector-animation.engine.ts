@@ -33,6 +33,23 @@ export interface MotionPath {
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
 }
 
+export type CharacterFacingDirection =
+  | 'front'
+  | 'front-left'
+  | 'front-right'
+  | 'left'
+  | 'right'
+  | 'back-left'
+  | 'back-right'
+  | 'back';
+
+export interface RasterAnimationSequence {
+  frames: string[];
+  frameDurationMs: number;
+  loop?: boolean;
+  validationStatus?: 'needs_review' | 'validated';
+}
+
 export interface CharacterInstance {
   instanceId: string;
   characterId: string;
