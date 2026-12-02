@@ -915,9 +915,7 @@ export class StoryImporterService {
             if (
               cl &&
               !isReservedMetadataKey(cl) &&
-              cl.toLowerCase() !== 'narrator' &&
-              cl !== 'सूत्रधार' &&
-              cl !== 'कथावाचक'
+              !isNarratorOnlySpeakerName(cl)
             ) {
               sceneCharNames.add(cl.toLowerCase());
             }
