@@ -748,6 +748,7 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
       eventsLogged.push({ event, extra, job });
     };
 
+    const lifecycleReference = await createPngReferenceFixture("lifecycle-ref.png");
     const job = worker.createJob({
       targetType: "character",
       characterId: "char-lifecycle",
@@ -755,7 +756,7 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
       storyId: "story-lifecycle",
       googleFlowProjectId: "proj-lifecycle",
       prompt: "A majestic lion cub",
-      uploadedReferences: ["/path/ref.jpg"],
+      uploadedReferences: [lifecycleReference.path],
       projectReferences: ["asset-777"],
     });
 
@@ -796,14 +797,19 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
           ? characterPromptRoot
           : { count: async () => 0 },
     });
-    charPage.registerElement('input[type="file"]', {
+    charPage.registerElement('button[aria-label="Add ingredients to the prompt box"]', {
       isVisible: async () => true,
-      setInputFiles: async () => {},
-      evaluate: async () => [{
-        name: "lifecycle-ref.jpg",
-        size: 1024,
-        type: "image/jpeg",
-      }],
+      click: async () => {
+        charPage.registerElement('flow-character-prompt-box input[type="file"]', {
+          isVisible: async () => false,
+          setInputFiles: async () => {},
+          evaluate: async () => [{
+            name: "lifecycle-ref.png",
+            size: lifecycleReference.size,
+            type: "image/png",
+          }],
+        });
+      },
     });
 
     worker.browser = {};
@@ -883,6 +889,7 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
     assert.equal(charReqEvent.job.pageRole, "character");
     assert.equal(charReqEvent.job.characterId, "char-lifecycle");
     assert.equal(charReqEvent.job.sceneId, undefined, "sceneId must not exist in character event metadata");
+    await lifecycleReference.cleanup();
   });
 
   await t.test("Condition 18: Character monitor imports only a generation-scoped output and commits New character", async () => {
