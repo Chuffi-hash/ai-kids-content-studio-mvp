@@ -145,7 +145,7 @@ interface PropertiesInspectorProps {
       directionalViews?: Record<string, string>;
       animationSequences?: CharacterInstance['animationSequences'];
     }
-  ) => void;
+  ) => string | void;
   onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
   onOpenFlowWorkspace?: (characterId: string) => void;
   isRippleOn?: boolean;
@@ -4441,6 +4441,12 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             onDeleteDialogue={handleDeleteDialogueLine}
             onAddDialogue={handleAddDialogueLine}
             onSaveCharacterDefault={onSaveCharacterDefault}
+            onAddCharacterToScene={(sceneId, characterId, customData) => {
+              const instanceId = onAddCharacterToScene?.(sceneId, characterId, customData);
+              // Keep the user in Dialogue after the helper places a missing speaker on stage.
+              handleSectionChange('dialogue');
+              return instanceId;
+            }}
           />
             </div>
           )}
