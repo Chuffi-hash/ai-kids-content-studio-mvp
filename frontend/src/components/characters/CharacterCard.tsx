@@ -54,6 +54,7 @@ export default function CharacterCard({
                   rightLegAngle: 0,
                   chestScaleY: 1,
                   activeAction: 'idle',
+                  actionElapsedMs: 0,
                   expression: 'neutral',
                   mouthState: 'rest',
                   speaking: false,
