@@ -68,7 +68,7 @@ export interface StoryImportInput {
 }
 
 function isNarratorOnlySpeakerName(value: unknown): boolean {
-  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ');
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
   return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
 }
 
