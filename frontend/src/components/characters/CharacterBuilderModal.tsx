@@ -559,6 +559,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
     wave: 1400,
     jump: 1300,
     point: 1500,
+    turn: 1600,
   };
 
   const actionCycleMs = ACTION_CYCLES[activeAction] || 2000;

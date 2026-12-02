@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import "./ProductionGuideModal.css";
 
 export type ProductionGuideMode = "flow" | "editor";
@@ -7,46 +7,54 @@ interface ProductionGuideModalProps {
   isOpen: boolean;
   mode: ProductionGuideMode;
   onClose: () => void;
+  onNavigate?: (target: string) => void;
 }
 
-type GuideStep = { title: string; description: string; action: string };
+type GuideStep = { title: string; description: string; action: string; target?: string };
 type GuideAction = { name: string; purpose: string; next?: string };
 
 const FLOW_STEPS: GuideStep[] = [
   {
     title: "Choose the story and connect Flow",
     description: "Select the Active Story. In Project, connect its Google Flow project. Confirm the Flow Worker is paired and the visible browser is signed in.",
-    action: "Active Story → Project → Connect to Story",
+    action: "Project Management → Flow Project URL → Connect to Story",
+    target: "flow-project-connect",
   },
   {
     title: "Create the canonical master",
     description: "Generate one clean, front-facing full-body character reference. This image is the identity anchor for the other directions and for the video editor.",
-    action: "Generate Ref",
+    action: "Character card → Generate Ref",
+    target: "character-generate-master",
   },
   {
     title: "Review before approval",
     description: "Open Review Master and compare the face, age, species, outfit, colours and accessories with the character profile. Reject / Regenerate if anything is wrong. Approve only an accurate image.",
-    action: "Review Master → Approve Master",
+    action: "Character card → Review Master → Approve Master",
+    target: "character-review-master",
   },
   {
     title: "Sync the exact approved master",
     description: "Sync to Flow creates the saved Google Flow Character. Resync Flow updates that saved character when the approved master changes. The mapping must point to the current master image.",
-    action: "Sync to Flow / Resync Flow",
+    action: "Character card → Sync to Flow / Resync Flow",
+    target: "character-sync",
   },
   {
     title: "Build the eight-view set",
     description: "The approved master is the canonical Front view. Generate 8 Views fills whichever of the other seven directions are missing: front-left, front-right, left, right, back-left, back-right and back. Existing directional images are kept; the complete set is eight views including the master.",
-    action: "Generate 8 Views",
+    action: "Character card → Generate 8 Views",
+    target: "character-generate-views",
   },
   {
     title: "Create scene backgrounds separately",
     description: "Use Background Studio to generate environment-only plates. Character images are added later in the editor as separate layers; do not bake characters into the background.",
-    action: "Background Studio → Generate Plate",
+    action: "Background Studio tab → Generate Plate",
+    target: "background-tab",
   },
   {
     title: "Open the video editor",
     description: "Use Studio on a character card or a scene chip to open the story editor. Add Story AI Characters to individual scenes, arrange them, set actions and dialogue, preview, then export.",
-    action: "Studio ↗ / Scene chip",
+    action: "Character card → Studio ↗",
+    target: "character-open-studio",
   },
 ];
 
@@ -110,17 +118,147 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
   isOpen,
   mode,
   onClose,
+  onNavigate,
 }) => {
-  if (!isOpen) return null;
-
   const isFlow = mode === "flow";
   const steps = isFlow ? FLOW_STEPS : EDITOR_STEPS;
   const actions = isFlow ? FLOW_ACTIONS : EDITOR_ACTIONS;
+  const [stepIndex, setStepIndex] = useState(0);
+  const [spotlight, setSpotlight] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+  const [progressLoadedFor, setProgressLoadedFor] = useState<string | null>(null);
+  const [hasCompletedTour, setHasCompletedTour] = useState(false);
+  const storageKey = `ai-kids-content-studio:production-tour:${mode}:v1`;
+
+  const currentStep = steps[Math.min(stepIndex, Math.max(steps.length - 1, 0))];
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) || "{}");
+      const completed = saved?.completed === true;
+      const savedIndex = Number(saved?.stepIndex);
+      setHasCompletedTour(completed);
+      setStepIndex(
+        completed || !Number.isInteger(savedIndex)
+          ? 0
+          : Math.max(0, Math.min(steps.length - 1, savedIndex)),
+      );
+    } catch {
+      setHasCompletedTour(false);
+      setStepIndex(0);
+    }
+    setProgressLoadedFor(storageKey);
+  }, [isOpen, mode, storageKey, steps.length]);
+
+  useEffect(() => {
+    if (!isOpen || progressLoadedFor !== storageKey || hasCompletedTour) return;
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ stepIndex, completed: false, updatedAt: new Date().toISOString() }),
+      );
+    } catch {
+      // The tour remains fully usable when browser storage is unavailable.
+    }
+  }, [isOpen, mode, progressLoadedFor, storageKey, stepIndex, hasCompletedTour]);
+
+  const closeTour = (completed: boolean) => {
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          stepIndex,
+          completed,
+          completedAt: completed ? new Date().toISOString() : null,
+        }),
+      );
+    } catch {
+      // Closing the tour must not depend on localStorage availability.
+    }
+    setHasCompletedTour(completed);
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen || !currentStep?.target || typeof document === "undefined") {
+      setSpotlight(null);
+      return;
+    }
+
+    onNavigate?.(currentStep.target);
+    let cancelled = false;
+    let observer: ResizeObserver | null = null;
+
+    const updateSpotlight = () => {
+      if (cancelled) return;
+      const target = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
+      if (!target) {
+        setSpotlight(null);
+        return;
+      }
+
+      const rect = target.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) {
+        setSpotlight(null);
+        return;
+      }
+
+      setSpotlight({
+        top: Math.max(8, rect.top - 8),
+        left: Math.max(8, rect.left - 8),
+        width: Math.min(window.innerWidth - 16, rect.width + 16),
+        height: Math.min(window.innerHeight - 16, rect.height + 16),
+      });
+    };
+
+    const firstFrame = window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
+      target?.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "center" });
+      window.setTimeout(updateSpotlight, 220);
+    });
+
+    window.addEventListener("resize", updateSpotlight);
+    window.addEventListener("scroll", updateSpotlight, true);
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(updateSpotlight);
+      observer.observe(document.body);
+    }
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(firstFrame);
+      window.removeEventListener("resize", updateSpotlight);
+      window.removeEventListener("scroll", updateSpotlight, true);
+      observer?.disconnect();
+    };
+  }, [isOpen, currentStep?.target, onNavigate]);
+
+  if (!isOpen) return null;
+
+  const isLastStep = stepIndex === steps.length - 1;
+  const changeStep = (nextIndex: number) => {
+    setSpotlight(null);
+    setStepIndex(Math.max(0, Math.min(steps.length - 1, nextIndex)));
+  };
 
   return (
-    <div className="production-guide-backdrop" onClick={onClose}>
+    <div className="production-guide-backdrop" onClick={() => closeTour(false)}>
+      {!spotlight && <div className="production-guide-dim" />}
+      {spotlight && (
+        <div
+          className="production-guide-spotlight"
+          aria-hidden="true"
+          style={{
+            top: spotlight.top,
+            left: spotlight.left,
+            width: spotlight.width,
+            height: spotlight.height,
+          }}
+        />
+      )}
       <section
-        className="production-guide-modal"
+        className="production-guide-modal production-guide-tour"
         role="dialog"
         aria-modal="true"
         aria-labelledby="production-guide-title"
@@ -128,95 +266,107 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
       >
         <header className="production-guide-header">
           <div>
-            <span className="production-guide-eyebrow">AI KIDS CONTENT STUDIO · HELP CENTER</span>
+            <span className="production-guide-eyebrow">AI KIDS CONTENT STUDIO · PRODUCT TOUR</span>
             <h2 id="production-guide-title">
-              {isFlow ? "Character & Background Production Guide" : "Story Editor & Video Production Guide"}
+              {isFlow ? "Character & Background Walkthrough" : "Story Editor Walkthrough"}
             </h2>
             <p>
               {isFlow
-                ? "Follow this workflow to create consistent character references and prepare them for your video."
-                : "A practical walkthrough for placing Story AI Characters into scenes, directing them and exporting your video."}
+                ? "Follow the real controls in order to create consistent character assets and prepare them for your video."
+                : "Follow the key editor controls to arrange characters, audio and scenes before exporting."}
             </p>
           </div>
-          <button type="button" className="production-guide-close" onClick={onClose} aria-label="Close guide">×</button>
+          <button type="button" className="production-guide-close" onClick={() => closeTour(false)} aria-label="Close product tour">×</button>
         </header>
 
-        <div className="production-guide-content">
+        <div className="production-guide-content production-guide-tour-content">
           <section className="production-guide-callout">
-            <strong>{isFlow ? "Recommended order" : "Important distinction"}</strong>
+            <strong>{isFlow ? "Recommended production order" : "Important distinction"}</strong>
             <p>
               {isFlow
-                ? "Master reference → visual review → approval → Flow sync (Google Flow only) → directional views → editor."
-                : "Story AI Characters are image-based raster layers. They use the master and directional images; they are not automatically converted into fully articulated vector rigs."}
+                ? "Canonical front master → visual approval → Flow sync → seven directional views → separate backgrounds → editor."
+                : "Story AI Characters are raster layers driven by their approved master and saved directional images. They are not automatically converted into fully articulated vector rigs."}
             </p>
           </section>
 
-          <section className="production-guide-section">
-            <div className="production-guide-section-title">
-              <div><span className="production-guide-kicker">WORKFLOW</span><h3>{isFlow ? "From character profile to video-ready assets" : "From story assets to finished video"}</h3></div>
-              <span className="production-guide-count">{steps.length} steps</span>
+          <div className="production-guide-progress" aria-label={`Step ${stepIndex + 1} of ${steps.length}`}>
+            <div className="production-guide-progress-meta">
+              <span>STEP {String(stepIndex + 1).padStart(2, "0")} / {String(steps.length).padStart(2, "0")}</span>
+              <span>{Math.round(((stepIndex + 1) / steps.length) * 100)}% complete</span>
             </div>
-            <div className="production-guide-steps">
-              {steps.map((step, index) => (
-                <article className="production-guide-step" key={step.title}>
-                  <span className="production-guide-step-number">{String(index + 1).padStart(2, "0")}</span>
-                  <div className="production-guide-step-body">
-                    <h4>{step.title}</h4>
-                    <p>{step.description}</p>
-                    <span className="production-guide-action-path">{step.action}</span>
-                  </div>
-                </article>
-              ))}
+            <div className="production-guide-progress-track">
+              <span style={{ width: `${((stepIndex + 1) / steps.length) * 100}%` }} />
             </div>
-          </section>
+          </div>
 
-          <section className="production-guide-section">
-            <div className="production-guide-section-title">
-              <div><span className="production-guide-kicker">BUTTON REFERENCE</span><h3>What each button does</h3></div>
-            </div>
-            <div className="production-guide-actions">
-              {actions.map((item) => (
-                <article className="production-guide-action" key={item.name}>
-                  <h4>{item.name}</h4>
-                  <p>{item.purpose}</p>
-                  {item.next && <small>{item.next}</small>}
-                </article>
-              ))}
-            </div>
-          </section>
-
-          {isFlow ? (
-            <section className="production-guide-section production-guide-troubleshooting">
-              <span className="production-guide-kicker">TROUBLESHOOTING</span>
-              <h3>Why is “Generate 8 Views” disabled?</h3>
-              <ul>
-                <li>The master image must exist and be explicitly approved.</li>
-                <li>When Google Flow is selected, the Flow Character must have a saved ID and URL and be synced to the current approved master.</li>
-                <li>If the Flow badge says “Resync needed”, click Resync Flow, wait for it to finish, then refresh the story context. If it says “Project needed”, connect the story to a Google Flow project first.</li>
-                <li>If Gemini is selected, a Google Flow mapping is not required; the approved master is still required.</li>
-                <li>Wait for any current generation on that character to finish before starting another batch.</li>
-              </ul>
-            </section>
-          ) : (
-            <section className="production-guide-section production-guide-troubleshooting">
-              <span className="production-guide-kicker">CHARACTER RENDERING NOTES</span>
-              <h3>What works with Story AI Characters?</h3>
-              <ul>
-                <li>Add to Scene requires the current canonical master to be explicitly approved. Use Review in Flow ↗ from the character card when approval is still pending.</li>
-                <li>The approved master is the Front image. Saved directional views are used for matching facing directions; missing directions fall back to the closest available view.</li>
-                <li>Position, scale, rotation, opacity and scene timing are editable. The renderer selects a matching saved view for Front, left/right and back-facing directions; if that view is absent it uses the closest available view and may fall back to Front.</li>
-                <li>Raster characters are whole-image layers: position, scale, rotation, movement paths and directional-view switching are supported. Their speaking mouth is drawn as a viseme-driven overlay; this is not pixel-level facial animation or a deformable face rig.</li>
-                <li>Use Remove Background to save a transparent PNG cutout when the source character has a plain, uniform backdrop. Original images are preserved.</li>
-                <li>Vector-rig characters use the separate articulated body and facial-expression controls.</li>
-                <li>Use Remotion export to render the scene character instances and their available animation data.</li>
-              </ul>
-            </section>
+          {currentStep && (
+            <article className="production-guide-active-step" aria-live="polite">
+              <span className="production-guide-step-number">{String(stepIndex + 1).padStart(2, "0")}</span>
+              <div className="production-guide-step-body">
+                <span className="production-guide-kicker">GUIDED ACTION</span>
+                <h3>{currentStep.title}</h3>
+                <p>{currentStep.description}</p>
+                <div className="production-guide-action-path">{currentStep.action}</div>
+                {currentStep.target && !spotlight && (
+                  <small className="production-guide-target-note">
+                    The control is not currently visible. Switch to the indicated tab or choose a character card to continue.
+                  </small>
+                )}
+              </div>
+            </article>
           )}
+
+          <section className="production-guide-reference">
+            <details>
+              <summary>Button reference and extra guidance</summary>
+              <div className="production-guide-actions">
+                {actions.map((item) => (
+                  <article className="production-guide-action" key={item.name}>
+                    <h4>{item.name}</h4>
+                    <p>{item.purpose}</p>
+                    {item.next && <small>{item.next}</small>}
+                  </article>
+                ))}
+              </div>
+              {isFlow ? (
+                <div className="production-guide-troubleshooting">
+                  <h3>Why is “Generate 8 Views” disabled?</h3>
+                  <ul>
+                    <li>The canonical master image must exist and be explicitly approved.</li>
+                    <li>For Google Flow, the saved character mapping must point to the currently approved master.</li>
+                    <li>If Flow says “Resync needed”, resync the approved master before generating directions.</li>
+                    <li>Only missing directions should be generated; the approved Front master is view 1 of 8.</li>
+                  </ul>
+                </div>
+              ) : (
+                <div className="production-guide-troubleshooting">
+                  <h3>Character rendering notes</h3>
+                  <ul>
+                    <li>Raster characters move as whole image layers and switch between their saved directional views.</li>
+                    <li>The speaking mouth is a viseme-driven overlay, not a deformable facial rig.</li>
+                    <li>Vector-rig characters use a separate articulated body and expression system.</li>
+                  </ul>
+                </div>
+              )}
+            </details>
+          </section>
         </div>
 
-        <footer className="production-guide-footer">
-          <span>Tip: Hover over individual controls for a short explanation. Open this guide whenever you need the full workflow.</span>
-          <button type="button" className="production-guide-done" onClick={onClose}>Got it</button>
+        <footer className="production-guide-footer production-guide-tour-footer">
+          <button type="button" className="production-guide-skip" onClick={() => closeTour(true)}>Skip tour</button>
+          <div className="production-guide-tour-nav">
+            <button
+              type="button"
+              className="production-guide-back"
+              onClick={() => changeStep(stepIndex - 1)}
+              disabled={stepIndex === 0}
+            >Back</button>
+            <button
+              type="button"
+              className="production-guide-done"
+              onClick={() => isLastStep ? closeTour(true) : changeStep(stepIndex + 1)}
+            >{isLastStep ? "Finish" : "Next"}</button>
+          </div>
         </footer>
       </section>
     </div>

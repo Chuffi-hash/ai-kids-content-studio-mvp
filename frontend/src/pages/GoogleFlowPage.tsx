@@ -439,6 +439,15 @@ export default function GoogleFlowPage() {
   const [isBatchCharRunning, setIsBatchCharRunning] = useState(false);
   const [batchCharSummary, setBatchCharSummary] = useState<string | null>(null);
   const [isProductionGuideOpen, setIsProductionGuideOpen] = useState(false);
+  const handleProductionGuideNavigate = useCallback((target: string) => {
+    if (target === "flow-project-connect" || target === "flow-project-tab") {
+      setActiveTab("project");
+    } else if (target === "background-tab") {
+      setActiveTab("background");
+    } else {
+      setActiveTab("character");
+    }
+  }, []);
   const [charFilter, setCharFilter] = useState<
     "all" | "approved" | "needs_review" | "rejected" | "missing" | "failed"
   >("all");
@@ -1868,6 +1877,7 @@ export default function GoogleFlowPage() {
           type="button"
           className={`flow-tab-button ${activeTab === "project" ? "active" : ""}`}
           onClick={() => setActiveTab("project")}
+          data-tour="flow-project-tab"
         >
           <BookOpenIcon size={15} />
           <span>Project Management</span>
@@ -1880,6 +1890,7 @@ export default function GoogleFlowPage() {
           type="button"
           className={`flow-tab-button ${activeTab === "background" ? "active" : ""}`}
           onClick={() => setActiveTab("background")}
+          data-tour="background-tab"
         >
           <ImageIcon size={15} />
           <span>Background Studio (Workflow A)</span>
@@ -1889,6 +1900,7 @@ export default function GoogleFlowPage() {
           type="button"
           className={`flow-tab-button ${activeTab === "character" ? "active" : ""}`}
           onClick={() => setActiveTab("character")}
+          data-tour="character-tab"
         >
           <UsersIcon size={15} />
           <span>Character Studio (Flow Views)</span>
@@ -3028,6 +3040,7 @@ export default function GoogleFlowPage() {
                       className="flow-btn primary"
                       disabled={isProjectBusy || !projectInputUrl.trim()}
                       onClick={handleConnectProject}
+                      data-tour="flow-project-connect"
                     >
                       <CheckIcon size={14} />
                       <span>
@@ -4348,6 +4361,7 @@ export default function GoogleFlowPage() {
                                   <div
                                     className={`flow-char-preview-image${activePreviewView.isMissing ? " is-missing" : ""}`}
                                     onClick={openCharacterPreview}
+                                    data-tour={activePreviewView.isCanonicalMaster ? "character-review-master" : undefined}
                                     title={
                                       activePreviewView.isMissing
                                         ? `Missing ${activePreviewView.label} view — open to generate it`
@@ -4666,6 +4680,7 @@ export default function GoogleFlowPage() {
                                 className="flow-btn primary sm"
                                 disabled={syncingCharIds[ch.id] || isGenerating || !ch.masterReferenceApproved}
                                 onClick={() => handleSyncCharacterToFlow(ch.id)}
+                                data-tour="character-sync"
                                 title={
                                   ch.masterReferenceApproved
                                     ? "Synchronize the approved master image with Google Flow; changed masters update the existing saved character"
@@ -4687,6 +4702,7 @@ export default function GoogleFlowPage() {
                                   className="flow-btn secondary sm"
                                   disabled={syncingCharIds[ch.id] || isGenerating || isBatchCharRunning}
                                   onClick={() => setReviewingMasterCharacterId(ch.id)}
+                                  data-tour="character-review-master"
                                   title="Open full master image and identity metadata for visual review before approving or rejecting"
                                 >
                                   <span>🔍 Review Master</span>
@@ -4703,6 +4719,7 @@ export default function GoogleFlowPage() {
                                     "master_reference",
                                   )
                                 }
+                                data-tour="character-generate-master"
                                 title="Generate canonical master reference portrait"
                               >
                                 <SparklesIcon size={13} />
@@ -4730,6 +4747,7 @@ export default function GoogleFlowPage() {
                                     "turnaround",
                                   )
                                 }
+                                data-tour="character-generate-views"
                               >
                                 <span>
                                   {isGenerating
@@ -4790,6 +4808,7 @@ export default function GoogleFlowPage() {
                                 onClick={() =>
                                   navigate(`/characters?characterId=${ch.id}`)
                                 }
+                                data-tour="character-open-studio"
                                 title="Open in Character Studio"
                               >
                                 <span>Studio ↗</span>
@@ -5430,6 +5449,7 @@ export default function GoogleFlowPage() {
         isOpen={isProductionGuideOpen}
         mode="flow"
         onClose={() => setIsProductionGuideOpen(false)}
+        onNavigate={handleProductionGuideNavigate}
       />
 
       {/* Scene Directives & Prompt Studio Modal */}
