@@ -147,6 +147,85 @@ export interface ParseScriptOptions {
   existingCharacters?: Array<{ id: string; name: string; species?: string }>;
 }
 
+function isNarratorSpeakerName(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ');
+  return [
+    'narrator',
+    'voice over',
+    'voiceover',
+    'vo',
+    'v o',
+    'सूत्रधार',
+    'कथावाचक',
+    'कथावाचिका',
+    'वाचक',
+  ].includes(normalized);
+}
+
+function isGenericDialogueSpeaker(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  return !normalized || [
+    'speaker',
+    'dialogue',
+    'dialogue speaker',
+    'character',
+    'character 1',
+    'character 2',
+    'unknown',
+    'unspecified',
+    'tbd',
+    'n a',
+    'n/a',
+  ].includes(normalized);
+}
+
+/**
+ * Only infer an unlabelled dialogue speaker when the current scene or the entire
+ * script identifies exactly one possible character. Never silently turn an
+ * explicitly labelled narrator/voice-over line into character dialogue.
+ */
+function resolveUnlabelledDialogueSpeaker(options: {
+  rawSpeaker?: unknown;
+  sceneCharacterNames: Iterable<string>;
+  declaredCharacters: Array<{ name: string }>;
+  existingCharacters?: Array<{ name: string }>;
+  previousSpeaker?: string;
+}): { name: string; inferred: boolean } {
+  const raw = typeof options.rawSpeaker === 'string' ? options.rawSpeaker.trim() : '';
+  if (raw && isNarratorSpeakerName(raw)) return { name: 'Narrator', inferred: false };
+  if (raw && !isGenericDialogueSpeaker(raw)) {
+    return { name: cleanSpeakerName(raw) || raw, inferred: false };
+  }
+
+  if (options.previousSpeaker && !isNarratorSpeakerName(options.previousSpeaker)) {
+    return { name: options.previousSpeaker, inferred: true };
+  }
+
+  const sceneCandidates = new Map<string, string>();
+  for (const name of options.sceneCharacterNames) {
+    const clean = cleanSpeakerName(name);
+    if (clean && !isNarratorSpeakerName(clean) && !isReservedMetadataKey(clean)) {
+      sceneCandidates.set(clean.toLowerCase(), clean);
+    }
+  }
+  if (sceneCandidates.size === 1) {
+    return { name: Array.from(sceneCandidates.values())[0], inferred: true };
+  }
+
+  const rosterCandidates = new Map<string, string>();
+  for (const character of [...options.declaredCharacters, ...(options.existingCharacters || [])]) {
+    const clean = cleanSpeakerName(character?.name || '');
+    if (clean && !isNarratorSpeakerName(clean) && !isReservedMetadataKey(clean)) {
+      rosterCandidates.set(clean.toLowerCase(), clean);
+    }
+  }
+  if (rosterCandidates.size === 1) {
+    return { name: Array.from(rosterCandidates.values())[0], inferred: true };
+  }
+
+  return { name: 'Narrator', inferred: false };
+}
+
 export class IntelligentScriptParser {
   /**
    * Alias for parse()
@@ -469,10 +548,9 @@ export class IntelligentScriptParser {
             const meta = pi.metadata || {};
             let speaker = (meta.speaker || pi.actor || '').trim();
             const lowerSpeaker = speaker.toLowerCase();
+            const isNarrator = isNarratorSpeakerName(speaker);
+            const isGenericSpeaker = isGenericDialogueSpeaker(speaker);
             const isDisallowed = [
-              'narrator',
-              'voiceover',
-              'vo',
               'suggested',
               'facial expression',
               'facial expressions',
@@ -484,24 +562,35 @@ export class IntelligentScriptParser {
               'closing caption',
               'notes',
               'director note',
-            ].some((d) => lowerSpeaker === d || lowerSpeaker.includes(d)) || isReservedMetadataKey(speaker);
+            ].some((d) => lowerSpeaker === d) ||
+              (!isNarrator && !isGenericSpeaker && isReservedMetadataKey(speaker));
 
             if (!isDisallowed) {
-              if (!speaker) {
-                if (dialogueLines.length > 0) {
-                  speaker = dialogueLines[dialogueLines.length - 1].characterName;
-                } else {
-                  speaker = 'Narrator';
-                  warnings.push({
-                    code: 'UNRESOLVED_SPEAKER',
-                    message: 'Dialogue line has no character name specified. Defaulting to Narrator.',
-                    line: node.range.start.line,
-                    severity: 'warning',
-                    suggestion: 'Specify character name before dialogue line.',
-                  });
-                }
+              const resolution = resolveUnlabelledDialogueSpeaker({
+                rawSpeaker: isGenericSpeaker ? '' : speaker,
+                sceneCharacterNames,
+                declaredCharacters,
+                existingCharacters: options.existingCharacters,
+                previousSpeaker: dialogueLines[dialogueLines.length - 1]?.characterName,
+              });
+              speaker = resolution.name;
+              if (resolution.inferred) {
+                warnings.push({
+                  code: 'INFERRED_DIALOGUE_SPEAKER',
+                  message: `Dialogue line on line ${node.range.start.line} was assigned to ${speaker} because that is the only unambiguous scene speaker.`,
+                  line: node.range.start.line,
+                  severity: 'info',
+                });
+              } else if (!isNarrator && isGenericSpeaker) {
+                warnings.push({
+                  code: 'UNRESOLVED_SPEAKER',
+                  message: 'Dialogue line has no unambiguous character speaker. It remains assigned to Narrator.',
+                  line: node.range.start.line,
+                  severity: 'warning',
+                  suggestion: 'Add a speaker name or a single Characters Present entry for this scene.',
+                });
               }
-              if (speaker.toLowerCase() !== 'narrator') {
+              if (!isNarratorSpeakerName(speaker)) {
                 sceneCharacterNames.add(speaker);
                 storyCharacterNames.add(speaker);
 
@@ -539,10 +628,9 @@ export class IntelligentScriptParser {
           const dNode = node as any;
           let speaker = (dNode.characterName || '').trim();
           const lowerSpeaker = speaker.toLowerCase();
+          const isNarrator = isNarratorSpeakerName(speaker);
+          const isGenericSpeaker = isGenericDialogueSpeaker(speaker);
           const isDisallowed = [
-            'narrator',
-            'voiceover',
-            'vo',
             'suggested',
             'facial expression',
             'facial expressions',
@@ -554,24 +642,35 @@ export class IntelligentScriptParser {
             'closing caption',
             'notes',
             'director note',
-          ].some((d) => lowerSpeaker === d || lowerSpeaker.includes(d)) || isReservedMetadataKey(speaker);
+          ].some((d) => lowerSpeaker === d) ||
+            (!isNarrator && !isGenericSpeaker && isReservedMetadataKey(speaker));
 
           if (!isDisallowed) {
-            if (!speaker) {
-              if (dialogueLines.length > 0) {
-                speaker = dialogueLines[dialogueLines.length - 1].characterName;
-              } else {
-                speaker = 'Narrator';
-                warnings.push({
-                  code: 'UNRESOLVED_SPEAKER',
-                  message: 'Dialogue line has no character name specified. Defaulting to Narrator.',
-                  line: node.range.start.line,
-                  severity: 'warning',
-                  suggestion: 'Specify character name before dialogue line.',
-                });
-              }
+            const resolution = resolveUnlabelledDialogueSpeaker({
+              rawSpeaker: isGenericSpeaker ? '' : speaker,
+              sceneCharacterNames,
+              declaredCharacters,
+              existingCharacters: options.existingCharacters,
+              previousSpeaker: dialogueLines[dialogueLines.length - 1]?.characterName,
+            });
+            speaker = resolution.name;
+            if (resolution.inferred) {
+              warnings.push({
+                code: 'INFERRED_DIALOGUE_SPEAKER',
+                message: `Dialogue line on line ${node.range.start.line} was assigned to ${speaker} because that is the only unambiguous scene speaker.`,
+                line: node.range.start.line,
+                severity: 'info',
+              });
+            } else if (!isNarrator && isGenericSpeaker) {
+              warnings.push({
+                code: 'UNRESOLVED_SPEAKER',
+                message: 'Dialogue line has no unambiguous character speaker. It remains assigned to Narrator.',
+                line: node.range.start.line,
+                severity: 'warning',
+                suggestion: 'Add a speaker name or a single Characters Present entry for this scene.',
+              });
             }
-            if (speaker.toLowerCase() !== 'narrator') {
+            if (!isNarratorSpeakerName(speaker)) {
               sceneCharacterNames.add(speaker);
               storyCharacterNames.add(speaker);
 
@@ -810,28 +909,31 @@ export class IntelligentScriptParser {
           appearance: ch.appearance,
         };
         declaredCharacters.push(charEntry);
-        keyToCharMap.set(key, {
+        const mappedCharacter = {
           key: charEntry.characterKey,
           name: charEntry.name,
           species: charEntry.species,
           voice: charEntry.voice,
           role: charEntry.role,
-        });
-        keyToCharMap.set(ch.name.toLowerCase(), {
-          key: charEntry.characterKey,
-          name: charEntry.name,
-          species: charEntry.species,
-          voice: charEntry.voice,
-          role: charEntry.role,
-        });
+        };
+        keyToCharMap.set(key, mappedCharacter);
+        keyToCharMap.set(ch.name.toLowerCase(), mappedCharacter);
+        if (typeof ch.id === 'string' && ch.id.trim()) {
+          keyToCharMap.set(ch.id.toLowerCase().trim(), mappedCharacter);
+        }
       }
     }
 
     const resolveCharacter = (keyOrName: string): { name: string; voice: string } => {
       // Strip leading bullet markers, dashes, or numbered lists: e.g. "- चिंटू" -> "चिंटू"
-      const cleaned = (keyOrName || '').replace(/^[-*•\d.)\s]+/, '').trim();
+      const rawValue = typeof keyOrName === 'string'
+        ? keyOrName
+        : (keyOrName as any)?.characterName || (keyOrName as any)?.name ||
+          (keyOrName as any)?.characterKey || (keyOrName as any)?.key ||
+          (keyOrName as any)?.characterId || (keyOrName as any)?.id || '';
+      const cleaned = String(rawValue).replace(/^[-*•\d.)\s]+/, '').trim();
       const lower = cleaned.toLowerCase();
-      if (!cleaned || lower === 'narrator' || lower === 'सूत्रधार' || lower === 'कथावाचक') {
+      if (!cleaned || isNarratorSpeakerName(cleaned)) {
         return { name: 'Narrator', voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language) };
       }
       const found = keyToCharMap.get(lower);
@@ -882,18 +984,46 @@ export class IntelligentScriptParser {
         }
       }
 
-      // 2. Process dialogue
+      // Include named action performers when resolving an otherwise unlabelled dialogue line.
+      if (Array.isArray(sc.characterActions)) {
+        for (const action of sc.characterActions) {
+          const actorRaw = action.characterKey || action.characterName || action.actor || action.character;
+          if (!actorRaw) continue;
+          const actor = resolveCharacter(actorRaw);
+          if (actor.name.toLowerCase() !== 'narrator' && !isReservedMetadataKey(actor.name)) {
+            sceneCharNames.add(actor.name);
+          }
+        }
+      }
+
+      // 2. Process dialogue. Accept common LLM speaker-field variants, and infer only when
+      // the scene cast (or entire declared roster) identifies one unambiguous character.
       const dialogueLines: ParsedDialogueLine[] = [];
       if (Array.isArray(sc.dialogue)) {
         for (const dlg of sc.dialogue) {
-          const speakerRaw = dlg.speakerKey || dlg.characterName || dlg.speaker || 'Narrator';
-          const res = resolveCharacter(speakerRaw);
+          const speakerRaw =
+            dlg.speakerKey ?? dlg.characterKey ?? dlg.characterName ?? dlg.speakerName ??
+            dlg.speaker ?? dlg.character ?? dlg.actor ?? dlg.characterId ?? dlg.speakerId ?? '';
+          const resolved = resolveUnlabelledDialogueSpeaker({
+            rawSpeaker: speakerRaw,
+            sceneCharacterNames,
+            declaredCharacters,
+            existingCharacters: options.existingCharacters,
+            previousSpeaker: dialogueLines[dialogueLines.length - 1]?.characterName,
+          });
+          const res = resolveCharacter(resolved.name);
           if (res.name.toLowerCase() !== 'narrator' && !isReservedMetadataKey(res.name)) {
             sceneCharNames.add(res.name);
-            if (!keyToCharMap.has(speakerRaw.toLowerCase()) && !keyToCharMap.has(res.name.toLowerCase())) {
+            const speakerLookup = typeof speakerRaw === 'string' ? speakerRaw.toLowerCase().trim() : '';
+            if (
+              speakerLookup &&
+              !isNarratorSpeakerName(speakerLookup) &&
+              !keyToCharMap.has(speakerLookup) &&
+              !keyToCharMap.has(res.name.toLowerCase())
+            ) {
               warnings.push({
                 code: 'UNRESOLVED_SPEAKER',
-                message: `Scene ${sceneNumber}: Speaker "${speakerRaw}" is not declared in the characters roster.`,
+                message: `Scene ${sceneNumber}: Speaker "${speakerLookup}" is not declared in the characters roster.`,
                 line: sceneNumber,
                 severity: 'warning',
               });
