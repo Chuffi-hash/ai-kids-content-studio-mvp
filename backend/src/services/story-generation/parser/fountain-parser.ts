@@ -563,8 +563,9 @@ export class FountainParser {
       const lowerSpeaker = rawSpeaker.toLowerCase().trim();
       let cleanSpeaker = rawSpeaker;
       const genericModifiers = ['closing', 'opening', 'final', 'intro', 'outro', 'अंतिम', 'प्रारंभिक', 'dialogue', 'speech', 'संवाद', 'लाइन', 'unspecified', 'unknown'];
-      if (genericModifiers.includes(lowerSpeaker)) {
-        cleanSpeaker = ''; // speaker unspecified, let scene character resolution attribute it
+      const inheritPreviousSpeaker = genericModifiers.includes(lowerSpeaker);
+      if (inheritPreviousSpeaker) {
+        cleanSpeaker = ''; // Generic dialogue headings may intentionally continue the preceding speaker.
       }
 
       if (speech.length > 0) {
@@ -576,7 +577,7 @@ export class FountainParser {
           raw: rawLine,
           range,
           actor: cleanSpeaker || undefined,
-          metadata: { speaker: cleanSpeaker, emotion, speech },
+          metadata: { speaker: cleanSpeaker, emotion, speech, inheritPreviousSpeaker },
         };
       } else if (cleanSpeaker.length > 0) {
         // Block-style dialogue header: treat as a character cue so following line(s) become dialogue
@@ -602,7 +603,7 @@ export class FountainParser {
         raw: rawLine,
         range,
         actor: undefined,
-        metadata: { speaker: '', emotion: 'cheerful', speech: standaloneQuoteMatch[1].trim() },
+        metadata: { speaker: '', emotion: 'cheerful', speech: standaloneQuoteMatch[1].trim(), inheritPreviousSpeaker: false },
       };
     }
 
