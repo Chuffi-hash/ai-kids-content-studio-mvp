@@ -38,6 +38,20 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
     }
   }
 
+  // Use the closest available approved directional view when the exact 8-way pose
+  // is missing. This keeps the export renderer consistent with the editor preview.
+  if (!activeSrc) {
+    if (facing.includes('left') && views.left) {
+      activeSrc = views.left;
+    } else if (facing.includes('right') && views.right) {
+      activeSrc = views.right;
+    } else if (facing.includes('back') && views.back) {
+      activeSrc = views.back;
+    } else {
+      activeSrc = views.front || instance.imageUrl;
+    }
+  }
+
   if (!activeSrc) {
     return null;
   }
