@@ -289,6 +289,52 @@ Maya: What a lovely day for a walk!
     assert.strictEqual(ir.endScreen?.text, 'अगले अंतरिक्ष रोमांच के लिए सब्सक्राइब करें!');
   });
 
+  test('4. Canonical JSON assigns an omitted speaker to the only character in the scene', () => {
+    const ir = IntelligentScriptParser.parseCanonicalJson({
+      schemaVersion: '1.0',
+      story: { title: 'Single Speaker', language: 'Hindi' },
+      characters: [
+        { characterKey: 'maya', name: 'Maya', role: 'protagonist', species: 'human' },
+        { characterKey: 'rohan', name: 'Rohan', role: 'supporting', species: 'human' },
+      ],
+      scenes: [
+        {
+          sceneNumber: 1,
+          title: 'Maya at the River',
+          charactersPresent: ['maya'],
+          narration: 'Maya reaches the river.',
+          dialogue: [{ text: 'नदी कितनी सुंदर है!' }],
+        },
+        {
+          sceneNumber: 2,
+          title: 'Two Friends',
+          charactersPresent: ['maya', 'rohan'],
+          dialogue: [{ speaker: { name: 'rohan' }, text: 'चलो आगे चलते हैं।' }],
+        },
+        {
+          sceneNumber: 3,
+          title: 'Voice Over',
+          charactersPresent: ['maya'],
+          dialogue: [{ speaker: 'Narrator', text: 'The sun begins to set.' }],
+        },
+        {
+          sceneNumber: 4,
+          title: 'Ambiguous Cast',
+          dialogue: [{ speaker: 'speaker', text: 'A line with no safe attribution.' }],
+        },
+      ],
+    });
+
+    assert.equal(ir.scenes[0].dialogue[0].characterName, 'Maya');
+    assert.equal(ir.scenes[1].dialogue[0].characterName, 'Rohan');
+    assert.equal(ir.scenes[2].dialogue[0].characterName, 'Narrator', 'Explicit narrator voice-over must remain narrator');
+    assert.equal(ir.scenes[3].dialogue[0].characterName, 'Narrator', 'Ambiguous speaker must not be guessed');
+    assert.ok(
+      ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'),
+      'Ambiguous speaker should emit a warning instead of silently guessing',
+    );
+  });
+
   test('4. Database import: StoryImporterService creates exact scenes without false characters or leaking cast', async () => {
     const rawScript = `
 # Title: DB Persistence Regression Story
