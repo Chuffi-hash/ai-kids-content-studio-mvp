@@ -4361,6 +4361,7 @@ export default function GoogleFlowPage() {
                                   <div
                                     className={`flow-char-preview-image${activePreviewView.isMissing ? " is-missing" : ""}`}
                                     onClick={openCharacterPreview}
+                                    data-tour={activePreviewView.isCanonicalMaster ? "character-review-master" : undefined}
                                     title={
                                       activePreviewView.isMissing
                                         ? `Missing ${activePreviewView.label} view — open to generate it`
