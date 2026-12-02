@@ -3031,6 +3031,7 @@ export default function GoogleFlowPage() {
                       className="flow-btn primary"
                       disabled={isProjectBusy || !projectInputUrl.trim()}
                       onClick={handleConnectProject}
+                      data-tour="flow-project-connect"
                     >
                       <CheckIcon size={14} />
                       <span>
@@ -3038,7 +3039,6 @@ export default function GoogleFlowPage() {
                           ? "Update Story Project"
                           : "Connect to Story"}
                       </span>
-                      <span className="sr-only" data-tour="flow-project-connect" />
                     </button>
 
                     {flowProjectDetails?.isConnected && (
