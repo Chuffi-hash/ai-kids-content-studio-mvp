@@ -100,7 +100,7 @@ test("canonical Flow master prompt preserves identity but forces a fresh straigh
   });
 
   assert.match(prompt, /existing saved Google Flow Character/i);
-  assert.match(prompt, /newly approved canonical master image attached to this request/i);
+  assert.match(prompt, /newly approved canonical master reference image attached to this request/i);
   assert.match(prompt, /old displayed image, pose and camera orientation must not override/i);
   assert.match(prompt, /Species: human/);
   assert.match(prompt, /Age: 8 years old/);
