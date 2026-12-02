@@ -394,7 +394,7 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
           evaluate: async () => [{
             name: "approved-master.png",
             size: fixture.size,
-            type: "",
+            type: "application/octet-stream",
           }],
         });
       },
