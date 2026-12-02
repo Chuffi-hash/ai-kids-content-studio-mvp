@@ -60,12 +60,12 @@ const NON_SPEAKER_LABELS = new Set([
 ]);
 
 function normalizeSpeakerLabel(value: string): string {
-  return (value || '').normalize('NFC').toLowerCase().replace(/\\s+/g, ' ').trim();
+  return (value || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function isNarratorSpeaker(value: string): boolean {
   const normalized = normalizeSpeakerLabel(value);
-  const withoutVoiceOverSuffix = normalized.replace(/\\s*\\((?:v\\.?\\s*o\\.?|voice\\s*over|voiceover)\\)\\s*$/i, '').trim();
+  const withoutVoiceOverSuffix = normalized.replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '').trim();
   return NARRATOR_SPEAKER_ALIASES.has(normalized) || NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
 }
 
