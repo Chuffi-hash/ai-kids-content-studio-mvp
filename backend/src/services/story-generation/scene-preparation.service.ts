@@ -196,18 +196,25 @@ export class ScenePreparationService {
       for (const d of (sc.dialogue || [])) {
         if (!d.text || !d.text.trim()) continue;
 
-        const charNameLower = (d.characterName || '').trim().toLowerCase();
-        let matchedChar = sceneCharacters.find((c) => c.name.toLowerCase() === charNameLower);
-        if (!matchedChar) {
+        const charNameLower = (d.characterName || '').normalize('NFC').trim().toLowerCase();
+        const isNarratorLine = isNarratorOnlySpeaker(d.characterName);
+        // Do not run fuzzy matching for voice-over labels: "Narrator" is not a cast member
+        // and must never be attached to a character instance just because names overlap.
+        let matchedChar = isNarratorLine
+          ? undefined
+          : sceneCharacters.find((c) => c.name.toLowerCase() === charNameLower);
+        if (!isNarratorLine && !matchedChar) {
           matchedChar =
             CharacterResolutionService.findMatchingCharacter(charNameLower, sceneCharacters) ||
             CharacterResolutionService.findMatchingCharacter(charNameLower, allResolvedCharacters);
         }
-        const matchedInst = characterInstances.find(
-          (ci) =>
-            (ci.name || '').toLowerCase() === charNameLower ||
-            (matchedChar && ci.characterId === matchedChar.id)
-        );
+        const matchedInst = isNarratorLine
+          ? undefined
+          : characterInstances.find(
+              (ci) =>
+                (ci.name || '').toLowerCase() === charNameLower ||
+                (matchedChar && ci.characterId === matchedChar.id)
+            );
 
         // Resolve language and voice configuration (Hindi by default)
         const effectiveLang = resolveEffectiveLanguage({
@@ -271,7 +278,7 @@ export class ScenePreparationService {
           id: d.id || randomUUID(),
           characterId: matchedChar?.id,
           characterInstanceId: matchedInst?.instanceId,
-          characterName: d.characterName || matchedChar?.name || 'Narrator',
+          characterName: isNarratorLine ? 'Narrator' : (d.characterName || matchedChar?.name || 'Narrator'),
           text: d.text,
           lang: effectiveLang,
           voice: charVoice,
