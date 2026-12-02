@@ -808,6 +808,40 @@ export default function StoryDetailPage() {
     [scenes, pushHistorySnapshot, triggerDebouncedSave]
   );
 
+  const handleUpdateDialogue = useCallback(
+    (dialogueId: string, updates: Partial<SceneDialogue>) => {
+      if (!activeSceneId) return;
+
+      // Use the latest scene snapshot so assigning a speaker immediately after placing
+      // the character cannot overwrite the just-created CharacterInstance.
+      const currentScenes = latestScenesRef.current;
+      const targetScene = currentScenes.find((scene) => scene.sceneId === activeSceneId);
+      if (!targetScene) return;
+
+      const currentAnimationData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+      const dialogueLines = (currentAnimationData.dialogueLines || []).map((line) =>
+        line.id === dialogueId ? { ...line, ...updates } : line
+      );
+      const nextAnimationData = { ...currentAnimationData, dialogueLines };
+      const updatedScenes = currentScenes.map((scene) =>
+        scene.sceneId === activeSceneId
+          ? { ...scene, animationData: nextAnimationData }
+          : scene
+      );
+
+      pushHistorySnapshot(currentScenes);
+      latestScenesRef.current = updatedScenes;
+      setScenes(updatedScenes);
+      triggerDebouncedSave(updatedScenes);
+    },
+    [activeSceneId, pushHistorySnapshot, triggerDebouncedSave]
+  );
+
   const handleSelectInstance = useCallback((instanceId: string | null) => {
     setSelectedInstanceId(instanceId);
     if (instanceId) {
@@ -2239,6 +2273,7 @@ export default function StoryDetailPage() {
           selectedDialogueId={selectedDialogueId}
           onSelectDialogue={handleSelectDialogue}
           onUpdateAnimationData={handleUpdateAnimationData}
+          onUpdateDialogue={handleUpdateDialogue}
           onSaveCharacterDefault={handleSaveCharacterDefault}
           onAddCharacterToScene={handleAddCharacterToScene}
           onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
