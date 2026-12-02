@@ -7,6 +7,11 @@ import {
 import { StructuredCharacter, StructuredScene } from './story-generation.types.js';
 import { CHARACTER_PRESETS } from '../animation/templates/custom-character-rig.js';
 
+function isNarratorVoiceOver(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
+}
+
 export interface ResolvedCharacterInfo {
   id: string;
   name: string;
@@ -221,8 +226,22 @@ export class CharacterResolutionService {
 
     for (const scene of scenes) {
       for (const d of scene.dialogue) {
+        if (isNarratorVoiceOver(d.characterName)) {
+          // Voice-over remains unbound; never fuzzy-match it to a visual character.
+          d.characterName = 'Narrator';
+          continue;
+        }
         if (!d.characterName || !d.characterName.trim()) {
-          if (fallbackChar) d.characterName = fallbackChar.name;
+          const visibleCast = (scene.charactersPresent || [])
+            .map((name) => String(name || '').trim())
+            .filter((name) => name && !isNarratorVoiceOver(name));
+          if (visibleCast.length === 1) {
+            d.characterName = visibleCast[0];
+          } else if (visibleCast.length === 0 && fallbackChar) {
+            d.characterName = fallbackChar.name;
+          } else {
+            d.characterName = 'Narrator';
+          }
           continue;
         }
         const found = this.findMatchingCharacter(d.characterName, characterMapByName);
