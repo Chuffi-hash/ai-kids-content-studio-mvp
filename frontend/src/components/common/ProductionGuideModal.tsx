@@ -125,12 +125,60 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
   const actions = isFlow ? FLOW_ACTIONS : EDITOR_ACTIONS;
   const [stepIndex, setStepIndex] = useState(0);
   const [spotlight, setSpotlight] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+  const [progressLoadedFor, setProgressLoadedFor] = useState<string | null>(null);
+  const [hasCompletedTour, setHasCompletedTour] = useState(false);
+  const storageKey = `ai-kids-content-studio:production-tour:${mode}:v1`;
 
   const currentStep = steps[Math.min(stepIndex, Math.max(steps.length - 1, 0))];
 
   useEffect(() => {
-    if (isOpen) setStepIndex(0);
-  }, [isOpen, mode]);
+    if (!isOpen) return;
+
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) || "{}");
+      const completed = saved?.completed === true;
+      const savedIndex = Number(saved?.stepIndex);
+      setHasCompletedTour(completed);
+      setStepIndex(
+        completed || !Number.isInteger(savedIndex)
+          ? 0
+          : Math.max(0, Math.min(steps.length - 1, savedIndex)),
+      );
+    } catch {
+      setHasCompletedTour(false);
+      setStepIndex(0);
+    }
+    setProgressLoadedFor(storageKey);
+  }, [isOpen, mode, storageKey, steps.length]);
+
+  useEffect(() => {
+    if (!isOpen || progressLoadedFor !== storageKey || hasCompletedTour) return;
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ stepIndex, completed: false, updatedAt: new Date().toISOString() }),
+      );
+    } catch {
+      // The tour remains fully usable when browser storage is unavailable.
+    }
+  }, [isOpen, mode, progressLoadedFor, storageKey, stepIndex, hasCompletedTour]);
+
+  const closeTour = (completed: boolean) => {
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          stepIndex,
+          completed,
+          completedAt: completed ? new Date().toISOString() : null,
+        }),
+      );
+    } catch {
+      // Closing the tour must not depend on localStorage availability.
+    }
+    setHasCompletedTour(completed);
+    onClose();
+  };
 
   useEffect(() => {
     if (!isOpen || !currentStep?.target || typeof document === "undefined") {
@@ -195,7 +243,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
   };
 
   return (
-    <div className="production-guide-backdrop" onClick={onClose}>
+    <div className="production-guide-backdrop" onClick={() => closeTour(false)}>
       {!spotlight && <div className="production-guide-dim" />}
       {spotlight && (
         <div
@@ -228,7 +276,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
                 : "Follow the key editor controls to arrange characters, audio and scenes before exporting."}
             </p>
           </div>
-          <button type="button" className="production-guide-close" onClick={onClose} aria-label="Close product tour">×</button>
+          <button type="button" className="production-guide-close" onClick={() => closeTour(false)} aria-label="Close product tour">×</button>
         </header>
 
         <div className="production-guide-content production-guide-tour-content">
@@ -305,7 +353,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
         </div>
 
         <footer className="production-guide-footer production-guide-tour-footer">
-          <button type="button" className="production-guide-skip" onClick={onClose}>Skip tour</button>
+          <button type="button" className="production-guide-skip" onClick={() => closeTour(true)}>Skip tour</button>
           <div className="production-guide-tour-nav">
             <button
               type="button"
@@ -316,7 +364,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
             <button
               type="button"
               className="production-guide-done"
-              onClick={() => isLastStep ? onClose() : changeStep(stepIndex + 1)}
+              onClick={() => isLastStep ? closeTour(true) : changeStep(stepIndex + 1)}
             >{isLastStep ? "Finish" : "Next"}</button>
           </div>
         </footer>
