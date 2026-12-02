@@ -22,6 +22,26 @@ export const CHARACTER_VIEW_ORIENTATION_RULES = Object.freeze({
   back: "Rotate the complete character 180 degrees. Show only the rear of the head and outfit; no face, eyes, nose or mouth."
 });
 
+
+export function buildCanonicalCharacterMasterPrompt({
+  description = "",
+  isExistingFlowCharacter = false,
+} = {}) {
+  const identityDescription = String(description || "").trim();
+  return [
+    isExistingFlowCharacter
+      ? "Update the exact existing saved Google Flow Character using the newly approved canonical master image attached to this request. This is an identity refresh of the same character, not creation of a new character. The existing Flow character is only the update target; its old displayed image, pose and camera orientation must not override the newly attached master."
+      : "Create and save exactly one Google Flow Character using the attached approved canonical master image.",
+    "IDENTITY SOURCE OF TRUTH: The attached approved image defines the character identity. Preserve the same species, apparent age, gender presentation, face and head shape, eyes, hair or feathers, skin/fur colours, body proportions, silhouette, outfit, clothing details, footwear, accessories and distinctive features. Do not reinterpret, modernize, beautify, de-age, humanize an animal, or redesign the subject.",
+    identityDescription ? "CANONICAL CHARACTER DESCRIPTION:\\n" + identityDescription : "",
+    "CAMERA ORIENTATION LOCK: Generate one straight-on full-body FRONT view. Camera yaw is 0 degrees and camera pitch is 0 degrees. The face, head, shoulders, chest, hips, knees and feet all face directly toward the camera. Both eyes must be visible. The attached reference defines identity only, NOT its camera angle. Reconstruct the same character from the front even when the attached reference shows a side profile or three-quarter view. Do not copy the source image's orientation.",
+    "POSE AND COMPOSITION: Natural balanced neutral standing pose, arms slightly away from the torso, both hands and both feet completely visible. Center one complete character from the top of the head to the bottom of both feet. Keep the entire silhouette inside the frame.",
+    "BACKGROUND AND STYLE: Plain light-neutral studio background, clean and uncluttered, soft even lighting. Preserve the reference illustration style and line/texture treatment.",
+    "STRICT EXCLUSIONS: No second character, no scenery, no props, no text, no captions, no labels, no watermark, no border, no grid, no panels, no collage and no multi-view turnaround sheet.",
+    "This image is the canonical Front master (view 1 of 8). All seven directional views must be generated separately from this approved identity master."
+  ].filter(Boolean).join("\\n\\n");
+}
+
 const ALLOWED_FLOW_HOSTS = new Set(["labs.google", "flow.google.com"]);
 
 export function assertAllowedFlowUrl(value) {
