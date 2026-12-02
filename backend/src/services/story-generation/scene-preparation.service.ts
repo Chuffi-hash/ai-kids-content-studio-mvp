@@ -39,6 +39,11 @@ export interface PreparedSceneRecord {
   animationData: VectorSceneData;
 }
 
+function isNarratorOnlySpeaker(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ');
+  return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
+}
+
 export class ScenePreparationService {
   /**
    * Prepares animation-ready scenes conforming to VectorSceneData,
@@ -58,17 +63,24 @@ export class ScenePreparationService {
 
       // 1. Identify characters present in this scene
       const sceneCharNames = new Set<string>();
+      const addSceneCharacter = (value?: string) => {
+        const normalized = String(value || '').normalize('NFC').trim().toLowerCase();
+        if (normalized && !isNarratorOnlySpeaker(normalized)) {
+          sceneCharNames.add(normalized);
+        }
+      };
       for (const presentName of (sc.charactersPresent || [])) {
-        if (presentName) sceneCharNames.add(presentName.trim().toLowerCase());
+        addSceneCharacter(presentName);
       }
       for (const d of (sc.dialogue || [])) {
-        if (d.characterName) sceneCharNames.add(d.characterName.trim().toLowerCase());
+        addSceneCharacter(d.characterName);
       }
       for (const a of (sc.characterActions || [])) {
-        if (a.characterName) sceneCharNames.add(a.characterName.trim().toLowerCase());
+        addSceneCharacter(a.characterName);
       }
 
-      // If no characters explicitly mentioned, include the protagonist
+      // Voice-over is not a visual cast member. If the scene has narration but no
+      // explicit character performer, keep the story's protagonist visible on stage.
       if (sceneCharNames.size === 0 && allResolvedCharacters.length > 0) {
         sceneCharNames.add(allResolvedCharacters[0].name.toLowerCase());
       }
