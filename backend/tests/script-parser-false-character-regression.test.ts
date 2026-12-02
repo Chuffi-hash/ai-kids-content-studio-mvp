@@ -289,6 +289,29 @@ Maya: What a lovely day for a walk!
     assert.strictEqual(ir.endScreen?.text, 'अगले अंतरिक्ष रोमांच के लिए सब्सक्राइब करें!');
   });
 
+  test('unlabelled quoted dialogue uses a single scene character even when cast metadata follows it', () => {
+    const script = `
+# Title: Maya and the River
+Language: English
+
+## Characters
+- Maya (Protagonist): A curious young girl.
+- Rohan (Friend): Maya's helpful friend.
+
+## Scene 1: Beside the River
+Narration: The river sparkles under the morning sun.
+"Look how clear the water is!"
+Characters Present: Maya
+`;
+
+    const ir = IntelligentScriptParser.parse(script);
+    assert.equal(ir.scenes.length, 1);
+    assert.equal(ir.scenes[0].dialogue.length, 1);
+    assert.equal(ir.scenes[0].dialogue[0].characterName, 'Maya');
+    assert.ok(ir.warnings.some((warning) => warning.code === 'INFERRED_DIALOGUE_SPEAKER'));
+    assert.ok(!ir.characters.some((character) => character.name.toLowerCase() === 'narrator'));
+  });
+
   test('4. Canonical JSON assigns an omitted speaker to the only character in the scene', () => {
     const ir = IntelligentScriptParser.parseCanonicalJson({
       schemaVersion: '1.0',
