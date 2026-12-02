@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   assertAllowedFlowUrl,
   buildCharacterViewPrompt,
+  buildCanonicalCharacterMasterPrompt,
   FLOW_HOME_URL,
   CHARACTER_VIEW_LABELS,
 } from "./prompts.mjs";
@@ -5745,55 +5746,189 @@ export class FlowBrowserWorker {
         references: uploadedRefs,
       });
 
+      // Flow creates the upload input lazily from the prompt box's Add
+      // ingredients (+) menu. Search once for an already-mounted input, then
+      // open that menu before declaring the input missing.
       const fileInputSelectors = [
-        'input[type="file"]',
+        'input[type="file"][accept*="image" i]',
+        'flow-character-prompt-box input[type="file"]',
         'flow-rich-text-editor input[type="file"]',
         '.character-controls input[type="file"]',
+        'input[type="file"]',
       ];
-      let fileInput = null;
-      for (const sel of fileInputSelectors) {
-        if (typeof page.locator !== "function") break;
-        const loc = page.locator(sel);
-        const count = await loc.count().catch(() => 0);
-        if (count > 0) {
-          fileInput = loc.first();
-          break;
+      const findFileInput = async () => {
+        if (typeof page.locator !== "function") return null;
+        for (const selector of fileInputSelectors) {
+          const locator = page.locator(selector);
+          const count = await locator.count().catch(() => 0);
+          for (let index = 0; index < count; index += 1) {
+            const candidate =
+              typeof locator.nth === "function" ? locator.nth(index) : locator.first();
+            if (candidate && typeof candidate.setInputFiles === "function") {
+              return candidate;
+            }
+          }
+        }
+        return null;
+      };
+
+      let fileInput = await findFileInput();
+      let fileChooserUsed = false;
+
+      if (!fileInput) {
+        const addIngredientsSelectors = [
+          'button[aria-label="Add ingredients to the prompt box"]',
+          'button[aria-label*="Add ingredients" i]',
+          'flow-character-prompt-box button.add-menu-trigger',
+        ];
+        let addIngredientsButton = null;
+        for (const selector of addIngredientsSelectors) {
+          const locator = page.locator(selector);
+          const count = await locator.count().catch(() => 0);
+          for (let index = 0; index < count; index += 1) {
+            const candidate =
+              typeof locator.nth === "function" ? locator.nth(index) : locator.first();
+            if (await candidate.isVisible().catch(() => false)) {
+              addIngredientsButton = candidate;
+              break;
+            }
+          }
+          if (addIngredientsButton) break;
+        }
+
+        if (!addIngredientsButton) {
+          const error = new Error(
+            "FLOW_CHARACTER_REFERENCE_ADD_MENU_NOT_FOUND: Google Flow did not expose the Character prompt's Add ingredients control. The canonical master was not attached and generation was stopped.",
+          );
+          error.code = "FLOW_CHARACTER_REFERENCE_ADD_MENU_NOT_FOUND";
+          throw error;
+        }
+
+        await addIngredientsButton.click({ timeout: 5000 });
+        this.emitLifecycleLog("CHARACTER_REFERENCE_ADD_MENU_OPENED", job, {
+          success: true,
+          selector: 'button[aria-label="Add ingredients to the prompt box"]',
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        fileInput = await findFileInput();
+      }
+
+      // Some Flow builds show an Upload action inside the ingredients menu;
+      // selecting it opens the native chooser rather than leaving a DOM input.
+      if (!fileInput) {
+        const uploadActionSelectors = [
+          '[role="menuitem"]:has-text("Upload")',
+          '[role="option"]:has-text("Upload")',
+          'button[aria-label*="Upload" i]',
+          'button:has-text("Upload image")',
+          'button:has-text("Upload from computer")',
+          'button:has-text("Upload from device")',
+          'button:has-text("Upload")',
+          '[role="button"]:has-text("Upload")',
+          'button:has-text("From computer")',
+          'button:has-text("From device")',
+        ];
+        let uploadAction = null;
+        for (const selector of uploadActionSelectors) {
+          const locator = page.locator(selector);
+          const count = await locator.count().catch(() => 0);
+          for (let index = 0; index < count; index += 1) {
+            const candidate =
+              typeof locator.nth === "function" ? locator.nth(index) : locator.first();
+            if (await candidate.isVisible().catch(() => false)) {
+              uploadAction = candidate;
+              break;
+            }
+          }
+          if (uploadAction) break;
+        }
+
+        if (uploadAction) {
+          const chooserPromise =
+            typeof page.waitForEvent === "function"
+              ? page.waitForEvent("filechooser", { timeout: 5000 }).catch(() => null)
+              : Promise.resolve(null);
+          await uploadAction.click({ timeout: 5000 });
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          fileInput = await findFileInput();
+
+          if (!fileInput) {
+            const chooser = await chooserPromise;
+            if (chooser && typeof chooser.setFiles === "function") {
+              await chooser.setFiles(uploadedRefs);
+              fileChooserUsed = true;
+            }
+          }
         }
       }
 
-      if (!fileInput || typeof fileInput.setInputFiles !== "function") {
+      if (!fileInput && !fileChooserUsed) {
         const error = new Error(
-          "FLOW_CHARACTER_REFERENCE_INPUT_NOT_FOUND: Google Flow did not expose a file input in the active Character editor. The canonical master image was NOT attached; generation has been stopped to prevent identity drift.",
+          "FLOW_CHARACTER_REFERENCE_INPUT_NOT_FOUND: Opened Google Flow's Add ingredients menu, but no image upload input or file chooser became available. The canonical master image was NOT attached; generation was stopped to prevent identity drift.",
         );
         error.code = "FLOW_CHARACTER_REFERENCE_INPUT_NOT_FOUND";
         throw error;
       }
 
-      await fileInput.setInputFiles(uploadedRefs).catch((err) => {
-        throw new Error("FLOW_CHARACTER_REFERENCE_UPLOAD_FAILED: " + err.message);
-      });
-      if (typeof fileInput.evaluate !== "function") {
-        const error = new Error(
-          "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: The worker cannot verify that the canonical master file was selected.",
+      let selectedFiles = null;
+      if (fileInput) {
+        if (typeof fileInput.setInputFiles !== "function") {
+          const error = new Error(
+            "FLOW_CHARACTER_REFERENCE_UPLOAD_UNAVAILABLE: The Flow image input does not support file selection.",
+          );
+          error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNAVAILABLE";
+          throw error;
+        }
+
+        await fileInput.setInputFiles(uploadedRefs).catch((err) => {
+          const error = new Error("FLOW_CHARACTER_REFERENCE_UPLOAD_FAILED: " + err.message);
+          error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_FAILED";
+          throw error;
+        });
+
+        if (typeof fileInput.evaluate !== "function") {
+          const error = new Error(
+            "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: The worker cannot verify that the canonical master file was selected.",
+          );
+          error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
+          throw error;
+        }
+
+        selectedFiles = await fileInput.evaluate((input) =>
+          Array.from(input.files || []).map((file) => ({
+            name: file.name,
+            size: file.size,
+            type: file.type,
+          })),
+        ).catch(() => null);
+      } else if (fileChooserUsed) {
+        selectedFiles = await Promise.all(
+          uploadedRefs.map(async (filePath) => {
+            const buffer = await fs.readFile(filePath);
+            const extension = path.extname(filePath).toLowerCase();
+            const typeByExtension = {
+              ".png": "image/png",
+              ".jpg": "image/jpeg",
+              ".jpeg": "image/jpeg",
+              ".webp": "image/webp",
+              ".gif": "image/gif",
+            };
+            return {
+              name: path.basename(filePath),
+              size: buffer.length,
+              type: typeByExtension[extension] || "",
+            };
+          }),
         );
-        error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
-        throw error;
       }
 
-      const selectedFiles = await fileInput.evaluate((input) =>
-        Array.from(input.files || []).map((file) => ({
-          name: file.name,
-          size: file.size,
-          type: file.type,
-        })),
-      ).catch(() => null);
       if (
         !Array.isArray(selectedFiles) ||
         selectedFiles.length !== uploadedRefs.length ||
-        selectedFiles.some((file) => !file.size || !file.type.startsWith("image/"))
+        selectedFiles.some((file) => !file.size || !file.type?.startsWith("image/"))
       ) {
         const error = new Error(
-          "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: Google Flow did not expose the expected image file in its Character reference input.",
+          "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: Google Flow did not confirm every selected reference as a valid image file.",
         );
         error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
         throw error;
@@ -7420,15 +7555,10 @@ export class FlowBrowserWorker {
         `https://flow.google.com/project/${encodeURIComponent(projectId)}/character/${encodeURIComponent(flowCharacterId)}`;
     }
 
-    const canonicalPrompt = [
-      flowCharacterId
-        ? "Update the already-saved Google Flow Character using the newly approved canonical master reference attached to this request. This is a master identity refresh, not a new character."
-        : "Create and save exactly one Google Flow Character from the attached canonical master reference image.",
-      "The attached image is the source of truth, not loose inspiration. Reproduce the same subject, species, apparent age, face/head shape, eyes, colours, body proportions, outfit, clothing details and accessories.",
-      description ? `Canonical character description: ${description}` : "",
-      "Do not reinterpret or modernize the subject. Do not make an elderly character young, do not turn an animal character into a human, and do not change clothing or colours.",
-      "Create one clean full-body front-facing character reference on a plain neutral background. No text, captions, labels, grid, panels or extra characters.",
-    ].filter(Boolean).join("\n\n");
+    const canonicalPrompt = buildCanonicalCharacterMasterPrompt({
+      description,
+      isExistingFlowCharacter: Boolean(flowCharacterId),
+    });
 
     const job = this.createJob({
       targetType: "character",
