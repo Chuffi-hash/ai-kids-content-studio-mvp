@@ -256,13 +256,13 @@ test("Character Canonical Identity & Directional Prompt Consistency Suite", asyn
       { isExistingFlowCharacter: true },
     );
 
-    assert.match(result.prompt, /IDENTITY REFRESH/i);
-    assert.match(result.prompt, /newly approved canonical master image attached to this request/i);
-    assert.match(result.prompt, /saved Google Flow Character is only the update target/i);
-    assert.match(result.prompt, /source image defines identity only, NOT camera orientation/i);
+    assert.match(result.prompt, /IDENTITY LOCK/i);
+    assert.match(result.prompt, /existing saved Google Flow Character/i);
+    assert.match(result.prompt, /verified against the currently approved canonical master reference/i);
+    assert.match(result.prompt, /does NOT lock the camera angle/i);
+    assert.doesNotMatch(result.prompt, /master image attached to this request/i);
     assert.match(result.prompt, /camera yaw 0 degrees/i);
     assert.match(result.prompt, /straight-on full-body FRONT view/i);
-    assert.doesNotMatch(result.prompt, /currently selected in this Google Flow editor as the ONLY visual identity source/i);
   });
 
   await t.test("7. Opposite directional views use explicit, non-overlapping image-edge instructions", () => {
