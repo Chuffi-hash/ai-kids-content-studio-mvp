@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   assertAllowedFlowUrl,
   buildCharacterViewPrompt,
+  buildCanonicalCharacterMasterPrompt,
   FLOW_HOME_URL,
   CHARACTER_VIEW_LABELS,
 } from "./prompts.mjs";
@@ -7554,15 +7555,10 @@ export class FlowBrowserWorker {
         `https://flow.google.com/project/${encodeURIComponent(projectId)}/character/${encodeURIComponent(flowCharacterId)}`;
     }
 
-    const canonicalPrompt = [
-      flowCharacterId
-        ? "Update the already-saved Google Flow Character using the newly approved canonical master reference attached to this request. This is a master identity refresh, not a new character."
-        : "Create and save exactly one Google Flow Character from the attached canonical master reference image.",
-      "The attached image is the source of truth, not loose inspiration. Reproduce the same subject, species, apparent age, face/head shape, eyes, colours, body proportions, outfit, clothing details and accessories.",
-      description ? `Canonical character description: ${description}` : "",
-      "Do not reinterpret or modernize the subject. Do not make an elderly character young, do not turn an animal character into a human, and do not change clothing or colours.",
-      "Create one clean full-body front-facing character reference on a plain neutral background. No text, captions, labels, grid, panels or extra characters.",
-    ].filter(Boolean).join("\n\n");
+    const canonicalPrompt = buildCanonicalCharacterMasterPrompt({
+      description,
+      isExistingFlowCharacter: Boolean(flowCharacterId),
+    });
 
     const job = this.createJob({
       targetType: "character",
