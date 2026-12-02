@@ -42,12 +42,12 @@ interface GoogleFlowCharacterPanelProps {
 
 const VIEW_OPTIONS = [
   { value: 'front', label: 'Front' },
-  { value: 'front-left', label: 'Front three-quarter left' },
-  { value: 'front-right', label: 'Front three-quarter right' },
-  { value: 'left', label: 'Left profile' },
-  { value: 'right', label: 'Right profile' },
-  { value: 'back-left', label: 'Rear three-quarter left' },
-  { value: 'back-right', label: 'Rear three-quarter right' },
+  { value: 'front-left', label: 'Front-left (toward image-left)' },
+  { value: 'front-right', label: 'Front-right (toward image-right)' },
+  { value: 'left', label: 'Left profile (facing image-left)' },
+  { value: 'right', label: 'Right profile (facing image-right)' },
+  { value: 'back-left', label: 'Back-left three-quarter' },
+  { value: 'back-right', label: 'Back-right three-quarter' },
   { value: 'back', label: 'Back' },
 ];
 
@@ -113,9 +113,9 @@ export default function GoogleFlowCharacterPanel({
     onSessionChange?.(next);
   };
 
-  const [view, setView] = useState('front-left');
+  const [view, setView] = useState('front');
   const [additionalInstructions, setAdditionalInstructions] = useState('');
-  const [isMasterReference, setIsMasterReference] = useState(false);
+  const [isMasterReference, setIsMasterReference] = useState(true);
   const [job, setJob] = useState<FlowWorkerJob | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -181,16 +181,17 @@ export default function GoogleFlowCharacterPanel({
   }, [job?.id, job?.status]);
 
   const initialCharacterPrompt = [
-    `Create one original reusable ${artStyle} animated character for a children's story studio.`,
+    'CANONICAL CHARACTER MASTER — VIEW 1 OF 8.',
+    `Create one reusable ${artStyle} animated character for a children's story studio.`,
     `Character name: ${characterName}.`,
-    species ? `Species: ${species}.` : '',
-    characterDescription ? `Appearance and identity: ${characterDescription}.` : '',
-    clothing ? `Clothing and accessories: ${clothing}.` : '',
-    'Show a full-body front-facing view, head to feet, with a clear readable silhouette.',
-    'Use a simple clean plain background. Keep the character centered and fully inside the frame.',
-    'Use consistent colors, proportions, face shape, eyes, clothing and distinctive features.',
-    'Create a polished illustration in the selected visual style, suitable as the canonical reference for a reusable animated character.',
-    'Do not include text, labels, watermarks, extra characters, multiple views or a turnaround sheet.'
+    species ? `Species / category: ${species}.` : '',
+    characterDescription ? `Canonical appearance and identity: ${characterDescription}.` : '',
+    clothing ? `Exact clothing, colours and accessories: ${clothing}.` : '',
+    'IDENTITY RULE: The supplied reference defines the character identity, not its camera angle. Preserve the same species, apparent age, face/head shape, eyes, hair or feathers, body proportions, silhouette, outfit, colours, footwear and distinctive features. Never modernize, de-age, humanize an animal, or redesign the subject.',
+    'CAMERA RULE: Create a straight-on full-body FRONT view. Camera yaw 0 degrees and pitch 0 degrees. The face, head, shoulders, chest, hips, knees and feet all face directly toward the camera. Both eyes must be visible. Reconstruct the same identity from the front even if the supplied reference is a side or three-quarter view.',
+    'POSE AND FRAMING: Neutral, natural balanced standing pose. Both arms and hands visible. Show the entire body from the top of the head to the bottom of both feet. Center the character and keep the full silhouette inside the frame.',
+    'BACKGROUND AND STYLE: Plain clean light-neutral studio background, even soft lighting, and the same selected illustration style. No scenery or props.',
+    'Generate exactly one character image. No text, labels, watermarks, extra characters, contact sheets, multiple angles, panels or turnaround sheets.'
   ].filter(Boolean).join('\n\n');
 
   async function handleCopyInitialPrompt() {
