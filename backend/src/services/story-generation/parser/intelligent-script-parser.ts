@@ -452,6 +452,29 @@ export class IntelligentScriptParser {
       let pendingEmotion: string | undefined;
       let pendingExpression: string | undefined;
 
+      // Pre-scan scene cast metadata before parsing dialogue so speaker inference does
+      // not depend on whether "Characters Present" appears before or after dialogue.
+      for (const castNode of group.nodes) {
+        if (castNode.type !== 'production_instruction') continue;
+        const castInstruction = castNode as any;
+        if (castInstruction.key === 'characters_present') {
+          const tokens = String(castInstruction.value || '').split(/[,;\u0964]+/).map((value: string) => value.trim()).filter(Boolean);
+          for (const token of tokens) {
+            const cleaned = token.replace(/^[-*•]\s*/, '').trim();
+            if (cleaned && !isReservedMetadataKey(cleaned) && !isNarratorSpeakerName(cleaned)) {
+              sceneCharacterNames.add(cleaned);
+              storyCharacterNames.add(cleaned);
+            }
+          }
+        } else if (castInstruction.key === 'character_action') {
+          const actor = String(castInstruction.actor || castInstruction.metadata?.characterName || castInstruction.metadata?.actor || '').trim();
+          if (actor && !isReservedMetadataKey(actor) && !isNarratorSpeakerName(actor) && !isGenericDialogueSpeaker(actor)) {
+            sceneCharacterNames.add(actor);
+            storyCharacterNames.add(actor);
+          }
+        }
+      }
+
       // Process nodes in this scene
       for (const node of group.nodes) {
         if (node.type === 'production_instruction') {
@@ -473,7 +496,7 @@ export class IntelligentScriptParser {
             const tokens = pi.value.split(/[,;\u0964]+/).map((s: string) => s.trim()).filter(Boolean);
             for (const t of tokens) {
               const cleaned = t.replace(/^[-*•]\s*/, '').trim();
-              if (cleaned && !isReservedMetadataKey(cleaned) && cleaned.toLowerCase() !== 'narrator' && cleaned !== 'सूत्रधार' && cleaned !== 'कथावाचक') {
+              if (cleaned && !isReservedMetadataKey(cleaned) && !isNarratorSpeakerName(cleaned)) {
                 sceneCharacterNames.add(cleaned);
                 storyCharacterNames.add(cleaned);
               }
