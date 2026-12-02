@@ -1868,6 +1868,7 @@ export default function GoogleFlowPage() {
           type="button"
           className={`flow-tab-button ${activeTab === "project" ? "active" : ""}`}
           onClick={() => setActiveTab("project")}
+          data-tour="flow-project-tab"
         >
           <BookOpenIcon size={15} />
           <span>Project Management</span>
@@ -1880,6 +1881,7 @@ export default function GoogleFlowPage() {
           type="button"
           className={`flow-tab-button ${activeTab === "background" ? "active" : ""}`}
           onClick={() => setActiveTab("background")}
+          data-tour="background-tab"
         >
           <ImageIcon size={15} />
           <span>Background Studio (Workflow A)</span>
@@ -1889,6 +1891,7 @@ export default function GoogleFlowPage() {
           type="button"
           className={`flow-tab-button ${activeTab === "character" ? "active" : ""}`}
           onClick={() => setActiveTab("character")}
+          data-tour="character-tab"
         >
           <UsersIcon size={15} />
           <span>Character Studio (Flow Views)</span>
@@ -3035,6 +3038,7 @@ export default function GoogleFlowPage() {
                           ? "Update Story Project"
                           : "Connect to Story"}
                       </span>
+                      <span className="sr-only" data-tour="flow-project-connect" />
                     </button>
 
                     {flowProjectDetails?.isConnected && (
@@ -4666,6 +4670,7 @@ export default function GoogleFlowPage() {
                                 className="flow-btn primary sm"
                                 disabled={syncingCharIds[ch.id] || isGenerating || !ch.masterReferenceApproved}
                                 onClick={() => handleSyncCharacterToFlow(ch.id)}
+                                data-tour="character-sync"
                                 title={
                                   ch.masterReferenceApproved
                                     ? "Synchronize the approved master image with Google Flow; changed masters update the existing saved character"
@@ -4687,6 +4692,7 @@ export default function GoogleFlowPage() {
                                   className="flow-btn secondary sm"
                                   disabled={syncingCharIds[ch.id] || isGenerating || isBatchCharRunning}
                                   onClick={() => setReviewingMasterCharacterId(ch.id)}
+                                  data-tour="character-review-master"
                                   title="Open full master image and identity metadata for visual review before approving or rejecting"
                                 >
                                   <span>🔍 Review Master</span>
@@ -4703,6 +4709,7 @@ export default function GoogleFlowPage() {
                                     "master_reference",
                                   )
                                 }
+                                data-tour="character-generate-master"
                                 title="Generate canonical master reference portrait"
                               >
                                 <SparklesIcon size={13} />
@@ -4730,6 +4737,7 @@ export default function GoogleFlowPage() {
                                     "turnaround",
                                   )
                                 }
+                                data-tour="character-generate-views"
                               >
                                 <span>
                                   {isGenerating
@@ -4790,6 +4798,7 @@ export default function GoogleFlowPage() {
                                 onClick={() =>
                                   navigate(`/characters?characterId=${ch.id}`)
                                 }
+                                data-tour="character-open-studio"
                                 title="Open in Character Studio"
                               >
                                 <span>Studio ↗</span>
