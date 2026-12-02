@@ -1394,7 +1394,7 @@ export default function StoryDetailPage() {
         directionalViews?: Record<string, string>;
         animationSequences?: CharacterInstance['animationSequences'];
       }
-    ) ) => string | undefined => {
+    ): string | undefined => {
       // Use the latest ref so bulk placement can add several characters in
       // one interaction without each call overwriting the previous instance.
       const currentScenes = latestScenesRef.current;
