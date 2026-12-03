@@ -11,8 +11,10 @@ import {
   FilmIcon,
   CheckIcon,
   AlertTriangleIcon,
+  SparklesIcon,
 } from '../common/Icons';
-import { ThemeToggle } from '../common/ThemeToggle';
+import { ThemeSelector } from '../common/ThemeToggle';
+
 
 interface TopToolbarProps {
   title: string;
@@ -33,8 +35,17 @@ interface TopToolbarProps {
   onRewind: () => void;
   onOpenExport: () => void;
   onOpenStoryDetails?: () => void;
+  onOpenImportScript?: () => void;
+  storyId?: string;
+  flowProjectId?: string | null;
+  onOpenFlowProjectModal?: () => void;
+  onAutoDirect?: () => void;
+  isAutoDirecting?: boolean;
   hasValidationErrors?: boolean;
   validationMessage?: string;
+  branding?: any;
+  onOpenChannelLogo?: () => void;
+  onOpenProductionGuide?: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
@@ -56,8 +67,17 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onRewind,
   onOpenExport,
   onOpenStoryDetails,
+  onOpenImportScript,
+  storyId,
+  flowProjectId,
+  onOpenFlowProjectModal,
+  onAutoDirect,
+  isAutoDirecting,
   hasValidationErrors,
   validationMessage,
+  branding,
+  onOpenChannelLogo,
+  onOpenProductionGuide,
 }) => {
   const [localTitle, setLocalTitle] = useState(title);
   const [isEditingTarget, setIsEditingTarget] = useState(false);
@@ -135,6 +155,65 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
             style={{ fontSize: '11px', padding: '3px 8px', borderColor: '#8b5cf6', color: '#c084fc', background: 'rgba(139, 92, 246, 0.12)' }}
           >
             Story Details & Roles
+          </button>
+        )}
+
+        {onOpenFlowProjectModal && (
+          <button
+            type="button"
+            className="ed-tool-btn"
+            onClick={onOpenFlowProjectModal}
+            title={flowProjectId ? `Google Flow Project Connected (${flowProjectId})` : 'Connect Google Flow Project'}
+            style={{
+              fontSize: '11px',
+              padding: '3px 8px',
+              borderColor: flowProjectId ? '#10b981' : 'rgba(59, 130, 246, 0.4)',
+              color: flowProjectId ? '#34d399' : '#60a5fa',
+              background: flowProjectId ? 'rgba(16, 185, 129, 0.12)' : 'rgba(59, 130, 246, 0.12)',
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+          >
+            <span>🌊</span>
+            <span>{flowProjectId ? 'Flow Linked' : 'Google Flow'}</span>
+          </button>
+        )}
+
+        {storyId && (
+          <button
+            type="button"
+            className="ed-tool-btn"
+            onClick={() => window.open(`/integrations/google-flow?storyId=${storyId}`, '_blank')}
+            title="Open dedicated Google Flow workspace for this story in a new tab"
+            style={{
+              fontSize: '11px',
+              padding: '3px 8px',
+              borderColor: 'rgba(139, 92, 246, 0.4)',
+              color: '#c084fc',
+              background: 'rgba(139, 92, 246, 0.12)',
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+          >
+            <span>✨</span>
+            <span>Flow Workspace ↗</span>
+          </button>
+        )}
+
+        {onOpenImportScript && (
+          <button
+            type="button"
+            className="ed-tool-btn"
+            onClick={onOpenImportScript}
+            title="Import script from Claude, Gemini, ChatGPT or Markdown into storyboard"
+            style={{ fontSize: '11px', padding: '3px 8px', borderColor: '#a855f7', color: '#c084fc', background: 'rgba(168, 85, 247, 0.15)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+          >
+            <span>📜</span>
+            <span>Import Script</span>
           </button>
         )}
 
@@ -242,9 +321,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
               <input
                 style={{
                   width: '40px',
-                  background: '#1e293b',
-                  color: 'white',
-                  border: '1px solid #8b5cf6',
+                  background: 'var(--ed-surface-elevated)',
+                  color: 'var(--ed-text)',
+                  border: '1px solid var(--ed-border-focus)',
                   borderRadius: '3px',
                   padding: '2px 4px',
                   fontSize: '11px',
@@ -286,9 +365,64 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
         )}
       </div>
 
-      {/* Right: Export Button & Theme Toggle */}
+      {/* Right: Export Button & 3-way Theme Selector */}
       <div className="ed-toolbar-right">
-        <ThemeToggle showLabel={false} />
+        {onOpenProductionGuide && (
+          <button
+            type="button"
+            className="ed-tool-btn"
+            onClick={onOpenProductionGuide}
+            title="Open the step-by-step guide for adding characters, directing scenes and exporting a video"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px' }}
+          >
+            <span aria-hidden="true">?</span>
+            <span>Video Guide</span>
+          </button>
+        )}
+        {onAutoDirect && (
+          <button
+            type="button"
+            className="ed-btn-action"
+            onClick={onAutoDirect}
+            disabled={isAutoDirecting}
+            title="Auto-direct camera shots, character framing and smooth transitions across all scenes"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(99, 102, 241, 0.2))',
+              borderColor: 'rgba(139, 92, 246, 0.45)',
+              color: '#c4b5fd',
+              fontSize: '11.5px',
+              padding: '5px 10px',
+            }}
+          >
+            <SparklesIcon size={13} color="#a78bfa" />
+            <span>{isAutoDirecting ? 'Directing...' : 'Auto-Direct Story'}</span>
+          </button>
+        )}
+        {onOpenChannelLogo && (
+          <button
+            type="button"
+            className="ed-btn-action"
+            onClick={onOpenChannelLogo}
+            title={branding?.logoUrl ? "Edit channel logo overlay and placement" : "Add channel logo overlay to your video"}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '11.5px',
+              padding: '5px 11px',
+              background: branding?.logoUrl ? 'rgba(139, 92, 246, 0.16)' : 'var(--ed-surface-elevated, rgba(255, 255, 255, 0.06))',
+              borderColor: branding?.logoUrl ? '#8b5cf6' : 'var(--ed-border, rgba(255, 255, 255, 0.15))',
+              color: branding?.logoUrl ? '#c4b5fd' : 'var(--ed-text)',
+            }}
+          >
+            <span style={{ fontSize: '12px' }}>🏷️</span>
+            <span>{branding?.logoUrl ? 'Edit Channel Logo' : '+ Add Channel Logo'}</span>
+          </button>
+        )}
+        <ThemeSelector />
         <button
           type="button"
           className="ed-btn-export"

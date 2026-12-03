@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import { Resvg } from '@resvg/resvg-js';
+export type {
+  VectorRigDefinition,
+  VectorRigPart,
+  VectorPartShape,
+} from './templates/default-characters.js';
 import {
   VectorRigDefinition,
   VectorRigPart,
@@ -12,6 +17,13 @@ import {
   CustomCharacterAppearance,
 } from './templates/custom-character-rig.js';
 import { getHeadShapesForPose } from './face-renderer.js';
+import {
+  EducationalOverlay,
+  EducationalOverlayType,
+  renderEducationalOverlayXml,
+} from './educational-overlay.renderer.js';
+
+export type { EducationalOverlay, EducationalOverlayType };
 
 export interface MotionPath {
   startX: number;
@@ -21,10 +33,36 @@ export interface MotionPath {
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
 }
 
+export type CharacterFacingDirection =
+  | 'front'
+  | 'front-left'
+  | 'front-right'
+  | 'left'
+  | 'right'
+  | 'back-left'
+  | 'back-right'
+  | 'back';
+
+export interface RasterAnimationSequence {
+  frames: string[];
+  frameDurationMs: number;
+  loop?: boolean;
+  validationStatus?: 'needs_review' | 'validated';
+}
+
 export interface CharacterInstance {
   instanceId: string;
   characterId: string;
   assetType?: string;
+  characterType?: 'vector' | 'raster';
+  imageUrl?: string;
+  directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+  /** Approved raster animation frames, grouped by action and facing direction. */
+  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
+  /** Mouth position in the 280×360 raster character coordinate space. */
+  mouthAnchor?: { x: number; y: number; size?: number };
+  facingDirection?: CharacterFacingDirection;
+  isSpeaker?: boolean;
   name?: string;
   x: number;
   y: number;
@@ -40,7 +78,7 @@ export interface CharacterInstance {
 export interface AnimationClip {
   clipId: string;
   instanceId: string;
-  action: 'idle' | 'walk' | 'wave' | 'jump';
+  action: 'idle' | 'walk' | 'wave' | 'jump' | 'point';
   startMs: number;
   durationMs: number;
   loop: boolean;
@@ -61,14 +99,27 @@ export type FacialExpression =
 
 export type MouthShape = 'rest' | 'open' | 'wide' | 'round' | 'closed';
 
-export type SpeakingDirection =
-  | 'cheerful'
+export type SpeakingEmotion =
+  | 'neutral'
+  | 'happy'
   | 'excited'
-  | 'calm'
   | 'sad'
+  | 'sleepy'
+  | 'confused'
   | 'worried'
   | 'curious'
-  | 'serious';
+  | 'calm'
+  | 'serious'
+  | 'angry'
+  | 'surprised'
+  | 'whispering'
+  | 'shouting'
+  | 'reassuring'
+  | 'fearful';
+
+export type SpeakingDirection =
+  | SpeakingEmotion
+  | 'cheerful';
 
 export interface ExpressionCue {
   id?: string;
@@ -86,39 +137,213 @@ export interface VisemeCue {
   durationMs: number;
 }
 
+export type AudioEffectType = 'normal' | 'robot' | 'cartoon' | 'whisper' | 'shout';
+
+export interface CharacterPerformanceOverride {
+  lang?: 'hi' | 'en' | string;
+  voiceId?: string;
+  emotion?: SpeakingEmotion;
+  emotionIntensity?: number;
+  speed?: number;
+  effect?: 'normal' | 'cartoon' | 'robot' | 'whisper' | 'shout';
+  defaultExpression?: FacialExpression;
+}
+
 export interface SceneDialogue {
   id: string;
   characterId?: string;
   characterInstanceId?: string;
   characterName: string;
   text: string;
+  lang?: string;
   voice?: string;
+  provider?: string;
+  model?: string;
   speakingDirection?: SpeakingDirection;
+  emotion?: SpeakingEmotion;
+  emotionIntensity?: number; // 0 - 100%
+  facialExpression?: FacialExpression;
   speed?: number;
+  effect?: AudioEffectType;
+  volume?: number; // 0.0 - 2.0 (default 1.0)
+  allowSimultaneous?: boolean;
+  isFallback?: boolean;
+  fallbackReason?: string;
+  requestedVoice?: string;
+  actualVoice?: string;
   audioUrl?: string;
+  audioMeta?: {
+    text: string;
+    lang: string;
+    voice: string;
+    provider?: string;
+    model?: string;
+    emotion: string;
+    emotionIntensity: number;
+    speed: number;
+    effect?: string;
+    volume?: number;
+  };
   startMs: number;
   durationMs: number;
   visemeCues?: VisemeCue[];
 }
 
 export interface CharacterVoiceConfig {
+  provider?: 'kokoro' | 'fish_audio' | 'google' | string;
+  model?: string;
+  lang?: 'hi' | 'en' | string;
   voiceId: string;
   speed?: number;
+  emotion?: SpeakingEmotion;
+  emotionIntensity?: number; // 0 - 100%
   style?: SpeakingDirection;
-  effect?: 'normal' | 'cartoon' | 'robot';
+  effect?: 'normal' | 'cartoon' | 'robot' | 'whisper' | 'shout';
+}
+
+export type AspectRatioType = '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+
+export interface FormatVariantPresentation {
+  aspectRatio: AspectRatioType;
+  width: number;
+  height: number;
+  characterOverrides?: Record<string, {
+    x?: number;
+    y?: number;
+    scale?: number;
+  }>;
+  background?: {
+    fit?: 'cover' | 'contain';
+    focalPoint?: { x: number; y: number };
+  };
+  overlayOverrides?: Record<string, {
+    x?: number;
+    y?: number;
+    scale?: number;
+  }>;
+  captionPosition?: 'top' | 'middle' | 'bottom';
 }
 
 export interface VectorSceneData {
   version: number;
   viewport: { width: number; height: number };
+  activeFormat?: AspectRatioType;
+  formatVariants?: Record<string, FormatVariantPresentation>;
   background?: {
     imageUrl: string;
     fit?: 'cover' | 'contain';
+    source?: 'ai_generated' | 'imported';
+    removed?: boolean;
+    prompt?: string;
+    cameraDirection?: string;
+    aspectRatio?: string;
+    dimensions?: { width: number; height: number };
   };
+  cameraMovement?: string;
+  cameraRotation?: string;
+  cameraRotationDegrees?: number;
   characterInstances: CharacterInstance[];
   animationClips: AnimationClip[];
   expressionCues?: ExpressionCue[];
   dialogueLines?: SceneDialogue[];
+  overlays?: EducationalOverlay[];
+  characterPerformances?: Record<string, CharacterPerformanceOverride>;
+}
+
+export interface CameraTransformOptions {
+  movement?: string;
+  rotation?: string;
+  rotationDegrees?: number;
+  timestampSec: number;
+  durationSec: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes a scene-level camera 2D transform matrix (pan, tilt, zoom, and 2D roll rotation)
+ * around the center anchor (width/2, height/2) for both vector characters and stage backdrop.
+ */
+export function computeSceneCameraTransform(opts: CameraTransformOptions): {
+  scale: number;
+  dx: number;
+  dy: number;
+  rotationDeg: number;
+  transformString: string;
+} {
+  const {
+    movement = 'static',
+    rotation = 'none',
+    rotationDegrees = 10,
+    timestampSec,
+    durationSec,
+    width,
+    height,
+  } = opts;
+
+  const effectiveDuration = durationSec > 0 ? durationSec : 5.0;
+  const t = Math.max(0, Math.min(1, timestampSec / effectiveDuration));
+  const cx = width / 2;
+  const cy = height / 2;
+
+  const moveStr = (movement || '').toLowerCase().trim();
+  const rotStr = (rotation || '').toLowerCase().trim();
+
+  let scale = 1.0;
+  let dx = 0;
+  let dy = 0;
+  let rotationDeg = 0;
+
+  // 1. Camera Movement: Zoom, Pan, Tilt
+  if (moveStr.includes('zoom in') || moveStr === 'slow zoom in') {
+    scale = 1.0 + 0.15 * t;
+  } else if (moveStr.includes('zoom out') || moveStr === 'slow zoom out') {
+    scale = 1.15 - 0.15 * t;
+  } else if (moveStr.includes('pan left')) {
+    scale = 1.12;
+    dx = (t - 0.5) * (width * 0.08);
+  } else if (moveStr.includes('pan right')) {
+    scale = 1.12;
+    dx = (0.5 - t) * (width * 0.08);
+  } else if (moveStr.includes('tilt up')) {
+    scale = 1.12;
+    dy = (t - 0.5) * (height * 0.08);
+  } else if (moveStr.includes('tilt down')) {
+    scale = 1.12;
+    dy = (0.5 - t) * (height * 0.08);
+  }
+
+  // 2. Camera Rotation: Clockwise or Anticlockwise 2D Roll around center anchor
+  const degAmount = Math.max(0, Math.min(45, typeof rotationDegrees === 'number' && Number.isFinite(rotationDegrees) ? rotationDegrees : 10));
+  let isClockwise = rotStr.includes('clockwise') && !rotStr.includes('anti') && !rotStr.includes('counter');
+  let isAnticlockwise = rotStr.includes('anti') || rotStr.includes('counter');
+
+  // Also support rotation if specified inside movement string
+  if (!isClockwise && !isAnticlockwise) {
+    if (moveStr.includes('clockwise') && !moveStr.includes('anti') && !moveStr.includes('counter')) {
+      isClockwise = true;
+    } else if (moveStr.includes('anticlockwise') || moveStr.includes('counterclockwise')) {
+      isAnticlockwise = true;
+    }
+  }
+
+  if (isClockwise) {
+    rotationDeg = t * degAmount;
+    scale = Math.max(scale, 1.12);
+  } else if (isAnticlockwise) {
+    rotationDeg = -t * degAmount;
+    scale = Math.max(scale, 1.12);
+  }
+
+  // Precision formatting
+  scale = Number(scale.toFixed(4));
+  dx = Number(dx.toFixed(2));
+  dy = Number(dy.toFixed(2));
+  rotationDeg = Number(rotationDeg.toFixed(2));
+
+  const transformString = `translate(${cx + dx}, ${cy + dy}) rotate(${rotationDeg}) scale(${scale}) translate(${-cx}, ${-cy})`;
+
+  return { scale, dx, dy, rotationDeg, transformString };
 }
 
 export interface EvaluatedPose {
@@ -201,13 +426,28 @@ export function evaluatePose(
   let chestScaleY = 1.0;
   let activeAction = 'idle';
 
+  const isPlanet =
+    instance.appearance?.species?.toLowerCase() === 'planet' ||
+    instance.appearance?.species?.toLowerCase() === 'earth' ||
+    instance.customRig?.species?.toLowerCase() === 'planet' ||
+    instance.customRig?.species?.toLowerCase() === 'earth' ||
+    instance.characterId?.includes('earth') ||
+    Boolean(instance.name?.toLowerCase().includes('earth'));
+
   if (!activeClip) {
     activeAction = 'idle';
     const tSec = sceneRelativeMs / 1000;
-    chestScaleY = 1.0 + 0.02 * Math.sin(2 * Math.PI * 0.6 * tSec);
-    headAngle = 1.5 * Math.sin(2 * Math.PI * 0.4 * tSec);
-    leftArmAngle = 6 + 2 * Math.sin(2 * Math.PI * 0.6 * tSec);
-    rightArmAngle = -6 - 2 * Math.sin(2 * Math.PI * 0.6 * tSec);
+    if (isPlanet) {
+      torsoBobY = 8 * Math.sin(2 * Math.PI * 0.5 * tSec);
+      headAngle = 2.5 * Math.sin(2 * Math.PI * 0.3 * tSec);
+      leftArmAngle = 4 + 2 * Math.sin(2 * Math.PI * 0.5 * tSec);
+      rightArmAngle = -4 - 2 * Math.sin(2 * Math.PI * 0.5 * tSec);
+    } else {
+      chestScaleY = 1.0 + 0.02 * Math.sin(2 * Math.PI * 0.6 * tSec);
+      headAngle = 1.5 * Math.sin(2 * Math.PI * 0.4 * tSec);
+      leftArmAngle = 6 + 2 * Math.sin(2 * Math.PI * 0.6 * tSec);
+      rightArmAngle = -6 - 2 * Math.sin(2 * Math.PI * 0.6 * tSec);
+    }
   } else {
     activeAction = activeClip.action;
     const clipOffsetMs = sceneRelativeMs - activeClip.startMs;
@@ -222,13 +462,21 @@ export function evaluatePose(
         const strideFreq = 1.6 * speed;
         const phase = 2 * Math.PI * strideFreq * (clipOffsetMs / 1000);
 
-        leftLegAngle = 28 * Math.sin(phase);
-        rightLegAngle = -28 * Math.sin(phase);
-        leftArmAngle = -20 * Math.sin(phase);
-        rightArmAngle = 20 * Math.sin(phase);
-        torsoBobY = -7 * Math.abs(Math.sin(phase));
-        torsoAngle = 2.5 * Math.sin(phase);
-        headAngle = -2 * Math.sin(phase);
+        if (isPlanet) {
+          torsoBobY = -10 * Math.sin(phase);
+          torsoAngle = 3 * Math.sin(phase * 0.7);
+          headAngle = 2.5 * Math.sin(phase);
+          leftArmAngle = 5 + 3 * Math.sin(phase);
+          rightArmAngle = -5 - 3 * Math.sin(phase);
+        } else {
+          leftLegAngle = 28 * Math.sin(phase);
+          rightLegAngle = -28 * Math.sin(phase);
+          leftArmAngle = -20 * Math.sin(phase);
+          rightArmAngle = 20 * Math.sin(phase);
+          torsoBobY = -7 * Math.abs(Math.sin(phase));
+          torsoAngle = 2.5 * Math.sin(phase);
+          headAngle = -2 * Math.sin(phase);
+        }
 
         if (activeClip.motionMode === 'motion_path' && activeClip.motionPath) {
           const path = activeClip.motionPath;
@@ -260,11 +508,19 @@ export function evaluatePose(
         const waveFreq = 3.2 * speed;
         const phase = 2 * Math.PI * waveFreq * (clipOffsetMs / 1000);
 
-        rightArmAngle = -135;
-        rightForearmAngle = -20 + 26 * Math.sin(phase);
-        leftArmAngle = 8 + 2 * Math.sin(phase * 0.3);
-        torsoAngle = -2;
-        headAngle = -4;
+        if (isPlanet) {
+          rightArmAngle = -35 + 20 * Math.sin(phase);
+          rightForearmAngle = 0;
+          leftArmAngle = 6 + 2 * Math.sin(phase * 0.3);
+          torsoBobY = 4 * Math.sin(phase * 0.5);
+          headAngle = -3;
+        } else {
+          rightArmAngle = -135;
+          rightForearmAngle = -20 + 26 * Math.sin(phase);
+          leftArmAngle = 8 + 2 * Math.sin(phase * 0.3);
+          torsoAngle = -2;
+          headAngle = -4;
+        }
         break;
       }
 
@@ -296,14 +552,41 @@ export function evaluatePose(
         break;
       }
 
+      case 'point': {
+        const pointFreq = 1.0 * speed;
+        const phase = 2 * Math.PI * pointFreq * (clipOffsetMs / 1000);
+        if (isPlanet) {
+          rightArmAngle = -45 + 5 * Math.sin(phase);
+          rightForearmAngle = -10;
+          leftArmAngle = 8 + 2 * Math.sin(phase * 0.3);
+          torsoBobY = 5 * Math.sin(phase * 0.5);
+          headAngle = 4;
+        } else {
+          rightArmAngle = -75;
+          rightForearmAngle = -15 + 4 * Math.sin(phase);
+          leftArmAngle = 10 + 2 * Math.sin(phase * 0.3);
+          torsoAngle = -3;
+          headAngle = 5;
+        }
+        break;
+      }
+
       case 'idle':
       default: {
         const idleFreq = 0.6 * speed;
         const phase = 2 * Math.PI * idleFreq * (clipOffsetMs / 1000);
-        chestScaleY = 1.0 + 0.025 * Math.sin(phase);
-        headAngle = 2 * Math.sin(phase * 0.7);
-        leftArmAngle = 6 + 2 * Math.sin(phase);
-        rightArmAngle = -6 - 2 * Math.sin(phase);
+        if (isPlanet) {
+          torsoBobY = 8 * Math.sin(phase);
+          headAngle = 2.5 * Math.sin(phase * 0.7);
+          leftArmAngle = 6 + 4 * Math.sin(phase);
+          rightArmAngle = -6 - 4 * Math.sin(phase);
+          chestScaleY = 1.0 + 0.015 * Math.sin(phase * 0.5);
+        } else {
+          chestScaleY = 1.0 + 0.025 * Math.sin(phase);
+          headAngle = 2 * Math.sin(phase * 0.7);
+          leftArmAngle = 6 + 2 * Math.sin(phase);
+          rightArmAngle = -6 - 2 * Math.sin(phase);
+        }
         break;
       }
     }
@@ -327,7 +610,19 @@ export function evaluatePose(
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
     expression: (() => {
-      // 1. Check timeline active expression cue
+      // 1. Check if active dialogue line has an explicit facialExpression override
+      const activeDialogue = dialogueLines.find((d) => {
+        const isSpeaker =
+          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
+          (d.characterId && d.characterId === instance.characterId) ||
+          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
+        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
+      });
+      if (activeDialogue?.facialExpression) {
+        return activeDialogue.facialExpression;
+      }
+
+      // 2. Check timeline active expression cue
       const activeExpCue = (expressionCues || []).find((c) => {
         const matchesChar =
           c.instanceId === instance.instanceId ||
@@ -340,10 +635,35 @@ export function evaluatePose(
       });
       if (activeExpCue) return activeExpCue.expression;
 
-      // 2. Check direct character instance expression
+      // 3. Check direct character instance expression (scene-level default expression)
       if (instance.expression) return instance.expression;
 
-      // 3. Fallback to any expression cue set on this character in the scene
+      // 4. Fallback to active dialogue speaking direction / emotion mapping
+      const emotionOrDir = activeDialogue?.emotion || activeDialogue?.speakingDirection;
+      if (emotionOrDir) {
+        const dirMap: Record<string, FacialExpression> = {
+          neutral: 'neutral',
+          happy: 'happy',
+          cheerful: 'happy',
+          excited: 'surprised',
+          calm: 'neutral',
+          sad: 'sad',
+          sleepy: 'neutral',
+          confused: 'confused',
+          worried: 'scared',
+          curious: 'curious',
+          serious: 'angry',
+          angry: 'angry',
+          surprised: 'surprised',
+          whispering: 'curious',
+          shouting: 'angry',
+        };
+        if (dirMap[emotionOrDir]) {
+          return dirMap[emotionOrDir];
+        }
+      }
+
+      // 5. Fallback to any expression cue set on this character in the scene
       const charCue = (expressionCues || []).find(
         (c) =>
           c.instanceId === instance.instanceId ||
@@ -351,30 +671,6 @@ export function evaluatePose(
           (c.characterId && c.characterId === instance.characterId)
       );
       if (charCue) return charCue.expression;
-
-      // 4. Check active dialogue speaking direction
-      const activeDialogue = dialogueLines.find((d) => {
-        const isSpeaker =
-          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
-          (d.characterId && d.characterId === instance.characterId) ||
-          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
-        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
-      });
-
-      if (activeDialogue?.speakingDirection) {
-        const dirMap: Record<string, FacialExpression> = {
-          cheerful: 'happy',
-          excited: 'surprised',
-          calm: 'neutral',
-          sad: 'sad',
-          worried: 'scared',
-          curious: 'curious',
-          serious: 'angry',
-        };
-        if (dirMap[activeDialogue.speakingDirection]) {
-          return dirMap[activeDialogue.speakingDirection];
-        }
-      }
 
       return 'neutral';
     })(),
@@ -460,15 +756,28 @@ export class VectorAnimationEngine {
   generateSvgFrame(options: {
     animationData: VectorSceneData;
     timestampSec: number;
+    durationSec?: number;
     width?: number;
     height?: number;
+    activeFormat?: AspectRatioType;
     resolveLocalPath?: (url: string) => string;
   }): string {
     const { animationData, timestampSec, width = 1280, height = 720, resolveLocalPath } = options;
+    const activeFormat: AspectRatioType =
+      options.activeFormat ||
+      (width < height
+        ? width / height <= 0.6
+          ? '9:16'
+          : '4:5'
+        : width === height
+          ? '1:1'
+          : '16:9');
     const sceneRelativeMs = timestampSec * 1000;
+    const formatVariant = animationData?.formatVariants?.[activeFormat];
 
     let backgroundXml = '';
-    if (animationData?.background?.imageUrl) {
+    const isBgExplicitlyRemoved = Boolean(animationData?.background?.removed);
+    if (!isBgExplicitlyRemoved && animationData?.background?.imageUrl) {
       let imageHref = animationData.background.imageUrl;
       if (resolveLocalPath) {
         try {
@@ -489,24 +798,101 @@ export class VectorAnimationEngine {
         }
       }
 
-      const fitMode = animationData.background?.fit === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice';
+      const fitMode = (formatVariant?.background?.fit || animationData.background?.fit) === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice';
       const backdropXml = `<rect id="scene-background-backdrop" width="${width}" height="${height}" fill="#090d16"/>`;
       backgroundXml = `<g id="scene-background-group">${backdropXml}<image id="scene-background-image" href="${imageHref}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="${fitMode}"/></g>`;
     }
 
     if (!backgroundXml) {
+      const groundY = Math.round(height * 0.75);
+      const groundH = height - groundY;
       backgroundXml = `
         <g id="default-stylized-background">
           <rect id="scene-background-rect" width="${width}" height="${height}" fill="#101726"/>
-          <line x1="0" y1="540" x2="${width}" y2="540" stroke="#1e293b" stroke-width="2"/>
-          <rect x="0" y="540" width="${width}" height="180" fill="#0d131f" opacity="0.6"/>
+          <line x1="0" y1="${groundY}" x2="${width}" y2="${groundY}" stroke="#1e293b" stroke-width="2"/>
+          <rect x="0" y="${groundY}" width="${width}" height="${groundH}" fill="#0d131f" opacity="0.6"/>
         </g>
       `;
     }
 
     const instances = animationData.characterInstances || [];
     const clips = animationData.animationClips || [];
-    const sortedInstances = [...instances].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+    const characterOverrides = formatVariant?.characterOverrides;
+
+    const isSingleChar = instances.length === 1;
+    const adjustedInstances = instances.map((inst, instIdx) => {
+      const override = characterOverrides?.[inst.instanceId];
+      if (override) {
+        let ox = override.x !== undefined ? override.x : inst.x;
+        let oy = override.y !== undefined ? override.y : inst.y;
+        if (activeFormat === '9:16' && oy < 450) {
+          oy = Math.round(height * 0.63);
+        }
+        return {
+          ...inst,
+          x: ox,
+          y: oy,
+          scale: override.scale !== undefined ? override.scale : inst.scale,
+        };
+      }
+      const rawScale = inst.scale || 1.0;
+      if (width === 1280 && height === 720) {
+        return inst;
+      }
+      if (activeFormat === '16:9') {
+        const scale = width / 1280;
+        return {
+          ...inst,
+          x: Math.round(inst.x * scale),
+          y: Math.round(inst.y * scale),
+          scale: Number((rawScale * scale).toFixed(2)),
+        };
+      }
+      if (activeFormat === '9:16' || width < height) {
+        const scaleMult = (isSingleChar ? 1.55 : 1.35) * (height / 1280);
+        let newX = width / 2;
+        if (instances.length === 2) {
+          newX = instIdx === 0 ? Math.round(width * 0.32) : Math.round(width * 0.68);
+        } else if (!isSingleChar) {
+          const xOffset = inst.x - 640;
+          newX = (width / 2) + (xOffset * (width / 1280));
+        }
+        const newY = Math.round(height * 0.63);
+        return {
+          ...inst,
+          x: Math.round(newX),
+          y: newY,
+          scale: Number((rawScale * scaleMult).toFixed(2)),
+        };
+      }
+      if (activeFormat === '1:1') {
+        const xOffset = inst.x - 640;
+        const newX = (width / 2) + (xOffset * (width / 1280));
+        const newY = Math.round(inst.y * (height / 720));
+        const scaleMult = (isSingleChar ? 1.25 : 1.15) * (width / 720);
+        return {
+          ...inst,
+          x: Math.round(newX),
+          y: Math.round(newY),
+          scale: Number((rawScale * scaleMult).toFixed(2)),
+        };
+      }
+      if (activeFormat === '4:5') {
+        const xOffset = inst.x - 640;
+        const newX = (width / 2) + (xOffset * (width / 1280));
+        const newY = Math.round(inst.y * (height / 720));
+        const scaleMult = (isSingleChar ? 1.35 : 1.22) * (width / 720);
+        return {
+          ...inst,
+          x: Math.round(newX),
+          y: Math.round(newY),
+          scale: Number((rawScale * scaleMult).toFixed(2)),
+        };
+      }
+      return inst;
+    });
+
+    const sortedInstances = [...adjustedInstances].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
 
     const charactersXml = sortedInstances
       .map((instance) => {
@@ -582,13 +968,89 @@ export class VectorAnimationEngine {
       })
       .join('\n');
 
+    const overlays = (animationData.overlays || []).map((o) => {
+      const override = formatVariant?.overlayOverrides?.[o.id];
+      if (override) {
+        return {
+          ...o,
+          x: override.x !== undefined ? override.x : o.x,
+          y: override.y !== undefined ? override.y : o.y,
+        };
+      }
+      if (width === 1280 && height === 720) {
+        return o;
+      }
+      if (activeFormat === '16:9') {
+        const scale = width / 1280;
+        return { ...o, x: Math.round(o.x * scale), y: Math.round(o.y * scale) };
+      }
+      if (activeFormat === '9:16' || width < height) {
+        if (o.type === 'title_card') {
+          return { ...o, x: width / 2, y: o.y > 450 ? Math.round(height * 0.78) : Math.round((o.y / 720) * height) };
+        }
+        if (o.type === 'spotlight' || o.type === 'glow' || o.type === 'sparkles') {
+          const xOffset = o.x - 640;
+          const newX = (width / 2) + (xOffset * (width / 1280));
+          const yRatio = o.y / 720;
+          return { ...o, x: Math.round(newX), y: Math.round(yRatio * height) };
+        }
+      }
+      if (activeFormat === '1:1' || activeFormat === '4:5') {
+        if (o.type === 'title_card') {
+          return { ...o, x: width / 2, y: Math.round((o.y / 720) * height) };
+        }
+        if (o.type === 'spotlight' || o.type === 'glow' || o.type === 'sparkles') {
+          const xOffset = o.x - 640;
+          const newX = (width / 2) + (xOffset * (width / 1280));
+          const yRatio = o.y / 720;
+          return { ...o, x: Math.round(newX), y: Math.round(yRatio * height) };
+        }
+      }
+      return o;
+    });
+    const belowCharacterOverlays = overlays.filter(
+      (o) => o.layerPosition === 'below_characters' || (o.zIndex !== undefined && o.zIndex < 0)
+    );
+    const aboveCharacterOverlays = overlays.filter(
+      (o) => o.layerPosition !== 'below_characters' && (o.zIndex === undefined || o.zIndex >= 0)
+    );
+
+    const belowOverlaysXml = belowCharacterOverlays
+      .map((o) => renderEducationalOverlayXml(o, sceneRelativeMs))
+      .filter(Boolean)
+      .join('\n');
+
+    const aboveOverlaysXml = aboveCharacterOverlays
+      .map((o) => renderEducationalOverlayXml(o, sceneRelativeMs))
+      .filter(Boolean)
+      .join('\n');
+
+    const effectiveDurationSec =
+      options.durationSec && options.durationSec > 0
+        ? options.durationSec
+        : (animationData as any)?.durationSec || 5.0;
+
+    const cameraTransform = computeSceneCameraTransform({
+      movement: animationData?.cameraMovement,
+      rotation: animationData?.cameraRotation,
+      rotationDegrees: animationData?.cameraRotationDegrees,
+      timestampSec,
+      durationSec: effectiveDurationSec,
+      width,
+      height,
+    });
+
     return `
       <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
-        <g id="background-layer">
-          ${backgroundXml}
-        </g>
-        <g id="characters-layer">
-          ${charactersXml}
+        <g id="scene-camera-root" transform="${cameraTransform.transformString}">
+          <g id="background-layer">
+            ${backgroundXml}
+          </g>
+          ${belowOverlaysXml ? `<g id="below-characters-overlays-layer">\n${belowOverlaysXml}\n</g>` : ''}
+          <g id="characters-layer">
+            ${charactersXml}
+          </g>
+          ${aboveOverlaysXml ? `<g id="above-characters-overlays-layer">\n${aboveOverlaysXml}\n</g>` : ''}
         </g>
       </svg>
     `.trim();

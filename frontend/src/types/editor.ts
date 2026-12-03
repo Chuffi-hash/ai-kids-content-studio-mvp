@@ -14,6 +14,66 @@ export interface SceneVersionItem {
 
 import { VectorSceneData } from './animation';
 
+export interface PromptVersionRecord {
+  version: number;
+  backgroundPrompt: string;
+  videoPrompt: string;
+  createdAt: string;
+  approved?: boolean;
+  notes?: string;
+}
+
+export interface CinematicShot {
+  shotId: string;
+  sceneId: string;
+  storyId: string;
+  number: number;
+  order: number;
+  title: string;
+  description: string;
+  durationMs: number;
+  shotType: string;
+  cameraAngle: string;
+  cameraMovement: string;
+  lighting?: string;
+  composition?: {
+    foreground?: string;
+    middleground?: string;
+    background?: string;
+    depthOfField?: string;
+    characterPlacementZone?: string;
+  };
+  characterPlacements?: Array<{
+    instanceId: string;
+    characterId: string;
+    name?: string;
+    x: number;
+    y: number;
+    scale: number;
+    flipX: boolean;
+    zIndex?: number;
+    action?: string;
+    expression?: string;
+    isSpeaker?: boolean;
+  }>;
+  requiredProps?: string[];
+  requiredEffects?: string[];
+  startMs: number;
+  endMs: number;
+  transition?: {
+    type: 'fade' | 'cut';
+    durationMs: number;
+  };
+  backgroundPrompt: string;
+  videoPrompt: string;
+  promptHistory: PromptVersionRecord[];
+  backgroundUrl?: string | null;
+  videoUrl?: string | null;
+  assetStatus: 'pending' | 'generating' | 'imported' | 'approved';
+  approvalStatus: 'pending' | 'approved' | 'rejected';
+  productionStatus: 'draft' | 'ready' | 'completed';
+}
+
 export interface EditorScene {
   id: string;
   sceneId: string;
@@ -37,6 +97,8 @@ export interface EditorScene {
   animationData?: VectorSceneData | null;
   dialogue?: Array<{ speaker: string; text: string }>;
   characterActions?: Array<{ characterName: string; action: string; pose?: string }>;
+  activeBackgroundVersion?: number | null;
+  backgroundVersions?: any[];
   versions?: SceneVersionItem[];
   image?: {
     id: string;
@@ -74,6 +136,10 @@ export interface EditorStory {
   targetDuration?: number | null;
   characters?: EditorCharacter[];
   scenes: EditorScene[];
+  flowProjectId?: string | null;
+  originalScript?: string | null;
+  productionStage?: string | null;
+  shots?: CinematicShot[];
 }
 
 export type SaveStatus = 'saved' | 'saving' | 'dirty' | 'error';
@@ -87,6 +153,7 @@ export interface ExportJobStatus {
   downloadUrl?: string;
   filename?: string;
   error?: string;
+  renderer?: 'ffmpeg' | 'remotion';
   createdAt: string;
   completedAt?: string;
 }
@@ -96,5 +163,74 @@ export interface HistorySnapshot {
   title: string;
   targetDuration?: number | null;
   activeSceneId: string | null;
+}
+
+export interface DraftDialogueLine {
+  id: string;
+  characterName: string;
+  characterId?: string;
+  text: string;
+  emotion: string;
+  voice: string;
+  action?: string;
+  expression?: string;
+}
+
+export interface DraftOverlayItem {
+  id: string;
+  type: string;
+  label: string;
+  color?: string;
+}
+
+export interface ScriptWarning {
+  code: string;
+  message: string;
+  line: number;
+  column?: number;
+  severity: 'info' | 'warning' | 'error';
+  suggestion?: string;
+  sourceContext?: string;
+}
+
+export interface DraftStoryboardScene {
+  sceneNumber: number;
+  title: string;
+  durationSeconds: number;
+  visualPrompt: string;
+  narration: string;
+  dialogue: DraftDialogueLine[];
+  characterActions: Array<{ characterName: string; action: string; description?: string }>;
+  charactersPresent?: string[];
+  suggestedOverlays: DraftOverlayItem[];
+  breakdown?: any;
+  shots?: any[];
+}
+
+export interface DraftStoryboardResult {
+  title: string;
+  targetDurationSeconds: number;
+  language: string;
+  logline?: string;
+  lesson?: string;
+  metadata?: {
+    topic?: string;
+    audience?: string;
+    ageGroup?: string;
+    genre?: string;
+    visualStyle?: string;
+    lesson?: string;
+  };
+  characters: Array<{
+    id?: string;
+    name: string;
+    species?: string;
+    role?: string;
+    voice?: string;
+    description?: string;
+  }>;
+  scenes: DraftStoryboardScene[];
+  look?: any;
+  warnings?: ScriptWarning[];
 }
 

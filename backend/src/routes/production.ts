@@ -5,10 +5,15 @@ import { getImageGenerationProvider, getVideoGenerationProvider } from '../servi
 import { CharacterService } from '../services/production/characters/character.service.js';
 import { CharacterPromptService } from '../services/production/characters/character-prompt.service.js';
 import { LocalStorageService } from '../services/storage/local-storage.service.js';
-import { createScene, createImage, createStory, getSceneBySceneId, updateScene, createSceneVersion, getImagesBySceneId } from '../services/database/database.service.js';
+import { createScene, createImage, createStory, getSceneBySceneId, updateScene, createSceneVersion, getImagesBySceneId, getStoryByStoryId, getScenesByStoryId } from '../services/database/database.service.js';
 import { VideoAssemblyService } from '../services/video-assembly/video-assembly.service.js';
 import { AudioGenerationService } from '../services/audio-generation/audio-generation.service.js';
+import { RemotionManifestAdapter } from '../services/video-assembly/remotion-manifest.adapter.js';
 import { randomUUID } from 'crypto';
+import {
+  outputFormatToAspectRatio,
+  resolveVideoProductionConfig,
+} from '../services/production-config/video-production-config.service.js';
 
 export const productionRouter = Router();
 
@@ -308,20 +313,135 @@ productionRouter.post('/scenes/:sceneId/voice', async (req, res) => {
   }
 });
 
+
+/**
+ * Returns a browser-ready Remotion composition manifest for the editor Player.
+ * This is a read-only preview endpoint; it does not create or mutate story data.
+ */
+productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: 'Story not found' });
+    const scenes = await getScenesByStoryId(storyId, false);
+    if (!scenes?.length) return res.status(400).json({ message: 'This story has no scenes to preview' });
+
+    const format = String(req.query.format || '16:9');
+    const resolution = String(req.query.resolution || '720p');
+    const fps = Number(req.query.fps || 30);
+    const templateId = String(req.query.templateId || 'kids-story');
+    const subtitleTheme = req.query.subtitleTheme ? String(req.query.subtitleTheme) : undefined;
+    if (!['16:9', '9:16', '1:1', '4:5'].includes(format)) {
+      return res.status(400).json({ message: 'Unsupported preview aspect ratio' });
+    }
+    if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
+      return res.status(400).json({ message: 'Invalid preview resolution or FPS' });
+    }
+    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro'].includes(templateId)) {
+      return res.status(400).json({ message: 'Unsupported video template' });
+    }
+    if (subtitleTheme && !['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(subtitleTheme)) {
+      return res.status(400).json({ message: 'Unsupported subtitle theme' });
+    }
+
+    const serverOrigin = process.env.BACKEND_URL || `${req.protocol}://${req.get('host') || 'localhost:5001'}`;
+    const adapter = new RemotionManifestAdapter({
+      serverOrigin,
+    });
+    const manifest = await adapter.buildManifest(story, scenes, {
+      format: format as any,
+      resolution: resolution as any,
+      fps,
+      templateId,
+      subtitleTheme: subtitleTheme as any,
+      embedBase64Images: true,
+      excludeSilentAudio: true,
+    });
+    return res.json({ success: true, manifest });
+  } catch (error: any) {
+    console.error('[Production] Remotion preview manifest failed:', error);
+    return res.status(500).json({ message: error?.message || 'Failed to prepare Remotion preview' });
+  }
+});
+
 // -------------------------------------------------------------
 // Video Assembly & Export Pipeline
 // -------------------------------------------------------------
 productionRouter.post('/story/:storyId/export', async (req, res) => {
   try {
     const { storyId } = req.params;
-    const { resolution = '720p', fps = 30, backgroundMusic, musicVolume } = req.body;
-
-    const job = videoAssemblyService.startExportJob({
-      storyId,
+    const {
       resolution,
       fps,
       backgroundMusic,
       musicVolume,
+      format,
+      selectedSceneIds,
+      targetDurationSec,
+      renderer,
+      templateId,
+      subtitleTheme,
+    } = req.body;
+
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.status(404).json({ message: `Story not found: ${storyId}` });
+    }
+    const productionConfig = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible: (story.visualBible || {}) as Record<string, any>,
+    });
+    const effectiveResolution = resolution || productionConfig.renderSettings.quality || '720p';
+    const effectiveRenderer = renderer || productionConfig.renderSettings.renderer || 'ffmpeg';
+    const effectiveFps = fps || productionConfig.renderSettings.fps || 30;
+    const legacyAspectRatio =
+      (story.visualBible as any)?.projectVisualSettings?.aspectRatio ||
+      (story.visualBible as any)?.compositionRules?.defaultAspectRatio ||
+      (story.visualBible as any)?.aspectRatio;
+    const savedFormat = (story.visualBible as any)?.productionConfig?.activeOutputFormat
+      ? outputFormatToAspectRatio(productionConfig.activeOutputFormat)
+      : legacyAspectRatio || outputFormatToAspectRatio(productionConfig.activeOutputFormat);
+    const effectiveFormat = format || savedFormat;
+    const effectiveTemplateId = templateId || productionConfig.renderSettings.templateId || 'kids-story';
+    const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme;
+
+    if (effectiveRenderer !== 'ffmpeg' && effectiveRenderer !== 'remotion') {
+      return res.status(400).json({ message: 'renderer must be either "ffmpeg" or "remotion"' });
+    }
+    if (!['720p', '1080p'].includes(effectiveResolution)) {
+      return res.status(400).json({ message: 'resolution must be 720p or 1080p' });
+    }
+    if (!Number.isInteger(effectiveFps) || effectiveFps < 1 || effectiveFps > 60) {
+      return res.status(400).json({ message: 'fps must be an integer between 1 and 60' });
+    }
+    if (!['16:9', '9:16', '1:1', '4:5', 'custom'].includes(effectiveFormat)) {
+      return res.status(400).json({ message: 'Unsupported export format' });
+    }
+    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro'].includes(effectiveTemplateId)) {
+      return res.status(400).json({ message: 'Unsupported video template' });
+    }
+    if (!['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(effectiveSubtitleTheme)) {
+      return res.status(400).json({ message: 'Unsupported subtitle theme' });
+    }
+    if (effectiveRenderer === 'remotion' && effectiveFormat === 'custom') {
+      return res.status(400).json({ message: 'Remotion currently supports 16:9, 9:16, 1:1 and 4:5 formats' });
+    }
+
+    const idempotencyKey = req.body.idempotencyKey || (req.query.idempotencyKey as string) || req.get('Idempotency-Key');
+
+    const job = videoAssemblyService.startExportJob({
+      storyId,
+      resolution: effectiveResolution,
+      fps: effectiveFps,
+      backgroundMusic,
+      musicVolume,
+      format: effectiveFormat,
+      selectedSceneIds,
+      targetDurationSec,
+      renderer: effectiveRenderer,
+      templateId: effectiveTemplateId,
+      subtitleTheme: effectiveSubtitleTheme,
+      idempotencyKey,
     });
 
     return res.json({
@@ -334,6 +454,47 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
   }
 });
 
+
+/**
+ * Queue multiple aspect-ratio exports from the same editable story.
+ * Format-specific character/overlay positions are read from animationData.formatVariants.
+ */
+productionRouter.post('/story/:storyId/export-variations', async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const formats: string[] = Array.isArray(req.body.formats) ? Array.from(new Set<string>(req.body.formats.map((f: unknown) => String(f)))) : [];
+    if (!formats.length || formats.some((format: string) => !['16:9', '9:16', '1:1', '4:5'].includes(format))) {
+      return res.status(400).json({ message: 'formats must contain one or more of 16:9, 9:16, 1:1, 4:5' });
+    }
+    const resolution = req.body.resolution || '720p';
+    const fps = req.body.fps || 30;
+    if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
+      return res.status(400).json({ message: 'Invalid resolution or FPS' });
+    }
+    const renderer = req.body.renderer || 'remotion';
+    if (renderer !== 'remotion' && renderer !== 'ffmpeg') {
+      return res.status(400).json({ message: 'renderer must be remotion or ffmpeg' });
+    }
+    const jobs = (formats as Array<'16:9' | '9:16' | '1:1' | '4:5'>).map((format) =>
+      videoAssemblyService.startExportJob({
+        storyId,
+        resolution,
+        fps,
+        format,
+        renderer,
+        backgroundMusic: req.body.backgroundMusic,
+        musicVolume: req.body.musicVolume,
+        templateId: req.body.templateId || 'kids-story',
+        subtitleTheme: req.body.subtitleTheme || 'speech-bubble',
+      })
+    );
+    return res.status(202).json({ success: true, jobs });
+  } catch (error: any) {
+    console.error('[Production] Failed to queue video variations:', error);
+    return res.status(500).json({ message: error?.message || 'Failed to queue video variations' });
+  }
+});
+
 productionRouter.get('/export/:jobId', (req, res) => {
   const { jobId } = req.params;
   const job = videoAssemblyService.getJob(jobId);
@@ -343,4 +504,38 @@ productionRouter.get('/export/:jobId', (req, res) => {
   }
 
   return res.json(job);
+});
+
+productionRouter.post('/export/:jobId/cancel', async (req, res) => {
+  const { jobId } = req.params;
+  const job = videoAssemblyService.getJob(jobId);
+  if (!job) {
+    return res.status(404).json({ message: 'Export job not found' });
+  }
+  const cancelled = await videoAssemblyService.cancelExportJob(jobId);
+  if (!cancelled) {
+    return res.status(400).json({
+      message: `Cannot cancel export job in status "${job.status}"`,
+      job,
+    });
+  }
+  return res.json({
+    success: true,
+    message: 'Export job cancelled successfully',
+    job: videoAssemblyService.getJob(jobId),
+  });
+});
+
+productionRouter.delete('/export/:jobId', async (req, res) => {
+  const { jobId } = req.params;
+  const job = videoAssemblyService.getJob(jobId);
+  if (!job) {
+    return res.status(404).json({ message: 'Export job not found' });
+  }
+  const cancelled = await videoAssemblyService.cancelExportJob(jobId);
+  return res.json({
+    success: true,
+    message: cancelled ? 'Export job cancelled' : 'Export job removed',
+    job: videoAssemblyService.getJob(jobId),
+  });
 });

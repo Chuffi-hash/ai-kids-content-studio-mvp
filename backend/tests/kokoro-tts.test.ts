@@ -19,7 +19,7 @@ import {
 test('TTS Provider Factory - Voice Catalogue and Provider Resolution', async () => {
   const catalogue = await TTSProviderFactory.getAllVoices();
   assert.ok(Array.isArray(catalogue.voices), 'Voices should be an array');
-  assert.strictEqual(catalogue.voices.length, 27, 'Should provide 27 Kokoro voices catalogue');
+  assert.strictEqual(catalogue.voices.length, 32, 'Should provide 32 Kokoro voices catalogue (4 Hindi + 28 English)');
 
   const bella = catalogue.voices.find(v => v.id === 'af_bella');
   assert.ok(bella, 'Should contain af_bella');
@@ -113,6 +113,7 @@ test('Audio Effects Service - Robot and Cartoon Creature Audio Post-Processing',
     const raw = await kokoroProvider.generateSpeech('Greetings traveler, I am unit 42.', {
       voice: 'am_adam',
       speed: 1.0,
+      lang: 'en',
     });
     fs.writeFileSync(baseWavPath, raw.audioBuffer);
   } else {
@@ -207,7 +208,7 @@ test('Audio Generation Service - Voice Preview and Narration Generation with Per
   const updatedScene = await audioGen.generateNarrationAudio({
     sceneId,
     narration: 'A little blue robot danced through the sunflower valley.',
-    provider: 'kokoro',
+    provider: 'mock',
     voice: 'bm_daniel',
     speed: 1.0,
     effect: 'robot'

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "fps": 30,
+  "width": 1280,
+  "height": 720,
+  "silentAudioSrc": "silent.wav",
+  "scenes": [
+    {
+      "id": "opening",
+      "title": "A Magical Forest",
+      "caption": "Welcome to the adventure!",
+      "durationMs": 3000,
+      "audioTracks": []
+    },
+    {
+      "id": "adventure",
+      "title": "Our Adventure Begins",
+      "caption": "A story made in AI Kids Content Studio",
+      "durationMs": 3500,
+      "cameraMovement": "zoom in",
+      "audioTracks": []
+    }
+  ]
+}

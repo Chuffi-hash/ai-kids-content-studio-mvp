@@ -1,9 +1,30 @@
 node_modules
 dist
+# Environment variables and secrets
 .env
+.env.*
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.env
+!*.env.example
+!.env.example
 .DS_Store
+*.tsbuildinfo
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+backend/prisma/*.db
+backend/prisma/*.sqlite
+backend/prisma/*.sqlite3
+backend/prisma/*.db-journal
 
 # Storage and generated media files (never commit to git / GitHub)
+.flow-worker-token
+*.flow-worker-token
+*.worker-provision-ticket.json
 storage/**
 !storage/**/.gitkeep
 backend/storage/**
@@ -22,3 +43,11 @@ backend/models/**
 *.bin
 *.pt
 *.safetensors
+remotion/node_modules/
+remotion/output/
+remotion/.cache/
+.venv/
+venv/
+__pycache__/
+*.pyc
+

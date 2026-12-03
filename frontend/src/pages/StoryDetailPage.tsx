@@ -7,22 +7,32 @@ import {
   SaveStatus,
   HistorySnapshot,
 } from '../types/editor';
-import { CharacterInstance, AnimationClip, VectorSceneData } from '../types/animation';
+import { CharacterInstance, AnimationClip, VectorSceneData, EducationalOverlay } from '../types/animation';
 import * as editorService from '../services/editor.service';
 import { generateScenes } from '../services/content.service';
 import { generateCharacterReferenceImage } from '../services/character.service';
+import { autoDirectStory } from '../services/studio.service';
 import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit } from '../utils/timingEngine';
 import { EditorAudioManager } from '../utils/editorAudioManager';
 import { TopToolbar } from '../components/editor/TopToolbar';
-import { LeftAssetPanel } from '../components/editor/LeftAssetPanel';
+import { SidebarNavigation, SidebarSection } from '../components/editor/SidebarNavigation';
+import { LeftAssetPanel, AssetTab } from '../components/editor/LeftAssetPanel';
 import { PreviewCanvas } from '../components/editor/PreviewCanvas';
 import { PropertiesInspector } from '../components/editor/PropertiesInspector';
 import { Timeline } from '../components/editor/Timeline';
 import { ExportModal } from '../components/editor/ExportModal';
 import { StoryDetailsModal } from '../components/editor/StoryDetailsModal';
+import { ImportScriptModal } from '../components/editor/ImportScriptModal';
 import { CharacterBuilderModal } from '../components/characters/CharacterBuilderModal';
+import GoogleFlowProjectModal from '../components/common/GoogleFlowProjectModal';
+import { ProductionGuideModal } from '../components/common/ProductionGuideModal';
+import { ChannelLogoModal } from '../components/editor/ChannelLogoModal';
+import { fetchBrandingConfig, saveBrandingConfig, ChannelBrandingConfig, DEFAULT_BRANDING_CONFIG } from '../services/branding.service';
+import { previewCoordinator } from '../utils/previewPlaybackCoordinator';
 import { buildRigFromAppearance } from '../utils/customCharacterRig';
-import { createCharacter, updateCharacter } from '../services/character.service';
+import { applyCharacterTransform, resetCharacterToAutoLayout } from '../utils/characterPlacementEngine';
+import { createCharacter, updateCharacter, updateCharacterVoice } from '../services/character.service';
+import { SceneDialogue, EducationalOverlayType, AspectRatioType } from '../types/animation';
 import { AlertTriangleIcon, ArrowLeftIcon, FilmIcon, SparklesIcon, PlusIcon } from '../components/common/Icons';
 import '../components/editor/editor.css';
 
@@ -36,13 +46,26 @@ export default function StoryDetailPage() {
   const [activeSceneId, setActiveSceneId] = useState<string | null>(null);
   const [activeVersions, setActiveVersions] = useState<SceneVersionItem[]>([]);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
+  const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  const [selectedDialogueId, setSelectedDialogueId] = useState<string | null>(null);
   const [isStoryDetailsOpen, setIsStoryDetailsOpen] = useState<boolean>(false);
   const [isCharacterBuilderOpen, setIsCharacterBuilderOpen] = useState<boolean>(false);
+  const [isFlowModalOpen, setIsFlowModalOpen] = useState<boolean>(false);
+  const [isChannelLogoOpen, setIsChannelLogoOpen] = useState<boolean>(false);
+  const [isProductionGuideOpen, setIsProductionGuideOpen] = useState<boolean>(false);
+  const [branding, setBranding] = useState<ChannelBrandingConfig | null>(null);
+
+  // Layout & Sidebar states
+  const [activeSidebarSection, setActiveSidebarSection] = useState<SidebarSection>('scenes');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState<boolean>(true);
+  const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(true);
+  const [activeInspectorTab, setActiveInspectorTab] = useState<string>('overview');
 
   // Playback & timeline state
   const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [previewMode, setPreviewMode] = useState<'scene' | 'export'>('scene');
+  const [previewMode, setPreviewMode] = useState<'scene' | 'export' | 'remotion'>('scene');
   const [exportVideoUrl, setExportVideoUrl] = useState<string | null>(null);
 
   // Master Volume & Audio Manager state
@@ -64,9 +87,14 @@ export default function StoryDetailPage() {
   const [generatingVoiceForScene, setGeneratingVoiceForScene] = useState<string | null>(null);
   const [generatingVideoForScene, setGeneratingVideoForScene] = useState<string | null>(null);
   const [generatingAllScenes, setGeneratingAllScenes] = useState<boolean>(false);
+  const [isAutoDirecting, setIsAutoDirecting] = useState<boolean>(false);
+
+  // Global canvas preview format (preview viewport only, does not mutate scene records)
+  const [previewFormat, setPreviewFormat] = useState<AspectRatioType>('16:9');
 
   // Export modal state
   const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
+  const [isImportScriptOpen, setIsImportScriptOpen] = useState<boolean>(false);
 
   // Loading & error state
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -104,6 +132,9 @@ export default function StoryDetailPage() {
 
       setStory(loadedStory);
       setScenes(orderedScenes);
+      // The first user edit must be saved. The previous guard consumed that
+      // first edit rather than suppressing only an initial render save.
+      isInitialMountRef.current = false;
 
       if (orderedScenes.length > 0) {
         const initialSceneId = orderedScenes[0].sceneId;
@@ -115,6 +146,26 @@ export default function StoryDetailPage() {
         } catch (e) {
           console.warn('Could not load versions:', e);
         }
+      }
+
+      // Load channel branding config
+      try {
+        const brandingConfig = await fetchBrandingConfig(storyId);
+        setBranding(brandingConfig);
+      } catch (e) {
+        console.warn('Could not load channel branding:', e);
+      }
+
+      // Initialize previewFormat from persisted VideoProductionConfig
+      try {
+        const prodRes = await editorService.getStoryProductionConfig(storyId);
+        if (prodRes?.config?.activeOutputFormat === 'portrait_9_16') {
+          setPreviewFormat('9:16');
+        } else if (prodRes?.config?.activeOutputFormat === 'landscape_16_9') {
+          setPreviewFormat('16:9');
+        }
+      } catch (e) {
+        console.warn('Could not load story production config:', e);
       }
 
       setSaveStatus('saved');
@@ -174,6 +225,41 @@ export default function StoryDetailPage() {
   // ----------------------------------------------------
   // Debounced Autosave Engine
   // ----------------------------------------------------
+  const pendingSaveDataRef = useRef<{ scenes: EditorScene[]; story?: Partial<EditorStory> } | null>(null);
+
+  const flushPendingSave = useCallback(async () => {
+    if (autosaveTimeoutRef.current) {
+      clearTimeout(autosaveTimeoutRef.current);
+      autosaveTimeoutRef.current = null;
+    }
+    if (!pendingSaveDataRef.current || !storyId) return;
+    const { scenes: scenesToSave, story: storyToSave } = pendingSaveDataRef.current;
+    pendingSaveDataRef.current = null;
+    setSaveStatus('saving');
+    try {
+      const promises: Promise<any>[] = [];
+      if (scenesToSave.length > 0) {
+        promises.push(editorService.batchSaveTimeline(storyId, scenesToSave));
+      }
+      if (storyToSave) {
+        promises.push(
+          editorService.saveStoryMetadata(storyId, {
+            title: storyToSave.title,
+            targetDuration: storyToSave.targetDuration,
+            logline: storyToSave.logline,
+            lesson: storyToSave.lesson,
+          })
+        );
+      }
+      await Promise.all(promises);
+      setSaveStatus('saved');
+    } catch (err: any) {
+      console.error('Autosave flush error:', err);
+      setSaveStatus('error');
+      setSaveError(err.message || 'Save failed');
+    }
+  }, [storyId]);
+
   const triggerDebouncedSave = useCallback(
     (updatedScenes: EditorScene[], updatedStory?: Partial<EditorStory>) => {
       if (isInitialMountRef.current) {
@@ -183,6 +269,7 @@ export default function StoryDetailPage() {
 
       setSaveStatus('saving');
       setSaveError(null);
+      pendingSaveDataRef.current = { scenes: updatedScenes, story: updatedStory };
 
       if (autosaveTimeoutRef.current) {
         clearTimeout(autosaveTimeoutRef.current);
@@ -210,6 +297,7 @@ export default function StoryDetailPage() {
           }
 
           await Promise.all(promises);
+          pendingSaveDataRef.current = null;
           setSaveStatus('saved');
         } catch (err: any) {
           console.error('Autosave error:', err);
@@ -257,7 +345,7 @@ export default function StoryDetailPage() {
 
   useEffect(() => {
     if (!audioManagerRef.current) return;
-    if (previewMode === 'export') {
+    if (previewMode === 'export' || previewMode === 'remotion') {
       audioManagerRef.current.stopAll();
       return;
     }
@@ -276,7 +364,7 @@ export default function StoryDetailPage() {
   // High-Precision Playback Loop
   // ----------------------------------------------------
   useEffect(() => {
-    if (!isPlaying) {
+    if (!isPlaying || previewMode === 'remotion') {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
       }
@@ -309,11 +397,26 @@ export default function StoryDetailPage() {
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [isPlaying, totalDurationMs]);
+  }, [isPlaying, totalDurationMs, previewMode]);
 
   // ----------------------------------------------------
   // Playhead & Transport Controls
   // ----------------------------------------------------
+  const handleTogglePreviewMode = async (mode: 'scene' | 'export' | 'remotion') => {
+    // 1. Immediately stop any active editor playback loop
+    setIsPlaying(false);
+    // 2. Silence all scene editor audio tracks
+    if (audioManagerRef.current) {
+      audioManagerRef.current.stopAll();
+    }
+    // 3. Flush any pending scene/story changes before loading Remotion or Export
+    if (mode === 'remotion' || mode === 'export') {
+      await flushPendingSave();
+    }
+    // 4. Switch preview mode
+    setPreviewMode(mode);
+  };
+
   const handleTogglePlay = () => {
     if (!isPlaying && currentTimeMs >= totalDurationMs - 100) {
       setCurrentTimeMs(0);
@@ -449,7 +552,37 @@ export default function StoryDetailPage() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleTogglePlay, handleUndo, handleRedo]);
+  }, [handleTogglePlay, handleUndo, handleRedo, previewMode]);
+
+  // ----------------------------------------------------
+  // AI Scene Director
+  // ----------------------------------------------------
+  const handleAutoDirect = async () => {
+    if (!storyId) return;
+    try {
+      setIsAutoDirecting(true);
+      const res = await autoDirectStory(storyId, previewFormat);
+      if (res.scenes && Array.isArray(res.scenes)) {
+        setScenes((prev) =>
+          prev.map((s) => {
+            const directed = res.scenes.find((d: any) => d.sceneId === s.sceneId);
+            if (directed) {
+              return {
+                ...s,
+                cameraDirection: directed.direction?.cameraDirection || s.cameraDirection,
+                animationData: directed.animationData || s.animationData,
+              };
+            }
+            return s;
+          })
+        );
+      }
+    } catch (err) {
+      console.error('Auto direct failed:', err);
+    } finally {
+      setIsAutoDirecting(false);
+    }
+  };
 
   // ----------------------------------------------------
   // Title & Target Duration Updates
@@ -615,6 +748,21 @@ export default function StoryDetailPage() {
     triggerDebouncedSave(updatedScenes);
   };
 
+  // Handler for script-to-storyboard import
+  const handleImportSuccess = (importedScenes: EditorScene[], updatedTitle?: string) => {
+    pushHistorySnapshot(scenes);
+    const contiguous = recalculateContiguousTimeline(importedScenes);
+    setScenes(contiguous);
+    if (contiguous.length > 0) {
+      setActiveSceneId(contiguous[0].sceneId);
+    }
+    if (updatedTitle && updatedTitle.trim()) {
+      setStory((prev) => (prev ? { ...prev, title: updatedTitle.trim() } : prev));
+    }
+    triggerDebouncedSave(contiguous, updatedTitle ? { title: updatedTitle } : undefined);
+    setSaveStatus('saved');
+  };
+
   // Scene metadata update from Properties Inspector
   const handleUpdateActiveScene = (sceneId: string, updates: Partial<EditorScene>) => {
     pushHistorySnapshot(scenes);
@@ -642,12 +790,8 @@ export default function StoryDetailPage() {
   };
 
   // ----------------------------------------------------
-  // 2D Character Animation Operations
+  // 2D Character Animation & Overlay Operations
   // ----------------------------------------------------
-  const handleSelectInstance = useCallback((instanceId: string | null) => {
-    setSelectedInstanceId(instanceId);
-  }, []);
-
   const handleUpdateAnimationData = useCallback(
     (sceneId: string, newData: VectorSceneData) => {
       pushHistorySnapshot(scenes);
@@ -664,19 +808,495 @@ export default function StoryDetailPage() {
     [scenes, pushHistorySnapshot, triggerDebouncedSave]
   );
 
+  const handleSelectInstance = useCallback((instanceId: string | null) => {
+    setSelectedInstanceId(instanceId);
+    if (instanceId) {
+      setSelectedOverlayId(null);
+      setSelectedDialogueId(null);
+      setActiveSidebarSection('rig');
+      setActiveInspectorTab('animation');
+      setIsInspectorOpen(true);
+    }
+  }, []);
+
+  const handleSelectOverlay = useCallback((overlayId: string | null) => {
+    setSelectedOverlayId(overlayId);
+    if (overlayId) {
+      setSelectedInstanceId(null);
+      setSelectedDialogueId(null);
+      setActiveSidebarSection('overlays');
+      setActiveInspectorTab('overlays');
+      setIsInspectorOpen(true);
+    }
+  }, []);
+
+  const handleSelectDialogue = useCallback((dialogueId: string | null) => {
+    setSelectedDialogueId(dialogueId);
+    if (dialogueId) {
+      setSelectedInstanceId(null);
+      setSelectedOverlayId(null);
+      setActiveSidebarSection('dialogue');
+      setActiveInspectorTab('dialogue');
+      setIsInspectorOpen(true);
+    }
+  }, []);
+
+  const handleSelectNarration = useCallback((sceneId: string) => {
+    setActiveSceneId(sceneId);
+    setSelectedInstanceId(null);
+    setSelectedOverlayId(null);
+    setSelectedDialogueId(null);
+    setActiveSidebarSection('narration');
+    setActiveInspectorTab('narration');
+    setIsInspectorOpen(true);
+  }, []);
+
+  const handlePreviewNarration = useCallback((scene: EditorScene) => {
+    if (scene.audioUrl) {
+      previewCoordinator.play({
+        url: scene.audioUrl,
+        onError: (err) => console.warn('Narration audio preview failed:', err),
+      });
+    }
+  }, []);
+
+  const handleRegenerateNarration = useCallback((sceneId: string) => {
+    handleGenerateVoice(sceneId);
+  }, []);
+
+  const handleSelectTrack = useCallback((track: string) => {
+    if (track === 'track-narration' || track === 'narration') {
+      if (activeSceneId) handleSelectNarration(activeSceneId);
+      else {
+        setSelectedInstanceId(null);
+        setSelectedOverlayId(null);
+        setSelectedDialogueId(null);
+        setActiveSidebarSection('narration');
+        setActiveInspectorTab('narration');
+        setIsInspectorOpen(true);
+      }
+    } else if (track === 'track-dialogue' || track === 'dialogue') {
+      setSelectedInstanceId(null);
+      setSelectedOverlayId(null);
+      setActiveSidebarSection('dialogue');
+      setActiveInspectorTab('dialogue');
+      setIsInspectorOpen(true);
+    } else if (track === 'track-rig' || track === 'rig') {
+      setSelectedDialogueId(null);
+      setSelectedOverlayId(null);
+      setActiveSidebarSection('rig');
+      setActiveInspectorTab('characters');
+      setIsInspectorOpen(true);
+    } else if (track === 'track-overlays' || track === 'overlays') {
+      setSelectedInstanceId(null);
+      setSelectedDialogueId(null);
+      setActiveSidebarSection('overlays');
+      setActiveInspectorTab('overlays');
+      setIsInspectorOpen(true);
+    } else if (track === 'track-visuals' || track === 'visuals') {
+      setActiveSidebarSection('overview');
+      setActiveInspectorTab('overview');
+      setIsInspectorOpen(true);
+    } else if (track === 'track-soundtrack' || track === 'soundtrack') {
+      setActiveSidebarSection('audio');
+      setIsLeftDrawerOpen(true);
+    }
+  }, [activeSceneId, handleSelectNarration]);
+
+  const handleSelectSidebarSection = useCallback((section: SidebarSection) => {
+    setActiveSidebarSection(section);
+    if (['scenes', 'characters', 'images', 'videos', 'audio'].includes(section)) {
+      setIsLeftDrawerOpen(true);
+    } else {
+      setIsInspectorOpen(true);
+      if (section === 'overview' || section === 'scene_settings') setActiveInspectorTab('overview');
+      else if (section === 'timing') setActiveInspectorTab('timing');
+      else if (section === 'narration') setActiveInspectorTab('narration');
+      else if (section === 'background') setActiveInspectorTab('background');
+      else if (section === 'shots') setActiveInspectorTab('shots');
+      else if (section === 'characters' || section === 'rig') setActiveInspectorTab('characters');
+      else if (section === 'dialogue') setActiveInspectorTab('dialogue');
+      else if (section === 'overlays') setActiveInspectorTab('overlays');
+    }
+  }, []);
+
+  const handleDeleteDialogue = useCallback(
+    async (dialogueId: string) => {
+      if (!activeSceneId) return;
+      const targetScene = scenes.find((s) => s.sceneId === activeSceneId);
+      if (!targetScene?.animationData) return;
+
+      const updatedLines = (targetScene.animationData.dialogueLines || []).filter((d) => d.id !== dialogueId);
+      handleUpdateAnimationData(activeSceneId, {
+        ...targetScene.animationData,
+        dialogueLines: updatedLines,
+      });
+      if (selectedDialogueId === dialogueId) {
+        setSelectedDialogueId(null);
+      }
+    },
+    [activeSceneId, scenes, selectedDialogueId, handleUpdateAnimationData]
+  );
+
+  const handleSaveCharacterDefault = useCallback(
+    async (
+      characterId: string,
+      settings: {
+        provider?: string;
+        model?: string;
+        voice?: string;
+        lang?: string;
+        emotion?: any;
+        emotionIntensity?: number;
+      }
+    ) => {
+      try {
+        const voiceConfig = {
+          provider: settings.provider || 'kokoro',
+          model: settings.provider === 'fish_audio' ? (settings.model || 's2.1-pro-free') : undefined,
+          voiceId: settings.voice || (settings.lang === 'hi' ? 'hf_alpha' : 'af_heart'),
+          lang: settings.lang || 'hi',
+          emotion: settings.emotion,
+          emotionIntensity: settings.emotionIntensity,
+          speed: 1.0,
+        };
+        await updateCharacterVoice(characterId, voiceConfig as any);
+        setStory((prev) => {
+          if (!prev || !prev.characters) return prev;
+          const updated = prev.characters.map((c) => {
+            if (c.id === characterId) {
+              const canonical = typeof c.canonicalAppearance === 'object' && c.canonicalAppearance !== null ? c.canonicalAppearance : {};
+              return {
+                ...c,
+                canonicalAppearance: {
+                  ...canonical,
+                  voiceConfig,
+                },
+                voiceConfig,
+              };
+            }
+            return c;
+          });
+          return { ...prev, characters: updated };
+        });
+      } catch (err) {
+        console.error('Failed to save character voice default:', err);
+        throw err;
+      }
+    },
+    []
+  );
+
+  const handleDeleteOverlay = useCallback(
+    (sceneId: string, overlayId: string) => {
+      pushHistorySnapshot(latestScenesRef.current);
+      setScenes((prevScenes) => {
+        const nextScenes = prevScenes.map((s) => {
+          if (s.sceneId !== sceneId) return s;
+          const currentAnim = s.animationData || {
+            version: 1,
+            viewport: { width: 1280, height: 720 },
+            characterInstances: [],
+            animationClips: [],
+          };
+          const currentOverlays = currentAnim.overlays || [];
+          return {
+            ...s,
+            animationData: {
+              ...currentAnim,
+              overlays: currentOverlays.filter((o) => o.id !== overlayId),
+            },
+          };
+        });
+        triggerDebouncedSave(nextScenes);
+        return nextScenes;
+      });
+
+      if (selectedOverlayId === overlayId) {
+        setSelectedOverlayId(null);
+      }
+    },
+    [selectedOverlayId, pushHistorySnapshot, triggerDebouncedSave]
+  );
+
+  const handleDuplicateOverlay = useCallback(
+    (sceneId: string, overlayId: string) => {
+      pushHistorySnapshot(latestScenesRef.current);
+      let duplicatedId: string | null = null;
+      setScenes((prevScenes) => {
+        const nextScenes = prevScenes.map((s) => {
+          if (s.sceneId !== sceneId) return s;
+          const currentAnim = s.animationData || {
+            version: 1,
+            viewport: { width: 1280, height: 720 },
+            characterInstances: [],
+            animationClips: [],
+          };
+          const currentOverlays = currentAnim.overlays || [];
+          const ov = currentOverlays.find((o) => o.id === overlayId);
+          if (!ov) return s;
+
+          const duplicatedOverlay: EducationalOverlay = {
+            ...ov,
+            id: `overlay-${ov.type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+            title: ov.title ? `${ov.title} (Copy)` : undefined,
+            x: Math.min(1200, (ov.x || 0) + 30),
+            y: Math.min(680, (ov.y || 0) + 30),
+            startMs: (ov.startMs || 0) + 300,
+          };
+          duplicatedId = duplicatedOverlay.id;
+
+          return {
+            ...s,
+            animationData: {
+              ...currentAnim,
+              overlays: [...currentOverlays, duplicatedOverlay],
+            },
+          };
+        });
+        triggerDebouncedSave(nextScenes);
+        return nextScenes;
+      });
+
+      if (duplicatedId) {
+        setSelectedOverlayId(duplicatedId);
+        setActiveSidebarSection('overlays');
+        setActiveInspectorTab('overlays');
+        setIsInspectorOpen(true);
+      }
+    },
+    [pushHistorySnapshot, triggerDebouncedSave]
+  );
+
+  const handleReorderOverlays = useCallback(
+    (sceneId: string, reorderedOverlays: EducationalOverlay[]) => {
+      pushHistorySnapshot(latestScenesRef.current);
+      setScenes((prevScenes) => {
+        const nextScenes = prevScenes.map((s) => {
+          if (s.sceneId !== sceneId) return s;
+          const currentAnim = s.animationData || {
+            version: 1,
+            viewport: { width: 1280, height: 720 },
+            characterInstances: [],
+            animationClips: [],
+          };
+          return {
+            ...s,
+            animationData: {
+              ...currentAnim,
+              overlays: reorderedOverlays,
+            },
+          };
+        });
+        triggerDebouncedSave(nextScenes);
+        return nextScenes;
+      });
+    },
+    [pushHistorySnapshot, triggerDebouncedSave]
+  );
+
+  const handleAddDialogue = useCallback(
+    (sceneId: string, startOffsetMs?: number) => {
+      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      if (!targetScene) return;
+
+      const currentAnimData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+
+      const defaultChar = currentAnimData.characterInstances[0] || (story?.characters || [])[0] || { name: 'Earth' };
+      const defaultCharId = (defaultChar as any).characterId || (defaultChar as any).instanceId || (defaultChar as any).id;
+      const isEarth = (defaultChar.name || '').toLowerCase().includes('earth');
+
+      // Calculate non-overlapping start after narration and previous dialogues + 350ms gap
+      let calculatedStartMs = 250;
+      if (startOffsetMs !== undefined) {
+        calculatedStartMs = Math.max(0, startOffsetMs - targetScene.startMs);
+      } else {
+        const narrDuration = targetScene.actualAudioDurationMs || (targetScene.audioUrl ? 2500 : 0);
+        let maxEnd = narrDuration > 0 ? (250 + narrDuration) : 0;
+        const existingDlgs = currentAnimData.dialogueLines || [];
+        for (const d of existingDlgs) {
+          const dEnd = (d.startMs || 0) + (d.durationMs || 3000);
+          if (dEnd > maxEnd) maxEnd = dEnd;
+        }
+        calculatedStartMs = maxEnd > 0 ? maxEnd + 350 : 250;
+      }
+
+      const newDlg: SceneDialogue = {
+        id: `dlg-${Date.now().toString(36)}`,
+        characterId: defaultCharId,
+        characterName: defaultChar.name || 'Earth',
+        text: isEarth ? 'नमस्ते बच्चों, मैं पृथ्वी हूँ!' : 'नमस्ते, हमारी कहानी में आपका स्वागत है!',
+        lang: 'hi',
+        voice: 'hf_alpha',
+        startMs: calculatedStartMs,
+        durationMs: 3000,
+        emotion: 'neutral',
+        emotionIntensity: 0,
+        facialExpression: 'neutral',
+        speed: 1.0,
+        volume: 1.0,
+      };
+
+      handleUpdateAnimationData(sceneId, {
+        ...currentAnimData,
+        dialogueLines: [...(currentAnimData.dialogueLines || []), newDlg],
+      });
+      setSelectedDialogueId(newDlg.id);
+      setActiveSidebarSection('dialogue');
+      setActiveInspectorTab('dialogue');
+      setIsInspectorOpen(true);
+    },
+    [scenes, story]
+  );
+
+  const handleAddOverlay = useCallback(
+    (sceneId: string, type: EducationalOverlayType, startOffsetMs?: number) => {
+      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      if (!targetScene) return;
+
+      const sceneDuration = targetScene.endMs - targetScene.startMs;
+      const currentAnimData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+
+      const newOverlay: EducationalOverlay = {
+        id: `overlay-${type}-${Date.now().toString(36)}`,
+        type,
+        x: 640,
+        y: 360,
+        startMs: startOffsetMs !== undefined ? Math.max(0, startOffsetMs - targetScene.startMs) : 0,
+        durationMs: Math.min(3000, sceneDuration),
+        layerPosition: type === 'route_line' || type === 'spotlight' ? 'below_characters' : 'above_characters',
+        color: type === 'location_pin' ? '#ef4444' : type === 'route_line' ? '#38bdf8' : '#f59e0b',
+        title: type === 'location_pin' ? 'Location Pin' : type === 'route_line' ? 'Route Line' : 'Educational Overlay',
+      };
+
+      handleUpdateAnimationData(sceneId, {
+        ...currentAnimData,
+        overlays: [...(currentAnimData.overlays || []), newOverlay],
+      });
+      setSelectedOverlayId(newOverlay.id);
+      setActiveSidebarSection('overlays');
+      setActiveInspectorTab('overlays');
+      setIsInspectorOpen(true);
+    },
+    [scenes]
+  );
+
+  const handlePreviewDialogue = useCallback(
+    (dlg: SceneDialogue) => {
+      if (dlg.audioUrl) {
+        previewCoordinator.play({
+          url: dlg.audioUrl,
+          onError: (err) => console.warn('Dialogue audio preview failed:', err),
+        });
+      }
+    },
+    []
+  );
+
+  const handleRegenerateDialogue = useCallback(
+    async (sceneId: string, dialogueId: string) => {
+      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      const dlg = targetScene?.animationData?.dialogueLines?.find((d) => d.id === dialogueId);
+      if (!dlg) return;
+
+      try {
+        const res = await editorService.generateSceneDialogueAudio(sceneId, {
+          dialogueId,
+          characterName: dlg.characterName || 'Character',
+          text: dlg.text,
+          voice: dlg.voice || 'hf_alpha',
+          lang: dlg.lang || 'hi',
+          speed: dlg.speed || 1.0,
+          emotion: dlg.emotion || 'neutral',
+          emotionIntensity: dlg.emotionIntensity !== undefined ? dlg.emotionIntensity : (dlg.emotion && dlg.emotion !== 'neutral' ? 15 : 0),
+          volume: dlg.volume !== undefined ? dlg.volume : 1.0,
+        });
+
+        if (res.dialogue && targetScene?.animationData) {
+          const updatedLines = (targetScene.animationData.dialogueLines || []).map((d) =>
+            d.id === dialogueId ? { ...d, ...res.dialogue } : d
+          );
+          handleUpdateAnimationData(sceneId, {
+            ...targetScene.animationData,
+            dialogueLines: updatedLines,
+          });
+        }
+      } catch (err) {
+        console.error('Failed to regenerate dialogue audio:', err);
+      }
+    },
+    [scenes, handleUpdateAnimationData]
+  );
+
   const handleUpdateInstance = useCallback(
-    (instanceId: string, updates: Partial<CharacterInstance>) => {
+    (
+      instanceId: string,
+      updates: Partial<CharacterInstance>,
+      targetFormat: AspectRatioType = previewFormat
+    ) => {
       if (!activeSceneId) return;
       const targetScene = scenes.find((s) => s.sceneId === activeSceneId);
       if (!targetScene || !targetScene.animationData) return;
 
-      const updatedInstances = (targetScene.animationData.characterInstances || []).map((inst) =>
-        inst.instanceId === instanceId ? { ...inst, ...updates } : inst
+      const updatedAnimData = applyCharacterTransform({
+        animationData: targetScene.animationData,
+        instanceId,
+        updates,
+        format: targetFormat,
+      });
+
+      handleUpdateAnimationData(activeSceneId, updatedAnimData);
+    },
+    [activeSceneId, scenes, previewFormat, handleUpdateAnimationData]
+  );
+
+  const handleResetCharacterOverride = useCallback(
+    (instanceId: string, targetFormat: AspectRatioType = previewFormat) => {
+      if (!activeSceneId) return;
+      const targetScene = scenes.find((s) => s.sceneId === activeSceneId);
+      if (!targetScene || !targetScene.animationData) return;
+
+      const updatedAnimData = resetCharacterToAutoLayout({
+        animationData: targetScene.animationData,
+        instanceId,
+        format: targetFormat,
+      });
+
+      handleUpdateAnimationData(activeSceneId, updatedAnimData);
+    },
+    [activeSceneId, scenes, previewFormat, handleUpdateAnimationData]
+  );
+
+  const handleUpdateOverlay = useCallback(
+    (overlayId: string, updates: Partial<EducationalOverlay>) => {
+      if (!activeSceneId) return;
+      const targetScene = scenes.find((s) => s.sceneId === activeSceneId);
+      if (!targetScene) return;
+
+      const currentAnimData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+
+      const updatedOverlays = (currentAnimData.overlays || []).map((ov) =>
+        ov.id === overlayId ? { ...ov, ...updates } : ov
       );
 
       handleUpdateAnimationData(activeSceneId, {
-        ...targetScene.animationData,
-        characterInstances: updatedInstances,
+        ...currentAnimData,
+        overlays: updatedOverlays,
       });
     },
     [activeSceneId, scenes, handleUpdateAnimationData]
@@ -732,9 +1352,19 @@ export default function StoryDetailPage() {
     (
       sceneId: string,
       characterId: string,
-      customData?: { name: string; appearance?: any; rig?: any }
+      customData?: {
+        name: string;
+        appearance?: any;
+        rig?: any;
+        imageUrl?: string;
+        directionalViews?: Record<string, string>;
+        animationSequences?: CharacterInstance['animationSequences'];
+      }
     ) => {
-      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      // Use the latest ref so bulk placement can add several characters in
+      // one interaction without each call overwriting the previous instance.
+      const currentScenes = latestScenesRef.current;
+      const targetScene = currentScenes.find((s) => s.sceneId === sceneId);
       if (!targetScene) return;
 
       const currentAnimData: VectorSceneData = targetScene.animationData || {
@@ -744,87 +1374,135 @@ export default function StoryDetailPage() {
         characterInstances: [],
         animationClips: [],
       };
+      const currentInstances = currentAnimData.characterInstances || [];
 
-      const newInstanceId = `char-${characterId}-${Date.now().toString(36)}`;
-      let newName = characterId === 'pip_the_bear' ? 'Pip the Bear' : characterId === 'sammy_the_kid' ? 'Sammy the Kid' : 'Custom Hero';
-      let customRig: any = undefined;
-      let appearance: any = undefined;
-
-      if (customData) {
-        if (customData.name) newName = customData.name;
-        if (customData.appearance) {
-          appearance = customData.appearance;
-          customRig = customData.rig || buildRigFromAppearance(characterId, newName, customData.appearance);
-        } else if (customData.rig) {
-          customRig = customData.rig;
-        }
+      // Avoid duplicate instances, but still open the existing selected rig.
+      const existingInstance = currentInstances.find((instance) => instance.characterId === characterId);
+      if (existingInstance) {
+        setSelectedInstanceId(existingInstance.instanceId);
+        setActiveSidebarSection('rig');
+        setActiveInspectorTab('animation');
+        setIsInspectorOpen(true);
+        return;
       }
 
-      // Stagger initial position if other characters exist
-      const count = currentAnimData.characterInstances.length;
-      const initialX = 640 + (count % 2 === 0 ? count * 120 : -count * 120);
-      const initialY = 460;
+      const newInstanceId = `char-${characterId}-${Date.now().toString(36)}`;
+      const isRasterCharacter = Boolean(customData?.imageUrl);
+      const newName =
+        customData?.name ||
+        (characterId === 'pip_the_bear'
+          ? 'Pip the Bear'
+          : characterId === 'sammy_the_kid'
+            ? 'Sammy the Kid'
+            : 'Custom Hero');
+      const appearance = customData?.appearance;
+      const customRig = !isRasterCharacter && appearance
+        ? (customData?.rig || buildRigFromAppearance(characterId, newName, appearance))
+        : (!isRasterCharacter ? customData?.rig : undefined);
 
+      const count = currentInstances.length;
+      const initialX = 640 + (count % 2 === 0 ? count * 120 : -count * 120);
+      const sceneDuration = Math.max(1000, targetScene.endMs - targetScene.startMs || 5000);
       const newInstance: CharacterInstance = {
         instanceId: newInstanceId,
         characterId,
-        assetType: 'vector_rig',
+        assetType: isRasterCharacter ? 'image' : 'vector_rig',
+        characterType: isRasterCharacter ? 'raster' : 'vector',
+        imageUrl: customData?.imageUrl,
+        directionalViews: customData?.directionalViews,
+        animationSequences: customData?.animationSequences,
+        mouthAnchor: isRasterCharacter ? { x: 0, y: -28, size: 11 } : undefined,
         name: newName,
         x: Math.max(200, Math.min(1080, initialX)),
-        y: initialY,
+        y: 460,
         scale: 1.0,
         rotation: 0,
         flipX: false,
+        facingDirection: 'front',
         zIndex: count + 1,
         customRig,
         appearance,
       };
 
-      const sceneDuration = targetScene.endMs - targetScene.startMs || 5000;
       const defaultClip: AnimationClip = {
         clipId: `clip-${Date.now().toString(36)}`,
         instanceId: newInstanceId,
-        action: 'walk',
+        action: isRasterCharacter ? 'idle' : 'walk',
         startMs: 0,
         durationMs: sceneDuration,
         loop: true,
         motionMode: 'in_place',
       };
-
       const updatedAnimData: VectorSceneData = {
         ...currentAnimData,
-        characterInstances: [...currentAnimData.characterInstances, newInstance],
-        animationClips: [...currentAnimData.animationClips, defaultClip],
+        characterInstances: [...currentInstances, newInstance],
+        animationClips: [...(currentAnimData.animationClips || []), defaultClip],
       };
+      const nextCharacterIds = Array.from(new Set([...(targetScene.characterIds || []), characterId]));
+      const updatedScenes = currentScenes.map((scene) =>
+        scene.sceneId === sceneId
+          ? { ...scene, animationData: updatedAnimData, characterIds: nextCharacterIds }
+          : scene,
+      );
 
-      handleUpdateAnimationData(sceneId, updatedAnimData);
+      latestScenesRef.current = updatedScenes;
+      pushHistorySnapshot(currentScenes);
+      setScenes(updatedScenes);
+      triggerDebouncedSave(updatedScenes);
       setSelectedInstanceId(newInstanceId);
+      setActiveSidebarSection('rig');
+      setActiveInspectorTab('animation');
+      setIsInspectorOpen(true);
     },
-    [scenes, handleUpdateAnimationData]
+    [pushHistorySnapshot, triggerDebouncedSave]
   );
 
   const handleRemoveCharacterFromScene = useCallback(
     (sceneId: string, instanceId: string) => {
       const targetScene = scenes.find((s) => s.sceneId === sceneId);
-      if (!targetScene || !targetScene.animationData) return;
+      if (!targetScene) return;
 
+      const currentAnimData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+      const removedInstance = currentAnimData.characterInstances.find(
+        (instance) => instance.instanceId === instanceId,
+      );
+
+      const remainingInstances = currentAnimData.characterInstances.filter(
+        (instance) => instance.instanceId !== instanceId
+      );
       const updatedAnimData: VectorSceneData = {
-        ...targetScene.animationData,
-        characterInstances: targetScene.animationData.characterInstances.filter(
-          (i) => i.instanceId !== instanceId
-        ),
-        animationClips: targetScene.animationData.animationClips.filter(
-          (c) => c.instanceId !== instanceId
+        ...currentAnimData,
+        characterInstances: remainingInstances,
+        animationClips: currentAnimData.animationClips.filter(
+          (clip) => clip.instanceId !== instanceId
         ),
       };
+      const characterStillInScene = Boolean(
+        removedInstance &&
+        remainingInstances.some((instance) => instance.characterId === removedInstance.characterId),
+      );
+      const remainingCharacterIds = removedInstance && !characterStillInScene
+        ? (targetScene.characterIds || []).filter(
+            (characterId) => characterId !== removedInstance.characterId,
+          )
+        : targetScene.characterIds || [];
 
-      handleUpdateAnimationData(sceneId, updatedAnimData);
+      handleUpdateActiveScene(sceneId, {
+        animationData: updatedAnimData,
+        characterIds: remainingCharacterIds,
+      });
       if (selectedInstanceId === instanceId) {
         setSelectedInstanceId(null);
       }
     },
-    [scenes, selectedInstanceId, handleUpdateAnimationData]
+    [scenes, selectedInstanceId, handleUpdateActiveScene]
   );
+
 
   const handleUploadBackground = useCallback(
     async (sceneId: string, file: File, fit: 'cover' | 'contain' = 'cover') => {
@@ -903,55 +1581,87 @@ export default function StoryDetailPage() {
   // ----------------------------------------------------
   // AI Generation Operations (Real Services)
   // ----------------------------------------------------
-  const handleGenerateImage = async (sceneId: string, promptOverride?: string) => {
+  const handleGenerateImage = async (
+    sceneId: string,
+    promptOverride?: string,
+    options?: editorService.GenerateSceneImageOptions
+  ) => {
     if (!story) return;
     try {
       setGeneratingImageForScene(sceneId);
       const characters = story.characters || [];
+      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      const effectiveCameraDirection = options?.cameraDirection || targetScene?.cameraDirection || undefined;
+      const effectiveCameraMovement = options?.cameraMovement || (targetScene?.animationData as any)?.cameraMovement || undefined;
+
       const result = await editorService.generateSceneImage(
         sceneId,
         story.storyId,
         characters,
-        promptOverride
+        promptOverride,
+        {
+          cameraDirection: effectiveCameraDirection,
+          cameraMovement: effectiveCameraMovement,
+          aspectRatio: options?.aspectRatio,
+          visualStyle: options?.visualStyle,
+          projectLook: options?.projectLook,
+          fit: options?.fit,
+        }
       );
 
-      // Update scene with generated image. If the current animation background is unset
-      // or was using the previous scene image, keep the editor preview and export in sync.
-      // Preserve a separately selected background if it differs from the scene's image.
-      const updated = scenes.map((s) => {
-        if (s.sceneId !== sceneId) return s;
+      if (!options?.previewOnly) {
+        // Update scene with generated image. If the current animation background is unset
+        // or was using the previous scene image, keep the editor preview and export in sync.
+        // Preserve a separately selected background if it differs from the scene's image.
+        const updated = scenes.map((s) => {
+          if (s.sceneId !== sceneId) return s;
 
-        const currentBackgroundUrl = s.animationData?.background?.imageUrl;
-        const shouldSyncAnimationBackground =
-          !!s.animationData &&
-          (!currentBackgroundUrl || currentBackgroundUrl === s.imageUrl);
+          const currentBackgroundUrl = s.animationData?.background?.imageUrl;
+          const shouldSyncAnimationBackground =
+            !!s.animationData &&
+            (!currentBackgroundUrl || currentBackgroundUrl === s.imageUrl);
 
-        return {
-          ...s,
-          imageUrl: result.url,
-          animationData: shouldSyncAnimationBackground
+          const updatedAnim = shouldSyncAnimationBackground
             ? {
                 ...s.animationData!,
                 background: {
                   imageUrl: result.url,
-                  fit: s.animationData?.background?.fit || 'cover',
+                  fit: options?.fit || s.animationData?.background?.fit || 'cover',
+                  source: 'ai_generated',
+                  prompt: result.prompt,
+                  cameraDirection: effectiveCameraDirection,
+                  aspectRatio: options?.aspectRatio,
                 },
+                ...(effectiveCameraMovement ? { cameraMovement: effectiveCameraMovement } : {}),
               }
-            : s.animationData,
-          visualPrompt: promptOverride || s.visualPrompt,
-          generationStatus: 'completed' as const,
-        };
-      });
+            : {
+                ...s.animationData!,
+                ...(effectiveCameraMovement ? { cameraMovement: effectiveCameraMovement } : {}),
+              };
 
-      setScenes(updated);
-      triggerDebouncedSave(updated);
+          return {
+            ...s,
+            imageUrl: result.url,
+            cameraDirection: effectiveCameraDirection || s.cameraDirection,
+            animationData: updatedAnim,
+            visualPrompt: promptOverride || s.visualPrompt,
+            generationStatus: 'completed' as const,
+          };
+        });
 
-      // Refresh versions
-      const vers = await editorService.getSceneVersions(sceneId);
-      setActiveVersions(vers);
+        setScenes(updated);
+        triggerDebouncedSave(updated);
+
+        // Refresh versions
+        const vers = await editorService.getSceneVersions(sceneId);
+        setActiveVersions(vers);
+      }
+
+      return result;
     } catch (err: any) {
       console.error('Image generation error:', err);
       alert(`Image generation failed: ${err.message || 'Provider error'}`);
+      throw err;
     } finally {
       setGeneratingImageForScene(null);
     }
@@ -963,8 +1673,10 @@ export default function StoryDetailPage() {
       provider?: string;
       voice?: string;
       speed?: number;
-      effect?: 'normal' | 'robot' | 'cartoon';
+      effect?: 'normal' | 'robot' | 'cartoon' | 'whisper' | 'shout';
       lang?: string;
+      emotion?: string;
+      emotionIntensity?: number;
     }
   ) => {
     const targetScene = scenes.find((s) => s.sceneId === sceneId);
@@ -1010,6 +1722,59 @@ export default function StoryDetailPage() {
       setGeneratingVoiceForScene(null);
     }
   };
+
+  const handleGenerateAllSpeech = async (
+    sceneId: string,
+    options?: { forceRegenerate?: boolean; provider?: string }
+  ) => {
+    const targetScene = scenes.find((s) => s.sceneId === sceneId);
+    if (!targetScene) return;
+
+    try {
+      setGeneratingVoiceForScene(sceneId);
+      const result = await editorService.generateSceneAllSpeech(sceneId, options);
+
+      if (result.scene) {
+        let updatedList = scenes.map((s) => {
+          if (s.sceneId !== sceneId) return s;
+          return {
+            ...s,
+            ...result.scene,
+            audioUrl: result.scene.audioUrl,
+            actualAudioDurationMs: result.scene.actualAudioDurationMs,
+            animationData: result.scene.animationData,
+            endMs: result.scene.endMs,
+          };
+        });
+
+        updatedList = recalculateContiguousTimeline(updatedList);
+        setScenes(updatedList);
+        triggerDebouncedSave(updatedList);
+
+        const vers = await editorService.getSceneVersions(sceneId);
+        setActiveVersions(vers);
+      }
+    } catch (err: any) {
+      console.error('Batch speech generation error:', err);
+      alert(`Speech generation failed: ${err.message || 'TTS service error'}`);
+    } finally {
+      setGeneratingVoiceForScene(null);
+    }
+  };
+
+  const handleUpdateBranding = useCallback(
+    async (newB: ChannelBrandingConfig) => {
+      setBranding(newB);
+      if (storyId) {
+        try {
+          await saveBrandingConfig(newB, storyId);
+        } catch (err) {
+          console.warn('[StoryDetailPage] Failed to auto-persist branding:', err);
+        }
+      }
+    },
+    [storyId]
+  );
 
   const handleRemoveVoice = async (sceneId: string) => {
     try {
@@ -1237,6 +2002,7 @@ export default function StoryDetailPage() {
       {/* 1. Top Workspace Toolbar */}
       <TopToolbar
         title={story.title}
+        storyId={story.storyId}
         onTitleChange={handleTitleChange}
         onBack={() => navigate('/stories')}
         canUndo={canUndo}
@@ -1252,15 +2018,44 @@ export default function StoryDetailPage() {
         isPlaying={isPlaying}
         onTogglePlay={handleTogglePlay}
         onRewind={handleRewind}
-        onOpenExport={() => setIsExportModalOpen(true)}
+        onOpenExport={async () => {
+          await flushPendingSave();
+          setIsExportModalOpen(true);
+        }}
         onOpenStoryDetails={() => setIsStoryDetailsOpen(true)}
+        onOpenImportScript={() => setIsImportScriptOpen(true)}
+        flowProjectId={story.flowProjectId}
+        onOpenFlowProjectModal={() => setIsFlowModalOpen(true)}
+        onAutoDirect={handleAutoDirect}
+        isAutoDirecting={isAutoDirecting}
         hasValidationErrors={hasValidationErrors}
         validationMessage={validationMessage}
+        branding={branding}
+        onOpenChannelLogo={() => setIsChannelLogoOpen(true)}
+        onOpenProductionGuide={() => setIsProductionGuideOpen(true)}
       />
 
-      {/* 2. Main Middle Workspace Area (Left Panel + Center Preview Canvas + Right Inspector) */}
+      {/* 2. Main Middle Workspace Area (Left Persistent Sidebar + Left Drawer + Center Preview Canvas + Right Inspector) */}
       <div className="ed-body">
-        {/* Left Asset Panel (Scenes, Characters, Images, Videos, Audio, Music) */}
+        {/* Left Persistent Vertical Sidebar */}
+        <SidebarNavigation
+          activeSection={activeSidebarSection}
+          onSelectSection={handleSelectSidebarSection}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
+          counts={{
+            scenes: scenes.length,
+            characters: (story.characters || []).length,
+            images: scenes.filter((s) => s.imageUrl || s.image?.imageUrl).length,
+            videos: scenes.filter((s) => s.videoUrl).length,
+            audio: scenes.filter((s) => s.audioUrl).length,
+            rig: (activeScene?.animationData?.characterInstances || []).length,
+            dialogue: (activeScene?.animationData?.dialogueLines || []).length,
+            overlays: (activeScene?.animationData?.overlays || []).length,
+          }}
+        />
+
+        {/* Collapsible Left Asset Panel Drawer (Scenes, Characters, Images, Videos, Audio) */}
         <LeftAssetPanel
           story={story}
           scenes={scenes}
@@ -1273,7 +2068,7 @@ export default function StoryDetailPage() {
           onReorderScene={handleReorderScene}
           onOpenCharacterBuilder={() => setIsCharacterBuilderOpen(true)}
           onRegenerateScene={handleRegenerateScene}
-          onGenerateImage={(scId) => handleGenerateImage(scId)}
+          onGenerateImage={async (scId) => { await handleGenerateImage(scId); }}
           onGenerateVoice={(scId) => handleGenerateVoice(scId)}
           onGenerateVideo={(scId) => handleGenerateVideo(scId)}
           onToggleCharacterForScene={handleToggleCharacterForScene}
@@ -1287,18 +2082,49 @@ export default function StoryDetailPage() {
           generatingVideoForScene={generatingVideoForScene}
           onGenerateCharacterReference={handleGenerateCharacterReference}
           onAddCharacterToScene={handleAddCharacterToScene}
+          onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
+          onOpenProductionGuide={() => setIsProductionGuideOpen(true)}
+          onOpenFlowWorkspace={(characterId) => {
+            const currentStoryId = story?.storyId || storyId || '';
+            if (!currentStoryId) return;
+            window.open(
+              `/integrations/google-flow?storyId=${encodeURIComponent(currentStoryId)}&characterId=${encodeURIComponent(characterId)}&tab=character`,
+              '_blank',
+              'noopener,noreferrer',
+            );
+          }}
           onSetBackgroundForScene={handleSetBackgroundForScene}
+          onOpenImportScript={() => setIsImportScriptOpen(true)}
+          isOpen={isLeftDrawerOpen && ['scenes', 'characters', 'images', 'videos', 'audio'].includes(activeSidebarSection)}
+          onClose={() => setIsLeftDrawerOpen(false)}
+          activeTab={
+            activeSidebarSection === 'videos'
+              ? 'videos'
+              : activeSidebarSection === 'characters'
+              ? 'characters'
+              : activeSidebarSection === 'images'
+              ? 'images'
+              : activeSidebarSection === 'audio'
+              ? 'audio'
+              : 'scenes'
+          }
+          onTabChange={(t) => {
+            setActiveSidebarSection(t === 'music' ? 'audio' : t);
+          }}
         />
 
         {/* Center 16:9 Canvas & Playback Synchronizer */}
         {scenes.length > 0 ? (
           <PreviewCanvas
+            storyId={storyId || story?.storyId || ''}
             activeScene={activeScene}
             currentTimeMs={currentTimeMs}
             totalDurationMs={totalDurationMs}
             isPlaying={isPlaying}
             onTogglePlay={handleTogglePlay}
             onSeek={handleSeek}
+            onTimeUpdate={handleSeek}
+            onPlayStateChange={(playing) => setIsPlaying(playing)}
             masterVolume={masterVolume}
             isMuted={isMuted}
             onVolumeChange={setMasterVolume}
@@ -1308,13 +2134,21 @@ export default function StoryDetailPage() {
             isGeneratingVideo={generatingVideoForScene === activeSceneId}
             exportVideoUrl={exportVideoUrl}
             previewMode={previewMode}
-            onTogglePreviewMode={setPreviewMode}
+            onTogglePreviewMode={handleTogglePreviewMode}
             selectedMusic={selectedMusic}
             musicVolume={musicVolume}
             selectedInstanceId={selectedInstanceId}
             onSelectInstance={handleSelectInstance}
             onUpdateInstance={handleUpdateInstance}
+            selectedOverlayId={selectedOverlayId}
+            onSelectOverlay={handleSelectOverlay}
+            onUpdateOverlay={handleUpdateOverlay}
+            activeFormat={previewFormat}
+            onFormatChange={setPreviewFormat}
             onUpdateAnimationData={(newData) => activeSceneId && handleUpdateAnimationData(activeSceneId, newData)}
+            branding={branding}
+            onUpdateBranding={handleUpdateBranding}
+            onOpenBrandingModal={() => setIsChannelLogoOpen(true)}
           />
         ) : (
           <div
@@ -1336,17 +2170,27 @@ export default function StoryDetailPage() {
               <p style={{ color: 'var(--ed-text-muted)', fontSize: '13px', margin: '0 0 20px' }}>
                 Generate scripted scenes automatically using the AI Story Engine, or add your first scene manually to begin editing.
               </p>
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
                 <button
+                  type="button"
                   className="ed-btn-export"
+                  onClick={() => setIsImportScriptOpen(true)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <span>📜</span>
+                  <span>Import Story Script</span>
+                </button>
+                <button
+                  type="button"
+                  className="ed-tool-btn"
                   onClick={handleGenerateAllScenesInitial}
                   disabled={generatingAllScenes}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'var(--ed-surface-elevated)' }}
                 >
                   <SparklesIcon size={14} />
                   <span>{generatingAllScenes ? 'Generating Scenes...' : 'Generate AI Scenes'}</span>
                 </button>
-                <button className="ed-brand-btn" onClick={handleAddScene} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <button type="button" className="ed-brand-btn" onClick={handleAddScene} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                   <PlusIcon size={14} />
                   <span>Add Empty Scene</span>
                 </button>
@@ -1361,13 +2205,15 @@ export default function StoryDetailPage() {
           characters={story.characters || []}
           playheadMs={currentTimeMs}
           storyId={story.storyId}
+          flowProjectId={story.flowProjectId}
           onUpdateScene={handleUpdateActiveScene}
           onUploadBackground={handleUploadBackground}
           onSetBackground={handleSetBackground}
           onUpdateBackgroundFit={handleUpdateBackgroundFit}
           onRemoveBackground={handleRemoveBackground}
-          onGenerateImage={(scId, prompt) => handleGenerateImage(scId, prompt)}
+          onGenerateImage={(scId, prompt, options) => handleGenerateImage(scId, prompt, options)}
           onGenerateVoice={(scId, opts) => handleGenerateVoice(scId, opts)}
+          onGenerateAllSpeech={(scId, opts) => handleGenerateAllSpeech(scId, opts)}
           onRemoveVoice={handleRemoveVoice}
           onGenerateVideo={(scId) => handleGenerateVideo(scId)}
           onSplitScene={handleSplitScene}
@@ -1379,13 +2225,47 @@ export default function StoryDetailPage() {
           isGeneratingVoice={generatingVoiceForScene === activeSceneId}
           isGeneratingVideo={generatingVideoForScene === activeSceneId}
           selectedInstanceId={selectedInstanceId}
+          activeFormat={previewFormat}
+          onResetCharacterOverride={handleResetCharacterOverride}
           onSelectInstance={handleSelectInstance}
           onUpdateInstance={handleUpdateInstance}
+          selectedOverlayId={selectedOverlayId}
+          onSelectOverlay={handleSelectOverlay}
+          onUpdateOverlay={handleUpdateOverlay}
+          onDeleteOverlay={handleDeleteOverlay}
+          onDuplicateOverlay={handleDuplicateOverlay}
+          onReorderOverlays={handleReorderOverlays}
+          selectedDialogueId={selectedDialogueId}
+          onSelectDialogue={handleSelectDialogue}
           onUpdateAnimationData={handleUpdateAnimationData}
+          onSaveCharacterDefault={handleSaveCharacterDefault}
           onAddCharacterToScene={handleAddCharacterToScene}
           onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
+          onOpenFlowWorkspace={(characterId) => {
+            const currentStoryId = story?.storyId || storyId || '';
+            if (!currentStoryId) return;
+            window.open(
+              `/integrations/google-flow?storyId=${encodeURIComponent(currentStoryId)}&characterId=${encodeURIComponent(characterId)}&tab=character`,
+              '_blank',
+              'noopener,noreferrer',
+            );
+          }}
           isRippleOn={isRippleOn}
           onToggleRipple={() => setIsRippleOn((prev) => !prev)}
+          isOpen={isInspectorOpen}
+          onClose={() => setIsInspectorOpen(false)}
+          activeInspectorTab={activeInspectorTab}
+          onTabChange={(tab: any) => {
+            setActiveInspectorTab(tab);
+            if (tab === 'overview' || tab === 'scene') setActiveSidebarSection('overview');
+            else if (tab === 'timing') setActiveSidebarSection('timing');
+            else if (tab === 'narration') setActiveSidebarSection('narration');
+            else if (tab === 'background') setActiveSidebarSection('background');
+            else if (tab === 'shots') setActiveSidebarSection('shots');
+            else if (tab === 'characters' || tab === 'animation' || tab === 'rig') setActiveSidebarSection('characters');
+            else if (tab === 'dialogue') setActiveSidebarSection('dialogue');
+            else if (tab === 'overlays') setActiveSidebarSection('overlays');
+          }}
         />
       </div>
 
@@ -1404,8 +2284,30 @@ export default function StoryDetailPage() {
         selectedMusic={selectedMusic}
         selectedInstanceId={selectedInstanceId}
         onSelectInstance={handleSelectInstance}
+        selectedDialogueId={selectedDialogueId}
+        onSelectDialogue={handleSelectDialogue}
+        selectedOverlayId={selectedOverlayId}
+        onSelectOverlay={handleSelectOverlay}
         isRippleOn={isRippleOn}
         onToggleRipple={() => setIsRippleOn((prev) => !prev)}
+        onDuplicateScene={handleDuplicateScene}
+        onDeleteScene={handleDeleteScene}
+        onDeleteDialogue={handleDeleteDialogue}
+        onDeleteOverlay={handleDeleteOverlay}
+        onDuplicateOverlay={handleDuplicateOverlay}
+        onDeleteInstance={(scId, instId) => handleRemoveCharacterFromScene(scId, instId)}
+        onAddDialogue={handleAddDialogue}
+        onAddOverlay={handleAddOverlay}
+        onAddCharacter={handleAddCharacterToScene}
+        onPreviewDialogue={handlePreviewDialogue}
+        onRegenerateDialogue={handleRegenerateDialogue}
+        onSelectNarration={handleSelectNarration}
+        onPreviewNarration={handlePreviewNarration}
+        onRegenerateNarration={handleRegenerateNarration}
+        onSelectTrack={handleSelectTrack}
+        branding={branding}
+        onUpdateBranding={handleUpdateBranding}
+        onOpenBrandingModal={() => setIsChannelLogoOpen(true)}
       />
 
       {/* 4. Real Media Assembly & Video Export Modal */}
@@ -1416,9 +2318,10 @@ export default function StoryDetailPage() {
         totalDurationMs={totalDurationMs}
         selectedMusic={selectedMusic}
         musicVolume={musicVolume}
+        initialFormat={previewFormat}
         onExportSuccess={(downloadUrl) => {
           setExportVideoUrl(downloadUrl);
-          setPreviewMode('export');
+          handleTogglePreviewMode('export');
         }}
       />
 
@@ -1450,6 +2353,51 @@ export default function StoryDetailPage() {
           }
         }}
       />
+
+      {/* 7. Script-to-Storyboard Import Modal */}
+      {story && (
+        <ImportScriptModal
+          isOpen={isImportScriptOpen}
+          onClose={() => setIsImportScriptOpen(false)}
+          storyId={story.storyId}
+          storyTitle={story.title}
+          existingCharacters={(story.characters || []).map((c) => ({ id: c.id, name: c.name }))}
+          onImportSuccess={handleImportSuccess}
+        />
+      )}
+
+      {/* 8. Google Flow Project Connection Modal */}
+      {story && (
+        <GoogleFlowProjectModal
+          isOpen={isFlowModalOpen}
+          onClose={() => setIsFlowModalOpen(false)}
+          storyId={story.storyId || story.id || storyId || ''}
+          storyTitle={story.title}
+          onConnectionChange={(_connected: boolean, newId: string | null) => {
+            setStory((prev) => (prev ? { ...prev, flowProjectId: newId } : prev));
+          }}
+        />
+      )}
+
+      <ProductionGuideModal
+        isOpen={isProductionGuideOpen}
+        mode="editor"
+        onClose={() => setIsProductionGuideOpen(false)}
+      />
+
+      {/* 9. Channel Logo & Watermark Branding Modal */}
+      {story && (
+        <ChannelLogoModal
+          isOpen={isChannelLogoOpen}
+          onClose={() => setIsChannelLogoOpen(false)}
+          storyId={story.storyId || story.id || storyId || ''}
+          currentBranding={branding || DEFAULT_BRANDING_CONFIG}
+          onBrandingSaved={(saved) => {
+            setBranding(saved);
+          }}
+          activeFormat={previewFormat === '9:16' || previewFormat === '1:1' || previewFormat === '4:5' ? previewFormat : '16:9'}
+        />
+      )}
     </div>
   );
 }

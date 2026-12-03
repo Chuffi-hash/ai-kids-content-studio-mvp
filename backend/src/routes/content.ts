@@ -3,7 +3,15 @@ import fs from "fs";
 import path from "path";
 import { generateStory } from "../services/story.service.js";
 import { generateScenes } from "../services/scene.service.js";
+import {
+  getRendererCapabilityReport,
+  mergeVideoProductionConfig,
+  outputFormatToAspectRatio,
+  resolveVideoProductionConfig,
+  VISUAL_STYLE_PROFILES,
+} from "../services/production-config/video-production-config.service.js";
 import { StoryGenerationService } from "../services/story-generation/story-generation.service.js";
+import { StoryImporterService } from "../services/story-generation/story-importer.service.js";
 import {
   getStoryByStoryId,
   getScenesByStoryId,
@@ -30,12 +38,24 @@ import {
   restoreSceneVersion,
   unlinkStoryCharacter,
   setStoryCharacters,
+  updateStoryFlowProject,
+  createBackgroundImageVersion,
+  getBackgroundImageVersions,
+  getBackgroundImageVersion,
+  restoreBackgroundImageVersion,
 } from "../services/database/database.service.js";
+import { validateAndExtractFlowProjectId } from "../services/google-flow/google-flow.validator.js";
 import { ImageGenerationService } from "../services/image-generation/image-generation.service.js";
 import { getImageGenerationProvider } from "../services/image-generation/provider.factory.js";
 import { LocalStorageService } from "../services/storage/local-storage.service.js";
 import { buildSceneImagePrompt } from "../services/image-generation/prompt-builder.js";
+import { PromptSynthesizer } from "../services/story-generation/parser/prompt-synthesizer.js";
+import { VisualBibleService } from "../services/story-generation/visual-bible.service.js";
+import { ScenePromptV2Service } from "../services/story-generation/scene-prompt-v2.service.js";
+import { VisualStylesService } from "../services/visual-styles/visual-styles.service.js";
 import { AudioGenerationService } from "../services/audio-generation/audio-generation.service.js";
+import { VideoAssemblyService } from "../services/video-assembly/video-assembly.service.js";
+import { suggestEmotionForText } from "../services/audio-generation/emotion-suggester.service.js";
 import { estimateSpeechDurationMs, formatTimeMs } from "../services/timing/timing.service.js";
 import { randomUUID } from "crypto";
 
@@ -97,7 +117,7 @@ contentRouter.post("/story/generate", async (req, res) => {
       topic: topic.trim(),
       ageGroup: ageGroup || audience || "4-7 years",
       desiredDurationSeconds: duration,
-      language: language || "English",
+      language: language || "Hindi",
       title,
       genre: genre || "Adventure",
       lesson,
@@ -129,6 +149,264 @@ contentRouter.post("/story/generate", async (req, res) => {
   } catch (error: any) {
     console.error("[Content] Error generating structured story:", error);
     return res.status(500).json({ message: error?.message || "Failed to generate story" });
+  }
+});
+
+// Import or Write Story Route (instant parsing, no paid AI required)
+contentRouter.post("/story/import", async (req, res) => {
+  try {
+    const { rawText, title, language, genre, visualStyle, topic, ageGroup, format } = req.body;
+    if (!rawText || typeof rawText !== "string" || !rawText.trim()) {
+      return res.status(400).json({ message: "rawText (script or markdown) is required" });
+    }
+
+    const result = await StoryImporterService.importAndPersistStory({
+      rawText: rawText.trim(),
+      title,
+      language: language || "Hindi",
+      genre: genre || "Educational",
+      visualStyle: visualStyle || "Storybook",
+      topic,
+      ageGroup,
+      format,
+    });
+
+    return res.json({
+      id: result.story.id,
+      storyId: result.storyId,
+      title: result.story.title,
+      logline: result.story.logline,
+      lesson: result.story.lesson,
+      topic: result.story.topic,
+      ageGroup: result.story.ageGroup,
+      audience: result.story.audience,
+      genre: result.story.genre,
+      visualStyle: result.story.visualStyle,
+      targetDuration: result.story.targetDuration,
+      characters: result.characters,
+      scenes: result.scenes,
+    });
+  } catch (error: any) {
+    console.error("[Content] Error importing story:", error);
+    return res.status(500).json({ message: error?.message || "Failed to import story" });
+  }
+});
+
+// Parse unstructured script into draft storyboard scenes for user review
+contentRouter.post("/story/parse-script", async (req, res) => {
+  try {
+    const {
+      rawText,
+      language,
+      title,
+      genre,
+      targetDuration,
+      targetDurationSeconds,
+      desiredDurationSeconds,
+      storyId,
+      existingCharacters: explicitCharacters,
+    } = req.body;
+
+    if (!rawText || typeof rawText !== "string" || !rawText.trim()) {
+      return res.status(400).json({ message: "rawText (script or markdown) is required" });
+    }
+
+    const effectiveDuration = [targetDurationSeconds, desiredDurationSeconds, targetDuration].find(
+      (d) => typeof d === "number" && Number.isFinite(d) && d > 0
+    );
+
+    // Collect existing characters from payload and/or database if storyId is provided
+    const charactersToPass: Array<{ id: string; name: string; species?: string }> = Array.isArray(explicitCharacters)
+      ? [...explicitCharacters]
+      : [];
+
+    if (storyId && typeof storyId === "string") {
+      try {
+        const dbChars = await getCharactersByStoryId(storyId);
+        if (Array.isArray(dbChars)) {
+          for (const c of dbChars) {
+            if (
+              c?.id &&
+              c?.name &&
+              !charactersToPass.some(
+                (p) => p.id === c.id || p.name.toLowerCase() === c.name.toLowerCase()
+              )
+            ) {
+              charactersToPass.push({
+                id: c.id,
+                name: c.name,
+                species: c.species || undefined,
+              });
+            }
+          }
+        }
+      } catch (dbErr) {
+        console.warn(`[Content] Could not fetch existing characters for storyId ${storyId}:`, dbErr);
+      }
+    }
+
+    const draftResult = StoryImporterService.parseScriptForDraft(rawText.trim(), {
+      language: language || "Hindi",
+      defaultTitle: title,
+      targetDuration: effectiveDuration,
+      genre: genre || undefined,
+      existingCharacters: charactersToPass.length > 0 ? charactersToPass : undefined,
+    });
+
+    return res.json(draftResult);
+  } catch (error: any) {
+    console.error("[Content] Failed to parse story script:", error);
+    return res.status(500).json({ message: error?.message || "Failed to parse script" });
+  }
+});
+
+// Generate structured draft storyboard for user review (Create Story with AI flow)
+contentRouter.post("/story/generate-draft", async (req, res) => {
+  try {
+    const {
+      topic,
+      ageGroup,
+      lesson,
+      audience,
+      genre,
+      visualStyle,
+      characterIds,
+      newCharacters,
+      desiredDurationSeconds,
+      targetDuration,
+      language,
+      title,
+      sceneCount,
+      tone,
+      contentRestrictions,
+    } = req.body;
+
+    if (!topic || typeof topic !== "string" || !topic.trim()) {
+      return res.status(400).json({ message: "topic is required" });
+    }
+
+    const duration = desiredDurationSeconds || targetDuration || 60;
+    const draftResult = await StoryGenerationService.generateDraftStory({
+      topic: topic.trim(),
+      ageGroup: ageGroup || audience || "4-7 years",
+      desiredDurationSeconds: duration,
+      language: language || "Hindi",
+      title,
+      genre: genre || "Adventure",
+      lesson,
+      characterIds: Array.isArray(characterIds) ? characterIds : [],
+      newCharacters: Array.isArray(newCharacters) ? newCharacters : [],
+      sceneCount: typeof sceneCount === "number" ? sceneCount : undefined,
+      tone,
+      contentRestrictions,
+      visualStyle,
+      audience,
+    });
+
+    return res.json(draftResult);
+  } catch (error: any) {
+    console.error("[Content] Failed to generate draft story:", error);
+    return res.status(500).json({ message: error?.message || "Failed to generate draft story" });
+  }
+});
+
+// Create new story and scenes from reviewed/edited draft storyboard (both AI and Import flows)
+contentRouter.post("/story/create-from-draft", async (req, res) => {
+  try {
+    const {
+      title,
+      targetDurationSeconds,
+      targetDuration,
+      desiredDurationSeconds,
+      language,
+      logline,
+      lesson,
+      genre,
+      visualStyle,
+      audience,
+      topic,
+      characters,
+      scenes,
+    } = req.body;
+
+    if (!Array.isArray(scenes) || scenes.length === 0) {
+      return res.status(400).json({ message: "scenes array cannot be empty" });
+    }
+
+    const totalScenesDurationSec = Array.isArray(scenes)
+      ? Math.round(scenes.reduce((sum: number, sc: any) => sum + (sc.durationMs || (sc.durationSeconds ? sc.durationSeconds * 1000 : 0) || sc.estimatedDurationMs || 5000), 0) / 1000)
+      : 60;
+
+    const effectiveDuration = [targetDurationSeconds, desiredDurationSeconds, targetDuration].find(
+      (d) => typeof d === "number" && Number.isFinite(d) && d > 0
+    ) || totalScenesDurationSec || 60;
+
+    const result = await StoryImporterService.createStoryFromDraft({
+      title: title || "Untitled Story",
+      targetDurationSeconds: effectiveDuration,
+      language: language || "Hindi",
+      logline,
+      lesson,
+      genre,
+      visualStyle,
+      audience,
+      topic,
+      characters,
+      scenes,
+    });
+
+    return res.json({
+      success: true,
+      storyId: result.storyId,
+      story: result.story,
+      scenes: result.scenes,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to create story from draft:", error);
+    return res.status(500).json({ message: error?.message || "Failed to create story from draft" });
+  }
+});
+
+// Commit reviewed/edited draft storyboard scenes into existing story without auto-generating media
+contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const {
+      scenes,
+      importMode = "replace",
+      updateStoryMetadata,
+      title,
+      targetDurationSeconds,
+      targetDuration,
+      desiredDurationSeconds,
+      language,
+    } = req.body;
+
+    if (!Array.isArray(scenes) || scenes.length === 0) {
+      return res.status(400).json({ message: "scenes array cannot be empty" });
+    }
+
+    const effectiveDuration = [targetDurationSeconds, desiredDurationSeconds, targetDuration].find(
+      (d) => typeof d === "number" && Number.isFinite(d) && d > 0
+    );
+
+    const savedScenes = await StoryImporterService.importDraftScenesToStory({
+      storyId,
+      scenes,
+      importMode: importMode === "append" ? "append" : "replace",
+      updateStoryMetadata: Boolean(updateStoryMetadata),
+      title,
+      targetDurationSeconds: effectiveDuration,
+      language: language || "Hindi",
+    });
+
+    return res.json({
+      success: true,
+      scenes: savedScenes,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to import draft scenes:", error);
+    return res.status(500).json({ message: error?.message || "Failed to import draft scenes" });
   }
 });
 
@@ -242,6 +520,11 @@ contentRouter.get("/story/:storyId", async (req, res) => {
           }
         }
 
+        const isBgExplicitlyRemoved = Boolean((scene.animationData as any)?.background?.removed);
+        const resolvedImageUrl = isBgExplicitlyRemoved
+          ? null
+          : (scene.imageUrl || (latestImage ? latestImage.imageUrl : null));
+
         return {
           id: scene.id,
           sceneId: scene.sceneId,
@@ -255,7 +538,7 @@ contentRouter.get("/story/:storyId", async (req, res) => {
           visualPrompt: scene.visualPrompt || null,
           cameraDirection: scene.cameraDirection || "Eye level wide establishing shot",
           characterIds: parsedCharacterIds,
-          imageUrl: scene.imageUrl || (latestImage ? latestImage.imageUrl : null),
+          imageUrl: resolvedImageUrl,
           videoUrl: scene.videoUrl || null,
           audioUrl: scene.audioUrl || null,
           generationStatus: scene.generationStatus || "draft",
@@ -267,7 +550,7 @@ contentRouter.get("/story/:storyId", async (req, res) => {
           deletedAt: scene.deletedAt || null,
           createdAt: scene.createdAt,
           updatedAt: scene.updatedAt,
-          image: latestImage
+          image: (!isBgExplicitlyRemoved && latestImage)
             ? {
                 id: latestImage.id,
                 sceneId: latestImage.sceneId,
@@ -352,7 +635,7 @@ contentRouter.put("/story/:storyId", async (req, res) => {
       topic: topic.trim(),
       ageGroup: ageGroup || audience || existingStory.ageGroup || "4-7 years",
       desiredDurationSeconds: duration,
-      language: language || "English",
+      language: language || "Hindi",
       title: title || existingStory.title,
       genre: genre || existingStory.genre || "Adventure",
       lesson: lesson || existingStory.lesson,
@@ -609,6 +892,15 @@ const handleSceneUpdate = async (req: any, res: any) => {
       };
     }
 
+    if (finalAnimationData && finalAnimationData.background) {
+      if (imageUrl && !finalAnimationData.background.imageUrl) {
+        finalAnimationData.background.imageUrl = imageUrl;
+        finalAnimationData.background.removed = false;
+      } else if (finalAnimationData.background.imageUrl && finalAnimationData.background.removed === undefined) {
+        finalAnimationData.background.removed = false;
+      }
+    }
+
     const updatedScene = await updateScene(sceneId, {
       title,
       narration,
@@ -840,9 +1132,10 @@ contentRouter.post("/scenes/:sceneId/versions/:versionId/restore", async (req, r
 });
 
 // Get available TTS voices, provider status, and effects
-contentRouter.get("/tts/voices", async (_req, res) => {
+contentRouter.get("/tts/voices", async (req, res) => {
   try {
-    const info = await audioGenerationService.getVoices();
+    const provider = req.query.provider as string | undefined;
+    const info = await audioGenerationService.getVoices(provider);
     return res.json(info);
   } catch (err: any) {
     console.error("[Content] Failed to fetch voices catalogue:", err);
@@ -853,7 +1146,7 @@ contentRouter.get("/tts/voices", async (_req, res) => {
 // Preview voice with sample speech and effect
 contentRouter.post("/tts/preview", async (req, res) => {
   try {
-    const { voice, provider, speed, effect, sampleText, lang } = req.body;
+    const { voice, provider, speed, effect, sampleText, lang, emotion, emotionIntensity } = req.body;
     const result = await audioGenerationService.previewVoice({
       voice,
       provider,
@@ -861,6 +1154,8 @@ contentRouter.post("/tts/preview", async (req, res) => {
       effect,
       sampleText,
       lang,
+      emotion,
+      emotionIntensity: emotionIntensity !== undefined ? Number(emotionIntensity) : undefined,
     });
     return res.json({ success: true, ...result });
   } catch (error: any) {
@@ -869,11 +1164,22 @@ contentRouter.post("/tts/preview", async (req, res) => {
   }
 });
 
+// Suggest speaking emotion and facial expression from text
+contentRouter.post("/suggest-emotion", async (req, res) => {
+  try {
+    const { text } = req.body || {};
+    const suggestion = suggestEmotionForText(text || "");
+    return res.json({ success: true, suggestion });
+  } catch (err: any) {
+    return res.status(500).json({ message: err.message || "Failed to suggest emotion" });
+  }
+});
+
 // Real voice / narration generation endpoint
 contentRouter.post("/scenes/:sceneId/voice", async (req, res) => {
   try {
     const { sceneId } = req.params;
-    const { narration, lang, provider, voice, speed, effect } = req.body;
+    const { narration, lang, provider, voice, speed, effect, emotion, emotionIntensity } = req.body;
 
     const scene = await getSceneBySceneId(sceneId);
     if (!scene) {
@@ -888,11 +1194,13 @@ contentRouter.post("/scenes/:sceneId/voice", async (req, res) => {
     const result = await audioGenerationService.generateNarrationAudio({
       sceneId,
       narration: textToSpeak,
-      lang: lang || "en",
+      lang: lang || "hi",
       provider,
       voice,
       speed: speed ? parseFloat(speed) : undefined,
       effect,
+      emotion: emotion || "neutral",
+      emotionIntensity: emotionIntensity !== undefined ? Number(emotionIntensity) : (emotion && emotion !== "neutral" ? 15 : 0),
     });
 
     return res.json({
@@ -902,11 +1210,40 @@ contentRouter.post("/scenes/:sceneId/voice", async (req, res) => {
       durationMs: result.durationMs,
       provider: result.provider,
       voice: result.voice,
+      requestedVoice: result.requestedVoice,
+      actualVoice: result.actualVoice,
+      isFallback: result.isFallback,
+      fallbackReason: result.fallbackReason,
       effect: result.effect,
+      emotion: result.emotion,
+      emotionIntensity: result.emotionIntensity,
     });
   } catch (error: any) {
     console.error(`[Content] Voice generation failed for scene ${req.params.sceneId}:`, error);
     return res.status(500).json({ message: error.message || "Failed to generate voice narration" });
+  }
+});
+
+// Generate and orchestrate all speech audio (narration + dialogues) for a scene with authoritative scheduling
+contentRouter.post("/scenes/:sceneId/speech/generate-all", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const { forceRegenerate, provider } = req.body || {};
+
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) {
+      return res.status(404).json({ message: "Scene not found" });
+    }
+
+    const result = await audioGenerationService.generateSceneSpeechAudio(sceneId, {
+      forceRegenerate: Boolean(forceRegenerate),
+      provider,
+    });
+
+    return res.json(result);
+  } catch (error: any) {
+    console.error(`[Content] Batch speech generation failed for scene ${req.params.sceneId}:`, error);
+    return res.status(500).json({ message: error.message || "Failed to generate speech audio" });
   }
 });
 
@@ -933,10 +1270,16 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
       text,
       voice,
       speakingDirection,
+      emotion,
+      emotionIntensity,
+      facialExpression,
       speed,
       startMs,
       effect,
+      volume,
       provider,
+      lang,
+      allowSimultaneous,
     } = req.body;
 
     if (!text || !text.trim()) {
@@ -956,21 +1299,40 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
       text,
       voice,
       speakingDirection,
+      emotion: emotion || "neutral",
+      emotionIntensity: emotionIntensity !== undefined ? Number(emotionIntensity) : (emotion && emotion !== "neutral" ? 15 : 0),
+      facialExpression,
       speed: speed ? parseFloat(speed) : undefined,
       startMs: typeof startMs === "number" ? startMs : 0,
       effect,
+      volume: volume !== undefined ? parseFloat(volume) : undefined,
       provider,
+      lang,
+      allowSimultaneous: Boolean(allowSimultaneous),
     });
 
     // Update scene animationData.dialogueLines if animationData exists
     if ((scene as any).animationData) {
       const animData = (scene as any).animationData;
-      const existingLines = Array.isArray(animData.dialogueLines) ? animData.dialogueLines : [];
-      const updatedLines = [...existingLines, dialogue];
+      const existingLines = Array.isArray(animData.dialogueLines) ? [...animData.dialogueLines] : [];
+      const lineId = req.body.id || req.body.dialogueId;
+      const matchIdx = existingLines.findIndex((l: any) =>
+        (lineId && l.id === lineId) ||
+        (l.characterName === dialogue.characterName && l.text === dialogue.text)
+      );
+      if (matchIdx >= 0) {
+        existingLines[matchIdx] = {
+          ...existingLines[matchIdx],
+          ...dialogue,
+          id: existingLines[matchIdx].id || dialogue.id,
+        };
+      } else {
+        existingLines.push(dialogue);
+      }
       await updateScene(scene.sceneId, {
         animationData: {
           ...animData,
-          dialogueLines: updatedLines,
+          dialogueLines: existingLines,
         },
       });
     }
@@ -983,6 +1345,84 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
   } catch (error: any) {
     console.error(`[Content] Failed to generate dialogue audio for scene ${req.params.sceneId}:`, error);
     return res.status(500).json({ message: error.message || "Failed to generate dialogue audio" });
+  }
+});
+
+// Batch generate dialogue audio for all dialogue lines in a scene
+contentRouter.post("/scenes/:sceneId/dialogue/generate-all", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const { provider, effect, forceRegenerate } = req.body || {};
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) {
+      return res.status(404).json({ message: "Scene not found" });
+    }
+
+    const dialogueLines = await audioGenerationService.generateAllSceneDialogues(sceneId, {
+      provider,
+      effect,
+      forceRegenerate: Boolean(forceRegenerate),
+    });
+
+    return res.json({
+      success: true,
+      sceneId,
+      dialogueLines,
+    });
+  } catch (error: any) {
+    console.error(`[Content] Failed to batch generate dialogue audio for scene ${req.params.sceneId}:`, error);
+    return res.status(500).json({ message: error.message || "Failed to batch generate dialogue audio" });
+  }
+});
+
+// Batch generate dialogue audio for all scenes across an entire story
+contentRouter.post("/stories/:storyId/dialogue/generate-all", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const { provider, effect, forceRegenerate } = req.body || {};
+
+    const results = await audioGenerationService.generateAllStoryDialogues(storyId, {
+      provider,
+      effect,
+      forceRegenerate: Boolean(forceRegenerate),
+    });
+
+    return res.json({
+      success: true,
+      storyId,
+      results,
+    });
+  } catch (error: any) {
+    console.error(`[Content] Failed to batch generate dialogue audio for story ${req.params.storyId}:`, error);
+    return res.status(500).json({ message: error.message || "Failed to batch generate story dialogue audio" });
+  }
+});
+
+// Regenerate dialogue audio for a specific character in a scene
+contentRouter.post("/scenes/:sceneId/characters/:characterId/regenerate-dialogue", async (req, res) => {
+  try {
+    const { sceneId, characterId } = req.params;
+    const { provider } = req.body || {};
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) {
+      return res.status(404).json({ message: "Scene not found" });
+    }
+
+    const dialogueLines = await audioGenerationService.regenerateCharacterDialogueInScene(
+      sceneId,
+      characterId,
+      { provider }
+    );
+
+    return res.json({
+      success: true,
+      sceneId,
+      characterId,
+      dialogueLines,
+    });
+  } catch (error: any) {
+    console.error(`[Content] Failed to regenerate dialogue audio for character ${req.params.characterId} in scene ${req.params.sceneId}:`, error);
+    return res.status(500).json({ message: error.message || "Failed to regenerate character dialogue audio" });
   }
 });
 
@@ -1120,33 +1560,563 @@ const imageGenerationService = new ImageGenerationService(
 const storageService = new LocalStorageService();
 const providerType = process.env.IMAGE_PROVIDER || "mock";
 
+const videoAssemblyService = new VideoAssemblyService();
+
+export interface DirectorServices {
+  storyGenerationService?: any;
+  imageGenerationService?: any;
+  audioGenerationService?: any;
+  videoAssemblyService?: any;
+  getScenesByStoryId?: any;
+}
+let directorServiceOverrides: DirectorServices | null = null;
+export function setDirectorServiceOverrides(overrides: DirectorServices | null) {
+  directorServiceOverrides = overrides;
+}
+
+export type DirectorLifecycleState =
+  | 'QUEUED'
+  | 'GENERATING_STORY'
+  | 'GENERATING_BACKGROUNDS'
+  | 'GENERATING_AUDIO'
+  | 'RENDER_QUEUED'
+  | 'RENDERING'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'FAILED';
+
+export interface DirectorJob {
+  id: string;
+  status: DirectorLifecycleState | 'processing' | 'completed' | 'failed' | 'cancelled';
+  lifecycleState: DirectorLifecycleState;
+  stage: string;
+  progress: number;
+  storyId?: string;
+  exportJobId?: string;
+  downloadUrl?: string;
+  error?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const directorJobs = new Map<string, DirectorJob>();
+const directorIdempotencyMap = new Map<string, string>();
+const directorAbortControllers = new Map<string, AbortController>();
+
+export function getDirectorJobs() {
+  return directorJobs;
+}
+
+/**
+ * Centrally manages atomic transitions for AI Director jobs.
+ * Enforces terminal state immutability: once COMPLETED, FAILED, or CANCELLED,
+ * the state can never be modified or overwritten.
+ */
+function transitionDirectorState(
+  job: DirectorJob,
+  newState: DirectorLifecycleState,
+  meta?: { stage?: string; progress?: number; downloadUrl?: string; error?: string }
+): boolean {
+  if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
+    return false;
+  }
+  job.status = newState;
+  job.lifecycleState = newState;
+  if (meta?.stage !== undefined) job.stage = meta.stage;
+  if (meta?.progress !== undefined) job.progress = meta.progress;
+  if (meta?.downloadUrl !== undefined) job.downloadUrl = meta.downloadUrl;
+  if (meta?.error !== undefined) job.error = meta.error;
+  job.updatedAt = new Date();
+  return true;
+}
+
+/**
+ * AI Director: one prompt -> structured story -> generated scene backgrounds ->
+ * existing dialogue generation -> Remotion export job.
+ * Lifecycle states: QUEUED -> GENERATING_STORY -> GENERATING_BACKGROUNDS -> GENERATING_AUDIO -> RENDER_QUEUED -> RENDERING -> COMPLETED (or FAILED).
+ */
+contentRouter.post("/story/director", async (req, res) => {
+  const { topic, language = 'Hindi', format = '16:9', resolution = '720p', fps = 30 } = req.body || {};
+  if (!topic || typeof topic !== 'string' || !topic.trim()) {
+    return res.status(400).json({ message: 'topic is required' });
+  }
+  if (!['16:9', '9:16', '1:1', '4:5'].includes(format)) {
+    return res.status(400).json({ message: 'Unsupported video format' });
+  }
+  if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
+    return res.status(400).json({ message: 'Invalid resolution or FPS' });
+  }
+
+  const effectiveStoryGeneration = directorServiceOverrides?.storyGenerationService || StoryGenerationService;
+  const effectiveImageGeneration = directorServiceOverrides?.imageGenerationService || imageGenerationService;
+  const effectiveAudioGeneration = directorServiceOverrides?.audioGenerationService || audioGenerationService;
+  const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
+  const effectiveGetScenes = directorServiceOverrides?.getScenesByStoryId || getScenesByStoryId;
+
+  const idempotencyKey = typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
+    ? req.body.idempotencyKey.trim()
+    : undefined;
+
+  if (idempotencyKey && directorIdempotencyMap.has(idempotencyKey)) {
+    const existingJobId = directorIdempotencyMap.get(idempotencyKey)!;
+    const existingJob = directorJobs.get(existingJobId);
+    if (existingJob) {
+      console.log(`[AIDirector] Returning existing job ${existingJobId} for idempotencyKey: ${idempotencyKey}`);
+      return res.status(200).json({
+        success: true,
+        directorJobId: existingJobId,
+        statusUrl: `/api/content/story/director/${existingJobId}`,
+      });
+    }
+  }
+
+  const directorJobId = randomUUID();
+  if (idempotencyKey) {
+    directorIdempotencyMap.set(idempotencyKey, directorJobId);
+  }
+
+  const abortController = new AbortController();
+  directorAbortControllers.set(directorJobId, abortController);
+
+  const job: DirectorJob = {
+    id: directorJobId,
+    status: 'QUEUED',
+    lifecycleState: 'QUEUED',
+    stage: 'Job queued for AI Director...',
+    progress: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  directorJobs.set(directorJobId, job);
+
+  const isTerminated = () =>
+    (job.status as string) === 'CANCELLED' ||
+    (job.lifecycleState as string) === 'CANCELLED' ||
+    (job.status as string) === 'COMPLETED' ||
+    (job.status as string) === 'FAILED' ||
+    abortController.signal.aborted;
+
+  void (async () => {
+    try {
+      if (isTerminated()) return;
+      transitionDirectorState(job, 'GENERATING_STORY', {
+        stage: 'Generating structured story...',
+        progress: 5,
+      });
+
+      const generated = await effectiveStoryGeneration.generateAndPersistStory({
+        topic: topic.trim(),
+        ageGroup: req.body.ageGroup || req.body.audience || '4-7 years',
+        desiredDurationSeconds: Number(req.body.desiredDurationSeconds || req.body.targetDuration || 60),
+        language,
+        title: req.body.title,
+        genre: req.body.genre || 'Adventure',
+        lesson: req.body.lesson,
+        characterIds: Array.isArray(req.body.characterIds) ? req.body.characterIds : [],
+        newCharacters: Array.isArray(req.body.newCharacters) ? req.body.newCharacters : [],
+        sceneCount: Number.isInteger(req.body.sceneCount) ? req.body.sceneCount : undefined,
+        tone: req.body.tone,
+        contentRestrictions: req.body.contentRestrictions,
+        visualStyle: req.body.visualStyle,
+        audience: req.body.audience,
+        idempotencyKey,
+      });
+
+      if (isTerminated()) return;
+      job.storyId = generated.storyId;
+
+      transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
+        stage: 'Generating scene backgrounds...',
+        progress: 25,
+      });
+
+      const scenes = generated.scenes || [];
+      for (let index = 0; index < scenes.length; index += 1) {
+        if (isTerminated()) return;
+        const scene = scenes[index];
+        transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
+          stage: `Generating background ${index + 1} of ${scenes.length}...`,
+          progress: 25 + Math.round((index / Math.max(1, scenes.length)) * 25),
+        });
+
+        if (scene.imageUrl || scene.animationData?.background?.imageUrl) continue;
+
+        const rawPrompt = String(scene.visualPrompt || scene.narration || scene.title || '').trim();
+        if (!rawPrompt) continue;
+        const prompt = PromptSynthesizer.synthesizeBackgroundPrompt({
+          explicitPrompt: rawPrompt,
+          sceneTitle: scene.title || `Scene ${index + 1}`,
+          cameraDirection: scene.cameraDirection || 'Eye-level wide shot',
+          aspectRatio: format,
+          visualStyle: generated.story?.visualStyle || req.body.visualStyle,
+        });
+        const size = format === '9:16' ? { width: 576, height: 1024 }
+          : format === '1:1' ? { width: 1024, height: 1024 }
+          : format === '4:5' ? { width: 819, height: 1024 }
+          : { width: 1024, height: 576 };
+        try {
+          const imageResult = await effectiveImageGeneration.generateSceneImage({ prompt, ...size });
+          if (isTerminated()) return;
+          const extension = getExtensionFromMimeType(imageResult.mimeType);
+          const filename = `scene-${scene.sceneId}-director-${Date.now()}.${extension}`;
+          const saved = await storageService.saveFile(imageResult.imageBuffer, filename, imageResult.mimeType);
+          if (isTerminated()) return;
+          await createImage({
+            id: randomUUID(),
+            sceneId: scene.sceneId,
+            provider: providerType,
+            model: 'default',
+            prompt,
+            storageKey: filename,
+            imageUrl: saved.url,
+            width: size.width,
+            height: size.height,
+            status: 'completed',
+          });
+          await updateScene(scene.sceneId, {
+            imageUrl: saved.url,
+            visualPrompt: prompt,
+            generationStatus: 'completed',
+          });
+        } catch (imgErr) {
+          if (isTerminated()) return;
+          console.warn(`[AIDirector] Background generation notice for scene ${scene.sceneId}:`, imgErr);
+        }
+      }
+
+      if (isTerminated()) return;
+
+      transitionDirectorState(job, 'GENERATING_AUDIO', {
+        stage: 'Generating scene narration and character dialogues...',
+        progress: 55,
+      });
+
+      // Ensure all scenes have narration and dialogue audio generated
+      const currentScenes = await effectiveGetScenes(generated.storyId, false);
+      if (isTerminated()) return;
+
+      for (let i = 0; i < currentScenes.length; i++) {
+        if (isTerminated()) return;
+        const sc = currentScenes[i];
+        transitionDirectorState(job, 'GENERATING_AUDIO', {
+          stage: `Generating audio for scene ${i + 1} of ${currentScenes.length}...`,
+          progress: 55 + Math.round((i / Math.max(1, currentScenes.length)) * 15),
+        });
+
+        if (sc.narration && !sc.audioUrl) {
+          try {
+            await effectiveAudioGeneration.generateNarrationAudio({
+              sceneId: sc.sceneId || sc.id,
+              narration: sc.narration,
+              lang: language,
+            });
+          } catch (narrErr) {
+            if (isTerminated()) return;
+            console.warn(`[AIDirector] Narration audio notice for scene ${sc.sceneId}:`, narrErr);
+          }
+        }
+
+        if (isTerminated()) return;
+
+        if (Array.isArray((sc as any).animationData?.dialogueLines)) {
+          const hasUnbuiltDialogue = (sc as any).animationData.dialogueLines.some((d: any) => {
+            return d.text && d.text.trim() && !d.audioUrl;
+          });
+          if (hasUnbuiltDialogue) {
+            try {
+              await effectiveAudioGeneration.generateAllSceneDialogues(sc.sceneId || sc.id);
+            } catch (dlgErr) {
+              if (isTerminated()) return;
+              console.warn(`[AIDirector] Dialogue audio notice for scene ${sc.sceneId}:`, dlgErr);
+            }
+          }
+        }
+      }
+
+      if (isTerminated()) return;
+
+      transitionDirectorState(job, 'RENDER_QUEUED', {
+        stage: 'Queued for Remotion video render...',
+        progress: 72,
+      });
+
+      const exportJob = effectiveVideoAssembly.startExportJob({
+        storyId: generated.storyId,
+        resolution,
+        fps,
+        format,
+        renderer: 'remotion',
+        templateId: req.body.templateId || 'kids-story',
+        subtitleTheme: req.body.subtitleTheme || 'speech-bubble',
+        backgroundMusic: req.body.backgroundMusic,
+        musicVolume: req.body.musicVolume,
+      });
+      job.exportJobId = exportJob.id;
+
+      if (isTerminated()) {
+        if (exportJob?.id) {
+          await effectiveVideoAssembly.cancelExportJob(exportJob.id).catch(() => {});
+        }
+        return;
+      }
+
+      // Poll export job until completion or failure with bounded deadline
+      const POLL_INTERVAL_MS = 800;
+      const MAX_EXPORT_WAIT_MS = Number(process.env.DIRECTOR_EXPORT_TIMEOUT_MS) || 300000; // 5 min default
+      const pollStartTime = Date.now();
+
+      while (true) {
+        if (isTerminated()) {
+          if (exportJob?.id) {
+            await effectiveVideoAssembly.cancelExportJob(exportJob.id).catch(() => {});
+          }
+          break;
+        }
+
+        if (Date.now() - pollStartTime > MAX_EXPORT_WAIT_MS) {
+          console.error(`[AIDirector] Job ${directorJobId} export timed out after ${MAX_EXPORT_WAIT_MS}ms`);
+          if (exportJob?.id) {
+            await effectiveVideoAssembly.cancelExportJob(exportJob.id).catch(() => {});
+          }
+          transitionDirectorState(job, 'FAILED', {
+            stage: 'Render job exceeded maximum timeout',
+            error: `Render job timed out after ${Math.round(MAX_EXPORT_WAIT_MS / 1000)}s`,
+          });
+          break;
+        }
+
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+
+        // Re-check cancellation immediately after sleep
+        if (isTerminated()) {
+          if (exportJob?.id) {
+            await effectiveVideoAssembly.cancelExportJob(exportJob.id).catch(() => {});
+          }
+          break;
+        }
+
+        const currentExportJob = effectiveVideoAssembly.getJob(exportJob.id);
+        if (!currentExportJob) {
+          transitionDirectorState(job, 'FAILED', {
+            stage: 'Render job lost or terminated unexpectedly',
+            error: 'Render job lost or terminated unexpectedly',
+          });
+          break;
+        }
+
+        if (currentExportJob.status === 'processing') {
+          transitionDirectorState(job, 'RENDERING', {
+            stage: currentExportJob.stage || 'Rendering frames with Remotion...',
+            progress: Math.min(99, Math.round(72 + (currentExportJob.progress || 0) * 0.27)),
+          });
+        } else if (currentExportJob.status === 'queued') {
+          transitionDirectorState(job, 'RENDER_QUEUED', {
+            stage: currentExportJob.stage || 'Waiting in Remotion render queue...',
+            progress: 72,
+          });
+        } else if (currentExportJob.status === 'completed') {
+          if (isTerminated()) break;
+          transitionDirectorState(job, 'COMPLETED', {
+            stage: 'Video export completed successfully!',
+            progress: 100,
+            downloadUrl: currentExportJob.downloadUrl,
+          });
+          break;
+        } else if (currentExportJob.status === 'cancelled') {
+          transitionDirectorState(job, 'CANCELLED', {
+            stage: 'Render export was cancelled',
+          });
+          break;
+        } else if (currentExportJob.status === 'failed') {
+          if (isTerminated()) break;
+          transitionDirectorState(job, 'FAILED', {
+            stage: 'Remotion video render failed',
+            error: currentExportJob.error || 'Remotion video rendering failed',
+          });
+          break;
+        }
+      }
+    } catch (error: any) {
+      if (isTerminated()) {
+        return;
+      }
+      console.error(`[AIDirector] Job ${directorJobId} failed:`, error);
+      transitionDirectorState(job, 'FAILED', {
+        stage: 'AI Director failed',
+        error: error?.message || 'AI Director pipeline failed',
+      });
+    } finally {
+      directorAbortControllers.delete(directorJobId);
+    }
+  })();
+
+  return res.status(202).json({
+    success: true,
+    directorJobId,
+    statusUrl: `/api/content/story/director/${directorJobId}`,
+  });
+});
+
+contentRouter.get("/story/director/:jobId", (req, res) => {
+  const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
+  const job = directorJobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ message: 'AI Director job not found' });
+  const exportJob = job.exportJobId ? effectiveVideoAssembly.getJob(job.exportJobId) : undefined;
+  return res.json({ ...job, exportJob });
+});
+
+contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
+  const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
+  const job = directorJobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ message: 'AI Director job not found' });
+  if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
+    return res.status(400).json({ message: `Cannot cancel job in terminal state: ${job.status}` });
+  }
+
+  // Prevent cancelling an export that has already reached terminal completion
+  if (job.exportJobId) {
+    const exportJob = effectiveVideoAssembly.getJob(job.exportJobId);
+    if (exportJob && exportJob.status === 'completed') {
+      transitionDirectorState(job, 'COMPLETED', {
+        stage: 'Video export completed successfully!',
+        progress: 100,
+        downloadUrl: exportJob.downloadUrl,
+      });
+      return res.status(400).json({ message: 'Cannot cancel job: video export is already completed' });
+    }
+  }
+
+  const abortController = directorAbortControllers.get(req.params.jobId);
+  if (abortController) {
+    abortController.abort();
+  }
+
+  transitionDirectorState(job, 'CANCELLED', {
+    stage: 'AI Director job cancelled by user',
+  });
+
+  if (job.exportJobId) {
+    await effectiveVideoAssembly.cancelExportJob(job.exportJobId).catch(() => {});
+  }
+
+  return res.json({ success: true, directorJobId: job.id, status: 'CANCELLED' });
+});
+
+
+
 contentRouter.get("/scenes/:sceneId/image", async (req, res) => {
+  const scene = await getSceneBySceneId(req.params.sceneId);
+  const isBgExplicitlyRemoved = Boolean((scene?.animationData as any)?.background?.removed);
+  if (isBgExplicitlyRemoved) {
+    return res
+      .status(404)
+      .json({ success: false, message: "No active image for this scene (background removed)" });
+  }
+
   const images = await getImagesBySceneId(req.params.sceneId);
+  const versions = await getBackgroundImageVersions(req.params.sceneId);
   const latestImage = images[0];
 
-  if (!latestImage) {
+  if (!latestImage && !scene?.imageUrl && versions.length === 0) {
     return res
       .status(404)
       .json({ success: false, message: "No saved image for this scene" });
   }
 
+  const animBg = (scene?.animationData as any)?.background || {};
+  const activeVersionNumber = scene?.activeBackgroundVersion ?? animBg.activeVersion ?? latestImage?.googleFlowVersion ?? 1;
+
   return res.json({
     success: true,
+    activeVersion: activeVersionNumber,
+    totalVersions: versions.length || (latestImage ? 1 : 0),
+    versions,
     image: {
-      id: latestImage.id,
-      sceneId: latestImage.sceneId,
-      url: latestImage.imageUrl,
-      width: latestImage.width,
-      height: latestImage.height,
+      id: latestImage?.id || animBg.imageId || scene?.sceneId,
+      sceneId: scene?.sceneId || req.params.sceneId,
+      url: scene?.imageUrl || latestImage?.imageUrl || animBg.imageUrl,
+      width: latestImage?.width || 1280,
+      height: latestImage?.height || 720,
+      provider: animBg.provider || latestImage?.provider || "ai_generated",
+      activeVersion: activeVersionNumber,
+      googleFlowProjectId: latestImage?.googleFlowProjectId || animBg.googleFlowProjectId,
+      googleFlowEditId: latestImage?.googleFlowEditId || animBg.googleFlowEditId,
+      googleFlowEditUrl: latestImage?.googleFlowEditUrl || animBg.googleFlowEditUrl,
+      googleFlowPrompt: latestImage?.googleFlowPrompt || animBg.prompt,
+      googleFlowVersion: latestImage?.googleFlowVersion || activeVersionNumber,
+      googleFlowParentAssetId: latestImage?.googleFlowParentAssetId || animBg.googleFlowParentAssetId,
+      googleFlowImageId: latestImage?.googleFlowImageId || animBg.googleFlowImageId || null,
+      googleFlowImageRef: latestImage?.googleFlowImageRef || animBg.googleFlowImageRef || null,
     },
   });
 });
 
+// Background Image Version Endpoints
+contentRouter.get("/scenes/:sceneId/background-versions", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) {
+      return res.status(404).json({ success: false, message: "Scene not found" });
+    }
+    const versions = await getBackgroundImageVersions(sceneId);
+    return res.json({
+      success: true,
+      activeVersion: scene.activeBackgroundVersion ?? 1,
+      totalVersions: versions.length,
+      versions,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+contentRouter.get("/scenes/:sceneId/background-versions/:versionId", async (req, res) => {
+  try {
+    const { versionId } = req.params;
+    const version = await getBackgroundImageVersion(versionId);
+    if (!version) {
+      return res.status(404).json({ success: false, message: "Background image version not found" });
+    }
+    return res.json({ success: true, version });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+contentRouter.post("/scenes/:sceneId/background-versions/:versionId/restore", async (req, res) => {
+  try {
+    const { sceneId, versionId } = req.params;
+    const result = await restoreBackgroundImageVersion(sceneId, versionId);
+    return res.json({
+      success: true,
+      scene: result.scene,
+      restoredVersion: result.restoredVersion,
+      message: `Version ${result.restoredVersion.version} restored as active background.`,
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
   const { sceneId } = req.params;
-  const { description, title, characters = [], storyId } = req.body;
+  const {
+    description,
+    title,
+    storyId,
+    prompt: customPrompt,
+    visualPrompt,
+    cameraDirection: reqCameraDirection,
+    cameraMovement: reqCameraMovement,
+    aspectRatio: reqAspectRatio,
+    visualStyle: reqVisualStyle,
+    projectLook: reqProjectLook,
+    fit: reqFit,
+    previewOnly,
+  } = req.body;
 
-  console.log(`[Content] Starting image generation for scene ${sceneId}`);
+  console.log(`[Content] Starting background image generation for scene ${sceneId}`);
   console.log(`[Content] Using image provider: ${providerType}`);
 
   try {
@@ -1164,69 +2134,77 @@ contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
 
     // Find the scene; fall back to request body if not persisted yet
     const scene = await getSceneBySceneId(sceneId);
-    const sceneDescription = scene
-      ? scene.narration || scene.title
-      : description;
-    const sceneTitle = scene ? scene.title : title || `Scene ${sceneId}`;
+    if (!scene && !description && !title) {
+      return res.status(404).json({
+        success: false,
+        message: `Scene not found: ${sceneId}`,
+      });
+    }
 
-    if (!sceneDescription) {
+    const sceneTitle = scene ? scene.title : title || `Scene ${sceneId}`;
+    const rawScenePrompt = (
+      (customPrompt && typeof customPrompt === 'string' && customPrompt.trim().length > 0)
+        ? customPrompt
+        : (visualPrompt && typeof visualPrompt === 'string' && visualPrompt.trim().length > 0)
+          ? visualPrompt
+          : scene?.visualPrompt || scene?.narration || description || sceneTitle
+    ).trim();
+
+    if (!rawScenePrompt) {
       return res.status(400).json({
         success: false,
-        message: "description is required",
+        message: "Visual scene description or prompt is required",
       });
     }
 
-    // Fetch characters with full details including canonical appearance and reference image
-    let enhancedCharacters = characters;
-    if (storyId && characters.length > 0) {
-      const linkedCharacters = await getCharactersByStoryId(storyId);
-      enhancedCharacters = characters.map((char: any) => {
-        const fullCharacter = linkedCharacters.find((c: any) => c.id === char.id);
-        if (fullCharacter) {
-          return {
-            name: fullCharacter.name,
-            species: fullCharacter.species,
-            personality: fullCharacter.personality,
-            description: fullCharacter.visualDescription,
-            canonicalAppearance: fullCharacter.canonicalAppearance,
-            referenceImageUrl: fullCharacter.referenceImageUrl,
-          };
-        }
-        return char;
-      });
-    }
+    // Resolve camera direction & aspect ratio
+    const effectiveCameraDirection =
+      (reqCameraDirection && typeof reqCameraDirection === 'string' && reqCameraDirection.trim().length > 0)
+        ? reqCameraDirection.trim()
+        : (scene?.cameraDirection || 'Eye-level wide shot');
 
-    console.log(`[Content] Using ${enhancedCharacters.length} characters for scene generation`);
-    enhancedCharacters.forEach((char: any) => {
-      console.log(`[Content] Character: ${char.name}, hasReferenceImage: ${!!char.referenceImageUrl}, hasCanonicalAppearance: ${!!char.canonicalAppearance}`);
+    const effectiveAspectRatio = reqAspectRatio || '16:9';
+
+    // Compose dedicated environment-only background prompt:
+    // User visual description + Camera Perspective + Aspect Ratio + Look DNA + Open Central Foreground + Environment Negatives.
+    // Notice: Characters are NEVER rendered into the static background image!
+    const prompt = PromptSynthesizer.synthesizeBackgroundPrompt({
+      explicitPrompt: rawScenePrompt,
+      sceneTitle,
+      cameraDirection: effectiveCameraDirection,
+      aspectRatio: effectiveAspectRatio,
+      visualStyle: reqVisualStyle,
+      look: reqProjectLook,
     });
 
-    // Build image prompt from custom prompt or scene's existing data
-    const customPrompt = req.body.prompt;
-    const prompt = (customPrompt && typeof customPrompt === "string" && customPrompt.trim().length > 0)
-      ? customPrompt.trim()
-      : buildSceneImagePrompt(
-          {
-            description: sceneDescription,
-            title: sceneTitle,
-            narration: scene ? scene.narration : description,
-          },
-          enhancedCharacters,
-        );
-
-    console.log(`[Content] Generated prompt for scene ${sceneId}:`);
+    console.log(`[Content] Composed background prompt for scene ${sceneId}:`);
     console.log(prompt);
 
-    // Generate image (16:9 aspect ratio - 1024x576)
+    // Calculate dimensions based on aspect ratio
+    let width = 1024;
+    let height = 576; // 16:9 default
+    const lowerAspect = effectiveAspectRatio.toLowerCase();
+    if (lowerAspect.includes('9:16') || lowerAspect.includes('portrait') || lowerAspect.includes('vertical')) {
+      width = 576;
+      height = 1024;
+    } else if (lowerAspect.includes('1:1') || lowerAspect.includes('square')) {
+      width = 1024;
+      height = 1024;
+    } else if (lowerAspect.includes('4:5')) {
+      width = 819;
+      height = 1024;
+    }
+
+    // Generate image using configured provider
     const { imageBuffer, mimeType } =
       await imageGenerationService.generateSceneImage({
         prompt,
-        width: 1024,
-        height: 576,
+        width,
+        height,
       });
 
     console.log(
-      `[Content] Image generated for scene ${sceneId}, size: ${imageBuffer.length} bytes, mimeType: ${mimeType}`,
+      `[Content] Background image generated for scene ${sceneId}, size: ${imageBuffer.length} bytes, mimeType: ${mimeType}`,
     );
 
     // Save image to local storage with extension matching the actual MIME type
@@ -1253,16 +2231,55 @@ contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
       prompt,
       storageKey: filename,
       imageUrl: url,
-      width: 1024,
-      height: 576,
+      width,
+      height,
       status: "completed",
     });
 
-    // Update scene record with latest imageUrl and visualPrompt
-    await updateScene(sceneId, {
+    if (previewOnly) {
+      console.log(`[Content] Background generated in previewOnly mode, not modifying scene ${sceneId}`);
+      return res.json({
+        success: true,
+        imageUrl: url,
+        prompt,
+        image: {
+          id: imageId,
+          sceneId,
+          provider: providerType,
+          filePath: url,
+          url,
+          mimeType,
+          prompt,
+          width,
+          height,
+        },
+      });
+    }
+
+    // Update scene record with latest imageUrl, cameraDirection, and animationData background metadata
+    const currentAnim = (scene?.animationData || {}) as any;
+    const fit = reqFit === 'contain' ? 'contain' : (currentAnim.background?.fit || 'cover');
+    const updatedAnimData = {
+      ...currentAnim,
+      background: {
+        imageUrl: url,
+        fit,
+        source: 'ai_generated',
+        prompt,
+        cameraDirection: effectiveCameraDirection,
+        aspectRatio: effectiveAspectRatio,
+        dimensions: { width, height },
+        removed: false,
+      },
+      ...(reqCameraMovement ? { cameraMovement: reqCameraMovement } : {}),
+    };
+
+    const updatedScene = await updateScene(sceneId, {
       imageUrl: url,
-      visualPrompt: prompt,
+      visualPrompt: rawScenePrompt, // preserve user's clean prompt in scene record
+      cameraDirection: effectiveCameraDirection,
       generationStatus: "completed",
+      animationData: updatedAnimData,
     });
 
     // Record scene version
@@ -1271,17 +2288,20 @@ contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
       sceneId,
       prompt,
       imageUrl: url,
-      cameraDirection: scene?.cameraDirection,
+      cameraDirection: effectiveCameraDirection,
       narration: scene?.narration,
       durationMs: scene && scene.endMs > scene.startMs ? scene.endMs - scene.startMs : undefined,
     });
 
     console.log(
-      `[Content] Image metadata saved to database with ID: ${imageId}`,
+      `[Content] Background image saved to database with ID: ${imageId}`,
     );
 
     return res.json({
       success: true,
+      imageUrl: url,
+      prompt,
+      scene: updatedScene,
       image: {
         id: imageId,
         sceneId,
@@ -1289,8 +2309,10 @@ contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
         filePath: url,
         url,
         mimeType,
-        width: 1024,
-        height: 576,
+        width,
+        height,
+        prompt,
+        source: 'ai_generated',
       },
     });
   } catch (error) {
@@ -1337,21 +2359,36 @@ function validateImageBuffer(buffer: Buffer): { valid: boolean; mimeType?: strin
     buffer[1] === 0xd8 &&
     buffer[2] === 0xff;
 
+  // WebP magic bytes: RIFF at 0..3 and WEBP at 8..11
+  const isWebp =
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50;
+
   if (isPng) {
     return { valid: true, mimeType: 'image/png', ext: 'png' };
   }
   if (isJpeg) {
     return { valid: true, mimeType: 'image/jpeg', ext: 'jpg' };
   }
+  if (isWebp) {
+    return { valid: true, mimeType: 'image/webp', ext: 'webp' };
+  }
 
-  return { valid: false, error: 'Only valid PNG and JPEG image formats are supported' };
+  return { valid: false, error: 'Only valid PNG and JPEG, or WebP image formats are supported' };
 }
 
 // 1. Upload a scene background image
 contentRouter.post("/scenes/:sceneId/background/upload", async (req, res) => {
   try {
     const { sceneId } = req.params;
-    const { data, fileData, image, filename: clientFilename, fit: rawFit } = req.body;
+    const { data, fileData, image, filename: clientFilename, fit: rawFit, source: reqSource, prompt: reqPrompt } = req.body;
 
     const base64Input = data || fileData || image;
     if (!base64Input || typeof base64Input !== 'string') {
@@ -1378,13 +2415,22 @@ contentRouter.post("/scenes/:sceneId/background/upload", async (req, res) => {
 
     const { url } = await storageService.saveFile(buffer, storageFilename, validation.mimeType);
 
-    // Synchronize scene.imageUrl and scene.animationData.background
+    // Synchronize scene.imageUrl and scene.animationData.background with source metadata
     const currentAnim = (scene.animationData || {}) as any;
+    const effectiveSource = (reqSource === 'google_flow_manual') ? 'google_flow_manual' : (reqSource || 'imported');
+    const effectivePrompt = reqPrompt || currentAnim.background?.prompt || scene.visualPrompt || (clientFilename ? `User upload: ${clientFilename}` : 'Uploaded scene background');
+
     const updatedAnimData = {
       ...currentAnim,
       background: {
+        ...currentAnim.background,
         imageUrl: url,
         fit,
+        source: effectiveSource,
+        prompt: effectivePrompt,
+        filename: clientFilename || storageFilename,
+        sizeBytes: buffer.length,
+        removed: false,
       },
     };
 
@@ -1398,9 +2444,9 @@ contentRouter.post("/scenes/:sceneId/background/upload", async (req, res) => {
     await createImage({
       id: imageId,
       sceneId: scene.sceneId,
-      provider: 'upload',
-      model: 'user',
-      prompt: clientFilename ? `User upload: ${clientFilename}` : 'Uploaded scene background',
+      provider: effectiveSource === 'google_flow_manual' ? 'google_flow_manual' : 'upload',
+      model: effectiveSource === 'google_flow_manual' ? 'google_flow' : 'user',
+      prompt: effectivePrompt,
       storageKey: storageFilename,
       imageUrl: url,
       width: 1280,
@@ -1412,7 +2458,9 @@ contentRouter.post("/scenes/:sceneId/background/upload", async (req, res) => {
     await createSceneVersion({
       id: randomUUID(),
       sceneId: scene.sceneId,
-      prompt: `Background uploaded: ${clientFilename || storageFilename} (fit: ${fit})`,
+      prompt: effectiveSource === 'google_flow_manual'
+        ? `Google Flow manual background imported: ${effectivePrompt.slice(0, 80)}`
+        : `Background uploaded: ${clientFilename || storageFilename} (fit: ${fit})`,
       imageUrl: url,
       cameraDirection: scene.cameraDirection,
       narration: scene.narration,
@@ -1424,6 +2472,10 @@ contentRouter.post("/scenes/:sceneId/background/upload", async (req, res) => {
       background: {
         imageUrl: url,
         fit,
+        source: effectiveSource,
+        prompt: effectivePrompt,
+        filename: clientFilename || storageFilename,
+        sizeBytes: buffer.length,
       },
       scene: updatedScene,
     });
@@ -1437,7 +2489,15 @@ contentRouter.post("/scenes/:sceneId/background/upload", async (req, res) => {
 contentRouter.put("/scenes/:sceneId/background", async (req, res) => {
   try {
     const { sceneId } = req.params;
-    const { imageUrl, fit: rawFit } = req.body;
+    const {
+      imageUrl,
+      fit: rawFit,
+      source,
+      prompt,
+      cameraDirection,
+      aspectRatio,
+      dimensions,
+    } = req.body;
 
     const scene = await getSceneBySceneId(sceneId);
     if (!scene) {
@@ -1472,13 +2532,32 @@ contentRouter.put("/scenes/:sceneId/background", async (req, res) => {
       background: {
         imageUrl: targetUrl,
         fit,
+        source: source || currentAnim.background?.source || (imageUrl ? 'imported' : 'ai_generated'),
+        removed: false,
+        ...(prompt ? { prompt } : (currentAnim.background?.prompt ? { prompt: currentAnim.background.prompt } : {})),
+        ...(cameraDirection ? { cameraDirection } : (currentAnim.background?.cameraDirection ? { cameraDirection: currentAnim.background.cameraDirection } : {})),
+        ...(aspectRatio ? { aspectRatio } : (currentAnim.background?.aspectRatio ? { aspectRatio: currentAnim.background.aspectRatio } : {})),
+        ...(dimensions ? { dimensions } : (currentAnim.background?.dimensions ? { dimensions: currentAnim.background.dimensions } : {})),
       },
     };
 
     const updatedScene = await updateScene(scene.sceneId, {
       imageUrl: targetUrl,
       animationData: updatedAnimData,
+      ...(cameraDirection ? { cameraDirection } : {}),
     });
+
+    if (imageUrl && imageUrl !== currentBgUrl) {
+      await createSceneVersion({
+        id: randomUUID(),
+        sceneId: scene.sceneId,
+        prompt: prompt || scene.visualPrompt || scene.narration,
+        imageUrl: targetUrl,
+        cameraDirection: cameraDirection || scene.cameraDirection,
+        narration: scene.narration,
+        durationMs: scene.endMs > scene.startMs ? scene.endMs - scene.startMs : undefined,
+      });
+    }
 
     return res.json({
       success: true,
@@ -1506,17 +2585,39 @@ contentRouter.delete("/scenes/:sceneId/background", async (req, res) => {
     }
 
     const currentAnim = (scene.animationData || {}) as any;
-    const { background: _removed, ...restAnim } = currentAnim;
+    const updatedAnimData = {
+      ...currentAnim,
+      background: {
+        imageUrl: '',
+        fit: 'cover',
+        removed: true,
+      },
+    };
 
     const updatedScene = await updateScene(scene.sceneId, {
       imageUrl: null,
-      animationData: restAnim,
+      animationData: updatedAnimData,
+    });
+
+    // Create scene version for historical auditing
+    await createSceneVersion({
+      id: randomUUID(),
+      sceneId: scene.sceneId,
+      prompt: 'Background removed (restored to default stage)',
+      imageUrl: null,
+      cameraDirection: scene.cameraDirection,
+      narration: scene.narration,
     });
 
     return res.json({
       success: true,
       sceneId: scene.sceneId,
       message: "Background removed. Default stage restored.",
+      background: {
+        imageUrl: '',
+        fit: 'cover',
+        removed: true,
+      },
       scene: updatedScene,
     });
   } catch (error: any) {
@@ -1572,6 +2673,21 @@ contentRouter.get("/story/:storyId/backgrounds", async (req, res) => {
           }
         }
       }
+
+      // Check Image table records (historical image assets preserved even after removal)
+      const sceneImages = await getImagesBySceneId(sc.sceneId);
+      for (const img of sceneImages) {
+        if (img.imageUrl && !backgroundsMap.has(img.imageUrl)) {
+          backgroundsMap.set(img.imageUrl, {
+            imageUrl: img.imageUrl,
+            sceneId: sc.sceneId,
+            sceneTitle: sc.title || `Scene ${sc.number}`,
+            sceneNumber: sc.number,
+            prompt: img.prompt || undefined,
+            createdAt: img.createdAt,
+          });
+        }
+      }
     }
 
     return res.json({
@@ -1583,4 +2699,477 @@ contentRouter.get("/story/:storyId/backgrounds", async (req, res) => {
     return res.status(500).json({ message: error.message || "Failed to list story backgrounds" });
   }
 });
+
+// =========================================================================
+// V2 Visual Bible & Scene Background Prompt Endpoints (Google Flow Manual)
+// =========================================================================
+
+// 5. Get or initialize Story Visual Bible
+contentRouter.get("/stories/:storyId/visual-bible", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const visualBible = await VisualBibleService.getOrInitializeVisualBible(storyId);
+    return res.json({ success: true, visualBible });
+  } catch (error: any) {
+    console.error("[Content] Failed to fetch visual bible:", error);
+    return res.status(500).json({ message: error.message || "Failed to fetch visual bible" });
+  }
+});
+
+// 6. Update Story Visual Bible
+contentRouter.put("/stories/:storyId/visual-bible", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const updated = await VisualBibleService.updateVisualBible(storyId, req.body);
+    return res.json({ success: true, visualBible: updated });
+  } catch (error: any) {
+    console.error("[Content] Failed to update visual bible:", error);
+    return res.status(500).json({ message: error.message || "Failed to update visual bible" });
+  }
+});
+
+// 6a. Get Story Visual Settings (Inheritance Base)
+contentRouter.get(["/story/:storyId/visual-settings", "/stories/:storyId/visual-settings"], async (req, res) => {
+  try {
+    const storyId = String(req.params.storyId);
+    const visualBible = await VisualBibleService.getOrInitializeVisualBible(storyId);
+    const presets = VisualStylesService.getAllPresets();
+    return res.json({
+      success: true,
+      settings: visualBible.projectVisualSettings,
+      presets,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to fetch visual settings:", error);
+    return res.status(500).json({ message: error.message || "Failed to fetch visual settings" });
+  }
+});
+
+// 6b. Update Story Visual Settings
+contentRouter.all(["/story/:storyId/visual-settings", "/stories/:storyId/visual-settings"], async (req, res, next) => {
+  if (req.method !== 'PUT' && req.method !== 'PATCH') return next();
+  try {
+    const storyId = String(req.params.storyId);
+    const updates = req.body;
+    const currentBible = await VisualBibleService.getOrInitializeVisualBible(storyId);
+    const mergedSettings = {
+      ...(currentBible.projectVisualSettings || {
+        visualStyle: 'storybook_illustration',
+        styleIntensity: 'balanced',
+        colorPalette: 'vibrant',
+        defaultLighting: 'soft_daylight',
+        backgroundComplexity: 'balanced',
+        aspectRatio: '16:9',
+      }),
+      ...updates,
+    };
+
+    const updatedBible = await VisualBibleService.updateVisualBible(storyId, {
+      projectVisualSettings: mergedSettings,
+      artDirection: VisualBibleService.resolveArtDirection(mergedSettings.visualStyle),
+    });
+
+    // Also sync story.visualStyle column
+    try {
+      await updateStoryMetadata(storyId, { visualStyle: mergedSettings.visualStyle });
+    } catch {
+      // ignore
+    }
+
+    return res.json({
+      success: true,
+      settings: updatedBible.projectVisualSettings,
+      visualBible: updatedBible,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to update visual settings:", error);
+    return res.status(500).json({ message: error.message || "Failed to update visual settings" });
+  }
+});
+
+// 6c. Get Renderer Capability Report (Supported / Partially Supported / Planned)
+contentRouter.get("/production-config/capabilities", (_req, res) => {
+  return res.json({
+    success: true,
+    capabilities: getRendererCapabilityReport(),
+    visualStyleProfiles: Object.values(VISUAL_STYLE_PROFILES),
+  });
+});
+
+// 6d. Get Unified Video Production Config for a Story (backward compatible defaults)
+contentRouter.get(["/story/:storyId/production-config", "/stories/:storyId/production-config"], async (req, res) => {
+  try {
+    const storyId = String(req.params.storyId);
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.status(404).json({ message: `Story ${storyId} not found` });
+    }
+    const config = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible: (story.visualBible || {}) as Record<string, any>,
+    });
+    return res.json({
+      success: true,
+      config,
+      capabilities: getRendererCapabilityReport(),
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to fetch production config:", error);
+    return res.status(500).json({ message: error.message || "Failed to fetch production config" });
+  }
+});
+
+// 6e. Update Unified Video Production Config (syncs Story.visualStyle & projectVisualSettings)
+contentRouter.all(["/story/:storyId/production-config", "/stories/:storyId/production-config"], async (req, res, next) => {
+  if (req.method !== "PUT" && req.method !== "PATCH") return next();
+  try {
+    const storyId = String(req.params.storyId);
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.status(404).json({ message: `Story ${storyId} not found` });
+    }
+    const currentBible = await VisualBibleService.getOrInitializeVisualBible(storyId);
+    const currentConfig = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible: currentBible as any,
+    });
+    const nextConfig = mergeVideoProductionConfig(currentConfig, req.body || {});
+    const aspectRatio = outputFormatToAspectRatio(nextConfig.activeOutputFormat);
+    const mappedPresetKey =
+      VISUAL_STYLE_PROFILES[nextConfig.visualStyle]?.mappedPresetKey || "storybook_illustrated";
+
+    const nextProjectSettings = {
+      ...(currentBible.projectVisualSettings || {
+        styleIntensity: "balanced" as const,
+        colorPalette: "vibrant" as const,
+        defaultLighting: "soft_daylight" as const,
+        backgroundComplexity: "balanced" as const,
+      }),
+      visualStyle: mappedPresetKey,
+      aspectRatio,
+    };
+
+    const updatedBible = await VisualBibleService.updateVisualBible(storyId, {
+      productionConfig: nextConfig,
+      projectVisualSettings: nextProjectSettings as any,
+      compositionRules: {
+        ...(currentBible.compositionRules || {}),
+        defaultAspectRatio: aspectRatio,
+      },
+      artDirection: VisualBibleService.resolveArtDirection(mappedPresetKey),
+    });
+
+    try {
+      await updateStoryMetadata(storyId, { visualStyle: mappedPresetKey });
+    } catch {
+      // ignore if metadata update fails
+    }
+
+    return res.json({
+      success: true,
+      config: nextConfig,
+      visualBible: updatedBible,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to update production config:", error);
+    return res.status(500).json({ message: error.message || "Failed to update production config" });
+  }
+});
+
+// 7. Generate V2 Scene Background Prompt (Workflow A - Prompt Only, No Image Credits Consumed)
+contentRouter.post("/scenes/:sceneId/background-prompt/generate", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const {
+      aspectRatio,
+      cameraDirection,
+      visualStyle,
+      styleIntensity,
+      colorPalette,
+      customColorPalette,
+      mood,
+      customMood,
+      lighting,
+      customLighting,
+      backgroundComplexity,
+      characterSafeArea,
+      customStagingArea,
+      customInstructions,
+      overrides,
+    } = req.body;
+
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) {
+      return res.status(404).json({ message: `Scene not found: ${sceneId}` });
+    }
+
+    const visualBible = await VisualBibleService.getOrInitializeVisualBible(scene.storyId);
+
+    const visualOverrides = {
+      ...(visualStyle ? { visualStyle } : {}),
+      ...(styleIntensity ? { styleIntensity } : {}),
+      ...(colorPalette ? { colorPalette } : {}),
+      ...(customColorPalette ? { customColorPalette } : {}),
+      ...(mood ? { mood } : {}),
+      ...(customMood ? { customMood } : {}),
+      ...(lighting ? { lighting } : {}),
+      ...(customLighting ? { customLighting } : {}),
+      ...(backgroundComplexity ? { backgroundComplexity } : {}),
+      ...(characterSafeArea ? { characterSafeArea } : {}),
+      ...(customStagingArea ? { customStagingArea } : {}),
+      ...(customInstructions ? { customInstructions } : {}),
+      ...(aspectRatio ? { aspectRatio } : {}),
+    };
+
+    const spec = await ScenePromptV2Service.analyzeScene({
+      storyId: scene.storyId,
+      sceneId: scene.sceneId,
+      visualBible,
+      overrides: {
+        ...(overrides || {}),
+        ...(aspectRatio ? { aspectRatio } : {}),
+        ...(cameraDirection ? { cameraPerspective: cameraDirection } : {}),
+      },
+      visualOverrides,
+    });
+
+    const prompt = ScenePromptV2Service.composePrompt(spec, visualBible, {
+      aspectRatio,
+      cameraDirection,
+      visualStyle,
+      styleIntensity,
+      colorPalette,
+      customColorPalette,
+      mood,
+      customMood,
+      lighting,
+      customLighting,
+      backgroundComplexity,
+      characterSafeArea,
+      customStagingArea,
+      customInstructions,
+    });
+
+    const validation = ScenePromptV2Service.validatePrompt(prompt);
+
+    const { promptEntry, totalVersions } = await ScenePromptV2Service.savePromptVersion({
+      sceneId: scene.sceneId,
+      prompt: validation.cleanPrompt,
+      cameraPerspective: spec.cameraPerspective,
+      aspectRatio: spec.aspectRatio,
+      locationId: spec.locationId,
+      isManualEdit: false,
+      source: 'google_flow_manual',
+      specification: spec,
+    });
+
+    const history = await ScenePromptV2Service.getPromptHistory(scene.sceneId);
+
+    return res.json({
+      success: true,
+      prompt: validation.cleanPrompt,
+      specification: spec,
+      resolvedSettings: spec.resolvedVisualSettings,
+      validation,
+      locationId: spec.locationId,
+      visualBibleVersion: visualBible.version,
+      promptEntry,
+      totalVersions,
+      history,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to generate V2 background prompt:", error);
+    return res.status(500).json({ message: error.message || "Failed to generate background prompt" });
+  }
+});
+
+// 8. Get prompt history for a scene
+contentRouter.get("/scenes/:sceneId/background-prompt/history", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const history = await ScenePromptV2Service.getPromptHistory(sceneId);
+    return res.json({ success: true, history });
+  } catch (error: any) {
+    console.error("[Content] Failed to get prompt history:", error);
+    return res.status(500).json({ message: error.message || "Failed to get prompt history" });
+  }
+});
+
+// 9. Save edited prompt version
+contentRouter.post("/scenes/:sceneId/background-prompt/save", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const { prompt, cameraPerspective, aspectRatio, locationId } = req.body;
+
+    if (!prompt || typeof prompt !== 'string' || prompt.trim().length === 0) {
+      return res.status(400).json({ message: "Prompt text is required" });
+    }
+
+    const validation = ScenePromptV2Service.validatePrompt(prompt);
+
+    const { promptEntry, totalVersions } = await ScenePromptV2Service.savePromptVersion({
+      sceneId,
+      prompt: validation.cleanPrompt,
+      cameraPerspective,
+      aspectRatio,
+      locationId,
+      isManualEdit: true,
+      source: 'user_edit',
+    });
+
+    const history = await ScenePromptV2Service.getPromptHistory(sceneId);
+
+    return res.json({
+      success: true,
+      prompt: validation.cleanPrompt,
+      validation,
+      promptEntry,
+      totalVersions,
+      history,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to save prompt version:", error);
+    return res.status(500).json({ message: error.message || "Failed to save prompt version" });
+  }
+});
+
+// 10. Restore a previous prompt version
+contentRouter.post("/scenes/:sceneId/background-prompt/restore", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const { versionId } = req.body;
+
+    if (!versionId) {
+      return res.status(400).json({ message: "versionId is required" });
+    }
+
+    const restored = await ScenePromptV2Service.restorePromptVersion(sceneId, String(versionId));
+    const history = await ScenePromptV2Service.getPromptHistory(sceneId);
+
+    return res.json({
+      success: true,
+      prompt: restored.prompt,
+      restoredEntry: restored,
+      history,
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to restore prompt version:", error);
+    return res.status(500).json({ message: error.message || "Failed to restore prompt version" });
+  }
+});
+
+// ----------------------------------------------------
+// Google Flow Project Association Endpoints
+// ----------------------------------------------------
+
+// 8. GET Google Flow project for story
+contentRouter.get(["/story/:storyId/flow-project", "/stories/:storyId/flow-project"], async (req, res) => {
+  try {
+    const rawStoryId = req.params.storyId;
+    const storyId = Array.isArray(rawStoryId) ? rawStoryId[0] : rawStoryId;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.json({
+        success: true,
+        storyId,
+        flowProjectId: null,
+        projectUrl: null,
+        isConnected: false,
+      });
+    }
+
+    const flowProjectId = (story as any).flowProjectId || null;
+    const projectUrl = flowProjectId ? `https://flow.google.com/project/${flowProjectId}` : null;
+
+    return res.json({
+      success: true,
+      storyId,
+      flowProjectId,
+      projectUrl,
+      isConnected: Boolean(flowProjectId),
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to fetch Google Flow project:", error);
+    return res.status(500).json({ message: error.message || "Failed to fetch Google Flow project" });
+  }
+});
+
+// 9. PUT Connect or Update Google Flow project for story
+contentRouter.put(["/story/:storyId/flow-project", "/stories/:storyId/flow-project"], async (req, res) => {
+  try {
+    const rawStoryId = req.params.storyId;
+    const storyId = Array.isArray(rawStoryId) ? rawStoryId[0] : rawStoryId;
+    const rawInput = req.body.projectUrl || req.body.url || req.body.flowProjectId;
+
+    if (!rawInput) {
+      return res.status(400).json({
+        message: "Google Flow project URL or project ID is required in the request body.",
+      });
+    }
+
+    const validation = validateAndExtractFlowProjectId(String(rawInput));
+    if (!validation.valid || !validation.flowProjectId) {
+      return res.status(400).json({
+        message: validation.error || "Invalid Google Flow project URL or ID.",
+      });
+    }
+
+    let story = await getStoryByStoryId(storyId);
+    if (!story) {
+      story = await createStory({
+        storyId,
+        title: "Untitled Story",
+        flowProjectId: validation.flowProjectId,
+      });
+    } else {
+      await updateStoryFlowProject(storyId, validation.flowProjectId);
+    }
+
+    return res.json({
+      success: true,
+      storyId,
+      flowProjectId: validation.flowProjectId,
+      projectUrl: validation.projectUrl,
+      isConnected: true,
+      message: "Google Flow project connected successfully.",
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to update Google Flow project:", error);
+    return res.status(500).json({ message: error.message || "Failed to update Google Flow project" });
+  }
+});
+
+// 10. DELETE Disconnect Google Flow project from story
+contentRouter.delete(["/story/:storyId/flow-project", "/stories/:storyId/flow-project"], async (req, res) => {
+  try {
+    const rawStoryId = req.params.storyId;
+    const storyId = Array.isArray(rawStoryId) ? rawStoryId[0] : rawStoryId;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) {
+      return res.json({
+        success: true,
+        storyId,
+        flowProjectId: null,
+        projectUrl: null,
+        isConnected: false,
+        message: "Google Flow project disconnected.",
+      });
+    }
+
+    await updateStoryFlowProject(storyId, null);
+
+    return res.json({
+      success: true,
+      storyId,
+      flowProjectId: null,
+      projectUrl: null,
+      isConnected: false,
+      message: "Google Flow project disconnected successfully.",
+    });
+  } catch (error: any) {
+    console.error("[Content] Failed to disconnect Google Flow project:", error);
+    return res.status(500).json({ message: error.message || "Failed to disconnect Google Flow project" });
+  }
+});
+
 

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { EditorStory, ExportJobStatus } from '../../types/editor';
-import { startExport, pollExportStatus } from '../../services/editor.service';
+import { startExport, pollExportStatus, getStoryProductionConfig } from '../../services/editor.service';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { getApiUrl, resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, AlertTriangleIcon, CheckIcon } from '../common/Icons';
+import { AspectRatioType } from '../../types/animation';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface ExportModalProps {
   totalDurationMs: number;
   selectedMusic: string | null;
   musicVolume: number;
+  initialFormat?: AspectRatioType;
   onExportSuccess: (videoUrl: string) => void;
 }
 
@@ -22,12 +24,54 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   totalDurationMs,
   selectedMusic,
   musicVolume,
+  initialFormat = '16:9',
   onExportSuccess,
 }) => {
+  const normalizedInitial = initialFormat && initialFormat !== 'custom' ? initialFormat : '16:9';
   const [resolution, setResolution] = useState<'1080p' | '720p'>('720p');
+  const [fps, setFps] = useState<number>(30);
+  const [renderer, setRenderer] = useState<'ffmpeg' | 'remotion'>('remotion');
+  const [templateId, setTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>('kids-story');
+  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>('speech-bubble');
+  const [format, setFormat] = useState<'16:9' | '9:16' | '1:1' | '4:5'>(normalizedInitial);
+  const [sceneScope, setSceneScope] = useState<'all' | 'single'>('all');
+  const [selectedSceneId, setSelectedSceneId] = useState<string>(story.scenes[0]?.sceneId || '');
   const [job, setJob] = useState<ExportJobStatus | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Sync format with initialFormat whenever modal opens
+  useEffect(() => {
+    if (isOpen && initialFormat && initialFormat !== 'custom') {
+      setFormat(initialFormat);
+    }
+  }, [isOpen, initialFormat]);
+
+  // Load the saved story production settings. Preview viewport changes are
+  // intentionally not treated as export settings; the persisted production
+  // configuration is authoritative for the initial export configuration.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    getStoryProductionConfig(story.storyId)
+      .then(({ config }) => {
+        if (cancelled || !config) return;
+        setResolution(config.renderSettings?.quality === '1080p' ? '1080p' : '720p');
+        setFps(Number.isInteger(config.renderSettings?.fps) ? config.renderSettings.fps : 30);
+        setRenderer(config.renderSettings?.renderer === 'ffmpeg' ? 'ffmpeg' : 'remotion');
+        setTemplateId(config.renderSettings?.templateId || 'kids-story');
+        setSubtitleTheme(config.renderSettings?.subtitleTheme || 'speech-bubble');
+        setFormat(config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9');
+      })
+      .catch((loadError) => {
+        console.warn('[ExportModal] Failed to load saved production settings:', loadError);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, story.storyId]);
 
   // Poll job status if processing
   useEffect(() => {
@@ -56,9 +100,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     try {
       const { job: startedJob } = await startExport(story.storyId, {
         resolution,
-        fps: 30,
+        fps,
         backgroundMusic: selectedMusic,
         musicVolume,
+        format,
+        renderer,
+        templateId,
+        subtitleTheme,
+        selectedSceneIds: sceneScope === 'single' && selectedSceneId ? [selectedSceneId] : undefined,
       });
       setJob(startedJob);
     } catch (err: any) {
@@ -92,16 +141,101 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {!job ? (
             <>
               <div className="ed-field-group">
-                <label className="ed-field-label">Resolution & Aspect Ratio</label>
+                <label className="ed-field-label">Rendering Engine</label>
+                <select
+                  className="ed-select"
+                  value={renderer}
+                  onChange={(e) => setRenderer(e.target.value as any)}
+                >
+                  <option value="ffmpeg">FFmpeg (Standard Local Stitcher — Default)</option>
+                  <option value="remotion">Remotion (React Frame Renderer — High Fidelity Vectors & Visemes)</option>
+                </select>
+                <div style={{ fontSize: '11px', color: 'var(--ed-text-muted)', marginTop: '4px' }}>
+                  {renderer === 'remotion'
+                    ? '⚡ Remotion renders crisp SVG vector characters, kinematics, viseme lip-sync, and overlays frame-by-frame via React.'
+                    : '🎥 FFmpeg rasterizes and stitches clips quickly using local libx264 encoding.'}
+                </div>
+              </div>
+
+              <div className="ed-field-group">
+                <label className="ed-field-label">Format & Aspect Ratio</label>
+                <select
+                  className="ed-select"
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value as any)}
+                >
+                  <option value="16:9">16:9 Landscape (YouTube, Desktop, TV)</option>
+                  <option value="9:16">9:16 Vertical Reel / Short (YouTube Shorts, Instagram Reels, TikTok)</option>
+                  <option value="1:1">1:1 Square (Instagram Feed, Square Post)</option>
+                  <option value="4:5">4:5 Portrait (Instagram & Facebook Feed)</option>
+                </select>
+              </div>
+
+              <div className="ed-field-group">
+                <label className="ed-field-label">Resolution</label>
                 <select
                   className="ed-select"
                   value={resolution}
                   onChange={(e) => setResolution(e.target.value as any)}
                 >
-                  <option value="720p">720p HD (1280 × 720) — Faster Assembly</option>
-                  <option value="1080p">1080p Full HD (1920 × 1080) — Best Quality</option>
+                  <option value="720p">720p HD ({format === '9:16' ? '720 × 1280' : (format === '1:1' ? '720 × 720' : (format === '4:5' ? '720 × 900' : '1280 × 720'))}) — Fast Assembly</option>
+                  <option value="1080p">1080p Full HD ({format === '9:16' ? '1080 × 1920' : (format === '1:1' ? '1080 × 1080' : (format === '4:5' ? '1080 × 1350' : '1920 × 1080'))}) — Best Quality</option>
                 </select>
               </div>
+
+              {renderer === 'remotion' && (
+                <>
+                  <div className="ed-field-group">
+                    <label className="ed-field-label">Video Template</label>
+                    <select className="ed-select" value={templateId} onChange={(e) => setTemplateId(e.target.value as typeof templateId)}>
+                      <option value="kids-story">Kids Story</option>
+                      <option value="moral-story">Moral Story</option>
+                      <option value="educational">Educational Explainer</option>
+                      <option value="nursery-learning">Nursery Learning</option>
+                      <option value="intro-outro">Intro / Outro</option>
+                    </select>
+                  </div>
+                  <div className="ed-field-group">
+                    <label className="ed-field-label">Subtitle Style</label>
+                    <select className="ed-select" value={subtitleTheme} onChange={(e) => setSubtitleTheme(e.target.value as typeof subtitleTheme)}>
+                      <option value="speech-bubble">Character Speech Bubble</option>
+                      <option value="karaoke">Word Highlight (Karaoke)</option>
+                      <option value="classic">Classic Captions</option>
+                      <option value="minimal">Minimal</option>
+                    </select>
+                    <small style={{ color: 'var(--ed-text-muted)' }}>Word highlighting uses estimated word timings until provider-level forced alignment is connected.</small>
+                  </div>
+                </>
+              )}
+
+              <div className="ed-field-group">
+                <label className="ed-field-label">Export Scope</label>
+                <select
+                  className="ed-select"
+                  value={sceneScope}
+                  onChange={(e) => setSceneScope(e.target.value as any)}
+                >
+                  <option value="all">All Scenes ({story.scenes.length} scenes) — Complete Video</option>
+                  <option value="single">Single Scene Highlight (Short Clip / Reel)</option>
+                </select>
+              </div>
+
+              {sceneScope === 'single' && (
+                <div className="ed-field-group">
+                  <label className="ed-field-label">Select Scene to Export</label>
+                  <select
+                    className="ed-select"
+                    value={selectedSceneId}
+                    onChange={(e) => setSelectedSceneId(e.target.value)}
+                  >
+                    {story.scenes.map((s, idx) => (
+                      <option key={s.sceneId} value={s.sceneId}>
+                        Scene {s.number || idx + 1}: {s.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div
                 style={{
@@ -124,7 +258,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <strong>Soundtrack:</strong> {selectedMusic || 'Voice narration only'}
                 </div>
                 <div>
-                  <strong>Assembly Pipeline:</strong> Real FFmpeg H.264 video rendering with AAC synchronized audio
+                  <strong>Assembly Pipeline:</strong> {renderer === 'remotion' ? 'Remotion React Frame Renderer (High Fidelity H.264/AAC)' : 'Standard FFmpeg Video Assembler (H.264/AAC)'}
                 </div>
               </div>
             </>
@@ -143,7 +277,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       <span>Video Assembly Failed</span>
                     </>
                   ) : (
-                    <span>Assembling Video Timeline...</span>
+                    <span>Rendering Video Timeline...</span>
                   )}
                 </span>
                 <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '13px' }}>

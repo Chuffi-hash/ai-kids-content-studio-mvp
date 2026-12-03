@@ -1,10 +1,15 @@
+import { randomUUID } from 'crypto';
 import { StructuredScene } from './story-generation.types.js';
-import { ResolvedCharacterInfo } from './character-resolution.service.js';
+import { ResolvedCharacterInfo, CharacterResolutionService } from './character-resolution.service.js';
 import {
   VectorSceneData,
   CharacterInstance,
   AnimationClip,
   MotionPath,
+  SceneDialogue,
+  ExpressionCue,
+  FacialExpression,
+  SpeakingDirection,
 } from '../animation/vector-animation.engine.js';
 import {
   buildRigFromAppearance,
@@ -12,8 +17,13 @@ import {
   DEFAULT_APPEARANCE,
 } from '../animation/templates/custom-character-rig.js';
 import { estimateSpeechDurationMs } from '../timing/timing.service.js';
+import { generateVisemeCues } from '../audio-generation/viseme-generator.js';
+import {
+  resolveEffectiveLanguage,
+  resolveEffectiveVoice,
+} from '../audio-generation/language-resolver.service.js';
 
-export type SupportedActionType = 'idle' | 'walk' | 'wave' | 'jump';
+export type SupportedActionType = 'idle' | 'walk' | 'wave' | 'jump' | 'point';
 
 export interface PreparedSceneRecord {
   sceneNumber: number;
@@ -36,8 +46,8 @@ export class ScenePreparationService {
    */
   public static prepareScenes(
     rawScenes: StructuredScene[],
-    characterMapByName: Map<string, ResolvedCharacterInfo>,
-    allResolvedCharacters: ResolvedCharacterInfo[],
+    characterMapByName: Map<string, ResolvedCharacterInfo> = new Map(),
+    allResolvedCharacters: ResolvedCharacterInfo[] = [],
     targetDurationSeconds?: number
   ): PreparedSceneRecord[] {
     let runningTimeMs = 0;
@@ -46,24 +56,15 @@ export class ScenePreparationService {
       const sceneNumber = sc.sceneNumber ?? index + 1;
       const order = index + 1;
 
-      // 1. Duration Calculation & Pacing
-      // Estimate narration speech duration
-      const speechDurationMs = estimateSpeechDurationMs(sc.narration);
-      // Minimum duration accounts for narration plus brief dialogue pauses
-      const minDurationMs = Math.max(4000, speechDurationMs + 1500);
-      const requestedDurationMs = (sc.durationSeconds || 15) * 1000;
-      const finalDurationMs = Math.max(minDurationMs, requestedDurationMs);
-
-      const startMs = runningTimeMs;
-      const endMs = startMs + finalDurationMs;
-      runningTimeMs = endMs;
-
-      // 2. Identify characters present in this scene
+      // 1. Identify characters present in this scene
       const sceneCharNames = new Set<string>();
-      for (const d of sc.dialogue) {
+      for (const presentName of (sc.charactersPresent || [])) {
+        if (presentName) sceneCharNames.add(presentName.trim().toLowerCase());
+      }
+      for (const d of (sc.dialogue || [])) {
         if (d.characterName) sceneCharNames.add(d.characterName.trim().toLowerCase());
       }
-      for (const a of sc.characterActions) {
+      for (const a of (sc.characterActions || [])) {
         if (a.characterName) sceneCharNames.add(a.characterName.trim().toLowerCase());
       }
 
@@ -74,15 +75,18 @@ export class ScenePreparationService {
 
       const sceneCharacters: ResolvedCharacterInfo[] = [];
       for (const name of sceneCharNames) {
-        const found = characterMapByName.get(name);
-        if (found) {
+        let found = characterMapByName.get(name);
+        if (!found) {
+          found = CharacterResolutionService.findMatchingCharacter(name, allResolvedCharacters);
+        }
+        if (found && !sceneCharacters.some((c) => c.id === found!.id)) {
           sceneCharacters.push(found);
         }
       }
 
       const characterIdsArray = sceneCharacters.map((c) => c.id);
 
-      // 3. Position characters on stage and construct CharacterInstances
+      // 2. Position characters on stage and construct CharacterInstances
       const characterInstances: CharacterInstance[] = [];
       const count = sceneCharacters.length;
 
@@ -102,7 +106,15 @@ export class ScenePreparationService {
         let app = char.canonicalAppearance;
         if (!app) {
           const sp = (char.species || 'human').toLowerCase();
-          if (sp.includes('bear')) {
+          const nm = (char.name || '').toLowerCase();
+          if (
+            sp.includes('planet') ||
+            sp.includes('earth') ||
+            nm.includes('earth') ||
+            nm.includes('terra')
+          ) {
+            app = CHARACTER_PRESETS.earth.appearance;
+          } else if (sp.includes('bear')) {
             app = CHARACTER_PRESETS.bear_cub.appearance;
           } else if (sp.includes('robot')) {
             app = CHARACTER_PRESETS.robot.appearance;
@@ -115,11 +127,42 @@ export class ScenePreparationService {
         }
 
         const rig = buildRigFromAppearance(char.id, char.name, app);
+        const references = (char.canonicalAppearance as any)?.references || {};
+        const masterImageUrl = char.referenceImageUrl || references.mainUrl || '';
+        const directionalViews: Record<string, string> = {};
+        if (masterImageUrl) directionalViews.front = masterImageUrl;
+        const rawDirectionalViews = references.directionalViews || {};
+        for (const [direction, value] of Object.entries(rawDirectionalViews)) {
+          const url = typeof value === 'string' ? value : (value as any)?.url;
+          if (url && direction !== 'front') directionalViews[direction] = String(url);
+        }
+        const rawWalkSequence = references.animationSequences?.walk?.front;
+        const walkFrameRecords = Array.isArray(rawWalkSequence?.frames) ? rawWalkSequence.frames : [];
+        const animationSequences = rawWalkSequence
+          ? {
+              walk: {
+                front: {
+                  frames: walkFrameRecords.map((frame: any) =>
+                    typeof frame === 'string' ? frame : frame?.url,
+                  ).filter(Boolean),
+                  frameDurationMs: Number(rawWalkSequence.frameDurationMs) || 125,
+                  loop: rawWalkSequence.loop !== false,
+                  validationStatus: rawWalkSequence.validationStatus || 'needs_review',
+                },
+              },
+            }
+          : undefined;
+        const isRasterCharacter = Boolean(masterImageUrl);
 
         characterInstances.push({
           instanceId,
           characterId: char.id,
-          assetType: 'vector_rig',
+          assetType: isRasterCharacter ? 'image' : 'vector_rig',
+          characterType: isRasterCharacter ? 'raster' : 'vector',
+          imageUrl: isRasterCharacter ? masterImageUrl : undefined,
+          directionalViews: isRasterCharacter ? directionalViews : undefined,
+          animationSequences: isRasterCharacter ? animationSequences : undefined,
+          facingDirection: 'front',
           name: char.name,
           x: Math.round(xPos),
           y: 470,
@@ -127,17 +170,144 @@ export class ScenePreparationService {
           rotation: 0,
           flipX: count === 2 && cIdx === 1, // Face each other
           zIndex: cIdx + 1,
-          customRig: rig,
+          customRig: isRasterCharacter ? undefined : rig,
           appearance: app,
         });
       });
 
-      // 4. Map semantic actions to valid animation clips
+      // 3. Map structured dialogue and facial expression cues with sequential timing
+      const speechDurationMs = estimateSpeechDurationMs(sc.narration);
+      let currentDialogueStartMs = speechDurationMs > 0 ? speechDurationMs + 600 : 500;
+      const dialogueLines: SceneDialogue[] = [];
+      const expressionCues: ExpressionCue[] = [];
+
+      for (const d of (sc.dialogue || [])) {
+        if (!d.text || !d.text.trim()) continue;
+
+        const charNameLower = (d.characterName || '').trim().toLowerCase();
+        let matchedChar = sceneCharacters.find((c) => c.name.toLowerCase() === charNameLower);
+        if (!matchedChar) {
+          matchedChar =
+            CharacterResolutionService.findMatchingCharacter(charNameLower, sceneCharacters) ||
+            CharacterResolutionService.findMatchingCharacter(charNameLower, allResolvedCharacters);
+        }
+        const matchedInst = characterInstances.find(
+          (ci) =>
+            (ci.name || '').toLowerCase() === charNameLower ||
+            (matchedChar && ci.characterId === matchedChar.id)
+        );
+
+        // Resolve language and voice configuration (Hindi by default)
+        const effectiveLang = resolveEffectiveLanguage({
+          lang: (sc as any).language || d.lang,
+          text: d.text || sc.narration,
+        });
+
+        const voiceConfig =
+          (matchedInst?.appearance as any)?.voiceConfig ||
+          (matchedChar?.canonicalAppearance as any)?.voiceConfig;
+
+        const charVoice = resolveEffectiveVoice({
+          requestedVoice: d.voice || voiceConfig?.voiceId,
+          characterName: d.characterName || matchedChar?.name,
+          species: matchedChar?.species,
+          lang: effectiveLang,
+        });
+
+        // Map emotion to speaking direction and facial expression
+        const emotionLower = (d.emotion || 'neutral').toLowerCase();
+        let speakingDirection: SpeakingDirection = 'neutral';
+        let facialExpression: FacialExpression = 'neutral';
+
+        if (emotionLower.includes('cheer') || emotionLower.includes('happy')) {
+          speakingDirection = 'cheerful';
+          facialExpression = 'happy';
+        } else if (emotionLower.includes('sad')) {
+          speakingDirection = 'sad';
+          facialExpression = 'sad';
+        } else if (emotionLower.includes('excit')) {
+          speakingDirection = 'excited';
+          facialExpression = 'happy';
+        } else if (emotionLower.includes('scare') || emotionLower.includes('fear')) {
+          speakingDirection = 'worried';
+          facialExpression = 'scared';
+        } else if (emotionLower.includes('worr')) {
+          speakingDirection = 'worried';
+          facialExpression = 'scared';
+        } else if (emotionLower.includes('angr')) {
+          speakingDirection = 'serious';
+          facialExpression = 'angry';
+        } else if (emotionLower.includes('curio')) {
+          speakingDirection = 'curious';
+          facialExpression = 'curious';
+        } else if (
+          emotionLower.includes('surpris') ||
+          emotionLower.includes('amaz') ||
+          emotionLower.includes('wonder')
+        ) {
+          speakingDirection = 'excited';
+          facialExpression = 'surprised';
+        } else if (emotionLower.includes('calm') || emotionLower.includes('gentle')) {
+          speakingDirection = 'calm';
+          facialExpression = 'neutral';
+        }
+
+        const lineDurationMs = Math.max(1500, estimateSpeechDurationMs(d.text));
+        const visemeCues = generateVisemeCues(d.text, lineDurationMs);
+
+        const dialogueItem: SceneDialogue = {
+          id: d.id || randomUUID(),
+          characterId: matchedChar?.id,
+          characterInstanceId: matchedInst?.instanceId,
+          characterName: d.characterName || matchedChar?.name || 'Narrator',
+          text: d.text,
+          lang: effectiveLang,
+          voice: charVoice,
+          speakingDirection,
+          emotion: (d.emotion || 'neutral') as any,
+          emotionIntensity: d.emotionIntensity !== undefined ? d.emotionIntensity : (d.emotion && d.emotion !== 'neutral' ? 15 : 0),
+          facialExpression: (d.facialExpression as FacialExpression) || facialExpression,
+          speed: 1.0,
+          startMs: currentDialogueStartMs,
+          durationMs: lineDurationMs,
+          visemeCues,
+        };
+        dialogueLines.push(dialogueItem);
+
+        if (matchedInst) {
+          expressionCues.push({
+            id: randomUUID(),
+            instanceId: matchedInst.instanceId,
+            characterInstanceId: matchedInst.instanceId,
+            characterId: matchedInst.characterId,
+            expression: facialExpression,
+            startMs: currentDialogueStartMs,
+            durationMs: lineDurationMs + 400,
+          });
+        }
+
+        currentDialogueStartMs += lineDurationMs + 400;
+      }
+
+      // 4. Duration Calculation & Pacing
+      const minRequiredDurationMs = Math.max(
+        4000,
+        speechDurationMs + 1500,
+        currentDialogueStartMs + 600
+      );
+      const requestedDurationMs = (sc.durationSeconds || 15) * 1000;
+      const finalDurationMs = Math.max(minRequiredDurationMs, requestedDurationMs);
+
+      const startMs = runningTimeMs;
+      const endMs = startMs + finalDurationMs;
+      runningTimeMs = endMs;
+
+      // 5. Map semantic actions to valid animation clips
       const animationClips: AnimationClip[] = [];
 
       characterInstances.forEach((inst) => {
         const charName = (inst.name || '').toLowerCase();
-        const charAction = sc.characterActions.find(
+        const charAction = (sc.characterActions || []).find(
           (a) => a.characterName.trim().toLowerCase() === charName
         );
 
@@ -160,6 +330,8 @@ export class ScenePreparationService {
             actionType = 'wave';
           } else if (rawAct === 'jump') {
             actionType = 'jump';
+          } else if (rawAct === 'point') {
+            actionType = 'point';
           } else {
             actionType = 'idle';
           }
@@ -179,22 +351,24 @@ export class ScenePreparationService {
         animationClips.push(clip);
       });
 
-      // 5. Construct full VectorSceneData
+      // 6. Construct full VectorSceneData
       const animationData: VectorSceneData = {
         version: 1,
         viewport: { width: 1280, height: 720 },
         background: undefined,
         characterInstances,
         animationClips,
+        expressionCues,
+        dialogueLines,
       };
 
-      // Attach structured dialogue and actions to animationData for editor & inspector
-      (animationData as any).dialogue = sc.dialogue.map((d) => ({
+      // Attach structured dialogue and actions to animationData for editor & inspector backward compatibility
+      (animationData as any).dialogue = (sc.dialogue || []).map((d) => ({
         speaker: d.characterName,
         line: d.text,
         emotion: d.emotion,
       }));
-      (animationData as any).characterActions = sc.characterActions.map((a) => ({
+      (animationData as any).characterActions = (sc.characterActions || []).map((a) => ({
         characterName: a.characterName,
         action: a.action,
         pose: a.pose,

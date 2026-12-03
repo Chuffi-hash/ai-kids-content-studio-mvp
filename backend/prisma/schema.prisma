@@ -22,8 +22,14 @@ model Story {
   genre          String?
   visualStyle    String?
   targetDuration Int?
+  visualBible    Json?
+  flowProjectId  String?
+  originalScript String?
+  productionStage String?         @default("script")
   scenes         Scene[]
   storyCharacters StoryCharacter[]
+  shots          Shot[]
+  flowCharacterMappings FlowCharacterMapping[]
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
@@ -52,8 +58,11 @@ model Scene {
   actualAudioDurationMs Int?
   generationError       String?
   animationData         Json?
+  activeBackgroundVersion Int?         @default(1)
   images                Image[]
+  backgroundVersions    BackgroundImageVersion[]
   versions              SceneVersion[]
+  shots                 Shot[]
   deletedAt             DateTime?
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
@@ -80,23 +89,94 @@ model SceneVersion {
   @@index([sceneId])
 }
 
+model Shot {
+  id                    String    @id @default(cuid())
+  shotId                String    @unique
+  storyId               String
+  story                 Story     @relation(fields: [storyId], references: [storyId])
+  sceneId               String
+  scene                 Scene     @relation(fields: [sceneId], references: [sceneId])
+  number                Int
+  order                 Int       @default(0)
+  title                 String?
+  description           String?
+  durationMs            Int       @default(5000)
+  shotType              String?
+  cameraAngle           String?
+  cameraMovement        String?
+  lighting              String?
+  shotDirection         Json?
+  characterInstructions Json?
+  backgroundPrompt      String?
+  videoPrompt           String?
+  promptHistory         Json?
+  backgroundUrl         String?
+  videoUrl              String?
+  assetStatus           String    @default("pending")
+  approvalStatus        String    @default("pending")
+  productionStatus      String    @default("draft")
+  transitionType        String?   @default("cut")
+  transitionDurationMs  Int?      @default(0)
+  userEditedFields      Json?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([shotId])
+  @@index([sceneId])
+  @@index([storyId])
+}
+
 model Image {
-  id         String   @id @default(cuid())
-  sceneId    String
-  scene      Scene    @relation(fields: [sceneId], references: [sceneId])
-  provider   String
-  model      String
-  prompt     String
-  storageKey String
-  imageUrl   String
-  width      Int
-  height     Int
-  status     String
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id                      String   @id @default(cuid())
+  sceneId                 String
+  scene                   Scene    @relation(fields: [sceneId], references: [sceneId])
+  provider                String
+  model                   String
+  prompt                  String
+  storageKey              String
+  imageUrl                String
+  width                   Int
+  height                  Int
+  status                  String
+  googleFlowProjectId     String?
+  googleFlowEditId        String?
+  googleFlowEditUrl       String?
+  googleFlowPrompt        String?
+  googleFlowParentAssetId String?
+  googleFlowVersion       Int?     @default(1)
+  googleFlowImageId       String?
+  googleFlowImageRef      String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 
   @@index([sceneId])
   @@index([status])
+  @@index([googleFlowEditId])
+  @@index([googleFlowProjectId])
+  @@index([googleFlowImageId])
+}
+
+model BackgroundImageVersion {
+  id               String   @id @default(cuid())
+  sceneId          String
+  scene            Scene    @relation(fields: [sceneId], references: [sceneId], onDelete: Cascade)
+  version          Int
+  provider         String
+  model            String?
+  prompt           String?
+  parentVersionId  String?
+  localImageId     String?
+  storageKey       String?
+  imageUrl         String?
+  width            Int?
+  height           Int?
+  aspectRatio      String?
+  providerMetadata Json?
+  status           String   @default("completed")
+  createdAt        DateTime @default(now())
+
+  @@unique([sceneId, version])
+  @@index([sceneId])
 }
 
 model Character {
@@ -111,10 +191,27 @@ model Character {
   referenceImageUrl   String?
   referenceImagePrompt String?
   storyCharacters     StoryCharacter[]
+  flowCharacterMappings FlowCharacterMapping[]
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
 
   @@index([name])
+}
+
+model IntegrationCredential {
+  id             String   @id @default(cuid())
+  provider       String
+  credentialType String
+  encryptedValue String
+  iv             String
+  authTag        String
+  keyVersion     String   @default("v1")
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([provider, credentialType])
+  @@index([provider])
 }
 
 model StoryCharacter {
@@ -129,3 +226,88 @@ model StoryCharacter {
   @@index([storyId])
   @@index([characterId])
 }
+
+model FlowCharacterMapping {
+  id                 String                 @id @default(cuid())
+  storyId            String
+  characterId        String
+  flowProjectId      String
+  flowCharacterName  String
+  flowCharacterId    String?
+  flowCharacterUrl   String?
+  activeVersion      Int                    @default(1)
+  syncStatus         String                 @default("pending")
+  sourceReferenceUrl String?
+  sourceFingerprint  String?
+  lastSyncedAt       DateTime?
+  lastError          String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  story     Story                  @relation(fields: [storyId], references: [storyId], onDelete: Cascade)
+  character Character              @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  versions  FlowCharacterVersion[]
+
+  @@unique([storyId, characterId])
+  @@index([flowProjectId])
+}
+
+model FlowCharacterVersion {
+  id                String               @id @default(cuid())
+  mappingId         String
+  version           Int
+  provider          String               @default("google_flow")
+  model             String?
+  flowProjectId     String
+  flowCharacterId   String
+  flowCharacterUrl  String
+  prompt            String?
+  formattedPrompt   String?
+  characterName     String?
+  characterInfo     String?
+  voiceName         String?
+  voiceId           String?
+  imageUrl          String?
+  storageKey        String?
+  parentCharacterId String?
+  metadata          Json?
+  status            String               @default("completed")
+  createdAt         DateTime             @default(now())
+
+  mapping           FlowCharacterMapping @relation(fields: [mappingId], references: [id], onDelete: Cascade)
+
+  @@unique([mappingId, version])
+  @@index([mappingId])
+  @@index([flowCharacterId])
+}
+
+model GenerationJob {
+  id            String    @id @default(cuid())
+  storyId       String?
+  sceneId       String?
+  characterId   String?
+  provider      String    @default("google_flow")
+  model         String?
+  targetType    String    @default("scene_background")
+  assetType     String?
+  prompt        String
+  flowProjectId String?
+  workerJobId   String?
+  status        String    @default("queued")
+  progress      Int       @default(0)
+  error         String?
+  resultAssetId String?
+  resultUrl     String?
+  metadata      Json?
+  retryCount    Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  completedAt   DateTime?
+
+  @@index([storyId])
+  @@index([sceneId])
+  @@index([characterId])
+  @@index([workerJobId])
+  @@index([status])
+}
+

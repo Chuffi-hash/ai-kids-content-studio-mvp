@@ -7,6 +7,7 @@ import {
   AnimationActionType,
   ArmLimbConfig,
   LegLimbConfig,
+  SpeakingEmotion,
 } from '../../types/animation';
 import {
   DEFAULT_APPEARANCE,
@@ -17,8 +18,65 @@ import {
 import { evaluateCharacterPose } from '../../utils/animationEngine';
 import { VectorCharacterRenderer } from '../editor/animation/VectorCharacterRenderer';
 import { Character } from '../../services/character.service';
+import { previewVoice } from '../../services/editor.service';
+import { resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, SparklesIcon, CheckIcon } from '../common/Icons';
+import { EMOTION_OPTIONS } from '../../utils/emotionSuggester';
 import './CharacterBuilderModal.css';
+
+export const KOKORO_VOICES_CATALOG = {
+  hindi: [
+    { id: 'hf_alpha', name: 'Alpha (Female • Clear & Storyteller)', gender: 'Female' },
+    { id: 'hf_beta', name: 'Beta (Female • Warm & Expressive)', gender: 'Female' },
+    { id: 'hm_omega', name: 'Omega (Male • Resonant & Warm)', gender: 'Male' },
+    { id: 'hm_psi', name: 'Psi (Male • Deep & Storyteller)', gender: 'Male' },
+  ],
+  english: [
+    // American Female
+    { id: 'af_heart', name: 'Heart (Warm & Expressive)', group: 'US Female' },
+    { id: 'af_bella', name: 'Bella (Gentle & Clear)', group: 'US Female' },
+    { id: 'af_sarah', name: 'Sarah (Storyteller)', group: 'US Female' },
+    { id: 'af_nova', name: 'Nova (Bright & Cheerful)', group: 'US Female' },
+    { id: 'af_sky', name: 'Sky (Playful Youth)', group: 'US Female' },
+    { id: 'af_alloy', name: 'Alloy (Energetic)', group: 'US Female' },
+    { id: 'af_jessica', name: 'Jessica (Conversational)', group: 'US Female' },
+    { id: 'af_river', name: 'River (Calm & Soothing)', group: 'US Female' },
+    { id: 'af_nicole', name: 'Nicole (Whispering / Soft)', group: 'US Female' },
+    { id: 'af_aoede', name: 'Aoede (Melodic)', group: 'US Female' },
+    { id: 'af_kore', name: 'Kore (Fairytale Reader)', group: 'US Female' },
+
+    // American Male
+    { id: 'am_adam', name: 'Adam (Clear & Confident)', group: 'US Male' },
+    { id: 'am_michael', name: 'Michael (Deep & Rich)', group: 'US Male' },
+    { id: 'am_echo', name: 'Echo (Storybook Male)', group: 'US Male' },
+    { id: 'am_eric', name: 'Eric (Warm & Friendly)', group: 'US Male' },
+    { id: 'am_fenrir', name: 'Fenrir (Strong Character)', group: 'US Male' },
+    { id: 'am_liam', name: 'Liam (Natural Casual)', group: 'US Male' },
+    { id: 'am_onyx', name: 'Onyx (Resonant)', group: 'US Male' },
+    { id: 'am_puck', name: 'Puck (Playful Character)', group: 'US Male' },
+    { id: 'am_santa', name: 'Santa (Jolly & Booming)', group: 'US Male' },
+
+    // British Female
+    { id: 'bf_emma', name: 'Emma (Classic British)', group: 'UK Female' },
+    { id: 'bf_isabella', name: 'Isabella (Refined British)', group: 'UK Female' },
+    { id: 'bf_alice', name: 'Alice (Fairytale Reader)', group: 'UK Female' },
+    { id: 'bf_lily', name: 'Lily (Bright British Youth)', group: 'UK Female' },
+
+    // British Male
+    { id: 'bm_george', name: 'George (Wise Bear / Storyteller)', group: 'UK Male' },
+    { id: 'bm_daniel', name: 'Daniel (Earth / Deep Mentor)', group: 'UK Male' },
+    { id: 'bm_fable', name: 'Fable (Grand Narrative)', group: 'UK Male' },
+    { id: 'bm_lewis', name: 'Lewis (Robot / Tech / Calm)', group: 'UK Male' },
+  ],
+};
+
+export const FISH_VOICES_CATALOG = [
+  { id: 'fish_default', name: 'Default (Multilingual Natural)', gender: 'neutral', lang: 'hi', desc: 'Balanced multilingual zero-shot base voice' },
+  { id: 'fish_female_narrator', name: 'Pooja (Female • Warm Storyteller)', gender: 'female', lang: 'hi', desc: 'Warm, expressive female voice for bedtime and calm stories' },
+  { id: 'fish_female_bright', name: 'Aria (Female • Bright & Cheerful)', gender: 'female', lang: 'en', desc: 'Lively, energetic female voice for playful characters' },
+  { id: 'fish_male_narrator', name: 'Kabir (Male • Deep Narrator)', gender: 'male', lang: 'hi', desc: 'Resonant, cinematic male voice for grand narratives' },
+  { id: 'fish_male_friendly', name: 'Leo (Male • Friendly Explorer)', gender: 'male', lang: 'en', desc: 'Warm, adventurous male voice for boy characters' },
+];
 
 interface CharacterBuilderModalProps {
   isOpen: boolean;
@@ -37,6 +95,7 @@ interface CharacterBuilderModalProps {
 
 type BuilderTab =
   | 'identity'
+  | 'voice'
   | 'head'
   | 'neck'
   | 'hair'
@@ -48,6 +107,7 @@ type BuilderTab =
 
 export const ALL_SPECIES = [
   'human',
+  'planet',
   'bear',
   'animal',
   'robot',
@@ -108,7 +168,14 @@ export function resolveInitialAppearance(character?: Character | null): {
   const nm = (character?.name || '').toLowerCase();
   let basePreset = CHARACTER_PRESETS.kid_boy.appearance;
 
-  if (sp.includes('bear') || nm.includes('bear') || nm.includes('pip')) {
+  if (
+    sp.includes('planet') ||
+    sp.includes('earth') ||
+    nm.includes('earth') ||
+    nm.includes('terra')
+  ) {
+    basePreset = CHARACTER_PRESETS.earth.appearance;
+  } else if (sp.includes('bear') || nm.includes('bear') || nm.includes('pip')) {
     basePreset = CHARACTER_PRESETS.bear_cub.appearance;
   } else if (sp.includes('robot') || nm.includes('robot') || nm.includes('sparky')) {
     basePreset = CHARACTER_PRESETS.robot.appearance;
@@ -171,6 +238,132 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isDuplicating, setIsDuplicating] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [charVoiceGenderFilter, setCharVoiceGenderFilter] = useState<'all' | 'female' | 'male'>('all');
+
+  // Snip / Snapshot state
+  const stageSvgRef = useRef<SVGSVGElement | null>(null);
+  const [snipSuccess, setSnipSuccess] = useState<boolean>(false);
+
+  const handleSnipCharacter = () => {
+    if (!stageSvgRef.current) return;
+    try {
+      const svgClone = stageSvgRef.current.cloneNode(true) as SVGSVGElement;
+      // Remove canvas background and grid so the exported PNG is a clean transparent character asset
+      const bgRects = svgClone.querySelectorAll('rect');
+      bgRects.forEach((r) => {
+        const fill = r.getAttribute('fill') || '';
+        if (
+          fill === '#0b101b' ||
+          fill === '#f8fafc' ||
+          fill.includes('grid') ||
+          r.classList.contains('char-builder-stage-bg')
+        ) {
+          r.remove();
+        }
+      });
+      const gridLines = svgClone.querySelectorAll('line');
+      gridLines.forEach((l) => l.remove());
+
+      const svgData = new XMLSerializer().serializeToString(svgClone);
+      const canvas = document.createElement('canvas');
+      canvas.width = 1000;
+      canvas.height = 1000;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const img = new Image();
+      const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+
+      img.onload = () => {
+        ctx.clearRect(0, 0, 1000, 1000);
+        ctx.drawImage(img, 0, 0, 1000, 1000);
+        URL.revokeObjectURL(url);
+        const pngUrl = canvas.toDataURL('image/png');
+
+        const a = document.createElement('a');
+        const safeName = (name || character?.name || 'character').toLowerCase().replace(/\s+/g, '-');
+        a.download = `${safeName}-${activeAction}-snip.png`;
+        a.href = pngUrl;
+        a.click();
+
+        setSnipSuccess(true);
+        setTimeout(() => setSnipSuccess(false), 2500);
+      };
+      img.src = url;
+    } catch (err) {
+      console.error('Failed to capture character snip:', err);
+    }
+  };
+
+  // Voice audition preview state
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
+  const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const isPlanetSpecies = appearance.species === 'planet';
+
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollTabs = (offset: number) => {
+    if (tabsRef.current) {
+      tabsRef.current.scrollBy({ left: offset, behavior: 'smooth' });
+    }
+  };
+
+  // Automatically switch tab if current tab is not applicable to planet
+  useEffect(() => {
+    if (isPlanetSpecies && ['neck', 'hair', 'torso', 'arms', 'legs'].includes(activeTab)) {
+      setActiveTab('head');
+    }
+  }, [isPlanetSpecies, activeTab]);
+
+  useEffect(() => {
+    if (tabsRef.current) {
+      const activeEl = tabsRef.current.querySelector('.char-builder-tab.active') as HTMLElement;
+      if (activeEl) {
+        activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+    }
+  }, [activeTab]);
+
+  const handleAuditionVoice = async () => {
+    try {
+      setIsPreviewingVoice(true);
+      const charLang = appearance.voiceConfig?.lang || 'hi';
+      const defaultVoice = charLang === 'hi' ? 'hf_alpha' : (
+        appearance.species === 'planet' ? 'bm_daniel' :
+        appearance.species === 'bear' ? 'bm_george' :
+        appearance.species === 'robot' ? 'bm_lewis' :
+        appearance.gender === 'girl' ? 'af_bella' : 'am_adam'
+      );
+      const effectiveVoice = appearance.voiceConfig?.voiceId || defaultVoice;
+      const effectiveEmotion = appearance.voiceConfig?.emotion || 'neutral';
+      const sampleText = charLang === 'hi'
+        ? `नमस्ते! मैं ${name || 'आपका दोस्त'} हूँ, और अपनी कहानी सुनाने के लिए तैयार हूँ!`
+        : `Hello! I'm ${name || 'your friend'}, and I'm ready to tell our story!`;
+
+      const res = await previewVoice({
+        voice: effectiveVoice,
+        provider: appearance.voiceConfig?.provider || (effectiveVoice.startsWith('fish_') ? 'fish_audio' : 'kokoro'),
+        lang: charLang,
+        speed: appearance.voiceConfig?.speed ?? 1.0,
+        effect: appearance.voiceConfig?.effect || 'normal',
+        emotion: effectiveEmotion,
+        emotionIntensity: appearance.voiceConfig?.emotionIntensity,
+        sampleText,
+      });
+      setPreviewAudioUrl(res.audioUrl);
+      const audio = new Audio(resolveAssetUrl(res.audioUrl));
+      previewAudioRef.current = audio;
+      await audio.play();
+    } catch (err: any) {
+      console.error('Failed to preview character voice:', err);
+      alert(`Voice preview failed: ${err.message || String(err)}`);
+    } finally {
+      setIsPreviewingVoice(false);
+    }
+  };
 
   // Animation preview clock
   const [previewTimeMs, setPreviewTimeMs] = useState<number>(0);
@@ -365,6 +558,8 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
     walk: 1200,
     wave: 1400,
     jump: 1300,
+    point: 1500,
+    turn: 1600,
   };
 
   const actionCycleMs = ACTION_CYCLES[activeAction] || 2000;
@@ -481,12 +676,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
               placeholder="Character Name..."
             />
             <span
-              className="char-builder-badge"
-              style={{
-                background: 'rgba(139, 92, 246, 0.2)',
-                border: '1px solid rgba(139, 92, 246, 0.4)',
-                color: '#c4b5fd',
-              }}
+              className="char-species-badge"
               title="Species Archetype"
             >
               {species || 'Human'}
@@ -571,70 +761,113 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
         <div className="char-builder-content">
           {/* LEFT: Customizer Panel */}
           <div className="char-builder-controls-panel">
-            {/* Tab Navigation */}
-            <div className="char-builder-tabs">
+            {/* Tab Navigation with horizontal scrolling */}
+            <div className="char-builder-tabs-container">
               <button
                 type="button"
-                className={`char-builder-tab ${activeTab === 'identity' ? 'active' : ''}`}
-                onClick={() => setActiveTab('identity')}
+                className="char-builder-tab-scroll-btn left"
+                onClick={() => scrollTabs(-120)}
+                title="Scroll tabs left"
               >
-                🏷️ Identity
+                ‹
               </button>
+              <div
+                className="char-builder-tabs"
+                ref={tabsRef}
+                onWheel={(e) => {
+                  if (e.deltaY !== 0) {
+                    e.currentTarget.scrollLeft += e.deltaY;
+                  }
+                }}
+              >
+                <button
+                  type="button"
+                  className={`char-builder-tab ${activeTab === 'identity' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('identity')}
+                >
+                  🏷️ Identity
+                </button>
+                <button
+                  type="button"
+                  className={`char-builder-tab ${activeTab === 'voice' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('voice')}
+                >
+                  🎙️ Voice
+                </button>
+                <button
+                  type="button"
+                  className={`char-builder-tab ${activeTab === 'head' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('head')}
+                >
+                  {isPlanetSpecies ? '🌍 Globe' : '👤 Head'}
+                </button>
+                {!isPlanetSpecies && (
+                  <>
+                    <button
+                      type="button"
+                      className={`char-builder-tab ${activeTab === 'neck' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('neck')}
+                    >
+                      🦒 Neck
+                    </button>
+                    <button
+                      type="button"
+                      className={`char-builder-tab ${activeTab === 'hair' ? 'active' : ''}`}
+                      onClick={() => setActiveTab('hair')}
+                    >
+                      💇 Hair
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className={`char-builder-tab ${activeTab === 'face' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('face')}
+                >
+                  👀 Face
+                </button>
+                {!isPlanetSpecies && (
+                  <button
+                    type="button"
+                    className={`char-builder-tab ${activeTab === 'torso' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('torso')}
+                  >
+                    👕 Torso
+                  </button>
+                )}
+                {!isPlanetSpecies && (
+                  <button
+                    type="button"
+                    className={`char-builder-tab ${activeTab === 'arms' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('arms')}
+                  >
+                    💪 Arms
+                  </button>
+                )}
+                {!isPlanetSpecies && (
+                  <button
+                    type="button"
+                    className={`char-builder-tab ${activeTab === 'legs' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('legs')}
+                  >
+                    👖 Legs
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`char-builder-tab ${activeTab === 'accessories' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('accessories')}
+                >
+                  👓 Extras
+                </button>
+              </div>
               <button
                 type="button"
-                className={`char-builder-tab ${activeTab === 'head' ? 'active' : ''}`}
-                onClick={() => setActiveTab('head')}
+                className="char-builder-tab-scroll-btn right"
+                onClick={() => scrollTabs(120)}
+                title="Scroll tabs right"
               >
-                👤 Head
-              </button>
-              <button
-                type="button"
-                className={`char-builder-tab ${activeTab === 'neck' ? 'active' : ''}`}
-                onClick={() => setActiveTab('neck')}
-              >
-                🦒 Neck
-              </button>
-              <button
-                type="button"
-                className={`char-builder-tab ${activeTab === 'hair' ? 'active' : ''}`}
-                onClick={() => setActiveTab('hair')}
-              >
-                💇 Hair
-              </button>
-              <button
-                type="button"
-                className={`char-builder-tab ${activeTab === 'face' ? 'active' : ''}`}
-                onClick={() => setActiveTab('face')}
-              >
-                👀 Face
-              </button>
-              <button
-                type="button"
-                className={`char-builder-tab ${activeTab === 'torso' ? 'active' : ''}`}
-                onClick={() => setActiveTab('torso')}
-              >
-                👕 Torso
-              </button>
-              <button
-                type="button"
-                className={`char-builder-tab ${activeTab === 'arms' ? 'active' : ''}`}
-                onClick={() => setActiveTab('arms')}
-              >
-                💪 Arms
-              </button>
-              <button
-                type="button"
-                className={`char-builder-tab ${activeTab === 'legs' ? 'active' : ''}`}
-                onClick={() => setActiveTab('legs')}
-              >
-                👖 Legs
-              </button>
-              <button
-                type="button"
-                className={`char-builder-tab ${activeTab === 'accessories' ? 'active' : ''}`}
-                onClick={() => setActiveTab('accessories')}
-              >
-                👓 Extras
+                ›
               </button>
             </div>
 
@@ -663,7 +896,63 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                           type="button"
                           className={`char-pill-btn ${appearance.species === s ? 'active' : ''}`}
                           onClick={() => {
-                            updateAppearance((a) => ({ ...a, species: s }));
+                            if (s === 'planet') {
+                              updateAppearance((a) => ({
+                                ...a,
+                                species: 'planet',
+                                head: {
+                                  ...a.head,
+                                  shape: 'round',
+                                  skinColor: a.planet?.oceanColor || '#1d4ed8',
+                                },
+                                hair: {
+                                  ...a.hair,
+                                  style: 'none',
+                                  color: a.planet?.continentColor || '#10b981',
+                                },
+                                eyes: {
+                                  ...a.eyes,
+                                  style: 'round',
+                                  size: 1.1,
+                                  color: '#0f172a',
+                                },
+                                eyebrows: {
+                                  ...a.eyebrows,
+                                  style: 'curved',
+                                  color: '#0f172a',
+                                },
+                                nose: {
+                                  ...a.nose,
+                                  style: 'button',
+                                  color: '#38bdf8',
+                                  size: 0.9,
+                                },
+                                mouth: {
+                                  ...a.mouth,
+                                  style: 'smile',
+                                  color: '#be123c',
+                                },
+                                planet: {
+                                  oceanColor: a.planet?.oceanColor || '#1d4ed8',
+                                  continentColor: a.planet?.continentColor || '#10b981',
+                                  landmassStyle: a.planet?.landmassStyle || 'earth',
+                                  atmosphereGlow: a.planet?.atmosphereGlow || 'cyan',
+                                  clouds: a.planet?.clouds ?? true,
+                                  showHands: false,
+                                },
+                                voiceConfig: {
+                                  voiceId: a.voiceConfig?.voiceId && a.voiceConfig.voiceId !== 'af_heart' ? a.voiceConfig.voiceId : 'bm_daniel',
+                                  speed: a.voiceConfig?.speed ?? 1.0,
+                                  style: a.voiceConfig?.style ?? 'cheerful',
+                                  effect: a.voiceConfig?.effect ?? 'normal',
+                                },
+                              }));
+                              if (['neck', 'hair', 'torso', 'legs'].includes(activeTab)) {
+                                setActiveTab('head');
+                              }
+                            } else {
+                              updateAppearance((a) => ({ ...a, species: s }));
+                            }
                             setSpecies(s.charAt(0).toUpperCase() + s.slice(1));
                           }}
                         >
@@ -686,7 +975,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
 
                   <div className="char-control-group">
                     <label>Characteristics & Personality Traits</label>
-                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '6px' }}>
+                    <div className="char-builder-section-desc" style={{ marginBottom: '6px' }}>
                       Click quick traits to toggle or type custom characteristics below:
                     </div>
                     <div className="char-trait-chip-row">
@@ -716,7 +1005,496 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                 </div>
               )}
 
-              {/* 1. HEAD TAB */}
+              {/* VOICE TAB */}
+              {activeTab === 'voice' && (
+                <div className="char-builder-section">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <div>
+                      <div className="char-builder-section-title">
+                        🎙️ Voice Configuration for "{name || 'Character'}"
+                      </div>
+                      <div className="char-builder-section-desc">
+                        Independent Kokoro-82M neural voice for character dialogue
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="char-builder-btn secondary"
+                      style={{ fontSize: '11px', padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                      onClick={handleAuditionVoice}
+                      disabled={isPreviewingVoice}
+                    >
+                      {isPreviewingVoice ? '⏳ Generating...' : '🔊 Audition Voice'}
+                    </button>
+                  </div>
+
+                  {previewAudioUrl && (
+                    <div className="char-audition-card">
+                      <button
+                        type="button"
+                        className="char-builder-icon-btn"
+                        style={{ width: '24px', height: '24px', padding: 0 }}
+                        onClick={() => {
+                          if (previewAudioRef.current) {
+                            previewAudioRef.current.currentTime = 0;
+                            previewAudioRef.current.play();
+                          }
+                        }}
+                        title="Replay audition sample"
+                      >
+                        ▶
+                      </button>
+                      <span className="char-audition-text">
+                        Auditioning voice for <strong>{name || 'Character'}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="char-builder-close-btn"
+                        style={{ padding: '2px 6px', fontSize: '12px' }}
+                        onClick={() => setPreviewAudioUrl(null)}
+                        title="Dismiss"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="char-control-group">
+                    <label>TTS Engine Provider</label>
+                    <div className="char-builder-section-desc" style={{ marginBottom: '8px' }}>
+                      Choose between local Kokoro neural engine or cloud Fish Audio zero-shot voice synthesis:
+                    </div>
+                    <div className="char-pill-row">
+                      <button
+                        type="button"
+                        className={`char-pill-btn ${(appearance.voiceConfig?.provider || 'kokoro') === 'kokoro' ? 'active' : ''}`}
+                        onClick={() => {
+                          updateAppearance((a) => ({
+                            ...a,
+                            voiceConfig: {
+                              ...a.voiceConfig,
+                              provider: 'kokoro',
+                              voiceId: a.voiceConfig?.voiceId?.startsWith('h') ? a.voiceConfig.voiceId : 'hf_alpha',
+                              speed: a.voiceConfig?.speed ?? 1.0,
+                              emotion: a.voiceConfig?.emotion || 'neutral',
+                              effect: a.voiceConfig?.effect || 'normal',
+                            },
+                          }));
+                        }}
+                      >
+                        🤖 Kokoro-82M (Local Neural)
+                      </button>
+                      <button
+                        type="button"
+                        className={`char-pill-btn ${(appearance.voiceConfig?.provider) === 'fish_audio' ? 'active' : ''}`}
+                        onClick={() => {
+                          updateAppearance((a) => ({
+                            ...a,
+                            voiceConfig: {
+                              ...a.voiceConfig,
+                              provider: 'fish_audio',
+                              model: 's2.1-pro-free',
+                              voiceId: 'fish_female_narrator',
+                              speed: a.voiceConfig?.speed ?? 1.0,
+                              emotion: a.voiceConfig?.emotion || 'neutral',
+                              effect: a.voiceConfig?.effect || 'normal',
+                            },
+                          }));
+                        }}
+                      >
+                        🐟 Fish Audio (Cloud s2.1-pro-free)
+                      </button>
+                    </div>
+                  </div>
+
+                  {(appearance.voiceConfig?.provider) === 'fish_audio' ? (
+                    <div className="char-control-group">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                        <label style={{ margin: 0 }}>Fish Audio Voice Selection</label>
+                        <div className="char-pill-row" style={{ margin: 0 }}>
+                          {(['all', 'female', 'male'] as const).map((g) => (
+                            <button
+                              key={g}
+                              type="button"
+                              className={`char-pill-btn ${charVoiceGenderFilter === g ? 'active' : ''}`}
+                              style={{ fontSize: '10px', padding: '2px 8px' }}
+                              onClick={() => setCharVoiceGenderFilter(g)}
+                            >
+                              {g === 'all' ? 'All' : g === 'female' ? '♀ Female' : '♂ Male'}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '8px' }}>
+                        Select a male or female voice for this character. Audition with the button above:
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px' }}>
+                        {FISH_VOICES_CATALOG
+                          .filter((v) => charVoiceGenderFilter === 'all' || v.gender.toLowerCase() === charVoiceGenderFilter)
+                          .map((v) => {
+                            const currentVoice = appearance.voiceConfig?.voiceId || 'fish_default';
+                            const isSelected = currentVoice === v.id;
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                className={`char-pill-btn ${isSelected ? 'active' : ''}`}
+                                style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: '2px', width: '100%' }}
+                                onClick={() =>
+                                  updateAppearance((a) => ({
+                                    ...a,
+                                    voiceConfig: {
+                                      ...a.voiceConfig,
+                                      provider: 'fish_audio',
+                                      model: 's2.1-pro-free',
+                                      voiceId: v.id,
+                                      lang: v.lang,
+                                      speed: a.voiceConfig?.speed ?? 1.0,
+                                      emotion: a.voiceConfig?.emotion || 'neutral',
+                                      effect: a.voiceConfig?.effect || 'normal',
+                                    },
+                                  }))
+                                }
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                                  <strong style={{ color: isSelected ? '#fff' : '#c4b5fd' }}>{v.name}</strong>
+                                  <span style={{ fontSize: '10px', opacity: 0.8, textTransform: 'capitalize' }}>{v.gender} • {v.lang.toUpperCase()}</span>
+                                </div>
+                                <span style={{ fontSize: '10px', color: '#94a3b8' }}>{v.desc}</span>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                  <div className="char-control-group">
+                    <label>Speech Language</label>
+                    <div className="char-builder-section-desc" style={{ marginBottom: '8px' }}>
+                      Choose Hindi (default) or English for this character's spoken dialogue:
+                    </div>
+                    <div className="char-pill-row">
+                      <button
+                        type="button"
+                        className={`char-pill-btn ${(appearance.voiceConfig?.lang || 'hi') === 'hi' ? 'active' : ''}`}
+                        onClick={() => {
+                          updateAppearance((a) => ({
+                            ...a,
+                            voiceConfig: {
+                              ...a.voiceConfig,
+                              lang: 'hi',
+                              voiceId: a.voiceConfig?.voiceId?.startsWith('h') ? a.voiceConfig.voiceId : 'hf_alpha',
+                              speed: a.voiceConfig?.speed ?? 1.0,
+                              emotion: a.voiceConfig?.emotion || 'neutral',
+                              effect: a.voiceConfig?.effect || 'normal',
+                            },
+                          }));
+                        }}
+                      >
+                        🇮🇳 Hindi (हिन्दी)
+                      </button>
+                      <button
+                        type="button"
+                        className={`char-pill-btn ${(appearance.voiceConfig?.lang) === 'en' ? 'active' : ''}`}
+                        onClick={() => {
+                          updateAppearance((a) => ({
+                            ...a,
+                            voiceConfig: {
+                              ...a.voiceConfig,
+                              lang: 'en',
+                              voiceId: !a.voiceConfig?.voiceId?.startsWith('h') ? (a.voiceConfig?.voiceId || 'af_heart') : 'af_heart',
+                              speed: a.voiceConfig?.speed ?? 1.0,
+                              emotion: a.voiceConfig?.emotion || 'neutral',
+                              effect: a.voiceConfig?.effect || 'normal',
+                            },
+                          }));
+                        }}
+                      >
+                        🌐 English
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="char-control-group">
+                    <label>Kokoro-82M Voice Assignment</label>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '8px' }}>
+                      Select the persistent default voice used when this character speaks dialogue in any scene:
+                    </div>
+                    {(appearance.voiceConfig?.lang || 'hi') === 'hi' ? (
+                      <div className="char-pill-row">
+                        {KOKORO_VOICES_CATALOG.hindi.map((v) => {
+                          const currentVoice = appearance.voiceConfig?.voiceId || 'hf_alpha';
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              className={`char-pill-btn ${currentVoice === v.id ? 'active' : ''}`}
+                              onClick={() =>
+                                updateAppearance((a) => ({
+                                  ...a,
+                                  voiceConfig: {
+                                    ...a.voiceConfig,
+                                    lang: 'hi',
+                                    voiceId: v.id,
+                                    speed: a.voiceConfig?.speed ?? 1.0,
+                                    emotion: a.voiceConfig?.emotion || 'neutral',
+                                    effect: a.voiceConfig?.effect ?? 'normal',
+                                  },
+                                }))
+                              }
+                            >
+                              {v.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div className="char-subgroup-title">American Voices</div>
+                        <div className="char-pill-row">
+                          {KOKORO_VOICES_CATALOG.english.filter((v) => v.group.startsWith('US')).map((v) => {
+                            const currentVoice = appearance.voiceConfig?.voiceId || 'af_heart';
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                className={`char-pill-btn ${currentVoice === v.id ? 'active' : ''}`}
+                                onClick={() =>
+                                  updateAppearance((a) => ({
+                                    ...a,
+                                    voiceConfig: {
+                                      ...a.voiceConfig,
+                                      lang: 'en',
+                                      voiceId: v.id,
+                                      speed: a.voiceConfig?.speed ?? 1.0,
+                                      emotion: a.voiceConfig?.emotion || 'neutral',
+                                      effect: a.voiceConfig?.effect ?? 'normal',
+                                    },
+                                  }))
+                                }
+                              >
+                                {v.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="char-subgroup-title" style={{ marginTop: '4px' }}>British Voices</div>
+                        <div className="char-pill-row">
+                          {KOKORO_VOICES_CATALOG.english.filter((v) => v.group.startsWith('UK')).map((v) => {
+                            const currentVoice = appearance.voiceConfig?.voiceId || 'af_heart';
+                            return (
+                              <button
+                                key={v.id}
+                                type="button"
+                                className={`char-pill-btn ${currentVoice === v.id ? 'active' : ''}`}
+                                onClick={() =>
+                                  updateAppearance((a) => ({
+                                    ...a,
+                                    voiceConfig: {
+                                      ...a.voiceConfig,
+                                      lang: 'en',
+                                      voiceId: v.id,
+                                      speed: a.voiceConfig?.speed ?? 1.0,
+                                      emotion: a.voiceConfig?.emotion || 'neutral',
+                                      effect: a.voiceConfig?.effect ?? 'normal',
+                                    },
+                                  }))
+                                }
+                              >
+                                {v.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  </>
+                  )}
+
+                  <div className="char-control-group">
+                    <label>
+                      Speaking Pace: {((appearance.voiceConfig?.speed ?? 1.0)).toFixed(2)}x
+                    </label>
+                    <input
+                      type="range"
+                      min="0.7"
+                      max="1.4"
+                      step="0.05"
+                      value={appearance.voiceConfig?.speed ?? 1.0}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        updateAppearance((a) => ({
+                          ...a,
+                          voiceConfig: {
+                            lang: a.voiceConfig?.lang || 'hi',
+                            voiceId: a.voiceConfig?.voiceId || 'hf_alpha',
+                            emotion: a.voiceConfig?.emotion || 'neutral',
+                            style: a.voiceConfig?.style || 'cheerful',
+                            effect: a.voiceConfig?.effect ?? 'normal',
+                            speed: val,
+                          },
+                        }));
+                      }}
+                      className="char-builder-slider"
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#64748b' }}>
+                      <span>Slower (0.7x)</span>
+                      <span>Default (1.0x)</span>
+                      <span>Faster (1.4x)</span>
+                    </div>
+                  </div>
+
+                  <div className="char-control-group">
+                    <label>Default Speaking Emotion</label>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '8px' }}>
+                      Calibrates Kokoro speech prosody, tempo, and expressive pause rhythm:
+                    </div>
+                    <select
+                      className="char-builder-input"
+                      value={appearance.voiceConfig?.emotion || 'neutral'}
+                      onChange={(e) => {
+                        const val = e.target.value as SpeakingEmotion;
+                        const defaultInt = val === 'happy' ? 60 : (val === 'neutral' ? 0 : 50);
+                        updateAppearance((a) => ({
+                          ...a,
+                          voiceConfig: {
+                            lang: a.voiceConfig?.lang || 'hi',
+                            voiceId: a.voiceConfig?.voiceId || 'hf_alpha',
+                            speed: a.voiceConfig?.speed ?? 1.0,
+                            effect: a.voiceConfig?.effect ?? 'normal',
+                            emotion: val,
+                            style: val,
+                            emotionIntensity: defaultInt,
+                          },
+                        }));
+                      }}
+                    >
+                      {EMOTION_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.emoji} {opt.label} — {opt.desc}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="char-control-group">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <label style={{ margin: 0 }}>Emotion Intensity</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span className="char-builder-section-desc" style={{ marginTop: 0 }}>
+                          {(appearance.voiceConfig?.emotionIntensity ?? (appearance.voiceConfig?.emotion === 'happy' ? 60 : (appearance.voiceConfig?.emotion === 'neutral' ? 0 : 50))) <= 0
+                            ? '0% Neutral'
+                            : (appearance.voiceConfig?.emotionIntensity ?? 50) <= 25
+                            ? '25% Subtle'
+                            : (appearance.voiceConfig?.emotionIntensity ?? 50) <= 50
+                            ? '50% Moderate'
+                            : (appearance.voiceConfig?.emotionIntensity ?? 50) === 60
+                            ? '60% Happy'
+                            : (appearance.voiceConfig?.emotionIntensity ?? 50) <= 75
+                            ? '75% Strong'
+                            : '100% Max'}
+                        </span>
+                        <span className="char-intensity-label">
+                          {appearance.voiceConfig?.emotionIntensity ?? (appearance.voiceConfig?.emotion === 'happy' ? 60 : (appearance.voiceConfig?.emotion === 'neutral' ? 0 : 50))}%
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={appearance.voiceConfig?.emotionIntensity ?? (appearance.voiceConfig?.emotion === 'happy' ? 60 : (appearance.voiceConfig?.emotion === 'neutral' ? 0 : 50))}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10) || 0;
+                        updateAppearance((a) => ({
+                          ...a,
+                          voiceConfig: {
+                            lang: a.voiceConfig?.lang || 'hi',
+                            voiceId: a.voiceConfig?.voiceId || 'hf_alpha',
+                            speed: a.voiceConfig?.speed ?? 1.0,
+                            effect: a.voiceConfig?.effect ?? 'normal',
+                            emotion: a.voiceConfig?.emotion || 'neutral',
+                            style: a.voiceConfig?.style || 'cheerful',
+                            emotionIntensity: val,
+                          },
+                        }));
+                      }}
+                      className="char-builder-slider"
+                    />
+                    <div style={{ display: 'flex', gap: '4px', marginTop: '6px', flexWrap: 'wrap' }}>
+                      {[
+                        { val: 0, label: '0% Min' },
+                        { val: 25, label: '25% Subtle' },
+                        { val: 50, label: '50% Mod' },
+                        { val: 60, label: '60% Happy' },
+                        { val: 75, label: '75% Strong' },
+                        { val: 100, label: '100% Max' },
+                      ].map((p) => (
+                        <button
+                          key={p.val}
+                          type="button"
+                          className={`char-subtab-btn ${(appearance.voiceConfig?.emotionIntensity ?? (appearance.voiceConfig?.emotion === 'happy' ? 60 : (appearance.voiceConfig?.emotion === 'neutral' ? 0 : 50))) === p.val ? 'active' : ''}`}
+                          onClick={() => {
+                            updateAppearance((a) => ({
+                              ...a,
+                              voiceConfig: {
+                                lang: a.voiceConfig?.lang || 'hi',
+                                voiceId: a.voiceConfig?.voiceId || 'hf_alpha',
+                                speed: a.voiceConfig?.speed ?? 1.0,
+                                effect: a.voiceConfig?.effect ?? 'normal',
+                                emotion: a.voiceConfig?.emotion || 'neutral',
+                                style: a.voiceConfig?.style || 'cheerful',
+                                emotionIntensity: p.val,
+                              },
+                            }));
+                          }}
+                          style={{ fontSize: '10px', padding: '3px 8px' }}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="char-control-group">
+                    <label>Audio Processing Effect</label>
+                    <div className="char-pill-row">
+                      {[
+                        { id: 'normal', label: 'Normal Clean' },
+                        { id: 'cartoon', label: 'Cartoon Pitch (+3 semitones)' },
+                        { id: 'robot', label: 'Robotic Vocoder' },
+                        { id: 'whisper', label: 'Soft Whisper' },
+                        { id: 'shout', label: 'Loud Shout' },
+                      ].map((eff) => (
+                        <button
+                          key={eff.id}
+                          type="button"
+                          className={`char-pill-btn ${(appearance.voiceConfig?.effect || 'normal') === eff.id ? 'active' : ''}`}
+                          onClick={() => {
+                            updateAppearance((a) => ({
+                              ...a,
+                              voiceConfig: {
+                                lang: a.voiceConfig?.lang || 'hi',
+                                voiceId: a.voiceConfig?.voiceId || 'hf_alpha',
+                                speed: a.voiceConfig?.speed ?? 1.0,
+                                emotion: a.voiceConfig?.emotion || 'neutral',
+                                style: a.voiceConfig?.style || 'cheerful',
+                                effect: eff.id as any,
+                              },
+                            }));
+                          }}
+                        >
+                          {eff.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 1. HEAD / GLOBE TAB */}
               {activeTab === 'head' && (
                 <div className="char-builder-section">
                   <div className="char-control-group">
@@ -728,7 +1506,63 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                           type="button"
                           className={`char-pill-btn ${appearance.species === s ? 'active' : ''}`}
                           onClick={() => {
-                            updateAppearance((a) => ({ ...a, species: s }));
+                            if (s === 'planet') {
+                              updateAppearance((a) => ({
+                                ...a,
+                                species: 'planet',
+                                head: {
+                                  ...a.head,
+                                  shape: 'round',
+                                  skinColor: a.planet?.oceanColor || '#1d4ed8',
+                                },
+                                hair: {
+                                  ...a.hair,
+                                  style: 'none',
+                                  color: a.planet?.continentColor || '#10b981',
+                                },
+                                eyes: {
+                                  ...a.eyes,
+                                  style: 'round',
+                                  size: 1.1,
+                                  color: '#0f172a',
+                                },
+                                eyebrows: {
+                                  ...a.eyebrows,
+                                  style: 'curved',
+                                  color: '#0f172a',
+                                },
+                                nose: {
+                                  ...a.nose,
+                                  style: 'button',
+                                  color: '#38bdf8',
+                                  size: 0.9,
+                                },
+                                mouth: {
+                                  ...a.mouth,
+                                  style: 'smile',
+                                  color: '#be123c',
+                                },
+                                planet: {
+                                  oceanColor: a.planet?.oceanColor || '#1d4ed8',
+                                  continentColor: a.planet?.continentColor || '#10b981',
+                                  landmassStyle: a.planet?.landmassStyle || 'earth',
+                                  atmosphereGlow: a.planet?.atmosphereGlow || 'cyan',
+                                  clouds: a.planet?.clouds ?? true,
+                                  showHands: false,
+                                },
+                                voiceConfig: {
+                                  voiceId: a.voiceConfig?.voiceId && a.voiceConfig.voiceId !== 'af_heart' ? a.voiceConfig.voiceId : 'bm_daniel',
+                                  speed: a.voiceConfig?.speed ?? 1.0,
+                                  style: a.voiceConfig?.style ?? 'cheerful',
+                                  effect: a.voiceConfig?.effect ?? 'normal',
+                                },
+                              }));
+                              if (['neck', 'hair', 'torso', 'legs'].includes(activeTab)) {
+                                setActiveTab('head');
+                              }
+                            } else {
+                              updateAppearance((a) => ({ ...a, species: s }));
+                            }
                             setSpecies(s.charAt(0).toUpperCase() + s.slice(1));
                           }}
                         >
@@ -738,98 +1572,324 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="char-control-group">
-                    <label>Head Shape</label>
-                    <div className="char-pill-row">
-                      {(['round', 'oval', 'square', 'heart'] as const).map((shape) => (
-                        <button
-                          key={shape}
-                          type="button"
-                          className={`char-pill-btn ${appearance.head.shape === shape ? 'active' : ''}`}
-                          onClick={() =>
+                  {appearance.species === 'planet' ? (
+                    <>
+                      <div className="char-control-group">
+                        <label>Globe Size: {appearance.head.size.toFixed(2)}x</label>
+                        <input
+                          type="range"
+                          min="0.8"
+                          max="1.4"
+                          step="0.05"
+                          value={appearance.head.size}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
                             updateAppearance((a) => ({
                               ...a,
-                              head: { ...a.head, shape },
-                            }))
-                          }
-                        >
-                          {shape}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="char-control-group">
-                    <label>Head Size: {appearance.head.size.toFixed(2)}x</label>
-                    <input
-                      type="range"
-                      min="0.8"
-                      max="1.3"
-                      step="0.05"
-                      value={appearance.head.size}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value);
-                        updateAppearance((a) => ({
-                          ...a,
-                          head: { ...a.head, size: val },
-                        }));
-                      }}
-                    />
-                  </div>
-
-                  <div className="char-control-group">
-                    <label>Skin Tone</label>
-                    <div className="char-swatch-row">
-                      {COLOR_SWATCHES.skin.map((col) => (
-                        <button
-                          key={col}
-                          type="button"
-                          className={`char-color-swatch ${appearance.head.skinColor === col ? 'active' : ''}`}
-                          style={{ backgroundColor: col }}
-                          onClick={() =>
-                            updateAppearance((a) => ({
-                              ...a,
-                              head: { ...a.head, skinColor: col },
-                              arms: { ...a.arms, skinColor: col },
-                            }))
-                          }
+                              head: { ...a.head, size: val },
+                            }));
+                          }}
                         />
-                      ))}
-                      <input
-                        type="color"
-                        value={appearance.head.skinColor}
-                        onChange={(e) =>
-                          updateAppearance((a) => ({
-                            ...a,
-                            head: { ...a.head, skinColor: e.target.value },
-                            arms: { ...a.arms, skinColor: e.target.value },
-                          }))
-                        }
-                        className="char-color-picker"
-                      />
-                    </div>
-                  </div>
+                      </div>
 
-                  <div className="char-control-group">
-                    <label>Ears Style</label>
-                    <div className="char-pill-row">
-                      {(['human', 'round', 'bear', 'elf'] as const).map((ear) => (
-                        <button
-                          key={ear}
-                          type="button"
-                          className={`char-pill-btn ${appearance.ears.style === ear ? 'active' : ''}`}
-                          onClick={() =>
+                      {/* Ocean Water Color */}
+                      <div className="char-control-group">
+                        <label>🌊 Ocean Water Color</label>
+                        <div className="char-swatch-row">
+                          {[
+                            '#1d4ed8',
+                            '#0284c7',
+                            '#0f766e',
+                            '#4338ca',
+                            '#1e3a8a',
+                            '#6d28d9',
+                            '#059669',
+                          ].map((col) => (
+                            <button
+                              key={col}
+                              type="button"
+                              className={`char-color-swatch ${(appearance.planet?.oceanColor || appearance.head.skinColor) === col ? 'active' : ''}`}
+                              style={{ backgroundColor: col }}
+                              onClick={() =>
+                                updateAppearance((a) => ({
+                                  ...a,
+                                  head: { ...a.head, skinColor: col },
+                                  planet: {
+                                    ...(a.planet || {
+                                      continentColor: '#10b981',
+                                      atmosphereGlow: 'cyan',
+                                      clouds: true,
+                                      showHands: true,
+                                    }),
+                                    oceanColor: col,
+                                  },
+                                }))
+                              }
+                            />
+                          ))}
+                          <input
+                            type="color"
+                            value={appearance.planet?.oceanColor || appearance.head.skinColor || '#1d4ed8'}
+                            onChange={(e) => {
+                              const col = e.target.value;
+                              updateAppearance((a) => ({
+                                ...a,
+                                head: { ...a.head, skinColor: col },
+                                planet: {
+                                  ...(a.planet || {
+                                    continentColor: '#10b981',
+                                    atmosphereGlow: 'cyan',
+                                    clouds: true,
+                                    showHands: true,
+                                  }),
+                                  oceanColor: col,
+                                },
+                              }));
+                            }}
+                            className="char-color-picker"
+                            title="Custom ocean color"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Continent Land Color */}
+                      <div className="char-control-group">
+                        <label>🌱 Continent Landmass Color</label>
+                        <div className="char-swatch-row">
+                          {[
+                            '#10b981',
+                            '#059669',
+                            '#15803d',
+                            '#84cc16',
+                            '#ca8a04',
+                            '#d97706',
+                            '#475569',
+                          ].map((col) => (
+                            <button
+                              key={col}
+                              type="button"
+                              className={`char-color-swatch ${(appearance.planet?.continentColor || appearance.hair.color) === col ? 'active' : ''}`}
+                              style={{ backgroundColor: col }}
+                              onClick={() =>
+                                updateAppearance((a) => ({
+                                  ...a,
+                                  hair: { ...a.hair, color: col },
+                                  planet: {
+                                    ...(a.planet || {
+                                      oceanColor: '#1d4ed8',
+                                      atmosphereGlow: 'cyan',
+                                      clouds: true,
+                                      showHands: true,
+                                    }),
+                                    continentColor: col,
+                                  },
+                                }))
+                              }
+                            />
+                          ))}
+                          <input
+                            type="color"
+                            value={appearance.planet?.continentColor || appearance.hair.color || '#10b981'}
+                            onChange={(e) => {
+                              const col = e.target.value;
+                              updateAppearance((a) => ({
+                                ...a,
+                                hair: { ...a.hair, color: col },
+                                planet: {
+                                  ...(a.planet || {
+                                    oceanColor: '#1d4ed8',
+                                    atmosphereGlow: 'cyan',
+                                    clouds: true,
+                                    showHands: true,
+                                  }),
+                                  continentColor: col,
+                                },
+                              }));
+                            }}
+                            className="char-color-picker"
+                            title="Custom continent color"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Atmosphere Glow */}
+                      <div className="char-control-group">
+                        <label>✨ Atmosphere Outer Glow</label>
+                        <div className="char-pill-row">
+                          {[
+                            { id: 'cyan', label: 'Glowing Cyan' },
+                            { id: 'gold', label: 'Golden Sun' },
+                            { id: 'white', label: 'Soft White' },
+                            { id: 'none', label: 'No Glow' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              className={`char-pill-btn ${(appearance.planet?.atmosphereGlow || 'cyan') === opt.id ? 'active' : ''}`}
+                              onClick={() =>
+                                updateAppearance((a) => ({
+                                  ...a,
+                                  planet: {
+                                    ...(a.planet || {
+                                      oceanColor: '#1d4ed8',
+                                      continentColor: '#10b981',
+                                      clouds: true,
+                                      showHands: true,
+                                    }),
+                                    atmosphereGlow: opt.id as any,
+                                  },
+                                }))
+                              }
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Swirling Clouds Toggle */}
+                      <div className="char-control-group">
+                        <label>☁️ Atmosphere Clouds</label>
+                        <div className="char-pill-row">
+                          <button
+                            type="button"
+                            className={`char-pill-btn ${(appearance.planet?.clouds ?? true) ? 'active' : ''}`}
+                            onClick={() =>
+                              updateAppearance((a) => ({
+                                ...a,
+                                planet: {
+                                  ...(a.planet || {
+                                    oceanColor: '#1d4ed8',
+                                    continentColor: '#10b981',
+                                    atmosphereGlow: 'cyan',
+                                    showHands: true,
+                                  }),
+                                  clouds: true,
+                                },
+                              }))
+                            }
+                          >
+                            ☁️ Clouds ON
+                          </button>
+                          <button
+                            type="button"
+                            className={`char-pill-btn ${!(appearance.planet?.clouds ?? true) ? 'active' : ''}`}
+                            onClick={() =>
+                              updateAppearance((a) => ({
+                                ...a,
+                                planet: {
+                                  ...(a.planet || {
+                                    oceanColor: '#1d4ed8',
+                                    continentColor: '#10b981',
+                                    atmosphereGlow: 'cyan',
+                                    showHands: true,
+                                  }),
+                                  clouds: false,
+                                },
+                              }))
+                            }
+                          >
+                            Clear Skies OFF
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="char-control-group">
+                        <label>Head Shape</label>
+                        <div className="char-pill-row">
+                          {(['round', 'oval', 'square', 'heart'] as const).map((shape) => (
+                            <button
+                              key={shape}
+                              type="button"
+                              className={`char-pill-btn ${appearance.head.shape === shape ? 'active' : ''}`}
+                              onClick={() =>
+                                updateAppearance((a) => ({
+                                  ...a,
+                                  head: { ...a.head, shape },
+                                }))
+                              }
+                            >
+                              {shape}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="char-control-group">
+                        <label>Head Size: {appearance.head.size.toFixed(2)}x</label>
+                        <input
+                          type="range"
+                          min="0.8"
+                          max="1.3"
+                          step="0.05"
+                          value={appearance.head.size}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
                             updateAppearance((a) => ({
                               ...a,
-                              ears: { ...a.ears, style: ear },
-                            }))
-                          }
-                        >
-                          {ear}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                              head: { ...a.head, size: val },
+                            }));
+                          }}
+                        />
+                      </div>
+
+                      <div className="char-control-group">
+                        <label>Skin Tone</label>
+                        <div className="char-swatch-row">
+                          {COLOR_SWATCHES.skin.map((col) => (
+                            <button
+                              key={col}
+                              type="button"
+                              className={`char-color-swatch ${appearance.head.skinColor === col ? 'active' : ''}`}
+                              style={{ backgroundColor: col }}
+                              onClick={() =>
+                                updateAppearance((a) => ({
+                                  ...a,
+                                  head: { ...a.head, skinColor: col },
+                                  arms: { ...a.arms, skinColor: col },
+                                }))
+                              }
+                            />
+                          ))}
+                          <input
+                            type="color"
+                            value={appearance.head.skinColor}
+                            onChange={(e) =>
+                              updateAppearance((a) => ({
+                                ...a,
+                                head: { ...a.head, skinColor: e.target.value },
+                                arms: { ...a.arms, skinColor: e.target.value },
+                              }))
+                            }
+                            className="char-color-picker"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="char-control-group">
+                        <label>Ears Style</label>
+                        <div className="char-pill-row">
+                          {(['human', 'round', 'bear', 'elf'] as const).map((ear) => (
+                            <button
+                              key={ear}
+                              type="button"
+                              className={`char-pill-btn ${appearance.ears.style === ear ? 'active' : ''}`}
+                              onClick={() =>
+                                updateAppearance((a) => ({
+                                  ...a,
+                                  ears: { ...a.ears, style: ear },
+                                }))
+                              }
+                            >
+                              {ear}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1223,7 +2283,58 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
               {/* 5. ARMS TAB */}
               {activeTab === 'arms' && (
                 <div className="char-builder-section">
-                  <div className="char-symmetry-bar">
+                  {appearance.species === 'planet' ? (
+                    <div className="char-control-group">
+                      <label>🧤 Floating Cartoon Hands</label>
+                      <div className="char-builder-section-desc" style={{ marginBottom: '8px' }}>
+                        Toggle floating white cartoon gloves for the talking Earth character:
+                      </div>
+                      <div className="char-pill-row">
+                        <button
+                          type="button"
+                          className={`char-pill-btn ${(appearance.planet?.showHands ?? true) ? 'active' : ''}`}
+                          onClick={() =>
+                            updateAppearance((a) => ({
+                              ...a,
+                              planet: {
+                                ...(a.planet || {
+                                  oceanColor: '#1d4ed8',
+                                  continentColor: '#10b981',
+                                  atmosphereGlow: 'cyan',
+                                  clouds: true,
+                                }),
+                                showHands: true,
+                              },
+                            }))
+                          }
+                        >
+                          🧤 White Gloves ON
+                        </button>
+                        <button
+                          type="button"
+                          className={`char-pill-btn ${!(appearance.planet?.showHands ?? true) ? 'active' : ''}`}
+                          onClick={() =>
+                            updateAppearance((a) => ({
+                              ...a,
+                              planet: {
+                                ...(a.planet || {
+                                  oceanColor: '#1d4ed8',
+                                  continentColor: '#10b981',
+                                  atmosphereGlow: 'cyan',
+                                  clouds: true,
+                                }),
+                                showHands: false,
+                              },
+                            }))
+                          }
+                        >
+                          Pure Globe (No Hands)
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="char-symmetry-bar">
                     <span className="char-symmetry-label">Arm Symmetry</span>
                     <div className="char-pill-row">
                       <button
@@ -1408,6 +2519,8 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                       </>
                     );
                   })()}
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1724,6 +2837,7 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
           <div className="char-builder-stage-panel">
             <div className="char-builder-stage-wrapper">
               <svg
+                ref={stageSvgRef}
                 viewBox="0 0 500 500"
                 className="char-builder-stage-svg"
                 style={{ width: '100%', height: '100%' }}
@@ -1736,14 +2850,14 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   </radialGradient>
                   {/* Soft grid background */}
                   <pattern id="builder-grid" width="25" height="25" patternUnits="userSpaceOnUse">
-                    <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#1e293b" strokeWidth="1" strokeOpacity="0.5" />
+                    <path d="M 25 0 L 0 0 0 25" fill="none" className="char-builder-grid-line" stroke="#1e293b" strokeWidth="1" strokeOpacity="0.5" />
                   </pattern>
                 </defs>
 
                 {/* Stage Backdrop */}
-                <rect width="500" height="500" fill="#0b101b" />
+                <rect width="500" height="500" className="char-builder-stage-bg" fill="#0b101b" />
                 <rect width="500" height="500" fill="url(#builder-grid)" />
-                <line x1="50" y1="430" x2="450" y2="430" stroke="#334155" strokeWidth="2" strokeDasharray="4 4" />
+                <line x1="50" y1="430" x2="450" y2="430" className="char-builder-ground-line" stroke="#334155" strokeWidth="2" strokeDasharray="4 4" />
 
                 {/* Ground Shadow */}
                 <ellipse
@@ -1795,13 +2909,30 @@ export const CharacterBuilderModal: React.FC<CharacterBuilderModalProps> = ({
                   >
                     🦘 Jump
                   </button>
+                  <button
+                    type="button"
+                    className={`char-action-btn ${activeAction === 'point' ? 'active' : ''}`}
+                    onClick={() => handleSelectAction('point')}
+                  >
+                    👉 Point
+                  </button>
                 </div>
               </div>
 
               {/* Zoom & Rig Info Bar */}
               <div className="char-builder-stage-footer">
-                <div className="char-stage-rig-badge">
-                  <CheckIcon size={12} /> 7 Articulated Joints • Export Ready
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div className="char-stage-rig-badge">
+                    <CheckIcon size={12} /> 7 Articulated Joints • Export Ready
+                  </div>
+                  <button
+                    type="button"
+                    className="char-stage-snip-btn"
+                    onClick={handleSnipCharacter}
+                    title="Snip / capture this animated character pose to a high-res PNG"
+                  >
+                    {snipSuccess ? '✓ Snip Saved!' : '📸 Snip Pose (PNG)'}
+                  </button>
                 </div>
                 <div className="char-stage-zoom">
                   <button

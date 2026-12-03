@@ -36,6 +36,20 @@
   --color-danger-soft: rgba(239, 68, 68, 0.15);
   --color-danger-text: #f87171;
 
+  /* Compatibility & Semantic Aliases (Asset Library & Studio) */
+  --text-primary: var(--color-text);
+  --text-secondary: var(--color-text-secondary);
+  --text-muted: var(--color-text-muted);
+  --text-faint: var(--color-text-faint);
+  --bg-primary: var(--color-bg);
+  --bg-secondary: var(--color-surface);
+  --bg-tertiary: var(--color-surface-muted);
+  --bg-elevated: var(--color-surface-elevated);
+  --border-color: var(--color-border);
+  --border-color-strong: var(--color-border-strong);
+  --primary-color: var(--color-accent);
+  --primary-strong: var(--color-accent-strong);
+
   /* Radii */
   --radius: 12px;
   --radius-sm: 8px;
@@ -95,9 +109,168 @@ body.theme-light {
   --color-danger-soft: rgba(220, 38, 38, 0.12);
   --color-danger-text: #b91c1c;
 
+  /* Compatibility & Semantic Aliases (Asset Library & Studio) */
+  --text-primary: var(--color-text);
+  --text-secondary: var(--color-text-secondary);
+  --text-muted: var(--color-text-muted);
+  --text-faint: var(--color-text-faint);
+  --bg-primary: var(--color-bg);
+  --bg-secondary: var(--color-surface);
+  --bg-tertiary: var(--color-surface-muted);
+  --bg-elevated: var(--color-surface-elevated);
+  --border-color: var(--color-border);
+  --border-color-strong: var(--color-border-strong);
+  --primary-color: var(--color-accent);
+  --primary-strong: var(--color-accent-strong);
+
   /* Shadows */
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
   --shadow-float: 0 10px 25px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+}
+
+/* ============================================================
+   Global Form Placeholder & Checkbox Contrast Baseline
+   ============================================================ */
+input::placeholder,
+textarea::placeholder,
+select::placeholder {
+  color: #94a3b8 !important; /* Slate 400 in dark mode */
+  opacity: 1 !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  font-weight: 500 !important;
+  -webkit-text-fill-color: #94a3b8 !important;
+}
+
+input::-webkit-input-placeholder,
+textarea::-webkit-input-placeholder {
+  color: #94a3b8 !important;
+  opacity: 1 !important;
+  font-weight: 500 !important;
+  -webkit-text-fill-color: #94a3b8 !important;
+}
+
+input::-moz-placeholder,
+textarea::-moz-placeholder {
+  color: #94a3b8 !important;
+  opacity: 1 !important;
+  font-weight: 500 !important;
+}
+
+:root[data-theme="light"] input::placeholder,
+html[data-theme="light"] input::placeholder,
+[data-theme="light"] input::placeholder,
+body.theme-light input::placeholder,
+:root[data-theme="light"] textarea::placeholder,
+html[data-theme="light"] textarea::placeholder,
+[data-theme="light"] textarea::placeholder,
+body.theme-light textarea::placeholder,
+:root[data-theme="light"] select::placeholder,
+html[data-theme="light"] select::placeholder,
+[data-theme="light"] select::placeholder,
+body.theme-light select::placeholder {
+  color: #334155 !important; /* Slate 700 - ultra sharp, high-contrast, clearly legible */
+  opacity: 1 !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  font-weight: 500 !important;
+  -webkit-text-fill-color: #334155 !important;
+}
+
+:root[data-theme="light"] input::-webkit-input-placeholder,
+html[data-theme="light"] input::-webkit-input-placeholder,
+[data-theme="light"] input::-webkit-input-placeholder,
+body.theme-light input::-webkit-input-placeholder,
+:root[data-theme="light"] textarea::-webkit-input-placeholder,
+html[data-theme="light"] textarea::-webkit-input-placeholder,
+[data-theme="light"] textarea::-webkit-input-placeholder,
+body.theme-light textarea::-webkit-input-placeholder {
+  color: #334155 !important;
+  opacity: 1 !important;
+  font-weight: 500 !important;
+  -webkit-text-fill-color: #334155 !important;
+}
+
+:root[data-theme="light"] input::-moz-placeholder,
+html[data-theme="light"] input::-moz-placeholder,
+[data-theme="light"] input::-moz-placeholder,
+body.theme-light input::-moz-placeholder,
+:root[data-theme="light"] textarea::-moz-placeholder,
+html[data-theme="light"] textarea::-moz-placeholder,
+[data-theme="light"] textarea::-moz-placeholder,
+body.theme-light textarea::-moz-placeholder {
+  color: #334155 !important;
+  opacity: 1 !important;
+  font-weight: 500 !important;
+}
+
+/* Universal Checkbox Rules — Native, crisp, never stretch into rectangular bars */
+input[type="checkbox"],
+input[type="radio"],
+.flow-standard-checkbox,
+input[type="checkbox"].flow-standard-checkbox,
+input[type="checkbox"].flow-input,
+.flow-input[type="checkbox"],
+.form-input[type="checkbox"] {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  max-width: 18px !important;
+  min-height: 18px !important;
+  max-height: 18px !important;
+  flex: 0 0 18px !important;
+  flex-grow: 0 !important;
+  flex-shrink: 0 !important;
+  align-self: center !important;
+  justify-self: start !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  cursor: pointer !important;
+  accent-color: #8b5cf6 !important;
+  display: inline-block !important;
+  vertical-align: middle !important;
+  appearance: checkbox !important;
+  -webkit-appearance: checkbox !important;
+  outline: none !important;
+}
+
+:root[data-theme="light"] input[type="checkbox"],
+html[data-theme="light"] input[type="checkbox"],
+[data-theme="light"] input[type="checkbox"],
+body.theme-light input[type="checkbox"],
+:root[data-theme="light"] input[type="radio"],
+html[data-theme="light"] input[type="radio"],
+[data-theme="light"] input[type="radio"],
+body.theme-light input[type="radio"] {
+  accent-color: #7c3aed !important;
+}
+
+label:has(input[type="checkbox"]),
+label:has(input[type="radio"]),
+.checkbox-label,
+.flow-checkbox-label,
+.flow-select-all-label,
+.google-flow-checkbox,
+.flow-checkbox-row {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  width: auto !important;
+  max-width: fit-content !important;
+  flex: 0 0 auto !important;
+  align-self: flex-start !important;
+  cursor: pointer !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 /* ---------------------- Theme Toggle Button ---------------------- */
@@ -127,6 +300,113 @@ body.theme-light {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* ---------------- 3-Way Theme Segmented Control (Global & Editor) ---------------- */
+.theme-segmented-control,
+.ed-theme-segmented-control {
+  display: inline-flex;
+  align-items: center;
+  background: var(--color-surface-elevated, #162035);
+  border: 1px solid var(--color-border, #202d45);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+  box-sizing: border-box;
+}
+
+.theme-segmented-control.full-width,
+.ed-theme-segmented-control.full-width {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+}
+
+.theme-segmented-btn,
+.ed-theme-segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  color: var(--color-text-muted, #94a3b8);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.theme-segmented-btn:hover,
+.ed-theme-segmented-btn:hover {
+  color: var(--color-text, #ffffff);
+  background: var(--color-surface-hover, #1e2c46);
+}
+
+.theme-segmented-btn.active,
+.ed-theme-segmented-btn.active {
+  background: var(--color-surface, #101726);
+  color: var(--color-text, #ffffff);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+/* Light mode specific refinements */
+[data-theme="light"] .theme-segmented-control,
+[data-theme="light"] .ed-theme-segmented-control,
+body.theme-light .theme-segmented-control,
+body.theme-light .ed-theme-segmented-control {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+[data-theme="light"] .theme-segmented-btn,
+[data-theme="light"] .ed-theme-segmented-btn,
+body.theme-light .theme-segmented-btn,
+body.theme-light .ed-theme-segmented-btn {
+  color: #475569;
+}
+
+[data-theme="light"] .theme-segmented-btn:hover,
+[data-theme="light"] .ed-theme-segmented-btn:hover,
+body.theme-light .theme-segmented-btn:hover,
+body.theme-light .ed-theme-segmented-btn:hover {
+  color: #0f172a;
+  background: rgba(124, 58, 237, 0.08);
+}
+
+[data-theme="light"] .theme-segmented-btn.active,
+[data-theme="light"] .ed-theme-segmented-btn.active,
+body.theme-light .theme-segmented-btn.active,
+body.theme-light .ed-theme-segmented-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.theme-segmented-icon,
+.ed-theme-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.theme-segmented-label,
+.ed-theme-btn-label {
+  display: inline-block;
+}
+
+@media (max-width: 900px) {
+  .ed-toolbar .theme-segmented-label,
+  .ed-toolbar .ed-theme-btn-label {
+    display: none;
+  }
 }
 
 * {

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { randomUUID } from 'crypto';
 // @ts-ignore
 import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
@@ -9,18 +9,23 @@ import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
 import ffprobeStatic from '@ffprobe-installer/ffprobe';
 import { getStoryByStoryId, getScenesByStoryId, getImagesBySceneId } from '../database/database.service.js';
 import { VectorAnimationEngine } from '../animation/vector-animation.engine.js';
+import { AudioGenerationService } from '../audio-generation/audio-generation.service.js';
+import { RemotionRenderService } from './remotion-render.service.js';
 
 const execFileAsync = promisify(execFile);
 
 export interface ExportJob {
   id: string;
   storyId: string;
-  status: 'queued' | 'processing' | 'completed' | 'failed';
+  status: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled';
   progress: number; // 0 - 100
   stage: string;
   downloadUrl?: string;
   filename?: string;
   error?: string;
+  renderer?: 'ffmpeg' | 'remotion';
+  format?: string;
+  idempotencyKey?: string;
   createdAt: Date;
   completedAt?: Date;
 }
@@ -28,15 +33,24 @@ export interface ExportJob {
 // In-memory registry of export jobs
 const jobs = new Map<string, ExportJob>();
 
+export function getExportJobs(): Map<string, ExportJob> {
+  return jobs;
+}
+
 export class VideoAssemblyService {
   private storageDir: string;
   private exportsDir: string;
   private tempDir: string;
+  private jobsFilePath: string;
+  private activeFfmpegProcesses = new Map<string, () => Promise<void>>();
+  private audioGenerationService = new AudioGenerationService();
+  private remotionRenderService = new RemotionRenderService();
 
   constructor() {
     this.storageDir = process.env.STORAGE_DIR || './storage';
     this.exportsDir = path.join(process.cwd(), this.storageDir, 'exports');
     this.tempDir = path.join(process.cwd(), this.storageDir, 'temp');
+    this.jobsFilePath = path.join(this.tempDir, 'export-jobs.json');
 
     if (!fs.existsSync(this.exportsDir)) {
       fs.mkdirSync(this.exportsDir, { recursive: true });
@@ -44,10 +58,49 @@ export class VideoAssemblyService {
     if (!fs.existsSync(this.tempDir)) {
       fs.mkdirSync(this.tempDir, { recursive: true });
     }
+
+    this.loadPersistedJobs();
+  }
+
+  private loadPersistedJobs(): void {
+    try {
+      if (fs.existsSync(this.jobsFilePath)) {
+        const raw = fs.readFileSync(this.jobsFilePath, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            // If the job was interrupted by a server restart, mark as failed rather than hanging indefinitely
+            if (item.status === 'queued' || item.status === 'processing') {
+              item.status = 'failed';
+              item.stage = 'Interrupted: Server restarted during video export';
+              item.error = 'Server restarted while export was processing';
+              item.completedAt = new Date();
+            }
+            jobs.set(item.id, {
+              ...item,
+              createdAt: new Date(item.createdAt),
+              completedAt: item.completedAt ? new Date(item.completedAt) : undefined,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[VideoAssembly] Could not load persisted export jobs:', err);
+    }
+  }
+
+  public persistJobs(): void {
+    try {
+      const arr = Array.from(jobs.values()).slice(-100);
+      fs.writeFileSync(this.jobsFilePath, JSON.stringify(arr, null, 2), 'utf-8');
+    } catch (err) {
+      console.warn('[VideoAssembly] Could not persist export jobs to disk:', err);
+    }
   }
 
   /**
    * Starts a background video assembly export job.
+   * Includes duplicate check to avoid spinning up redundant heavy renders.
    */
   startExportJob(options: {
     storyId: string;
@@ -55,8 +108,42 @@ export class VideoAssemblyService {
     fps?: number;
     backgroundMusic?: string | null;
     musicVolume?: number;
+    format?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+    selectedSceneIds?: string[];
+    targetDurationSec?: number;
+    renderer?: 'ffmpeg' | 'remotion';
+    templateId?: string;
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+    idempotencyKey?: string;
   }): ExportJob {
-    const { storyId, resolution = '720p', fps = 30, backgroundMusic, musicVolume = 0.2 } = options;
+    const {
+      storyId,
+      resolution = '720p',
+      fps = 30,
+      backgroundMusic,
+      musicVolume = 0.2,
+      format = '16:9',
+      selectedSceneIds,
+      targetDurationSec,
+      renderer = 'ffmpeg',
+      templateId = 'kids-story',
+      subtitleTheme,
+      idempotencyKey,
+    } = options;
+
+    // Prevent duplicate active export jobs
+    const existingActive = Array.from(jobs.values()).find((j) => {
+      const isRunning = j.status === 'queued' || j.status === 'processing';
+      if (!isRunning) return false;
+      if (idempotencyKey && j.idempotencyKey === idempotencyKey) return true;
+      return j.storyId === storyId && j.renderer === renderer && j.format === format;
+    });
+
+    if (existingActive) {
+      console.log(`[VideoAssembly] Returning existing active job ${existingActive.id} for story ${storyId} (${format})`);
+      return existingActive;
+    }
+
     const jobId = randomUUID();
 
     const job: ExportJob = {
@@ -65,20 +152,166 @@ export class VideoAssemblyService {
       status: 'queued',
       progress: 0,
       stage: 'Queued for export...',
+      renderer,
+      format,
+      idempotencyKey,
       createdAt: new Date(),
     };
 
     jobs.set(jobId, job);
+    this.persistJobs();
 
     // Run assembly asynchronously
-    this.processExport(jobId, storyId, resolution, fps, backgroundMusic, musicVolume).catch((err) => {
+    this.processExport({
+      jobId,
+      storyId,
+      resolution,
+      fps,
+      backgroundMusic,
+      musicVolume,
+      format,
+      selectedSceneIds,
+      targetDurationSec,
+      renderer,
+      templateId,
+      subtitleTheme,
+    }).catch((err) => {
+      if ((job.status as string) === 'cancelled') return;
       console.error(`[VideoAssembly] Unhandled error in job ${jobId}:`, err);
       job.status = 'failed';
       job.error = err.message || String(err);
       job.completedAt = new Date();
+      this.persistJobs();
     });
 
     return job;
+  }
+
+  /**
+   * Cancels a queued or processing export job and releases all resources.
+   */
+  public async cancelExportJob(jobId: string): Promise<boolean> {
+    const job = jobs.get(jobId);
+    if (!job) return false;
+    if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+      return false;
+    }
+
+    console.log(`[VideoAssembly] Cancelling export job ${jobId} (status: ${job.status}, renderer: ${job.renderer})...`);
+
+    job.status = 'cancelled';
+    job.stage = 'Export cancelled by user';
+    job.completedAt = new Date();
+
+    if (job.renderer === 'remotion') {
+      await this.remotionRenderService.cancelJob(jobId);
+    } else {
+      const killer = this.activeFfmpegProcesses.get(jobId);
+      if (killer) {
+        try {
+          await killer();
+        } catch (err) {
+          console.warn(`[VideoAssembly] Error cancelling FFmpeg process for job ${jobId}:`, err);
+        }
+        this.activeFfmpegProcesses.delete(jobId);
+      }
+    }
+
+    // Clean up temporary job directories and any partial files
+    const jobTempDir = path.join(this.tempDir, `export-${jobId}`);
+    const remotionJobTempDir = path.join(this.tempDir, `remotion-export-${jobId}`);
+    try {
+      await fs.promises.rm(jobTempDir, { recursive: true, force: true }).catch(() => {});
+      await fs.promises.rm(remotionJobTempDir, { recursive: true, force: true }).catch(() => {});
+      if (job.filename) {
+        const finalPath = path.join(this.exportsDir, job.filename);
+        if (fs.existsSync(finalPath)) {
+          await fs.promises.unlink(finalPath).catch(() => {});
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    this.persistJobs();
+    return true;
+  }
+
+  /**
+   * Executes an external process (FFmpeg or FFprobe) with process tree tracking and cancellation support.
+   * On cancellation, terminates the entire process tree safely on both Windows and Linux.
+   */
+  private runTrackedProcess(
+    jobId: string,
+    cmdPath: string,
+    args: string[]
+  ): Promise<{ stdout: string; stderr: string }> {
+    const job = jobs.get(jobId);
+    if (!job || (job.status as string) === 'cancelled') {
+      return Promise.reject(new Error(`Export job ${jobId} was cancelled before process execution`));
+    }
+
+    return new Promise((resolve, reject) => {
+      const isWin = process.platform === 'win32';
+      const proc = spawn(cmdPath, args, { windowsHide: true });
+      let stdout = '';
+      let stderr = '';
+      let isDone = false;
+
+      const killTree = async () => {
+        if (!proc.pid) return;
+        try {
+          proc.kill('SIGKILL');
+        } catch {}
+        try {
+          if (isWin) {
+            await execFileAsync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { timeout: 1500 }).catch(() => {});
+          } else {
+            try {
+              process.kill(-proc.pid, 'SIGKILL');
+            } catch {
+              proc.kill('SIGKILL');
+            }
+          }
+        } catch {
+          // ignore
+        }
+      };
+
+      this.activeFfmpegProcesses.set(jobId, killTree);
+
+      proc.stdout?.on('data', (chunk: Buffer) => {
+        stdout += chunk.toString();
+      });
+
+      proc.stderr?.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+
+      proc.on('error', (err) => {
+        if (isDone) return;
+        isDone = true;
+        this.activeFfmpegProcesses.delete(jobId);
+        reject(err);
+      });
+
+      const finish = (code: number | null) => {
+        if (isDone) return;
+        isDone = true;
+        this.activeFfmpegProcesses.delete(jobId);
+        const currentJob = jobs.get(jobId);
+        if (currentJob && (currentJob.status as string) === 'cancelled') {
+          reject(new Error(`Export job ${jobId} was cancelled during process execution`));
+        } else if (code === 0) {
+          resolve({ stdout, stderr });
+        } else {
+          reject(new Error(`Process ${path.basename(cmdPath)} exited with code ${code}: ${stderr.slice(-400)}`));
+        }
+      };
+
+      proc.on('exit', (code) => finish(code));
+      proc.on('close', (code) => finish(code));
+    });
   }
 
   /**
@@ -89,18 +322,44 @@ export class VideoAssemblyService {
   }
 
   /**
-   * Executes the full video assembly pipeline using FFmpeg.
+   * Executes the full video assembly pipeline using FFmpeg or Remotion.
    */
-  private async processExport(
-    jobId: string,
-    storyId: string,
-    resolution: '1080p' | '720p',
-    fps: number,
-    backgroundMusic?: string | null,
-    musicVolume = 0.2
-  ): Promise<void> {
+  private async processExport(options: {
+    jobId: string;
+    storyId: string;
+    resolution: '1080p' | '720p';
+    fps: number;
+    backgroundMusic?: string | null;
+    musicVolume?: number;
+    format?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+    selectedSceneIds?: string[];
+    targetDurationSec?: number;
+    renderer?: 'ffmpeg' | 'remotion';
+    templateId?: string;
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  }): Promise<void> {
+    const {
+      jobId,
+      storyId,
+      resolution,
+      fps,
+      backgroundMusic,
+      musicVolume = 0.2,
+      format = '16:9',
+      selectedSceneIds,
+      targetDurationSec,
+      renderer = 'ffmpeg',
+      templateId = 'kids-story',
+      subtitleTheme,
+    } = options;
+
     const job = jobs.get(jobId);
     if (!job) return;
+
+    if (renderer === 'remotion') {
+      await this.processRemotionExport(options, job);
+      return;
+    }
 
     job.status = 'processing';
     job.progress = 5;
@@ -111,19 +370,48 @@ export class VideoAssemblyService {
       throw new Error(`Story not found: ${storyId}`);
     }
 
-    const scenes = await getScenesByStoryId(storyId, false);
-    if (!scenes || scenes.length === 0) {
+    const allScenes = await getScenesByStoryId(storyId, false);
+    if (!allScenes || allScenes.length === 0) {
       throw new Error('This story has no scenes to export. Generate scenes first.');
+    }
+
+    let scenes = allScenes;
+    if (Array.isArray(selectedSceneIds) && selectedSceneIds.length > 0) {
+      const filtered = allScenes.filter(
+        (s) => selectedSceneIds.includes(s.sceneId) || selectedSceneIds.includes(s.id)
+      );
+      if (filtered.length > 0) {
+        scenes = filtered;
+      }
     }
 
     const jobTempDir = path.join(this.tempDir, `export-${jobId}`);
     await fs.promises.mkdir(jobTempDir, { recursive: true });
 
-    const width = resolution === '1080p' ? 1920 : 1280;
-    const height = resolution === '1080p' ? 1080 : 720;
+    let width = 1280;
+    let height = 720;
+    if (format === '9:16') {
+      width = resolution === '1080p' ? 1080 : 720;
+      height = resolution === '1080p' ? 1920 : 1280;
+    } else if (format === '1:1') {
+      width = resolution === '1080p' ? 1080 : 720;
+      height = resolution === '1080p' ? 1080 : 720;
+    } else if (format === '4:5') {
+      width = resolution === '1080p' ? 1080 : 720;
+      height = resolution === '1080p' ? 1350 : 900;
+    } else {
+      width = resolution === '1080p' ? 1920 : 1280;
+      height = resolution === '1080p' ? 1080 : 720;
+    }
+
+    // Ensure width and height are always even integers for H.264/yuv420p encoder compatibility
+    width = Math.round(width / 2) * 2;
+    height = Math.round(height / 2) * 2;
+
     const ffmpegPath = ffmpegStatic?.path || 'ffmpeg';
 
     try {
+      const assembledPath = path.join(jobTempDir, 'assembled.mp4');
       const segmentFiles: string[] = [];
 
       for (let i = 0; i < scenes.length; i++) {
@@ -164,15 +452,18 @@ export class VideoAssemblyService {
           videoClipPath = this.resolveLocalPath(scene.videoUrl);
         }
 
-        // Resolve visual asset
+        // Resolve visual asset (respecting explicit background removal)
         let imagePath = '';
-        if (scene.imageUrl) {
-          imagePath = this.resolveLocalPath(scene.imageUrl);
-        } else {
-          // Check images table for this scene
-          const images = await getImagesBySceneId(scene.sceneId);
-          if (images.length > 0 && images[0].imageUrl) {
-            imagePath = this.resolveLocalPath(images[0].imageUrl);
+        const isBgExplicitlyRemoved = Boolean((scene as any).animationData?.background?.removed);
+        if (!isBgExplicitlyRemoved) {
+          if (scene.imageUrl) {
+            imagePath = this.resolveLocalPath(scene.imageUrl);
+          } else {
+            // Check images table for this scene
+            const images = await getImagesBySceneId(scene.sceneId);
+            if (images.length > 0 && images[0].imageUrl) {
+              imagePath = this.resolveLocalPath(images[0].imageUrl);
+            }
           }
         }
 
@@ -185,43 +476,110 @@ export class VideoAssemblyService {
           }
         }
 
+        // Auto-generate missing narration audio on the fly if needed
+        if (scene.narration && (!audioPath || !fs.existsSync(audioPath))) {
+          try {
+            console.log(`[VideoAssembly] Auto-generating missing narration audio for scene ${scene.number || i + 1}...`);
+            const narrResult = await this.audioGenerationService.generateNarrationAudio({
+              sceneId: scene.sceneId || scene.id,
+              narration: scene.narration,
+            });
+            if (narrResult?.audioUrl) {
+              scene.audioUrl = narrResult.audioUrl;
+              audioPath = this.resolveLocalPath(narrResult.audioUrl);
+            }
+          } catch (narrErr) {
+            console.warn(`[VideoAssembly] Auto-generation of narration audio for scene ${scene.number || i + 1} notice:`, narrErr);
+          }
+        }
+
         const segmentPath = path.join(jobTempDir, `scene-${i}.mp4`);
+
+        // Auto-generate missing dialogue audio files on the fly if needed
+        if ((scene.id || scene.sceneId) && Array.isArray((scene as any).animationData?.dialogueLines)) {
+          const hasUnbuiltDialogue = (scene as any).animationData.dialogueLines.some((d: any) => {
+            if (!d.text || !d.text.trim()) return false;
+            if (!d.audioUrl) return true;
+            return !fs.existsSync(this.resolveLocalPath(d.audioUrl));
+          });
+          if (hasUnbuiltDialogue) {
+            try {
+              console.log(`[VideoAssembly] Auto-generating missing dialogue audio for scene ${scene.number || i + 1}...`);
+              const genLines = await this.audioGenerationService.generateAllSceneDialogues(scene.sceneId || scene.id);
+              if (genLines && genLines.length > 0) {
+                (scene as any).animationData.dialogueLines = genLines;
+              }
+            } catch (err) {
+              console.warn(`[VideoAssembly] Auto-generation of dialogue audio for scene ${scene.number || i + 1} notice:`, err);
+            }
+          }
+        }
+
+        // Collect valid dialogue audio files for the scene
+        const dialogueAudios: Array<{ path: string; startMs: number; volume?: number }> = [];
+        if (Array.isArray((scene as any).animationData?.dialogueLines)) {
+          for (const line of (scene as any).animationData.dialogueLines) {
+            if (line.audioUrl) {
+              const resolved = this.resolveLocalPath(line.audioUrl);
+              if (fs.existsSync(resolved)) {
+                dialogueAudios.push({
+                  path: resolved,
+                  startMs: Math.max(0, line.startMs || 0),
+                  volume: typeof line.volume === 'number' && Number.isFinite(line.volume) ? line.volume : 1.0,
+                });
+              }
+            }
+          }
+        }
 
         // Case 0: Vector character animation exists
         if ((scene as any).animationData && (scene as any).animationData.characterInstances?.length > 0) {
+          const effectiveBg = isBgExplicitlyRemoved
+            ? { imageUrl: '', fit: 'cover', removed: true }
+            : (scene as any).animationData.background?.imageUrl &&
+              fs.existsSync(this.resolveLocalPath((scene as any).animationData.background.imageUrl))
+                ? (scene as any).animationData.background
+                : imagePath && fs.existsSync(imagePath)
+                  ? {
+                      imageUrl: imagePath,
+                      fit: (scene as any).animationData.background?.fit || 'cover',
+                      removed: false,
+                    }
+                  : (scene as any).animationData.background;
+
           await this.renderVectorAnimationSceneSegment({
+            jobId,
             ffmpegPath,
             animationData: {
               ...(scene as any).animationData,
-              // Mirror PreviewCanvas: if no valid animation background is set, use the scene image.
-              // Passing a resolved local path also supports scenes whose background was found in the Images table.
-              background:
-                (scene as any).animationData.background?.imageUrl &&
-                fs.existsSync(this.resolveLocalPath((scene as any).animationData.background.imageUrl))
-                  ? (scene as any).animationData.background
-                  : imagePath && fs.existsSync(imagePath)
-                    ? {
-                        imageUrl: imagePath,
-                        fit: (scene as any).animationData.background?.fit || 'cover',
-                      }
-                    : (scene as any).animationData.background,
+              background: effectiveBg,
             },
             audioPath: audioPath && fs.existsSync(audioPath) ? audioPath : null,
+            dialogueAudios,
             durationSec,
             width,
             height,
             fps,
+            activeFormat: format,
             outputPath: segmentPath,
             jobTempDir,
             sceneIndex: i,
+            onProgress: (frameIndex: number, totalFrames: number) => {
+              const baseProgress = 10 + (i / scenes.length) * 65;
+              const sceneSpan = (1 / scenes.length) * 65;
+              job.progress = Math.round(baseProgress + (frameIndex / totalFrames) * sceneSpan);
+              job.stage = `Rendering scene ${sceneNum} of ${scenes.length}: "${scene.title}" (frame ${frameIndex + 1}/${totalFrames})...`;
+            },
           });
         }
         // Case 1: Pre-rendered video clip exists
         else if (videoClipPath && fs.existsSync(videoClipPath)) {
           await this.renderVideoClipSceneSegment({
+            jobId,
             ffmpegPath,
             videoPath: videoClipPath,
             audioPath: audioPath && fs.existsSync(audioPath) ? audioPath : null,
+            dialogueAudios,
             durationSec,
             width,
             height,
@@ -232,22 +590,27 @@ export class VideoAssemblyService {
         // Case 2: Valid image exists
         else if (imagePath && fs.existsSync(imagePath)) {
           await this.renderImageSceneSegment({
+            jobId,
             ffmpegPath,
             imagePath,
             audioPath: audioPath && fs.existsSync(audioPath) ? audioPath : null,
+            dialogueAudios,
             durationSec,
             width,
             height,
             fps,
+            cameraMovement: (scene as any).animationData?.cameraMovement || (scene as any).cameraMovement,
             outputPath: segmentPath,
           });
         } else {
           // Case 3: No media, render a stylized card placeholder with scene info
           await this.renderCardSceneSegment({
+            jobId,
             ffmpegPath,
             title: scene.title || `Scene ${sceneNum}`,
             narration: scene.narration || '',
             audioPath: audioPath && fs.existsSync(audioPath) ? audioPath : null,
+            dialogueAudios,
             durationSec,
             width,
             height,
@@ -256,8 +619,11 @@ export class VideoAssemblyService {
           });
         }
 
+        if ((job.status as string) === 'cancelled') return;
         segmentFiles.push(segmentPath);
       }
+
+      if ((job.status as string) === 'cancelled') return;
 
       // Step 2: Concatenate segments
       job.progress = 80;
@@ -269,10 +635,9 @@ export class VideoAssemblyService {
         .join('\n');
       await fs.promises.writeFile(concatListPath, concatContent, 'utf-8');
 
-      const assembledPath = path.join(jobTempDir, 'assembled.mp4');
-
-      // Use concat demuxer to concatenate all scene videos
-      await execFileAsync(ffmpegPath, [
+      // Use concat demuxer to concatenate all scene videos with process tracking
+      await this.runTrackedProcess(jobId, ffmpegPath, [
+        '-nostdin',
         '-y',
         '-f', 'concat',
         '-safe', '0',
@@ -280,6 +645,8 @@ export class VideoAssemblyService {
         '-c', 'copy',
         assembledPath,
       ]);
+
+      if ((job.status as string) === 'cancelled') return;
 
       job.progress = 90;
       job.stage = 'Finalizing export format and master audio...';
@@ -289,7 +656,8 @@ export class VideoAssemblyService {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .slice(0, 30);
-      const finalFilename = `${cleanTitle}-${timestamp}.mp4`;
+      const formatTag = format === '9:16' ? 'reel-9x16' : (format === '1:1' ? 'square-1x1' : (format === '4:5' ? 'portrait-4x5' : 'landscape-16x9'));
+      const finalFilename = `${cleanTitle}-${formatTag}-${timestamp}.mp4`;
       const finalOutputPath = path.join(this.exportsDir, finalFilename);
 
       // Check if background soundtrack should be mixed in
@@ -308,14 +676,25 @@ export class VideoAssemblyService {
       }
 
       if (musicPath && fs.existsSync(musicPath)) {
-        job.stage = 'Mixing soundtrack and mastering output audio...';
-        await execFileAsync(ffmpegPath, [
+        job.stage = 'Mixing soundtrack with audio ducking and mastering output audio...';
+        const effectiveMusicVol = Math.max(0.01, Math.min(1.0, musicVolume));
+        const duckingFilter = [
+          `[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.0,asplit=2[speech_main][speech_sc_raw]`,
+          `[speech_sc_raw]aformat=channel_layouts=stereo[speech_sc]`,
+          `[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=${effectiveMusicVol.toFixed(2)}[bgm_in]`,
+          `[bgm_in][speech_sc]sidechaincompress=threshold=0.03:ratio=4:attack=50:release=400[bgm_ducked]`,
+          `[speech_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,volume=1.5,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11[aout]`,
+        ].join(';');
+
+        await this.runTrackedProcess(jobId, ffmpegPath, [
+          '-nostdin',
           '-y',
+          '-thread_queue_size', '512',
           '-i', assembledPath,
+          '-thread_queue_size', '512',
           '-stream_loop', '-1',
           '-i', musicPath,
-          '-filter_complex',
-          `[0:a]volume=1.0[a0];[1:a]volume=${musicVolume}[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[aout]`,
+          '-filter_complex', duckingFilter,
           '-map', '0:v',
           '-map', '[aout]',
           '-c:v', 'copy',
@@ -325,8 +704,28 @@ export class VideoAssemblyService {
           finalOutputPath,
         ]);
       } else {
-        // Move assembled file to final storage
-        await fs.promises.copyFile(assembledPath, finalOutputPath);
+        job.stage = 'Mastering audio to broadcast standard (-16 LUFS)...';
+        await this.runTrackedProcess(jobId, ffmpegPath, [
+          '-nostdin',
+          '-y',
+          '-thread_queue_size', '512',
+          '-i', assembledPath,
+          '-filter_complex', '[0:a]aresample=44100,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11[aout]',
+          '-map', '0:v',
+          '-map', '[aout]',
+          '-c:v', 'copy',
+          '-c:a', 'aac',
+          '-b:a', '192k',
+          '-ar', '44100',
+          finalOutputPath,
+        ]);
+      }
+
+      if ((job.status as string) === 'cancelled') {
+        if (fs.existsSync(finalOutputPath)) {
+          await fs.promises.unlink(finalOutputPath).catch(() => {});
+        }
+        return;
       }
 
       // Do not report success unless a non-empty output file exists and ffprobe can read it.
@@ -336,7 +735,7 @@ export class VideoAssemblyService {
       }
 
       const ffprobePath = ffprobeStatic?.path || 'ffprobe';
-      const { stdout: probeStdout } = await execFileAsync(ffprobePath, [
+      const { stdout: probeStdout } = await this.runTrackedProcess(jobId, ffprobePath, [
         '-v', 'error',
         '-show_entries', 'format=duration:stream=codec_type,codec_name',
         '-of', 'json',
@@ -354,6 +753,13 @@ export class VideoAssemblyService {
         throw new Error('Export validation failed: expected playable H.264 video and AAC audio streams.');
       }
 
+      if ((job.status as string) === 'cancelled') {
+        if (fs.existsSync(finalOutputPath)) {
+          await fs.promises.unlink(finalOutputPath).catch(() => {});
+        }
+        return;
+      }
+
       const downloadUrl = `/storage/exports/${finalFilename}`;
 
       job.status = 'completed';
@@ -362,17 +768,30 @@ export class VideoAssemblyService {
       job.downloadUrl = downloadUrl;
       job.filename = finalFilename;
       job.completedAt = new Date();
+      this.persistJobs();
 
       console.log(`[VideoAssembly] Export job ${jobId} completed successfully: ${downloadUrl}`);
     } catch (error: any) {
+      if ((job.status as string) === 'cancelled') {
+        console.log(`[VideoAssembly] Export job ${jobId} terminated after cancellation: ${error.message}`);
+        return;
+      }
       console.error(`[VideoAssembly] Export job ${jobId} failed:`, error);
       job.status = 'failed';
       job.error = error.message || 'Video assembly failed';
       job.completedAt = new Date();
+      this.persistJobs();
     } finally {
+      this.activeFfmpegProcesses.delete(jobId);
       // Clean up temp directory
       try {
         await fs.promises.rm(jobTempDir, { recursive: true, force: true });
+        if ((job.status as string) === 'cancelled') {
+          const finalCandidate = path.join(this.exportsDir, (job.filename || ''));
+          if (job.filename && fs.existsSync(finalCandidate)) {
+            await fs.promises.unlink(finalCandidate).catch(() => {});
+          }
+        }
       } catch (cleanupErr) {
         console.warn(`[VideoAssembly] Failed to clean up temp dir ${jobTempDir}:`, cleanupErr);
       }
@@ -380,31 +799,312 @@ export class VideoAssemblyService {
   }
 
   /**
+   * Executes the video assembly export using the Remotion React frame renderer.
+   */
+  private async processRemotionExport(
+    options: {
+      jobId: string;
+      storyId: string;
+      resolution: '1080p' | '720p';
+      fps: number;
+      backgroundMusic?: string | null;
+      musicVolume?: number;
+      format?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+      selectedSceneIds?: string[];
+      targetDurationSec?: number;
+      templateId?: string;
+      subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+    },
+    job: ExportJob
+  ): Promise<void> {
+    const {
+      jobId,
+      storyId,
+      resolution,
+      fps,
+      backgroundMusic,
+      musicVolume = 0.2,
+      format = '16:9',
+      selectedSceneIds,
+      targetDurationSec,
+      templateId = 'kids-story',
+      subtitleTheme,
+    } = options;
+
+    let finalOutputPath = '';
+    try {
+      if ((job.status as string) === 'cancelled') return;
+      job.status = 'processing';
+      job.progress = 5;
+      job.stage = 'Loading story and scene data for Remotion...';
+
+      const story = await getStoryByStoryId(storyId);
+      if (!story) {
+        throw new Error(`Story not found: ${storyId}`);
+      }
+
+      const allScenes = await getScenesByStoryId(storyId, false);
+      if (!allScenes || allScenes.length === 0) {
+        throw new Error('This story has no scenes to export. Generate scenes first.');
+      }
+
+      let scenes = allScenes;
+      if (Array.isArray(selectedSceneIds) && selectedSceneIds.length > 0) {
+        const filtered = allScenes.filter(
+          (s) => selectedSceneIds.includes(s.sceneId) || selectedSceneIds.includes(s.id)
+        );
+        if (filtered.length > 0) {
+          scenes = filtered;
+        }
+      }
+
+      if ((job.status as string) === 'cancelled') return;
+
+      // Auto-generate missing narration audio and dialogue audio if needed
+      for (let i = 0; i < scenes.length; i++) {
+        if ((job.status as string) === 'cancelled') return;
+        const scene = scenes[i];
+        let audioPath = '';
+        if (scene.audioUrl) {
+          audioPath = this.resolveLocalPath(scene.audioUrl);
+        }
+
+        if (scene.narration && (!audioPath || !fs.existsSync(audioPath))) {
+          try {
+            console.log(`[VideoAssembly:Remotion] Auto-generating missing narration audio for scene ${scene.number || i + 1}...`);
+            const narrResult = await this.audioGenerationService.generateNarrationAudio({
+              sceneId: scene.sceneId || scene.id,
+              narration: scene.narration,
+            });
+            if (narrResult?.audioUrl) {
+              scene.audioUrl = narrResult.audioUrl;
+            }
+          } catch (narrErr) {
+            console.warn(`[VideoAssembly:Remotion] Narration audio notice:`, narrErr);
+          }
+        }
+
+        if ((job.status as string) === 'cancelled') return;
+
+        if ((scene.id || scene.sceneId) && Array.isArray((scene as any).animationData?.dialogueLines)) {
+          const hasUnbuiltDialogue = (scene as any).animationData.dialogueLines.some((d: any) => {
+            if (!d.text || !d.text.trim()) return false;
+            if (!d.audioUrl) return true;
+            return !fs.existsSync(this.resolveLocalPath(d.audioUrl));
+          });
+          if (hasUnbuiltDialogue) {
+            try {
+              console.log(`[VideoAssembly:Remotion] Auto-generating missing dialogue audio for scene ${scene.number || i + 1}...`);
+              const genLines = await this.audioGenerationService.generateAllSceneDialogues(scene.sceneId || scene.id);
+              if (genLines && genLines.length > 0) {
+                (scene as any).animationData.dialogueLines = genLines;
+              }
+            } catch (err) {
+              console.warn(`[VideoAssembly:Remotion] Dialogue audio notice:`, err);
+            }
+          }
+        }
+      }
+
+      if ((job.status as string) === 'cancelled') return;
+
+      const timestamp = Date.now();
+      const cleanTitle = (story.title || 'story')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .slice(0, 30);
+      const formatTag = format === '9:16' ? 'reel-9x16' : (format === '1:1' ? 'square-1x1' : (format === '4:5' ? 'portrait-4x5' : 'landscape-16x9'));
+      const finalFilename = `${cleanTitle}-${formatTag}-remotion-${timestamp}.mp4`;
+      finalOutputPath = path.join(this.exportsDir, finalFilename);
+
+      await this.remotionRenderService.renderStoryExport({
+        jobId,
+        story,
+        scenes,
+        resolution,
+        fps,
+        format,
+        backgroundMusic,
+        musicVolume,
+        selectedSceneIds,
+        targetDurationSec,
+        templateId,
+        subtitleTheme,
+        finalOutputPath,
+        onProgress: (progress, stage) => {
+          job.progress = progress;
+          job.stage = stage;
+        },
+      });
+
+      if ((job.status as string) === 'cancelled') {
+        if (fs.existsSync(finalOutputPath)) {
+          await fs.promises.unlink(finalOutputPath).catch(() => {});
+        }
+        return;
+      }
+      const downloadUrl = `/storage/exports/${finalFilename}`;
+      job.status = 'completed';
+      job.progress = 100;
+      job.stage = 'Remotion export completed successfully!';
+      job.downloadUrl = downloadUrl;
+      job.filename = finalFilename;
+      job.completedAt = new Date();
+      this.persistJobs();
+
+      console.log(`[VideoAssembly] Remotion export job ${jobId} completed successfully: ${downloadUrl}`);
+    } catch (error: any) {
+      if ((job.status as string) === 'cancelled') {
+        if (finalOutputPath && fs.existsSync(finalOutputPath)) {
+          await fs.promises.unlink(finalOutputPath).catch(() => {});
+        }
+        return;
+      }
+      console.error(`[VideoAssembly] Remotion export job ${jobId} failed:`, error);
+      job.status = 'failed';
+      job.error = error.message || 'Remotion video assembly failed';
+      job.completedAt = new Date();
+      this.persistJobs();
+    }
+  }
+
+  /**
+   * Builds FFmpeg audio input arguments, filtergraph, and stream mappings
+   * for mixing narration and character dialogue lines into any scene video segment.
+   */
+  private buildAudioMixFfmpegArgs(options: {
+    videoInputCount: number;
+    audioPath: string | null;
+    dialogueAudios: Array<{ path: string; startMs: number; volume?: number }>;
+    durationSec: number;
+    videoFilter?: string;
+  }): {
+    audioInputArgs: string[];
+    filterComplexArgs: string[];
+    mapArgs: string[];
+  } {
+    const { videoInputCount, audioPath, dialogueAudios, durationSec, videoFilter } = options;
+    const hasNarration = Boolean(audioPath && fs.existsSync(audioPath));
+    const hasDialogue = dialogueAudios.length > 0;
+    const safeDurationStr = Math.max(0.1, durationSec).toFixed(3);
+    const wholeSamples = Math.round(Math.max(0.1, durationSec) * 44100);
+
+    const filterParts: string[] = [];
+    if (videoFilter) {
+      filterParts.push(`[0:v]${videoFilter}[vout]`);
+    }
+
+    if (hasNarration && hasDialogue) {
+      const audioInputArgs = [
+        '-thread_queue_size', '512',
+        '-i', audioPath!,
+        ...dialogueAudios.flatMap((d) => ['-thread_queue_size', '512', '-i', d.path])
+      ];
+      filterParts.push(`[${videoInputCount}:a]volume=1.0,aresample=44100,aformat=channel_layouts=stereo[a_narr]`);
+      const mixInputs: string[] = ['[a_narr]'];
+
+      dialogueAudios.forEach((d, idx) => {
+        const inputIdx = videoInputCount + 1 + idx;
+        const safeDelay = Math.max(1, d.startMs || 0);
+        const vol = typeof d.volume === 'number' && Number.isFinite(d.volume) ? Math.max(0, Math.min(2.0, d.volume)) : 1.0;
+        const label = `[a_dlg${idx}]`;
+        filterParts.push(`[${inputIdx}:a]adelay=${safeDelay}|${safeDelay},volume=${vol.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo${label}`);
+        mixInputs.push(label);
+      });
+
+      filterParts.push(
+        `${mixInputs.join('')}amix=inputs=${mixInputs.length}:dropout_transition=0:duration=longest,volume=${mixInputs.length},alimiter=limit=0.95,apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`
+      );
+
+      return {
+        audioInputArgs,
+        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
+        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
+      };
+    } else if (hasNarration && !hasDialogue) {
+      const audioInputArgs = ['-thread_queue_size', '512', '-i', audioPath!];
+      filterParts.push(`[${videoInputCount}:a]volume=1.0,apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`);
+      return {
+        audioInputArgs,
+        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
+        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
+      };
+    } else if (!hasNarration && hasDialogue) {
+      const audioInputArgs = dialogueAudios.flatMap((d) => ['-thread_queue_size', '512', '-i', d.path]);
+      const mixInputs: string[] = [];
+
+      dialogueAudios.forEach((d, idx) => {
+        const inputIdx = videoInputCount + idx;
+        const safeDelay = Math.max(1, d.startMs || 0);
+        const vol = typeof d.volume === 'number' && Number.isFinite(d.volume) ? Math.max(0, Math.min(2.0, d.volume)) : 1.0;
+        const label = `[a_dlg${idx}]`;
+        filterParts.push(`[${inputIdx}:a]adelay=${safeDelay}|${safeDelay},volume=${vol.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo${label}`);
+        mixInputs.push(label);
+      });
+
+      if (dialogueAudios.length === 1) {
+        filterParts.push(`[a_dlg0]apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`);
+      } else {
+        filterParts.push(
+          `${mixInputs.join('')}amix=inputs=${mixInputs.length}:dropout_transition=0:duration=longest,volume=${mixInputs.length},alimiter=limit=0.95,apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`
+        );
+      }
+
+      return {
+        audioInputArgs,
+        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
+        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
+      };
+    } else {
+      const audioInputArgs = [
+        '-thread_queue_size', '512',
+        '-f', 'lavfi',
+        '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
+      ];
+      filterParts.push(`[${videoInputCount}:a]atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`);
+      return {
+        audioInputArgs,
+        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
+        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
+      };
+    }
+  }
+
+
+  /**
    * Renders an individual scene segment from vector animation data using Resvg and FFmpeg
    */
   private async renderVectorAnimationSceneSegment(options: {
+    jobId: string;
     ffmpegPath: string;
     animationData: any;
     audioPath: string | null;
+    dialogueAudios?: Array<{ path: string; startMs: number; volume?: number }>;
     durationSec: number;
     width: number;
     height: number;
     fps: number;
+    activeFormat?: string;
     outputPath: string;
     jobTempDir: string;
     sceneIndex: number;
+    onProgress?: (frameIndex: number, totalFrames: number) => void;
   }): Promise<void> {
     const {
+      jobId,
       ffmpegPath,
       animationData,
       audioPath,
+      dialogueAudios: passedDialogueAudios,
       durationSec,
       width,
       height,
       fps,
+      activeFormat,
       outputPath,
       jobTempDir,
       sceneIndex,
+      onProgress,
     } = options;
 
     const framesDir = path.join(jobTempDir, `frames-scene-${sceneIndex}`);
@@ -415,12 +1115,21 @@ export class VideoAssemblyService {
 
     // Render each frame deterministically
     for (let f = 0; f < totalFrames; f++) {
+      const currentJob = jobs.get(jobId);
+      if (currentJob && (currentJob.status as string) === 'cancelled') {
+        throw new Error(`Export job ${jobId} was cancelled during frame generation`);
+      }
+      if (onProgress && (f % 5 === 0 || f === totalFrames - 1)) {
+        onProgress(f, totalFrames);
+      }
       const timestampSec = f / fps;
       const svgXml = engine.generateSvgFrame({
         animationData,
         timestampSec,
+        durationSec,
         width,
         height,
+        activeFormat: activeFormat as any,
         resolveLocalPath: (url: string) => this.resolveLocalPath(url),
       });
 
@@ -430,8 +1139,8 @@ export class VideoAssemblyService {
     }
 
     // Collect valid dialogue audio files
-    const dialogueAudios: Array<{ path: string; startMs: number }> = [];
-    if (Array.isArray(animationData.dialogueLines)) {
+    const dialogueAudios = passedDialogueAudios ? [...passedDialogueAudios] : [];
+    if (!passedDialogueAudios && Array.isArray(animationData.dialogueLines)) {
       for (const line of animationData.dialogueLines) {
         if (line.audioUrl) {
           const resolved = this.resolveLocalPath(line.audioUrl);
@@ -439,6 +1148,7 @@ export class VideoAssemblyService {
             dialogueAudios.push({
               path: resolved,
               startMs: Math.max(0, line.startMs || 0),
+              volume: typeof line.volume === 'number' && Number.isFinite(line.volume) ? line.volume : 1.0,
             });
           }
         }
@@ -446,302 +1156,256 @@ export class VideoAssemblyService {
     }
 
     const framePattern = path.join(framesDir, 'frame_%05d.png');
+    const { audioInputArgs, filterComplexArgs, mapArgs } = this.buildAudioMixFfmpegArgs({
+      videoInputCount: 1,
+      audioPath,
+      dialogueAudios,
+      durationSec,
+    });
+
     const args: string[] = [
+      '-nostdin',
       '-y',
+      '-thread_queue_size', '512',
       '-framerate', String(fps),
       '-i', framePattern,
+      ...audioInputArgs,
+      ...filterComplexArgs,
+      ...mapArgs,
+      '-t', String(durationSec),
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-ar', '44100',
+      '-ac', '2',
+      '-pix_fmt', 'yuv420p',
+      outputPath,
     ];
 
-    const hasNarration = Boolean(audioPath && fs.existsSync(audioPath));
-
-    if (hasNarration && dialogueAudios.length > 0) {
-      // Input 1 is narration
-      args.push('-i', audioPath!);
-      // Inputs 2..(2 + dialogueAudios.length - 1) are dialogue lines
-      dialogueAudios.forEach((d) => args.push('-i', d.path));
-
-      // Build filter_complex: delay each dialogue track, then amix all
-      const filterParts: string[] = [];
-      filterParts.push(`[1:a]aresample=44100[a_narr]`);
-
-      const mixInputs: string[] = ['[a_narr]'];
-      dialogueAudios.forEach((d, idx) => {
-        const inputIdx = 2 + idx;
-        const delay = d.startMs;
-        const label = `[a_dlg${idx}]`;
-        filterParts.push(`[${inputIdx}:a]adelay=${delay}|${delay},aresample=44100${label}`);
-        mixInputs.push(label);
-      });
-
-      filterParts.push(
-        `${mixInputs.join('')}amix=inputs=${mixInputs.length}:dropout_transition=0:duration=longest,apad[aout]`
-      );
-
-      args.push(
-        '-filter_complex', filterParts.join(';'),
-        '-map', '0:v',
-        '-map', '[aout]',
-        '-t', String(durationSec),
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    } else if (hasNarration && dialogueAudios.length === 0) {
-      args.push('-i', audioPath!);
-      args.push(
-        '-t', String(durationSec),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-af', 'apad,aresample=44100',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    } else if (!hasNarration && dialogueAudios.length > 0) {
-      // Only dialogue lines, no narration
-      dialogueAudios.forEach((d) => args.push('-i', d.path));
-
-      const filterParts: string[] = [];
-      const mixInputs: string[] = [];
-      dialogueAudios.forEach((d, idx) => {
-        const inputIdx = 1 + idx;
-        const delay = d.startMs;
-        const label = `[a_dlg${idx}]`;
-        filterParts.push(`[${inputIdx}:a]adelay=${delay}|${delay},aresample=44100${label}`);
-        mixInputs.push(label);
-      });
-
-      if (dialogueAudios.length === 1) {
-        filterParts.push(`[a_dlg0]apad[aout]`);
-      } else {
-        filterParts.push(
-          `${mixInputs.join('')}amix=inputs=${mixInputs.length}:dropout_transition=0:duration=longest,apad[aout]`
-        );
-      }
-
-      args.push(
-        '-filter_complex', filterParts.join(';'),
-        '-map', '0:v',
-        '-map', '[aout]',
-        '-t', String(durationSec),
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    } else {
-      // Neither narration nor dialogue audio
-      args.push(
-        '-f', 'lavfi',
-        '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-        '-t', String(durationSec),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    }
-
-    await execFileAsync(ffmpegPath, args);
+    await this.runTrackedProcess(jobId, ffmpegPath, args);
   }
 
   /**
    * Renders a scene segment from a pre-rendered video clip
    */
   private async renderVideoClipSceneSegment(options: {
+    jobId: string;
     ffmpegPath: string;
     videoPath: string;
     audioPath: string | null;
+    dialogueAudios?: Array<{ path: string; startMs: number; volume?: number }>;
     durationSec: number;
     width: number;
     height: number;
     fps: number;
     outputPath: string;
   }): Promise<void> {
-    const { ffmpegPath, videoPath, audioPath, durationSec, width, height, fps, outputPath } = options;
+    const {
+      jobId,
+      ffmpegPath,
+      videoPath,
+      audioPath,
+      dialogueAudios = [],
+      durationSec,
+      width,
+      height,
+      fps,
+      outputPath,
+    } = options;
 
     const vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`;
+    const { audioInputArgs, filterComplexArgs, mapArgs } = this.buildAudioMixFfmpegArgs({
+      videoInputCount: 1,
+      audioPath,
+      dialogueAudios,
+      durationSec,
+      videoFilter: vf,
+    });
 
-    const args: string[] = ['-y', '-stream_loop', '-1', '-i', videoPath];
+    const args: string[] = [
+      '-nostdin',
+      '-y',
+      '-thread_queue_size', '512',
+      '-stream_loop', '-1',
+      '-i', videoPath,
+      ...audioInputArgs,
+      ...filterComplexArgs,
+      ...mapArgs,
+      '-t', String(durationSec),
+      '-r', String(fps),
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-ar', '44100',
+      '-ac', '2',
+      '-pix_fmt', 'yuv420p',
+      outputPath,
+    ];
 
-    if (audioPath) {
-      args.push('-i', audioPath);
-      args.push(
-        '-t', String(durationSec),
-        '-vf', vf,
-        '-r', String(fps),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-af', 'apad,aresample=44100',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    } else {
-      args.push(
-        '-f', 'lavfi',
-        '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-        '-t', String(durationSec),
-        '-vf', vf,
-        '-r', String(fps),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    }
-
-    await execFileAsync(ffmpegPath, args);
+    await this.runTrackedProcess(jobId, ffmpegPath, args);
   }
 
   /**
    * Renders an individual scene segment from an image and optional audio
    */
   private async renderImageSceneSegment(options: {
+    jobId: string;
     ffmpegPath: string;
     imagePath: string;
     audioPath: string | null;
+    dialogueAudios?: Array<{ path: string; startMs: number; volume?: number }>;
     durationSec: number;
     width: number;
     height: number;
     fps: number;
+    cameraMovement?: string;
     outputPath: string;
   }): Promise<void> {
-    const { ffmpegPath, imagePath, audioPath, durationSec, width, height, fps, outputPath } = options;
+    const {
+      jobId,
+      ffmpegPath,
+      imagePath,
+      audioPath,
+      dialogueAudios = [],
+      durationSec,
+      width,
+      height,
+      fps,
+      cameraMovement,
+      outputPath,
+    } = options;
 
-    const vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`;
+    const totalFrames = Math.max(fps * 2, Math.round(durationSec * fps));
+    const zoomStep = (0.15 / totalFrames).toFixed(6);
+    const mov = (cameraMovement || '').toLowerCase();
 
-    const args: string[] = ['-y', '-loop', '1', '-i', imagePath];
+    let vf: string;
+    if (mov && !mov.includes('static') && !mov.includes('no movement')) {
+      let zoomExpr: string;
+      let xExpr: string;
+      let yExpr: string;
 
-    if (audioPath) {
-      args.push('-i', audioPath);
-      args.push(
-        '-t', String(durationSec),
-        '-vf', vf,
-        '-r', String(fps),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-af', 'apad,aresample=44100',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
+      if (mov.includes('zoom out')) {
+        zoomExpr = `'max(1.15-${zoomStep}*on,1.0)'`;
+        xExpr = `'iw/2-(iw/zoom/2)'`;
+        yExpr = `'ih/2-(ih/zoom/2)'`;
+      } else if (mov.includes('pan left')) {
+        zoomExpr = `'1.15'`;
+        xExpr = `'(iw-iw/zoom)*(1-on/${totalFrames})'`;
+        yExpr = `'ih/2-(ih/zoom/2)'`;
+      } else if (mov.includes('pan right')) {
+        zoomExpr = `'1.15'`;
+        xExpr = `'(iw-iw/zoom)*(on/${totalFrames})'`;
+        yExpr = `'ih/2-(ih/zoom/2)'`;
+      } else if (mov.includes('tilt up')) {
+        zoomExpr = `'1.15'`;
+        xExpr = `'iw/2-(iw/zoom/2)'`;
+        yExpr = `'(ih-ih/zoom)*(1-on/${totalFrames})'`;
+      } else if (mov.includes('tilt down')) {
+        zoomExpr = `'1.15'`;
+        xExpr = `'iw/2-(iw/zoom/2)'`;
+        yExpr = `'(ih-ih/zoom)*(on/${totalFrames})'`;
+      } else {
+        // slow zoom in
+        zoomExpr = `'min(zoom+${zoomStep},1.15)'`;
+        xExpr = `'iw/2-(iw/zoom/2)'`;
+        yExpr = `'ih/2-(ih/zoom/2)'`;
+      }
+      vf = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},zoompan=z=${zoomExpr}:x=${xExpr}:y=${yExpr}:d=${totalFrames}:s=${width}x${height}:fps=${fps},format=yuv420p`;
     } else {
-      args.push(
-        '-f', 'lavfi',
-        '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-        '-t', String(durationSec),
-        '-vf', vf,
-        '-r', String(fps),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
+      vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`;
     }
 
-    await execFileAsync(ffmpegPath, args);
+    const { audioInputArgs, filterComplexArgs, mapArgs } = this.buildAudioMixFfmpegArgs({
+      videoInputCount: 1,
+      audioPath,
+      dialogueAudios,
+      durationSec,
+      videoFilter: vf,
+    });
+
+    const args: string[] = [
+      '-nostdin',
+      '-y',
+      '-thread_queue_size', '512',
+      '-loop', '1',
+      '-i', imagePath,
+      ...audioInputArgs,
+      ...filterComplexArgs,
+      ...mapArgs,
+      '-t', String(durationSec),
+      '-r', String(fps),
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-ar', '44100',
+      '-ac', '2',
+      '-pix_fmt', 'yuv420p',
+      outputPath,
+    ];
+
+    await this.runTrackedProcess(jobId, ffmpegPath, args);
   }
 
   /**
    * Renders a clean card scene segment when no image is available
    */
   private async renderCardSceneSegment(options: {
+    jobId: string;
     ffmpegPath: string;
     title: string;
     narration: string;
     audioPath: string | null;
+    dialogueAudios?: Array<{ path: string; startMs: number; volume?: number }>;
     durationSec: number;
     width: number;
     height: number;
     fps: number;
     outputPath: string;
   }): Promise<void> {
-    const { ffmpegPath, audioPath, durationSec, width, height, fps, outputPath } = options;
+    const {
+      jobId,
+      ffmpegPath,
+      audioPath,
+      dialogueAudios = [],
+      durationSec,
+      width,
+      height,
+      fps,
+      outputPath,
+    } = options;
+
+    const { audioInputArgs, filterComplexArgs, mapArgs } = this.buildAudioMixFfmpegArgs({
+      videoInputCount: 1,
+      audioPath,
+      dialogueAudios,
+      durationSec,
+    });
 
     const args: string[] = [
+      '-nostdin',
       '-y',
+      '-thread_queue_size', '512',
       '-f', 'lavfi',
       '-i', `color=c=0x18181b:s=${width}x${height}:d=${durationSec}:r=${fps}`,
+      ...audioInputArgs,
+      ...filterComplexArgs,
+      ...mapArgs,
+      '-t', String(durationSec),
+      '-c:v', 'libx264',
+      '-preset', 'veryfast',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-ar', '44100',
+      '-ac', '2',
+      '-pix_fmt', 'yuv420p',
+      outputPath,
     ];
 
-    if (audioPath) {
-      args.push('-i', audioPath);
-      args.push(
-        '-t', String(durationSec),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-af', 'apad,aresample=44100',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    } else {
-      args.push(
-        '-f', 'lavfi',
-        '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-        '-t', String(durationSec),
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-pix_fmt', 'yuv420p',
-        outputPath
-      );
-    }
-
-    await execFileAsync(ffmpegPath, args);
+    await this.runTrackedProcess(jobId, ffmpegPath, args);
   }
 
   private resolveLocalPath(urlPath: string): string {

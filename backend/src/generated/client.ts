@@ -12,8 +12,6 @@
 
 import * as process from 'node:process'
 import * as path from 'node:path'
-import { fileURLToPath } from 'node:url'
-globalThis['__dirname'] = path.dirname(fileURLToPath(import.meta.url))
 
 import * as runtime from "@prisma/client/runtime/client"
 import * as $Enums from "./enums.js"
@@ -57,17 +55,47 @@ export type Scene = Prisma.SceneModel
  */
 export type SceneVersion = Prisma.SceneVersionModel
 /**
+ * Model Shot
+ * 
+ */
+export type Shot = Prisma.ShotModel
+/**
  * Model Image
  * 
  */
 export type Image = Prisma.ImageModel
+/**
+ * Model BackgroundImageVersion
+ * 
+ */
+export type BackgroundImageVersion = Prisma.BackgroundImageVersionModel
 /**
  * Model Character
  * 
  */
 export type Character = Prisma.CharacterModel
 /**
+ * Model IntegrationCredential
+ * 
+ */
+export type IntegrationCredential = Prisma.IntegrationCredentialModel
+/**
  * Model StoryCharacter
  * 
  */
 export type StoryCharacter = Prisma.StoryCharacterModel
+/**
+ * Model FlowCharacterMapping
+ * 
+ */
+export type FlowCharacterMapping = Prisma.FlowCharacterMappingModel
+/**
+ * Model FlowCharacterVersion
+ * 
+ */
+export type FlowCharacterVersion = Prisma.FlowCharacterVersionModel
+/**
+ * Model GenerationJob
+ * 
+ */
+export type GenerationJob = Prisma.GenerationJobModel

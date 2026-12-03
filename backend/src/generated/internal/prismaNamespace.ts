@@ -80,12 +80,12 @@ export type PrismaVersion = {
 }
 
 /**
- * Prisma Client JS version: 7.9.1
- * Query Engine version: e922089b7d7502aff4249d5da3420f6fa55fc6ad
+ * Prisma Client JS version: 7.10.1
+ * Query Engine version: d1b3f377ca835d73fd50954a5e22128b9ebdd6b8
  */
 export const prismaVersion: PrismaVersion = {
-  client: "7.9.1",
-  engine: "e922089b7d7502aff4249d5da3420f6fa55fc6ad"
+  client: "7.10.1",
+  engine: "d1b3f377ca835d73fd50954a5e22128b9ebdd6b8"
 }
 
 /**
@@ -400,9 +400,15 @@ export const ModelName = {
   Story: 'Story',
   Scene: 'Scene',
   SceneVersion: 'SceneVersion',
+  Shot: 'Shot',
   Image: 'Image',
+  BackgroundImageVersion: 'BackgroundImageVersion',
   Character: 'Character',
-  StoryCharacter: 'StoryCharacter'
+  IntegrationCredential: 'IntegrationCredential',
+  StoryCharacter: 'StoryCharacter',
+  FlowCharacterMapping: 'FlowCharacterMapping',
+  FlowCharacterVersion: 'FlowCharacterVersion',
+  GenerationJob: 'GenerationJob'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -418,7 +424,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "story" | "scene" | "sceneVersion" | "image" | "character" | "storyCharacter"
+    modelProps: "story" | "scene" | "sceneVersion" | "shot" | "image" | "backgroundImageVersion" | "character" | "integrationCredential" | "storyCharacter" | "flowCharacterMapping" | "flowCharacterVersion" | "generationJob"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -644,6 +650,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    Shot: {
+      payload: Prisma.$ShotPayload<ExtArgs>
+      fields: Prisma.ShotFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.ShotFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.ShotFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>
+        }
+        findFirst: {
+          args: Prisma.ShotFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.ShotFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>
+        }
+        findMany: {
+          args: Prisma.ShotFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>[]
+        }
+        create: {
+          args: Prisma.ShotCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>
+        }
+        createMany: {
+          args: Prisma.ShotCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.ShotCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>[]
+        }
+        delete: {
+          args: Prisma.ShotDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>
+        }
+        update: {
+          args: Prisma.ShotUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>
+        }
+        deleteMany: {
+          args: Prisma.ShotDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.ShotUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.ShotUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>[]
+        }
+        upsert: {
+          args: Prisma.ShotUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$ShotPayload>
+        }
+        aggregate: {
+          args: Prisma.ShotAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateShot>
+        }
+        groupBy: {
+          args: Prisma.ShotGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ShotGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.ShotCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.ShotCountAggregateOutputType> | number
+        }
+      }
+    }
     Image: {
       payload: Prisma.$ImagePayload<ExtArgs>
       fields: Prisma.ImageFieldRefs
@@ -715,6 +795,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ImageCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ImageCountAggregateOutputType> | number
+        }
+      }
+    }
+    BackgroundImageVersion: {
+      payload: Prisma.$BackgroundImageVersionPayload<ExtArgs>
+      fields: Prisma.BackgroundImageVersionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.BackgroundImageVersionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.BackgroundImageVersionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>
+        }
+        findFirst: {
+          args: Prisma.BackgroundImageVersionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.BackgroundImageVersionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>
+        }
+        findMany: {
+          args: Prisma.BackgroundImageVersionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>[]
+        }
+        create: {
+          args: Prisma.BackgroundImageVersionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>
+        }
+        createMany: {
+          args: Prisma.BackgroundImageVersionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.BackgroundImageVersionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>[]
+        }
+        delete: {
+          args: Prisma.BackgroundImageVersionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>
+        }
+        update: {
+          args: Prisma.BackgroundImageVersionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>
+        }
+        deleteMany: {
+          args: Prisma.BackgroundImageVersionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.BackgroundImageVersionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.BackgroundImageVersionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>[]
+        }
+        upsert: {
+          args: Prisma.BackgroundImageVersionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$BackgroundImageVersionPayload>
+        }
+        aggregate: {
+          args: Prisma.BackgroundImageVersionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateBackgroundImageVersion>
+        }
+        groupBy: {
+          args: Prisma.BackgroundImageVersionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.BackgroundImageVersionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.BackgroundImageVersionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.BackgroundImageVersionCountAggregateOutputType> | number
         }
       }
     }
@@ -792,6 +946,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    IntegrationCredential: {
+      payload: Prisma.$IntegrationCredentialPayload<ExtArgs>
+      fields: Prisma.IntegrationCredentialFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.IntegrationCredentialFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.IntegrationCredentialFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>
+        }
+        findFirst: {
+          args: Prisma.IntegrationCredentialFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.IntegrationCredentialFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>
+        }
+        findMany: {
+          args: Prisma.IntegrationCredentialFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>[]
+        }
+        create: {
+          args: Prisma.IntegrationCredentialCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>
+        }
+        createMany: {
+          args: Prisma.IntegrationCredentialCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.IntegrationCredentialCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>[]
+        }
+        delete: {
+          args: Prisma.IntegrationCredentialDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>
+        }
+        update: {
+          args: Prisma.IntegrationCredentialUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>
+        }
+        deleteMany: {
+          args: Prisma.IntegrationCredentialDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.IntegrationCredentialUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.IntegrationCredentialUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>[]
+        }
+        upsert: {
+          args: Prisma.IntegrationCredentialUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$IntegrationCredentialPayload>
+        }
+        aggregate: {
+          args: Prisma.IntegrationCredentialAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateIntegrationCredential>
+        }
+        groupBy: {
+          args: Prisma.IntegrationCredentialGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.IntegrationCredentialGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.IntegrationCredentialCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.IntegrationCredentialCountAggregateOutputType> | number
+        }
+      }
+    }
     StoryCharacter: {
       payload: Prisma.$StoryCharacterPayload<ExtArgs>
       fields: Prisma.StoryCharacterFieldRefs
@@ -866,6 +1094,228 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    FlowCharacterMapping: {
+      payload: Prisma.$FlowCharacterMappingPayload<ExtArgs>
+      fields: Prisma.FlowCharacterMappingFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.FlowCharacterMappingFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.FlowCharacterMappingFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>
+        }
+        findFirst: {
+          args: Prisma.FlowCharacterMappingFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.FlowCharacterMappingFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>
+        }
+        findMany: {
+          args: Prisma.FlowCharacterMappingFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>[]
+        }
+        create: {
+          args: Prisma.FlowCharacterMappingCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>
+        }
+        createMany: {
+          args: Prisma.FlowCharacterMappingCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.FlowCharacterMappingCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>[]
+        }
+        delete: {
+          args: Prisma.FlowCharacterMappingDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>
+        }
+        update: {
+          args: Prisma.FlowCharacterMappingUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>
+        }
+        deleteMany: {
+          args: Prisma.FlowCharacterMappingDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.FlowCharacterMappingUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.FlowCharacterMappingUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>[]
+        }
+        upsert: {
+          args: Prisma.FlowCharacterMappingUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterMappingPayload>
+        }
+        aggregate: {
+          args: Prisma.FlowCharacterMappingAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateFlowCharacterMapping>
+        }
+        groupBy: {
+          args: Prisma.FlowCharacterMappingGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FlowCharacterMappingGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.FlowCharacterMappingCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FlowCharacterMappingCountAggregateOutputType> | number
+        }
+      }
+    }
+    FlowCharacterVersion: {
+      payload: Prisma.$FlowCharacterVersionPayload<ExtArgs>
+      fields: Prisma.FlowCharacterVersionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.FlowCharacterVersionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.FlowCharacterVersionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>
+        }
+        findFirst: {
+          args: Prisma.FlowCharacterVersionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.FlowCharacterVersionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>
+        }
+        findMany: {
+          args: Prisma.FlowCharacterVersionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>[]
+        }
+        create: {
+          args: Prisma.FlowCharacterVersionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>
+        }
+        createMany: {
+          args: Prisma.FlowCharacterVersionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.FlowCharacterVersionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>[]
+        }
+        delete: {
+          args: Prisma.FlowCharacterVersionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>
+        }
+        update: {
+          args: Prisma.FlowCharacterVersionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>
+        }
+        deleteMany: {
+          args: Prisma.FlowCharacterVersionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.FlowCharacterVersionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.FlowCharacterVersionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>[]
+        }
+        upsert: {
+          args: Prisma.FlowCharacterVersionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$FlowCharacterVersionPayload>
+        }
+        aggregate: {
+          args: Prisma.FlowCharacterVersionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateFlowCharacterVersion>
+        }
+        groupBy: {
+          args: Prisma.FlowCharacterVersionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FlowCharacterVersionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.FlowCharacterVersionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.FlowCharacterVersionCountAggregateOutputType> | number
+        }
+      }
+    }
+    GenerationJob: {
+      payload: Prisma.$GenerationJobPayload<ExtArgs>
+      fields: Prisma.GenerationJobFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.GenerationJobFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.GenerationJobFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>
+        }
+        findFirst: {
+          args: Prisma.GenerationJobFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.GenerationJobFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>
+        }
+        findMany: {
+          args: Prisma.GenerationJobFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>[]
+        }
+        create: {
+          args: Prisma.GenerationJobCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>
+        }
+        createMany: {
+          args: Prisma.GenerationJobCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.GenerationJobCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>[]
+        }
+        delete: {
+          args: Prisma.GenerationJobDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>
+        }
+        update: {
+          args: Prisma.GenerationJobUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>
+        }
+        deleteMany: {
+          args: Prisma.GenerationJobDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.GenerationJobUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.GenerationJobUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>[]
+        }
+        upsert: {
+          args: Prisma.GenerationJobUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$GenerationJobPayload>
+        }
+        aggregate: {
+          args: Prisma.GenerationJobAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateGenerationJob>
+        }
+        groupBy: {
+          args: Prisma.GenerationJobGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GenerationJobGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.GenerationJobCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.GenerationJobCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -917,6 +1367,10 @@ export const StoryScalarFieldEnum = {
   genre: 'genre',
   visualStyle: 'visualStyle',
   targetDuration: 'targetDuration',
+  visualBible: 'visualBible',
+  flowProjectId: 'flowProjectId',
+  originalScript: 'originalScript',
+  productionStage: 'productionStage',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -945,6 +1399,7 @@ export const SceneScalarFieldEnum = {
   actualAudioDurationMs: 'actualAudioDurationMs',
   generationError: 'generationError',
   animationData: 'animationData',
+  activeBackgroundVersion: 'activeBackgroundVersion',
   deletedAt: 'deletedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -970,6 +1425,40 @@ export const SceneVersionScalarFieldEnum = {
 export type SceneVersionScalarFieldEnum = (typeof SceneVersionScalarFieldEnum)[keyof typeof SceneVersionScalarFieldEnum]
 
 
+export const ShotScalarFieldEnum = {
+  id: 'id',
+  shotId: 'shotId',
+  storyId: 'storyId',
+  sceneId: 'sceneId',
+  number: 'number',
+  order: 'order',
+  title: 'title',
+  description: 'description',
+  durationMs: 'durationMs',
+  shotType: 'shotType',
+  cameraAngle: 'cameraAngle',
+  cameraMovement: 'cameraMovement',
+  lighting: 'lighting',
+  shotDirection: 'shotDirection',
+  characterInstructions: 'characterInstructions',
+  backgroundPrompt: 'backgroundPrompt',
+  videoPrompt: 'videoPrompt',
+  promptHistory: 'promptHistory',
+  backgroundUrl: 'backgroundUrl',
+  videoUrl: 'videoUrl',
+  assetStatus: 'assetStatus',
+  approvalStatus: 'approvalStatus',
+  productionStatus: 'productionStatus',
+  transitionType: 'transitionType',
+  transitionDurationMs: 'transitionDurationMs',
+  userEditedFields: 'userEditedFields',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ShotScalarFieldEnum = (typeof ShotScalarFieldEnum)[keyof typeof ShotScalarFieldEnum]
+
+
 export const ImageScalarFieldEnum = {
   id: 'id',
   sceneId: 'sceneId',
@@ -981,11 +1470,41 @@ export const ImageScalarFieldEnum = {
   width: 'width',
   height: 'height',
   status: 'status',
+  googleFlowProjectId: 'googleFlowProjectId',
+  googleFlowEditId: 'googleFlowEditId',
+  googleFlowEditUrl: 'googleFlowEditUrl',
+  googleFlowPrompt: 'googleFlowPrompt',
+  googleFlowParentAssetId: 'googleFlowParentAssetId',
+  googleFlowVersion: 'googleFlowVersion',
+  googleFlowImageId: 'googleFlowImageId',
+  googleFlowImageRef: 'googleFlowImageRef',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
 
 export type ImageScalarFieldEnum = (typeof ImageScalarFieldEnum)[keyof typeof ImageScalarFieldEnum]
+
+
+export const BackgroundImageVersionScalarFieldEnum = {
+  id: 'id',
+  sceneId: 'sceneId',
+  version: 'version',
+  provider: 'provider',
+  model: 'model',
+  prompt: 'prompt',
+  parentVersionId: 'parentVersionId',
+  localImageId: 'localImageId',
+  storageKey: 'storageKey',
+  imageUrl: 'imageUrl',
+  width: 'width',
+  height: 'height',
+  aspectRatio: 'aspectRatio',
+  providerMetadata: 'providerMetadata',
+  status: 'status',
+  createdAt: 'createdAt'
+} as const
+
+export type BackgroundImageVersionScalarFieldEnum = (typeof BackgroundImageVersionScalarFieldEnum)[keyof typeof BackgroundImageVersionScalarFieldEnum]
 
 
 export const CharacterScalarFieldEnum = {
@@ -1006,6 +1525,22 @@ export const CharacterScalarFieldEnum = {
 export type CharacterScalarFieldEnum = (typeof CharacterScalarFieldEnum)[keyof typeof CharacterScalarFieldEnum]
 
 
+export const IntegrationCredentialScalarFieldEnum = {
+  id: 'id',
+  provider: 'provider',
+  credentialType: 'credentialType',
+  encryptedValue: 'encryptedValue',
+  iv: 'iv',
+  authTag: 'authTag',
+  keyVersion: 'keyVersion',
+  metadata: 'metadata',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type IntegrationCredentialScalarFieldEnum = (typeof IntegrationCredentialScalarFieldEnum)[keyof typeof IntegrationCredentialScalarFieldEnum]
+
+
 export const StoryCharacterScalarFieldEnum = {
   id: 'id',
   storyId: 'storyId',
@@ -1014,6 +1549,80 @@ export const StoryCharacterScalarFieldEnum = {
 } as const
 
 export type StoryCharacterScalarFieldEnum = (typeof StoryCharacterScalarFieldEnum)[keyof typeof StoryCharacterScalarFieldEnum]
+
+
+export const FlowCharacterMappingScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  characterId: 'characterId',
+  flowProjectId: 'flowProjectId',
+  flowCharacterName: 'flowCharacterName',
+  flowCharacterId: 'flowCharacterId',
+  flowCharacterUrl: 'flowCharacterUrl',
+  activeVersion: 'activeVersion',
+  syncStatus: 'syncStatus',
+  sourceReferenceUrl: 'sourceReferenceUrl',
+  sourceFingerprint: 'sourceFingerprint',
+  lastSyncedAt: 'lastSyncedAt',
+  lastError: 'lastError',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type FlowCharacterMappingScalarFieldEnum = (typeof FlowCharacterMappingScalarFieldEnum)[keyof typeof FlowCharacterMappingScalarFieldEnum]
+
+
+export const FlowCharacterVersionScalarFieldEnum = {
+  id: 'id',
+  mappingId: 'mappingId',
+  version: 'version',
+  provider: 'provider',
+  model: 'model',
+  flowProjectId: 'flowProjectId',
+  flowCharacterId: 'flowCharacterId',
+  flowCharacterUrl: 'flowCharacterUrl',
+  prompt: 'prompt',
+  formattedPrompt: 'formattedPrompt',
+  characterName: 'characterName',
+  characterInfo: 'characterInfo',
+  voiceName: 'voiceName',
+  voiceId: 'voiceId',
+  imageUrl: 'imageUrl',
+  storageKey: 'storageKey',
+  parentCharacterId: 'parentCharacterId',
+  metadata: 'metadata',
+  status: 'status',
+  createdAt: 'createdAt'
+} as const
+
+export type FlowCharacterVersionScalarFieldEnum = (typeof FlowCharacterVersionScalarFieldEnum)[keyof typeof FlowCharacterVersionScalarFieldEnum]
+
+
+export const GenerationJobScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  sceneId: 'sceneId',
+  characterId: 'characterId',
+  provider: 'provider',
+  model: 'model',
+  targetType: 'targetType',
+  assetType: 'assetType',
+  prompt: 'prompt',
+  flowProjectId: 'flowProjectId',
+  workerJobId: 'workerJobId',
+  status: 'status',
+  progress: 'progress',
+  error: 'error',
+  resultAssetId: 'resultAssetId',
+  resultUrl: 'resultUrl',
+  metadata: 'metadata',
+  retryCount: 'retryCount',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  completedAt: 'completedAt'
+} as const
+
+export type GenerationJobScalarFieldEnum = (typeof GenerationJobScalarFieldEnum)[keyof typeof GenerationJobScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -1040,14 +1649,6 @@ export const QueryMode = {
 export type QueryMode = (typeof QueryMode)[keyof typeof QueryMode]
 
 
-export const NullsOrder = {
-  first: 'first',
-  last: 'last'
-} as const
-
-export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
-
-
 export const JsonNullValueFilter = {
   DbNull: DbNull,
   JsonNull: JsonNull,
@@ -1055,6 +1656,14 @@ export const JsonNullValueFilter = {
 } as const
 
 export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
+
+
+export const NullsOrder = {
+  first: 'first',
+  last: 'last'
+} as const
+
+export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
 
 
 
@@ -1092,20 +1701,6 @@ export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel,
 
 
 /**
- * Reference to a field of type 'DateTime'
- */
-export type DateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime'>
-    
-
-
-/**
- * Reference to a field of type 'DateTime[]'
- */
-export type ListDateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime[]'>
-    
-
-
-/**
  * Reference to a field of type 'Json'
  */
 export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
@@ -1116,6 +1711,20 @@ export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'J
  * Reference to a field of type 'QueryMode'
  */
 export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
+    
+
+
+/**
+ * Reference to a field of type 'DateTime'
+ */
+export type DateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime'>
+    
+
+
+/**
+ * Reference to a field of type 'DateTime[]'
+ */
+export type ListDateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime[]'>
     
 
 
@@ -1293,9 +1902,15 @@ export type GlobalOmitConfig = {
   story?: Prisma.StoryOmit
   scene?: Prisma.SceneOmit
   sceneVersion?: Prisma.SceneVersionOmit
+  shot?: Prisma.ShotOmit
   image?: Prisma.ImageOmit
+  backgroundImageVersion?: Prisma.BackgroundImageVersionOmit
   character?: Prisma.CharacterOmit
+  integrationCredential?: Prisma.IntegrationCredentialOmit
   storyCharacter?: Prisma.StoryCharacterOmit
+  flowCharacterMapping?: Prisma.FlowCharacterMappingOmit
+  flowCharacterVersion?: Prisma.FlowCharacterVersionOmit
+  generationJob?: Prisma.GenerationJobOmit
 }
 
 /* Types for Logging */

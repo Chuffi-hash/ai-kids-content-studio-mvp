@@ -6,7 +6,7 @@ export interface StoryGenerationInput {
   topic: string;
   ageGroup?: string; // '2-4 years' | '4-7 years' | '8-10 years' | '10-12 years'
   desiredDurationSeconds?: number; // e.g. 30, 60, 120, 180 (default: 60)
-  language?: string; // default: 'English'
+  language?: string; // default: 'Hindi'
 
   // Optional inputs
   title?: string;
@@ -28,9 +28,14 @@ export interface StoryGenerationInput {
 }
 
 export interface StructuredDialogue {
+  id?: string;
   characterName: string;
   text: string;
   emotion?: string;
+  emotionIntensity?: number;
+  facialExpression?: string;
+  voice?: string;
+  lang?: string;
 }
 
 export interface StructuredCharacterAction {
@@ -50,6 +55,8 @@ export interface StructuredScene {
   narration: string;
   dialogue: StructuredDialogue[];
   characterActions: StructuredCharacterAction[];
+  /** Characters present visually, including characters without dialogue in this scene. */
+  charactersPresent?: string[];
   durationSeconds: number;
 }
 

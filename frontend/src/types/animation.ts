@@ -13,28 +13,57 @@ export interface MotionPath {
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
 }
 
+export type CharacterFacingDirection =
+  | 'front'
+  | 'front-left'
+  | 'front-right'
+  | 'left'
+  | 'right'
+  | 'back-left'
+  | 'back-right'
+  | 'back';
+
+export interface RasterAnimationSequence {
+  frames: string[];
+  frameDurationMs: number;
+  loop?: boolean;
+  validationStatus?: 'needs_review' | 'validated';
+}
+
 export interface CharacterInstance {
   instanceId: string;
   characterId: string;
   assetType: CharacterAssetType;
+  /** Raster Story AI Characters use their approved master plus optional directional view images. */
+  characterType?: 'vector' | 'raster';
+  imageUrl?: string;
+  directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
+  /** Reviewed raster pose frames, keyed by action and facing direction. */
+  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
+  /** Mouth position in the 280×360 raster character coordinate space. */
+  mouthAnchor?: { x: number; y: number; size?: number };
   name: string;
   x: number;
   y: number;
   scale: number;
   rotation: number;
   flipX: boolean;
+  facingDirection?: CharacterFacingDirection;
   zIndex: number;
   customRig?: VectorRigDefinition;
   appearance?: CustomCharacterAppearance;
   expression?: FacialExpression;
+  action?: AnimationActionType;
+  isSpeaker?: boolean;
 }
 
-export type AnimationActionType = 'idle' | 'walk' | 'wave' | 'jump';
+export type AnimationActionType = 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
 
 export interface AnimationClip {
   clipId: string;
   instanceId: string;
   action: AnimationActionType;
+  facingDirection?: CharacterFacingDirection;
   startMs: number;
   durationMs: number;
   loop: boolean;
@@ -85,14 +114,27 @@ export type FacialExpression =
 
 export type MouthShape = 'rest' | 'open' | 'wide' | 'round' | 'closed';
 
-export type SpeakingDirection =
-  | 'cheerful'
+export type SpeakingEmotion =
+  | 'neutral'
+  | 'happy'
   | 'excited'
-  | 'calm'
   | 'sad'
+  | 'sleepy'
+  | 'confused'
   | 'worried'
   | 'curious'
-  | 'serious';
+  | 'calm'
+  | 'serious'
+  | 'angry'
+  | 'surprised'
+  | 'whispering'
+  | 'shouting'
+  | 'reassuring'
+  | 'fearful';
+
+export type SpeakingDirection =
+  | SpeakingEmotion
+  | 'cheerful';
 
 export interface ExpressionCue {
   id?: string;
@@ -110,26 +152,69 @@ export interface VisemeCue {
   durationMs: number;
 }
 
+export interface CharacterPerformanceOverride {
+  provider?: 'kokoro' | 'fish_audio' | 'google' | string;
+  model?: string;
+  lang?: 'hi' | 'en' | string;
+  voiceId?: string;
+  emotion?: SpeakingEmotion;
+  emotionIntensity?: number; // 0 - 100%
+  speed?: number;
+  effect?: 'normal' | 'cartoon' | 'robot' | 'whisper' | 'shout';
+  defaultExpression?: FacialExpression;
+  facialExpression?: FacialExpression;
+}
+
 export interface SceneDialogue {
   id: string;
   characterId?: string;
   characterInstanceId?: string;
   characterName: string;
   text: string;
+  lang?: string;
   voice?: string;
+  provider?: 'kokoro' | 'fish_audio' | 'google' | string;
+  model?: string;
   speakingDirection?: SpeakingDirection;
+  emotion?: SpeakingEmotion;
+  emotionIntensity?: number; // 0 - 100%
+  facialExpression?: FacialExpression;
   speed?: number;
+  effect?: 'normal' | 'cartoon' | 'robot' | 'whisper' | 'shout';
+  volume?: number; // 0.0 - 2.0 (default 1.0)
+  allowSimultaneous?: boolean;
+  isFallback?: boolean;
+  fallbackReason?: string;
+  requestedVoice?: string;
+  actualVoice?: string;
   audioUrl?: string;
+  audioMeta?: {
+    text: string;
+    lang: string;
+    voice: string;
+    emotion: string;
+    emotionIntensity: number;
+    speed: number;
+    effect?: string;
+    volume?: number;
+    provider?: string;
+    model?: string;
+  };
   startMs: number;
   durationMs: number;
   visemeCues?: VisemeCue[];
 }
 
 export interface CharacterVoiceConfig {
+  provider?: 'kokoro' | 'fish_audio' | 'google' | string;
+  model?: string;
+  lang?: 'hi' | 'en' | string;
   voiceId: string;
   speed?: number;
+  emotion?: SpeakingEmotion;
+  emotionIntensity?: number; // 0 - 100%
   style?: SpeakingDirection;
-  effect?: 'normal' | 'cartoon' | 'robot';
+  effect?: 'normal' | 'cartoon' | 'robot' | 'whisper' | 'shout';
 }
 
 export interface VectorRigDefinition {
@@ -151,19 +236,118 @@ export interface VectorRigDefinition {
   };
 }
 
+export type EducationalOverlayType =
+  | 'location_pin'
+  | 'route_line'
+  | 'highlight_ring'
+  | 'arrow_pointer'
+  | 'callout_label'
+  | 'spotlight'
+  | 'glow'
+  | 'sparkles'
+  | 'flying_birds'
+  | 'moving_clouds'
+  | 'title_card'
+  | 'rain'
+  | 'snowfall'
+  | 'wind'
+  | 'falling_leaves'
+  | 'sunshine_rays'
+  | 'heat_shimmer'
+  | 'fog_mist'
+  | 'lightning'
+  | 'water_splashes'
+  | 'butterflies';
+
+export interface EducationalOverlay {
+  id: string;
+  type: EducationalOverlayType;
+  title?: string;
+  label?: string;
+  startMs: number;
+  durationMs: number;
+  x: number;
+  y: number;
+  zIndex?: number;
+  layerPosition?: 'below_characters' | 'above_characters';
+  targetX?: number;
+  targetY?: number;
+  points?: Array<{ x: number; y: number }>;
+  pathD?: string;
+  radius?: number;
+  radiusX?: number;
+  radiusY?: number;
+  width?: number;
+  height?: number;
+  color?: string;
+  fillColor?: string;
+  textColor?: string;
+  strokeWidth?: number;
+  fontSize?: number;
+  icon?: 'pin' | 'flag' | 'star' | 'mountain' | 'city';
+  style?: 'solid' | 'dashed' | 'glow' | 'pulse' | 'radar';
+  animationStyle?: 'fade' | 'pop' | 'drop' | 'draw' | 'pulse';
+  progressDurationMs?: number;
+  hasConnectorLine?: boolean;
+  pulseSpeedMs?: number;
+}
+
+export type AspectRatioType = '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+
+export interface FormatVariantPresentation {
+  aspectRatio: AspectRatioType;
+  width: number;
+  height: number;
+  characterOverrides?: Record<string, {
+    x?: number;
+    y?: number;
+    scale?: number;
+    rotation?: number;
+    flipX?: boolean;
+    facingDirection?: CharacterFacingDirection;
+    zIndex?: number;
+  }>;
+  background?: {
+    fit?: 'cover' | 'contain' | 'fill';
+    focalPoint?: { x: number; y: number };
+  };
+  overlayOverrides?: Record<string, {
+    x?: number;
+    y?: number;
+    scale?: number;
+  }>;
+  captionPosition?: 'top' | 'middle' | 'bottom';
+}
+
 export interface VectorSceneData {
   version: 1;
-  viewport: { width: 1280; height: 720 };
+  viewport: { width: number; height: number };
+  activeFormat?: AspectRatioType;
+  formatVariants?: Record<string, FormatVariantPresentation>;
   background?: {
     imageUrl?: string;
     fit?: 'cover' | 'contain';
+    source?: 'ai_generated' | 'imported' | string;
+    removed?: boolean;
+    prompt?: string;
+    cameraDirection?: string;
+    aspectRatio?: string;
+    dimensions?: { width: number; height: number };
+    filename?: string;
+    sizeBytes?: number;
   };
+  cameraMovement?: string;
+  cameraRotation?: string;
+  cameraRotationDegrees?: number;
   characterInstances: CharacterInstance[];
   animationClips: AnimationClip[];
   dialogue?: Array<{ speaker: string; text: string }>;
   characterActions?: Array<{ characterName: string; action: string; pose?: string }>;
   expressionCues?: ExpressionCue[];
   dialogueLines?: SceneDialogue[];
+  overlays?: EducationalOverlay[];
+  characterPerformances?: Record<string, CharacterPerformanceOverride>;
+  speechSchedule?: any;
 }
 
 export interface EvaluatedCharacterPose {
@@ -172,6 +356,7 @@ export interface EvaluatedCharacterPose {
   scale: number;
   rotation: number;
   flipX: boolean;
+  facingDirection?: CharacterFacingDirection;
   torsoBobY: number;
   torsoAngle: number;
   headAngle: number;
@@ -183,6 +368,8 @@ export interface EvaluatedCharacterPose {
   rightLegAngle: number;
   chestScaleY: number;
   activeAction: AnimationActionType;
+  /** Milliseconds elapsed within the current action; used by raster frame sequences. */
+  actionElapsedMs: number;
   expression?: FacialExpression;
   mouthState?: MouthShape;
   speaking?: boolean;
@@ -294,4 +481,14 @@ export interface CustomCharacterAppearance {
   leftLeg?: LegLimbConfig;
   rightLeg?: LegLimbConfig;
   voiceConfig?: CharacterVoiceConfig;
+  planet?: PlanetCustomConfig;
+}
+
+export interface PlanetCustomConfig {
+  oceanColor?: string;
+  continentColor?: string;
+  landmassStyle?: 'earth' | 'islands' | 'pangaea';
+  atmosphereGlow?: 'cyan' | 'gold' | 'white' | 'none';
+  clouds?: boolean;
+  showHands?: boolean;
 }

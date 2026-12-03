@@ -54,9 +54,15 @@ export const ModelName = {
   Story: 'Story',
   Scene: 'Scene',
   SceneVersion: 'SceneVersion',
+  Shot: 'Shot',
   Image: 'Image',
+  BackgroundImageVersion: 'BackgroundImageVersion',
   Character: 'Character',
-  StoryCharacter: 'StoryCharacter'
+  IntegrationCredential: 'IntegrationCredential',
+  StoryCharacter: 'StoryCharacter',
+  FlowCharacterMapping: 'FlowCharacterMapping',
+  FlowCharacterVersion: 'FlowCharacterVersion',
+  GenerationJob: 'GenerationJob'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -87,6 +93,10 @@ export const StoryScalarFieldEnum = {
   genre: 'genre',
   visualStyle: 'visualStyle',
   targetDuration: 'targetDuration',
+  visualBible: 'visualBible',
+  flowProjectId: 'flowProjectId',
+  originalScript: 'originalScript',
+  productionStage: 'productionStage',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
@@ -115,6 +125,7 @@ export const SceneScalarFieldEnum = {
   actualAudioDurationMs: 'actualAudioDurationMs',
   generationError: 'generationError',
   animationData: 'animationData',
+  activeBackgroundVersion: 'activeBackgroundVersion',
   deletedAt: 'deletedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -140,6 +151,40 @@ export const SceneVersionScalarFieldEnum = {
 export type SceneVersionScalarFieldEnum = (typeof SceneVersionScalarFieldEnum)[keyof typeof SceneVersionScalarFieldEnum]
 
 
+export const ShotScalarFieldEnum = {
+  id: 'id',
+  shotId: 'shotId',
+  storyId: 'storyId',
+  sceneId: 'sceneId',
+  number: 'number',
+  order: 'order',
+  title: 'title',
+  description: 'description',
+  durationMs: 'durationMs',
+  shotType: 'shotType',
+  cameraAngle: 'cameraAngle',
+  cameraMovement: 'cameraMovement',
+  lighting: 'lighting',
+  shotDirection: 'shotDirection',
+  characterInstructions: 'characterInstructions',
+  backgroundPrompt: 'backgroundPrompt',
+  videoPrompt: 'videoPrompt',
+  promptHistory: 'promptHistory',
+  backgroundUrl: 'backgroundUrl',
+  videoUrl: 'videoUrl',
+  assetStatus: 'assetStatus',
+  approvalStatus: 'approvalStatus',
+  productionStatus: 'productionStatus',
+  transitionType: 'transitionType',
+  transitionDurationMs: 'transitionDurationMs',
+  userEditedFields: 'userEditedFields',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ShotScalarFieldEnum = (typeof ShotScalarFieldEnum)[keyof typeof ShotScalarFieldEnum]
+
+
 export const ImageScalarFieldEnum = {
   id: 'id',
   sceneId: 'sceneId',
@@ -151,11 +196,41 @@ export const ImageScalarFieldEnum = {
   width: 'width',
   height: 'height',
   status: 'status',
+  googleFlowProjectId: 'googleFlowProjectId',
+  googleFlowEditId: 'googleFlowEditId',
+  googleFlowEditUrl: 'googleFlowEditUrl',
+  googleFlowPrompt: 'googleFlowPrompt',
+  googleFlowParentAssetId: 'googleFlowParentAssetId',
+  googleFlowVersion: 'googleFlowVersion',
+  googleFlowImageId: 'googleFlowImageId',
+  googleFlowImageRef: 'googleFlowImageRef',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
 
 export type ImageScalarFieldEnum = (typeof ImageScalarFieldEnum)[keyof typeof ImageScalarFieldEnum]
+
+
+export const BackgroundImageVersionScalarFieldEnum = {
+  id: 'id',
+  sceneId: 'sceneId',
+  version: 'version',
+  provider: 'provider',
+  model: 'model',
+  prompt: 'prompt',
+  parentVersionId: 'parentVersionId',
+  localImageId: 'localImageId',
+  storageKey: 'storageKey',
+  imageUrl: 'imageUrl',
+  width: 'width',
+  height: 'height',
+  aspectRatio: 'aspectRatio',
+  providerMetadata: 'providerMetadata',
+  status: 'status',
+  createdAt: 'createdAt'
+} as const
+
+export type BackgroundImageVersionScalarFieldEnum = (typeof BackgroundImageVersionScalarFieldEnum)[keyof typeof BackgroundImageVersionScalarFieldEnum]
 
 
 export const CharacterScalarFieldEnum = {
@@ -176,6 +251,22 @@ export const CharacterScalarFieldEnum = {
 export type CharacterScalarFieldEnum = (typeof CharacterScalarFieldEnum)[keyof typeof CharacterScalarFieldEnum]
 
 
+export const IntegrationCredentialScalarFieldEnum = {
+  id: 'id',
+  provider: 'provider',
+  credentialType: 'credentialType',
+  encryptedValue: 'encryptedValue',
+  iv: 'iv',
+  authTag: 'authTag',
+  keyVersion: 'keyVersion',
+  metadata: 'metadata',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type IntegrationCredentialScalarFieldEnum = (typeof IntegrationCredentialScalarFieldEnum)[keyof typeof IntegrationCredentialScalarFieldEnum]
+
+
 export const StoryCharacterScalarFieldEnum = {
   id: 'id',
   storyId: 'storyId',
@@ -184,6 +275,80 @@ export const StoryCharacterScalarFieldEnum = {
 } as const
 
 export type StoryCharacterScalarFieldEnum = (typeof StoryCharacterScalarFieldEnum)[keyof typeof StoryCharacterScalarFieldEnum]
+
+
+export const FlowCharacterMappingScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  characterId: 'characterId',
+  flowProjectId: 'flowProjectId',
+  flowCharacterName: 'flowCharacterName',
+  flowCharacterId: 'flowCharacterId',
+  flowCharacterUrl: 'flowCharacterUrl',
+  activeVersion: 'activeVersion',
+  syncStatus: 'syncStatus',
+  sourceReferenceUrl: 'sourceReferenceUrl',
+  sourceFingerprint: 'sourceFingerprint',
+  lastSyncedAt: 'lastSyncedAt',
+  lastError: 'lastError',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type FlowCharacterMappingScalarFieldEnum = (typeof FlowCharacterMappingScalarFieldEnum)[keyof typeof FlowCharacterMappingScalarFieldEnum]
+
+
+export const FlowCharacterVersionScalarFieldEnum = {
+  id: 'id',
+  mappingId: 'mappingId',
+  version: 'version',
+  provider: 'provider',
+  model: 'model',
+  flowProjectId: 'flowProjectId',
+  flowCharacterId: 'flowCharacterId',
+  flowCharacterUrl: 'flowCharacterUrl',
+  prompt: 'prompt',
+  formattedPrompt: 'formattedPrompt',
+  characterName: 'characterName',
+  characterInfo: 'characterInfo',
+  voiceName: 'voiceName',
+  voiceId: 'voiceId',
+  imageUrl: 'imageUrl',
+  storageKey: 'storageKey',
+  parentCharacterId: 'parentCharacterId',
+  metadata: 'metadata',
+  status: 'status',
+  createdAt: 'createdAt'
+} as const
+
+export type FlowCharacterVersionScalarFieldEnum = (typeof FlowCharacterVersionScalarFieldEnum)[keyof typeof FlowCharacterVersionScalarFieldEnum]
+
+
+export const GenerationJobScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  sceneId: 'sceneId',
+  characterId: 'characterId',
+  provider: 'provider',
+  model: 'model',
+  targetType: 'targetType',
+  assetType: 'assetType',
+  prompt: 'prompt',
+  flowProjectId: 'flowProjectId',
+  workerJobId: 'workerJobId',
+  status: 'status',
+  progress: 'progress',
+  error: 'error',
+  resultAssetId: 'resultAssetId',
+  resultUrl: 'resultUrl',
+  metadata: 'metadata',
+  retryCount: 'retryCount',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  completedAt: 'completedAt'
+} as const
+
+export type GenerationJobScalarFieldEnum = (typeof GenerationJobScalarFieldEnum)[keyof typeof GenerationJobScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -210,14 +375,6 @@ export const QueryMode = {
 export type QueryMode = (typeof QueryMode)[keyof typeof QueryMode]
 
 
-export const NullsOrder = {
-  first: 'first',
-  last: 'last'
-} as const
-
-export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
-
-
 export const JsonNullValueFilter = {
   DbNull: DbNull,
   JsonNull: JsonNull,
@@ -225,4 +382,12 @@ export const JsonNullValueFilter = {
 } as const
 
 export type JsonNullValueFilter = (typeof JsonNullValueFilter)[keyof typeof JsonNullValueFilter]
+
+
+export const NullsOrder = {
+  first: 'first',
+  last: 'last'
+} as const
+
+export type NullsOrder = (typeof NullsOrder)[keyof typeof NullsOrder]
 

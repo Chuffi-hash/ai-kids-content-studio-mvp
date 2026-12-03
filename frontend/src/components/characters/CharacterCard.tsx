@@ -1,7 +1,7 @@
 import React from "react";
 import { Character } from "../../services/character.service";
 import { DeleteButton } from '../common/DeleteButton';
-import { UserIcon, EditIcon } from '../common/Icons';
+import { UserIcon, EditIcon, SparklesIcon } from '../common/Icons';
 import { VectorCharacterRenderer } from '../editor/animation/VectorCharacterRenderer';
 import { buildRigFromAppearance } from '../../utils/customCharacterRig';
 
@@ -9,6 +9,7 @@ interface CharacterCardProps {
   character: Character;
   onEdit?: () => void;
   onCustomize?: () => void;
+  onOpenStudio?: () => void;
   onDuplicate?: () => void;
   onDelete?: () => void;
 }
@@ -17,23 +18,29 @@ export default function CharacterCard({
   character,
   onEdit,
   onCustomize,
+  onOpenStudio,
   onDuplicate,
   onDelete,
 }: CharacterCardProps) {
   const hasCustomRig = character.canonicalAppearance?.version === 1;
+  const isPlanet = character.canonicalAppearance?.species?.toLowerCase() === 'planet';
+  const rig = hasCustomRig
+    ? buildRigFromAppearance(character.id, character.name, character.canonicalAppearance)
+    : null;
+  const cardViewBox = isPlanet ? '-58 -58 116 116' : '-75 -85 150 180';
 
   return (
     <div className="character-card">
       <div className="character-card-image" style={{ background: hasCustomRig ? '#080d1a' : undefined }}>
-        {hasCustomRig ? (
+        {hasCustomRig && rig ? (
           <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg viewBox="-90 -160 180 220" style={{ width: '90%', height: '90%' }}>
+            <svg viewBox={cardViewBox} style={{ width: '90%', height: '90%' }}>
               <VectorCharacterRenderer
-                rig={buildRigFromAppearance(character.id, character.name, character.canonicalAppearance)}
+                rig={rig}
                 pose={{
                   x: 0,
                   y: 0,
-                  scale: 0.85,
+                  scale: 1,
                   rotation: 0,
                   flipX: false,
                   torsoBobY: 0,
@@ -47,6 +54,7 @@ export default function CharacterCard({
                   rightLegAngle: 0,
                   chestScaleY: 1,
                   activeAction: 'idle',
+                  actionElapsedMs: 0,
                   expression: 'neutral',
                   mouthState: 'rest',
                   speaking: false,
@@ -75,6 +83,27 @@ export default function CharacterCard({
         <div className="character-card-header">
           <h3>{character.name}</h3>
           <div className="character-card-actions">
+            {onOpenStudio && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenStudio}
+                title={`AI Character Studio for ${character.name}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11px',
+                  padding: '3px 8px',
+                  background: 'rgba(139, 92, 246, 0.15)',
+                  borderColor: 'rgba(139, 92, 246, 0.4)',
+                  color: '#c4b5fd',
+                }}
+              >
+                <SparklesIcon size={12} />
+                <span>AI Assets</span>
+              </button>
+            )}
             {onEdit && (
               <button
                 type="button"

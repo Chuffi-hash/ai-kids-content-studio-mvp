@@ -2,6 +2,7 @@ import {
   VectorPartShape,
   VectorRigDefinition,
   FacialExpression,
+  CharacterFacingDirection,
   MouthShape,
   EvaluatedCharacterPose,
 } from '../types/animation';
@@ -26,27 +27,42 @@ export function extractFaceAnchors(rig: VectorRigDefinition): FaceFeatureAnchors
   const headShapes = rig.parts?.head?.shapes || [];
 
   // Default fallbacks (canonical proportions)
-  let headCenterY = -54;
-  let eyeY = -54;
-  let leftEyeX = -12;
-  let rightEyeX = 12;
-  let eyeRadius = 5;
+  let headCenterY = -28;
+  let eyeY = -30;
+  let leftEyeX = -11;
+  let rightEyeX = 11;
+  let eyeRadius = 5.5;
   let eyeColor = '#0f172a';
-  let browY = -64;
+  let browY = -39;
   let browColor = '#78350f';
-  let mouthY = -38;
+  let mouthY = -15;
   let mouthColor = '#b91c1c';
 
   if (rig.species?.toLowerCase() === 'bear' || rig.id?.includes('pip')) {
-    headCenterY = -52;
-    eyeY = -58;
-    leftEyeX = -14;
-    rightEyeX = 14;
-    eyeRadius = 4.5;
-    browY = -67;
+    headCenterY = -28;
+    eyeY = -30;
+    leftEyeX = -12;
+    rightEyeX = 12;
+    eyeRadius = 5.0;
+    browY = -39;
     browColor = '#78350f';
-    mouthY = -40;
+    mouthY = -13;
     mouthColor = '#1e293b';
+  } else if (
+    rig.species?.toLowerCase() === 'planet' ||
+    rig.species?.toLowerCase() === 'earth' ||
+    rig.id?.includes('earth') ||
+    rig.id?.includes('terra')
+  ) {
+    headCenterY = -18;
+    eyeY = -22;
+    leftEyeX = -11;
+    rightEyeX = 11;
+    eyeRadius = 6.5;
+    browY = -31;
+    browColor = '#0f172a';
+    mouthY = -6;
+    mouthColor = '#be123c';
   }
 
   // Detect anchors from existing shapes if available
@@ -56,7 +72,11 @@ export function extractFaceAnchors(rig: VectorRigDefinition): FaceFeatureAnchors
     const rightEye = eyeShapes.find((s) => s.cx !== undefined && s.cx > 0);
     if (leftEye && leftEye.cx !== undefined) leftEyeX = leftEye.cx;
     if (rightEye && rightEye.cx !== undefined) rightEyeX = rightEye.cx;
-    if (leftEye && leftEye.cy !== undefined) eyeY = leftEye.cy;
+    if (leftEye && leftEye.cy !== undefined) {
+      eyeY = leftEye.cy;
+      browY = eyeY - 11;
+      mouthY = eyeY + 18;
+    }
     if (leftEye && leftEye.r !== undefined) eyeRadius = leftEye.r;
     const filledEye = eyeShapes.find((s) => s.fill && s.fill !== '#ffffff' && s.fill !== 'none');
     if (filledEye && filledEye.fill) eyeColor = filledEye.fill;
@@ -462,12 +482,19 @@ export function generateDynamicFaceShapes(
 
     case 'neutral':
     default:
-      // Standard cartoon eyes
+      // High-contrast expressive 2D cartoon eyes: white sclera + iris + dual sparkles + upper lash line
       shapes.push(
-        { type: 'circle', cx: leftEyeX, cy: eyeY, r, fill: eyeColor, tag: 'eyes' },
-        { type: 'circle', cx: leftEyeX - 1.5, cy: eyeY - 2, r: r * 0.38, fill: '#ffffff', tag: 'eyes' },
-        { type: 'circle', cx: rightEyeX, cy: eyeY, r, fill: eyeColor, tag: 'eyes' },
-        { type: 'circle', cx: rightEyeX - 1.5, cy: eyeY - 2, r: r * 0.38, fill: '#ffffff', tag: 'eyes' }
+        { type: 'circle', cx: leftEyeX, cy: eyeY, r, fill: '#ffffff', stroke: '#0f172a', strokeWidth: 1.4, tag: 'eyes' },
+        { type: 'circle', cx: leftEyeX, cy: eyeY, r: r * 0.72, fill: eyeColor, tag: 'eyes' },
+        { type: 'circle', cx: leftEyeX - r * 0.28, cy: eyeY - r * 0.3, r: r * 0.28, fill: '#ffffff', tag: 'eyes' },
+        { type: 'circle', cx: leftEyeX + r * 0.32, cy: eyeY + r * 0.3, r: r * 0.15, fill: '#ffffff', tag: 'eyes' },
+        { type: 'path', d: `M ${leftEyeX - r * 1.1} ${eyeY - r * 0.3} Q ${leftEyeX} ${eyeY - r * 1.15} ${leftEyeX + r * 1.1} ${eyeY - r * 0.2}`, stroke: '#0f172a', strokeWidth: 1.8, strokeLinecap: 'round', fill: 'none', tag: 'eyes' },
+
+        { type: 'circle', cx: rightEyeX, cy: eyeY, r, fill: '#ffffff', stroke: '#0f172a', strokeWidth: 1.4, tag: 'eyes' },
+        { type: 'circle', cx: rightEyeX, cy: eyeY, r: r * 0.72, fill: eyeColor, tag: 'eyes' },
+        { type: 'circle', cx: rightEyeX - r * 0.28, cy: eyeY - r * 0.3, r: r * 0.28, fill: '#ffffff', tag: 'eyes' },
+        { type: 'circle', cx: rightEyeX + r * 0.32, cy: eyeY + r * 0.3, r: r * 0.15, fill: '#ffffff', tag: 'eyes' },
+        { type: 'path', d: `M ${rightEyeX - r * 1.1} ${eyeY - r * 0.2} Q ${rightEyeX} ${eyeY - 1.15 * r} ${rightEyeX + r * 1.1} ${eyeY - r * 0.3}`, stroke: '#0f172a', strokeWidth: 1.8, strokeLinecap: 'round', fill: 'none', tag: 'eyes' }
       );
       break;
   }
@@ -668,16 +695,36 @@ export function generateDynamicFaceShapes(
 
       case 'neutral':
       default:
-        // Canonical resting curve
-        shapes.push({
-          type: 'path',
-          d: `M -7 ${mouthY} Q 0 ${mouthY + 2} 7 ${mouthY}`,
-          stroke: mouthColor,
-          strokeWidth: 2.5,
-          strokeLinecap: 'round',
-          fill: 'none',
-          tag: 'mouth',
-        });
+        // Canonical resting smile with subtle corner creases
+        shapes.push(
+          {
+            type: 'path',
+            d: `M -7 ${mouthY} Q 0 ${mouthY + 3.5} 7 ${mouthY}`,
+            stroke: mouthColor,
+            strokeWidth: 2.5,
+            strokeLinecap: 'round',
+            fill: 'none',
+            tag: 'mouth',
+          },
+          {
+            type: 'path',
+            d: `M -7.5 ${mouthY - 1} L -6.5 ${mouthY + 1.2}`,
+            stroke: mouthColor,
+            strokeWidth: 1.8,
+            strokeLinecap: 'round',
+            fill: 'none',
+            tag: 'mouth',
+          },
+          {
+            type: 'path',
+            d: `M 7.5 ${mouthY - 1} L 6.5 ${mouthY + 1.2}`,
+            stroke: mouthColor,
+            strokeWidth: 1.8,
+            strokeLinecap: 'round',
+            fill: 'none',
+            tag: 'mouth',
+          }
+        );
         break;
     }
   }
@@ -686,21 +733,173 @@ export function generateDynamicFaceShapes(
 }
 
 /**
+ * Transforms facial feature shapes according to character facing orientation (front, side profile, 3/4 views, or back).
+ */
+export function applyFacingDirectionToFaceShapes(
+  shapes: VectorPartShape[],
+  facing: CharacterFacingDirection,
+  anchors: FaceFeatureAnchors
+): VectorPartShape[] {
+  if (facing === 'front' || !facing) return shapes;
+  // A back-facing character must NOT show front-facing facial shapes
+  if (facing === 'back' || facing === 'back-left' || facing === 'back-right') return [];
+
+  const isLeft = facing === 'left';
+  const isRight = facing === 'right';
+  const isFrontLeft = facing === 'front-left';
+  const isFrontRight = facing === 'front-right';
+
+  if (isLeft) {
+    // Left profile: keep only left-side facial shapes and shift towards profile contour
+    return shapes
+      .filter((s) => {
+        if (s.tag === 'eyebrows' || s.tag === 'eyes') {
+          if (s.cx !== undefined) return s.cx <= 0;
+          if (s.type === 'path' && s.d) {
+            const xs = s.d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+            const avgX = xs.filter((_, i) => i % 2 === 0).reduce((a, b) => a + b, 0) / (xs.length / 2 || 1);
+            return avgX <= 0;
+          }
+        }
+        return true;
+      })
+      .map((s) => {
+        if (s.cx !== undefined) {
+          return { ...s, cx: Math.round(s.cx - 5) };
+        }
+        if (s.type === 'path' && s.d) {
+          return {
+            ...s,
+            transform: `${s.transform || ''} translate(-5, 0)`.trim(),
+          };
+        }
+        return s;
+      });
+  }
+
+  if (isRight) {
+    // Right profile: keep only right-side facial shapes and shift towards profile contour
+    return shapes
+      .filter((s) => {
+        if (s.tag === 'eyebrows' || s.tag === 'eyes') {
+          if (s.cx !== undefined) return s.cx >= 0;
+          if (s.type === 'path' && s.d) {
+            const xs = s.d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+            const avgX = xs.filter((_, i) => i % 2 === 0).reduce((a, b) => a + b, 0) / (xs.length / 2 || 1);
+            return avgX >= 0;
+          }
+        }
+        return true;
+      })
+      .map((s) => {
+        if (s.cx !== undefined) {
+          return { ...s, cx: Math.round(s.cx + 5) };
+        }
+        if (s.type === 'path' && s.d) {
+          return {
+            ...s,
+            transform: `${s.transform || ''} translate(5, 0)`.trim(),
+          };
+        }
+        return s;
+      });
+  }
+
+  if (isFrontLeft) {
+    // 3/4 front-left: subtle perspective shift left, far eye slightly foreshortened
+    return shapes.map((s) => {
+      const isRightSide = s.cx !== undefined && s.cx > 0;
+      const scale = isRightSide ? 0.85 : 1.0;
+      if (s.cx !== undefined) {
+        return {
+          ...s,
+          cx: Math.round(s.cx - 4),
+          r: s.r ? Number((s.r * scale).toFixed(1)) : undefined,
+          rx: s.rx ? Number((s.rx * scale).toFixed(1)) : undefined,
+        };
+      }
+      if (s.type === 'path') {
+        return { ...s, transform: `${s.transform || ''} translate(-4, 0)`.trim() };
+      }
+      return s;
+    });
+  }
+
+  if (isFrontRight) {
+    // 3/4 front-right: subtle perspective shift right, far eye slightly foreshortened
+    return shapes.map((s) => {
+      const isLeftSide = s.cx !== undefined && s.cx < 0;
+      const scale = isLeftSide ? 0.85 : 1.0;
+      if (s.cx !== undefined) {
+        return {
+          ...s,
+          cx: Math.round(s.cx + 4),
+          r: s.r ? Number((s.r * scale).toFixed(1)) : undefined,
+          rx: s.rx ? Number((s.rx * scale).toFixed(1)) : undefined,
+        };
+      }
+      if (s.type === 'path') {
+        return { ...s, transform: `${s.transform || ''} translate(4, 0)`.trim() };
+      }
+      return s;
+    });
+  }
+
+  return shapes;
+}
+
+/**
  * Resolves the final set of shapes to render for a character's head, replacing tagged
- * facial shapes with dynamic expressive ones when an expression or lip-sync state is active.
+ * facial shapes with dynamic expressive ones when an expression, lip-sync, or facing direction is active.
  */
 export function getHeadShapesForPose(
   rig: VectorRigDefinition,
   pose: EvaluatedCharacterPose
 ): VectorPartShape[] {
   const baseShapes = rig.parts?.head?.shapes || [];
+  const facing = pose.facingDirection || 'front';
+
+  // 1. Back orientations: back, back-left, back-right
+  // A back-facing character must NEVER display front-facing eyes, nose, or mouth.
+  if (facing === 'back' || facing === 'back-left' || facing === 'back-right') {
+    const hasTags = baseShapes.some(
+      (s) => s.tag === 'eyes' || s.tag === 'mouth' || s.tag === 'eyebrows' || s.tag === 'nose'
+    );
+    const anchors = extractFaceAnchors(rig);
+    if (hasTags) {
+      return baseShapes.filter(
+        (s) =>
+          s.tag !== 'eyebrows' &&
+          s.tag !== 'eyes' &&
+          s.tag !== 'mouth' &&
+          s.tag !== 'nose' &&
+          s.tag !== 'cheeks' &&
+          s.tag !== 'viseme'
+      );
+    }
+    return baseShapes.filter((s) => {
+      if ((s.type === 'circle' || s.type === 'ellipse') && s.cy !== undefined) {
+        const radius = s.type === 'circle' ? (s.r ?? 999) : Math.max(s.rx ?? 999, s.ry ?? 999);
+        if (Math.abs(s.cy - anchors.eyeY) <= 12 && radius <= 10) return false;
+      }
+      if (s.type === 'path') {
+        const d = s.d || '';
+        const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
+        const nearBrow = nums.some((n) => Math.abs(n - anchors.browY) <= 6);
+        const nearMouth = nums.some((n) => Math.abs(n - anchors.mouthY) <= 7);
+        const nearEye = nums.some((n) => Math.abs(n - anchors.eyeY) <= 6);
+        if ((!s.fill || s.fill === 'none') && (nearBrow || nearMouth || nearEye)) return false;
+      }
+      return true;
+    });
+  }
 
   const expr = pose.expression || 'neutral';
   const mouth = pose.mouthState || 'rest';
   const speaking = Boolean(pose.speaking);
 
-  // When neutral and at rest and not speaking, keep original shapes for 100% baseline parity
-  if (expr === 'neutral' && mouth === 'rest' && !speaking) {
+  // If front-facing and rest neutral, return unmodified base shapes
+  if (facing === 'front' && expr === 'neutral' && mouth === 'rest' && !speaking) {
     return baseShapes;
   }
 
@@ -709,22 +908,17 @@ export function getHeadShapesForPose(
 
   let nonFaceShapes: VectorPartShape[];
   if (hasTags) {
-    // Filter out static facial features by tag
     nonFaceShapes = baseShapes.filter(
-      (s) => s.tag !== 'eyebrows' && s.tag !== 'eyes' && s.tag !== 'mouth'
+      (s) => s.tag !== 'eyebrows' && s.tag !== 'eyes' && s.tag !== 'mouth' && (facing !== 'front' ? s.tag !== 'nose' : true)
     );
   } else {
-    // Untagged rig fallback heuristic:
-    // Remove static eyes, brows, and mouth so they do not overlap dynamic features
     nonFaceShapes = baseShapes.filter((s) => {
-      // 1. Circles or ellipses in the eye zone
       if ((s.type === 'circle' || s.type === 'ellipse') && s.cy !== undefined) {
         const radius = s.type === 'circle' ? (s.r ?? 999) : Math.max(s.rx ?? 999, s.ry ?? 999);
         if (Math.abs(s.cy - anchors.eyeY) <= 10 && radius <= 10) {
           return false;
         }
       }
-      // 2. Paths in brow, eye or mouth zone
       if (s.type === 'path') {
         const d = s.d || '';
         const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) || [];
@@ -743,12 +937,14 @@ export function getHeadShapesForPose(
     });
   }
 
-  const dynamicShapes = generateDynamicFaceShapes(
+  const rawDynamicShapes = generateDynamicFaceShapes(
     expr,
     mouth,
     speaking,
     anchors
   );
 
-  return [...nonFaceShapes, ...dynamicShapes];
+  const orientedShapes = applyFacingDirectionToFaceShapes(rawDynamicShapes, facing, anchors);
+
+  return [...nonFaceShapes, ...orientedShapes];
 }

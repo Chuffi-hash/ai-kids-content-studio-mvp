@@ -1,5 +1,12 @@
 import { getApiUrl } from '../utils/urlHelper';
-import { EditorStory, EditorScene, ExportJobStatus, SceneVersionItem } from '../types/editor';
+import {
+  EditorStory,
+  EditorScene,
+  ExportJobStatus,
+  SceneVersionItem,
+  DraftStoryboardResult,
+  DraftStoryboardScene,
+} from '../types/editor';
 import { SceneDialogue } from '../types/animation';
 
 const API_URL = getApiUrl();
@@ -218,12 +225,23 @@ export async function deleteScene(sceneId: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to delete scene');
 }
 
+export interface GenerateSceneImageOptions {
+  cameraDirection?: string;
+  cameraMovement?: string;
+  aspectRatio?: string;
+  visualStyle?: string;
+  projectLook?: any;
+  fit?: 'cover' | 'contain';
+  previewOnly?: boolean;
+}
+
 export async function generateSceneImage(
   sceneId: string,
   storyId: string,
   characters: any[],
-  promptOverride?: string
-): Promise<{ url: string; imageId: string }> {
+  promptOverride?: string,
+  options?: GenerateSceneImageOptions
+): Promise<{ url: string; imageId: string; prompt?: string; image?: any; scene?: any }> {
   const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/image`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -231,6 +249,13 @@ export async function generateSceneImage(
       storyId,
       characters,
       prompt: promptOverride,
+      cameraDirection: options?.cameraDirection,
+      cameraMovement: options?.cameraMovement,
+      aspectRatio: options?.aspectRatio,
+      visualStyle: options?.visualStyle,
+      projectLook: options?.projectLook,
+      fit: options?.fit,
+      previewOnly: options?.previewOnly,
     }),
   });
   if (!res.ok) {
@@ -239,8 +264,11 @@ export async function generateSceneImage(
   }
   const data = await res.json();
   return {
-    url: data.image?.url || data.image?.filePath,
+    url: data.imageUrl || data.image?.url || data.image?.filePath,
     imageId: data.image?.id,
+    prompt: data.prompt || data.image?.prompt,
+    image: data.image,
+    scene: data.scene,
   };
 }
 
@@ -257,12 +285,18 @@ export interface SupportedVoice {
 export interface TTSVoicesResponse {
   activeProvider: string;
   isKokoroAvailable: boolean;
+  isFishAudioAvailable?: boolean;
   voices: SupportedVoice[];
+  fishAudioVoices?: SupportedVoice[];
   effects: Array<{ id: string; name: string; description: string }>;
+  providers?: Array<{ id: string; name: string; available: boolean; model?: string; isFree?: boolean }>;
 }
 
-export async function getTTSVoices(): Promise<TTSVoicesResponse> {
-  const res = await fetch(`${API_URL}/api/content/tts/voices`);
+export async function getTTSVoices(provider?: string): Promise<TTSVoicesResponse> {
+  const url = provider
+    ? `${API_URL}/api/content/tts/voices?provider=${encodeURIComponent(provider)}`
+    : `${API_URL}/api/content/tts/voices`;
+  const res = await fetch(url);
   if (!res.ok) throw new Error('Failed to load voices catalogue');
   return res.json();
 }
@@ -271,10 +305,12 @@ export async function previewVoice(options: {
   voice: string;
   provider?: string;
   speed?: number;
-  effect?: 'normal' | 'robot' | 'cartoon';
+  effect?: 'normal' | 'robot' | 'cartoon' | 'whisper' | 'shout';
   sampleText?: string;
   lang?: string;
-}): Promise<{ audioUrl: string; durationMs: number; voice: string; effect: string }> {
+  emotion?: string;
+  emotionIntensity?: number;
+}): Promise<{ audioUrl: string; durationMs: number; voice: string; effect: string; emotion?: string; emotionIntensity?: number }> {
   const res = await fetch(`${API_URL}/api/content/tts/preview`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -287,6 +323,22 @@ export async function previewVoice(options: {
   return res.json();
 }
 
+export async function suggestEmotion(text: string): Promise<{
+  emotion: string;
+  facialExpression: string;
+  confidence: number;
+  rationale: string;
+}> {
+  const res = await fetch(`${API_URL}/api/content/suggest-emotion`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new Error('Failed to suggest emotion');
+  const data = await res.json();
+  return data.suggestion;
+}
+
 export async function generateSceneVoice(
   sceneId: string,
   narration?: string,
@@ -294,8 +346,10 @@ export async function generateSceneVoice(
     provider?: string;
     voice?: string;
     speed?: number;
-    effect?: 'normal' | 'robot' | 'cartoon';
+    effect?: 'normal' | 'robot' | 'cartoon' | 'whisper' | 'shout';
     lang?: string;
+    emotion?: string;
+    emotionIntensity?: number;
   }
 ): Promise<{
   audioUrl: string;
@@ -303,6 +357,10 @@ export async function generateSceneVoice(
   provider?: string;
   voice?: string;
   effect?: string;
+  emotion?: string;
+  emotionIntensity?: number;
+  isFallback?: boolean;
+  fallbackReason?: string;
 }> {
   const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/voice`, {
     method: 'POST',
@@ -315,6 +373,33 @@ export async function generateSceneVoice(
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.message || 'Failed to generate voice narration');
+  }
+  return res.json();
+}
+
+export async function generateSceneAllSpeech(
+  sceneId: string,
+  options?: {
+    forceRegenerate?: boolean;
+    provider?: string;
+  }
+): Promise<{
+  success: boolean;
+  sceneId: string;
+  scene: any;
+  narration: any;
+  dialogues: any[];
+  speechSchedule: any;
+  partialFailures: Array<{ type: 'narration' | 'dialogue'; id: string; error: string }>;
+}> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/speech/generate-all`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options || {}),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to generate all scene speech');
   }
   return res.json();
 }
@@ -345,6 +430,77 @@ export async function generateSceneVideo(
 }
 
 
+
+export async function fetchRemotionPreviewManifest(
+  storyId: string,
+  options: { format?: string; resolution?: string; fps?: number; templateId?: string; subtitleTheme?: string } = {}
+): Promise<any> {
+  const query = new URLSearchParams();
+  Object.entries(options).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) query.set(key, String(value));
+  });
+  const response = await fetch(`${API_URL}/api/production/story/${storyId}/remotion-preview?${query.toString()}`);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || 'Failed to load Remotion preview');
+  }
+  const data = await response.json();
+  return data.manifest;
+}
+
+
+export async function startAIDirector(input: {
+  topic: string;
+  language?: 'Hindi' | 'English';
+  ageGroup?: string;
+  genre?: string;
+  lesson?: string;
+  visualStyle?: string;
+  desiredDurationSeconds?: number;
+  sceneCount?: number;
+  format?: '16:9' | '9:16' | '1:1' | '4:5';
+  resolution?: '720p' | '1080p';
+  templateId?: string;
+  subtitleTheme?: string;
+}): Promise<{ directorJobId: string; statusUrl: string }> {
+  const response = await fetch(`${API_URL}/api/content/story/director`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || 'Failed to start AI Director');
+  }
+  return response.json();
+}
+
+export async function pollAIDirector(directorJobId: string): Promise<any> {
+  const response = await fetch(`${API_URL}/api/content/story/director/${directorJobId}`);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || 'Failed to check AI Director status');
+  }
+  return response.json();
+}
+
+export async function startExportVariations(
+  storyId: string,
+  formats: Array<'16:9' | '9:16' | '1:1' | '4:5'>,
+  options: { resolution?: '720p' | '1080p'; fps?: number; renderer?: 'ffmpeg' | 'remotion'; templateId?: string; subtitleTheme?: string } = {}
+): Promise<{ jobs: ExportJobStatus[] }> {
+  const response = await fetch(`${API_URL}/api/production/story/${storyId}/export-variations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...options, formats }),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || 'Failed to start video variations');
+  }
+  return response.json();
+}
+
 export async function startExport(
   storyId: string,
   options?: {
@@ -352,6 +508,12 @@ export async function startExport(
     fps?: number;
     backgroundMusic?: string | null;
     musicVolume?: number;
+    format?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+    selectedSceneIds?: string[];
+    targetDurationSec?: number;
+    renderer?: 'ffmpeg' | 'remotion';
+    templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
   }
 ): Promise<{ job: ExportJobStatus }> {
   const res = await fetch(`${API_URL}/api/production/story/${storyId}/export`, {
@@ -362,6 +524,28 @@ export async function startExport(
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.message || 'Failed to start export');
+  }
+  return res.json();
+}
+
+export async function importStory(data: {
+  rawText: string;
+  title?: string;
+  language?: string;
+  genre?: string;
+  visualStyle?: string;
+  topic?: string;
+  ageGroup?: string;
+  format?: string;
+}): Promise<any> {
+  const res = await fetch(`${API_URL}/api/content/story/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to import story');
   }
   return res.json();
 }
@@ -454,6 +638,56 @@ export interface SceneBackgroundResult {
   message?: string;
 }
 
+export interface BackgroundImageVersionItem {
+  id: string;
+  sceneId: string;
+  version: number;
+  provider: string;
+  model?: string | null;
+  prompt?: string | null;
+  parentVersionId?: string | null;
+  localImageId?: string | null;
+  storageKey?: string | null;
+  imageUrl?: string | null;
+  width?: number | null;
+  height?: number | null;
+  aspectRatio?: string | null;
+  providerMetadata?: any;
+  status: string;
+  createdAt: string;
+}
+
+export interface BackgroundImageVersionsResult {
+  success: boolean;
+  activeVersion: number | null;
+  totalVersions: number;
+  versions: BackgroundImageVersionItem[];
+}
+
+export async function fetchSceneBackgroundVersions(sceneId: string): Promise<BackgroundImageVersionsResult> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/background-versions`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to fetch background versions');
+  }
+  return res.json();
+}
+
+export async function restoreSceneBackgroundVersion(
+  sceneId: string,
+  versionId: string
+): Promise<{ success: boolean; scene: any; restoredVersion: BackgroundImageVersionItem; message?: string }> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/background-versions/${versionId}/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to restore background version');
+  }
+  return res.json();
+}
+
 export interface StoryBackgroundImage {
   imageUrl: string;
   sceneId: string;
@@ -464,13 +698,24 @@ export interface StoryBackgroundImage {
 }
 
 /**
- * Uploads a local PNG/JPEG file to serve as a scene background.
+ * Uploads a local PNG/JPEG/WebP file to serve as a scene background.
  */
 export async function uploadSceneBackground(
   sceneId: string,
   file: File,
-  fit: 'cover' | 'contain' = 'cover'
+  fit: 'cover' | 'contain' = 'cover',
+  source: 'imported' | 'google_flow_manual' | string = 'imported',
+  prompt?: string
 ): Promise<SceneBackgroundResult> {
+  const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+  if (!validTypes.includes(file.type.toLowerCase())) {
+    throw new Error('Only PNG, JPEG, and WebP image formats are supported');
+  }
+  const MAX_SIZE = 15 * 1024 * 1024; // 15MB limit
+  if (file.size > MAX_SIZE) {
+    throw new Error(`File size exceeds 15MB limit (${(file.size / (1024 * 1024)).toFixed(1)}MB)`);
+  }
+
   const base64Data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -489,6 +734,8 @@ export async function uploadSceneBackground(
       filename: file.name,
       fileData: base64Data,
       fit,
+      source,
+      prompt,
     }),
   });
 
@@ -506,7 +753,14 @@ export async function uploadSceneBackground(
 export async function setSceneBackground(
   sceneId: string,
   imageUrl: string,
-  fit: 'cover' | 'contain' = 'cover'
+  fit: 'cover' | 'contain' = 'cover',
+  meta?: {
+    source?: 'ai_generated' | 'imported';
+    prompt?: string;
+    cameraDirection?: string;
+    aspectRatio?: string;
+    dimensions?: { width: number; height: number };
+  }
 ): Promise<SceneBackgroundResult> {
   const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/background`, {
     method: 'PUT',
@@ -514,6 +768,7 @@ export async function setSceneBackground(
     body: JSON.stringify({
       imageUrl,
       fit,
+      ...meta,
     }),
   });
 
@@ -578,15 +833,23 @@ export async function fetchStoryBackgrounds(storyId: string): Promise<StoryBackg
 export async function generateSceneDialogueAudio(
   sceneId: string,
   payload: {
+    dialogueId?: string;
     characterId?: string;
     characterInstanceId?: string;
     characterName: string;
     text: string;
     voice?: string;
     speakingDirection?: string;
+    emotion?: string;
+    emotionIntensity?: number;
+    facialExpression?: string;
     speed?: number;
     startMs?: number;
     effect?: string;
+    lang?: string;
+    volume?: number;
+    provider?: string;
+    model?: string;
   }
 ): Promise<{ success: boolean; sceneId: string; dialogue: SceneDialogue }> {
   const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/dialogue/generate`, {
@@ -598,6 +861,27 @@ export async function generateSceneDialogueAudio(
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.message || 'Failed to generate dialogue audio');
+  }
+
+  return res.json();
+}
+
+/**
+ * Batch generates character dialogue audio for all dialogue lines in a scene.
+ */
+export async function generateAllSceneDialogueAudios(
+  sceneId: string,
+  options?: { provider?: string; effect?: string; forceRegenerate?: boolean }
+): Promise<{ success: boolean; sceneId: string; dialogueLines: SceneDialogue[] }> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/dialogue/generate-all`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options || {}),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to generate dialogue audios');
   }
 
   return res.json();
@@ -619,6 +903,541 @@ export async function deleteSceneDialogue(
     throw new Error(errorData.message || 'Failed to delete dialogue line');
   }
 
+  return res.json();
+}
+
+/**
+ * Parses an unstructured raw script into structured draft storyboard scenes for user review.
+ */
+export async function parseScriptForDraft(payload: {
+  rawText: string;
+  language?: string;
+  title?: string;
+  genre?: string;
+  targetDuration?: number;
+  targetDurationSeconds?: number;
+  desiredDurationSeconds?: number;
+  storyId?: string;
+  existingCharacters?: Array<{ id: string; name: string; species?: string }>;
+}): Promise<DraftStoryboardResult> {
+  const res = await fetch(`${API_URL}/api/content/story/parse-script`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to parse story script');
+  }
+
+  return res.json();
+}
+
+/**
+ * Commits confirmed/edited draft scenes into an existing story without generating media automatically.
+ */
+export async function importDraftScenes(
+  storyId: string,
+  payload: {
+    scenes: DraftStoryboardScene[];
+    importMode?: 'replace' | 'append';
+    updateStoryMetadata?: boolean;
+    title?: string;
+    targetDurationSeconds?: number;
+    language?: string;
+  }
+): Promise<{ success: boolean; scenes: EditorScene[] }> {
+  const res = await fetch(`${API_URL}/api/content/story/${storyId}/scenes/import-draft`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to import draft scenes');
+  }
+
+  return res.json();
+}
+
+/**
+ * Generates structured draft storyboard scenes using AI for user review.
+ */
+export async function generateDraftStory(payload: {
+  topic: string;
+  ageGroup?: string;
+  desiredDurationSeconds?: number;
+  language?: string;
+  title?: string;
+  genre?: string;
+  visualStyle?: string;
+  lesson?: string;
+  sceneCount?: number;
+  tone?: string;
+  contentRestrictions?: string;
+  characterIds?: string[];
+}): Promise<DraftStoryboardResult> {
+  const res = await fetch(`${API_URL}/api/content/story/generate-draft`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to generate draft story');
+  }
+
+  return res.json();
+}
+
+/**
+ * Creates a brand new story with draft scenes from the Storyboard Review Screen.
+ */
+export async function createStoryFromDraft(payload: {
+  title: string;
+  targetDurationSeconds?: number;
+  language?: string;
+  logline?: string;
+  lesson?: string;
+  genre?: string;
+  visualStyle?: string;
+  audience?: string;
+  topic?: string;
+  characters?: Array<{
+    id?: string;
+    name: string;
+    species?: string;
+    role?: string;
+    voice?: string;
+    description?: string;
+  }>;
+  scenes: DraftStoryboardScene[];
+}): Promise<{ success: boolean; storyId: string; story: any; scenes: any[] }> {
+  const res = await fetch(`${API_URL}/api/content/story/create-from-draft`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to create story from draft');
+  }
+
+  return res.json();
+}
+
+// =========================================================================
+// V2 Visual Bible & Scene Background Prompt Interfaces & Service Calls
+// =========================================================================
+
+export interface PromptHistoryEntry {
+  id: string;
+  version: number;
+  prompt: string;
+  cameraPerspective?: string;
+  aspectRatio?: string;
+  locationId?: string;
+  timestamp: string;
+  isManualEdit?: boolean;
+  source?: 'auto_synthesizer' | 'user_edit' | 'google_flow_manual';
+  specification?: any;
+}
+
+export interface StoryVisualBible {
+  version: number;
+  updatedAt: string;
+  storyId?: string;
+  storyTitle?: string;
+  createdAt?: string;
+  artDirection: {
+    primaryStyle?: string;
+    style?: string;
+    styleDescription?: string;
+    renderingTechnique?: string;
+    medium?: string;
+    detailLevel?: string;
+    levelOfDetail?: 'soft' | 'medium' | 'high' | 'intricate' | string;
+    targetAgeGroup?: string;
+    visualQuality?: string;
+    colorPalette?: string;
+    textures?: string;
+    lightingStyle?: string;
+    depthAndPerspective?: string;
+    realismOrStylization?: string;
+    overallTone?: string;
+  };
+  worldIdentity: {
+    settingType?: string;
+    worldDescription?: string;
+    geography?: string;
+    recurringLocations?: string[] | Record<string, any>;
+    recognizableLandmarks?: string[];
+    architecture?: string;
+    terrainAndVegetation?: string;
+    recurringObjects?: string[];
+    environmentalDesignRules?: string[];
+  };
+  lightingAndColorIdentity?: {
+    baseColorPalette?: string[];
+    dominantMood?: string;
+    naturalLightingStyle?: string;
+    saturationProfile?: string;
+    contrastProfile?: string;
+  };
+  lightingAndColor?: {
+    dominantColors?: string[];
+    secondaryColors?: string[];
+    lightingQuality?: string;
+    contrast?: 'low' | 'medium' | 'high' | string;
+    warmth?: 'warm' | 'neutral' | 'cool' | string;
+    shadows?: string;
+    atmosphericDepth?: string;
+  };
+  compositionRules?: {
+    defaultAspectRatio?: string;
+    horizonLinePreference?: string;
+    depthLayeringMandate?: string;
+    framingStyle?: string;
+    negativeSpaceDirective?: string;
+    defaultCameraPerspective?: string;
+    environmentDepth?: string;
+    layers?: {
+      foreground?: string;
+      middleground?: string;
+      background?: string;
+    };
+    characterPlacementZones?: string[];
+    clearingRules?: string;
+  };
+  exclusionRules?: string[] | {
+    negativePrompt?: string;
+    prohibitedElements?: string[];
+  };
+}
+
+export type CanonicalVisualStyleId =
+  | 'cinematic'
+  | 'cartoon'
+  | 'anime'
+  | '3d_animation'
+  | 'storybook_illustration'
+  | 'stylized_realism'
+  | 'fantasy_illustration'
+  | 'watercolor'
+  | 'pixel_art'
+  | 'custom';
+
+export type StyleIntensity = 'subtle' | 'balanced' | 'strong';
+export type ColorPalettePreset =
+  | 'warm'
+  | 'cool'
+  | 'vibrant'
+  | 'pastel'
+  | 'natural'
+  | 'muted'
+  | 'dark_dramatic'
+  | 'custom';
+
+export type SceneMoodPreset =
+  | 'happy'
+  | 'peaceful'
+  | 'magical'
+  | 'mysterious'
+  | 'suspenseful'
+  | 'dramatic'
+  | 'emotional'
+  | 'adventurous'
+  | 'custom';
+
+export type LightingPreset =
+  | 'soft_daylight'
+  | 'bright_daytime'
+  | 'golden_hour'
+  | 'sunset'
+  | 'night'
+  | 'moonlight'
+  | 'dramatic_cinematic'
+  | 'diffused'
+  | 'custom';
+
+export type BackgroundComplexity = 'simple' | 'balanced' | 'detailed';
+
+export type CharacterSafeArea =
+  | 'open_center'
+  | 'open_left'
+  | 'open_right'
+  | 'open_foreground'
+  | 'open_background'
+  | 'custom';
+
+export interface VisualStylePreset {
+  id: string;
+  name: string;
+  description: string;
+  rendering: string;
+  lighting: string;
+  texture: string;
+  colorPalette: string;
+  environmentDetail: string;
+  shapes: string;
+  depth: string;
+  atmosphere: string;
+  visualTreatment: string;
+  backgroundAesthetics: string;
+  negativePrompt: string;
+  composition: string;
+  tags: string[];
+}
+
+export interface ProjectVisualSettings {
+  visualStyle: string;
+  styleIntensity: StyleIntensity;
+  colorPalette: ColorPalettePreset;
+  customColorPalette?: string;
+  defaultLighting: LightingPreset;
+  customLighting?: string;
+  backgroundComplexity: BackgroundComplexity;
+  aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
+  customStyleInstructions?: string;
+}
+
+export interface SceneVisualOverrides {
+  visualStyle?: string;
+  styleIntensity?: StyleIntensity;
+  colorPalette?: ColorPalettePreset;
+  customColorPalette?: string;
+  mood?: SceneMoodPreset;
+  customMood?: string;
+  lighting?: LightingPreset;
+  customLighting?: string;
+  backgroundComplexity?: BackgroundComplexity;
+  characterSafeArea?: CharacterSafeArea;
+  customStagingArea?: string;
+  customInstructions?: string;
+  aspectRatio?: string;
+}
+
+export interface ResolvedVisualSettings {
+  visualStyle: VisualStylePreset;
+  isStyleOverridden: boolean;
+  styleIntensity: StyleIntensity;
+  isIntensityOverridden: boolean;
+  colorPalette: ColorPalettePreset;
+  customColorPalette?: string;
+  isPaletteOverridden: boolean;
+  mood: SceneMoodPreset;
+  customMood?: string;
+  isMoodAutoDetected: boolean;
+  lighting: LightingPreset;
+  customLighting?: string;
+  isLightingOverridden: boolean;
+  backgroundComplexity: BackgroundComplexity;
+  isComplexityOverridden: boolean;
+  characterSafeArea: CharacterSafeArea;
+  customStagingArea?: string;
+  isStagingOverridden: boolean;
+  aspectRatio: string;
+  customInstructions?: string;
+}
+
+export interface V2PromptGenerateResult {
+  success: boolean;
+  prompt: string;
+  specification?: any;
+  resolvedSettings?: ResolvedVisualSettings;
+  validation?: {
+    valid?: boolean;
+    isValid?: boolean;
+    warnings?: string[];
+    violations?: string[];
+    cleanPrompt?: string;
+  };
+  locationId?: string;
+  visualBibleVersion?: number;
+  promptEntry?: PromptHistoryEntry;
+  totalVersions?: number;
+  history?: PromptHistoryEntry[];
+}
+
+export async function getStoryVisualBible(storyId: string): Promise<StoryVisualBible> {
+  const res = await fetch(`${API_URL}/api/content/stories/${storyId}/visual-bible`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to fetch visual bible');
+  }
+  const data = await res.json();
+  return data.visualBible;
+}
+
+export async function updateStoryVisualBible(
+  storyId: string,
+  updates: Partial<StoryVisualBible>
+): Promise<StoryVisualBible> {
+  const res = await fetch(`${API_URL}/api/content/stories/${storyId}/visual-bible`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to update visual bible');
+  }
+  const data = await res.json();
+  return data.visualBible;
+}
+
+export async function getStoryVisualSettings(storyId: string): Promise<{
+  settings: ProjectVisualSettings;
+  presets: VisualStylePreset[];
+}> {
+  const res = await fetch(`${API_URL}/api/content/stories/${storyId}/visual-settings`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to fetch visual settings');
+  }
+  const data = await res.json();
+  return {
+    settings: data.settings,
+    presets: data.presets || [],
+  };
+}
+
+export async function updateStoryVisualSettings(
+  storyId: string,
+  settings: Partial<ProjectVisualSettings>
+): Promise<ProjectVisualSettings> {
+  const res = await fetch(`${API_URL}/api/content/stories/${storyId}/visual-settings`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to update visual settings');
+  }
+  const data = await res.json();
+  return data.settings;
+}
+
+export async function generateSceneBackgroundPrompt(
+  sceneId: string,
+  options?: {
+    aspectRatio?: string;
+    cameraDirection?: string;
+    visualStyle?: string;
+    styleIntensity?: StyleIntensity;
+    colorPalette?: ColorPalettePreset;
+    customColorPalette?: string;
+    mood?: SceneMoodPreset;
+    customMood?: string;
+    lighting?: LightingPreset;
+    customLighting?: string;
+    backgroundComplexity?: BackgroundComplexity;
+    characterSafeArea?: CharacterSafeArea;
+    customStagingArea?: string;
+    customInstructions?: string;
+    overrides?: any;
+  }
+): Promise<V2PromptGenerateResult> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/background-prompt/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options || {}),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to generate background prompt');
+  }
+  return res.json();
+}
+
+export async function getScenePromptHistory(sceneId: string): Promise<PromptHistoryEntry[]> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/background-prompt/history`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to get prompt history');
+  }
+  const data = await res.json();
+  return data.history || [];
+}
+
+export async function saveScenePrompt(
+  sceneId: string,
+  payload: {
+    prompt: string;
+    cameraPerspective?: string;
+    aspectRatio?: string;
+    locationId?: string;
+  }
+): Promise<{
+  success: boolean;
+  prompt: string;
+  validation: any;
+  promptEntry: PromptHistoryEntry;
+  totalVersions: number;
+  history: PromptHistoryEntry[];
+}> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/background-prompt/save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to save prompt');
+  }
+  return res.json();
+}
+
+export async function restoreScenePrompt(
+  sceneId: string,
+  versionId: string
+): Promise<{
+  success: boolean;
+  prompt: string;
+  restoredEntry: PromptHistoryEntry;
+  history: PromptHistoryEntry[];
+}> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/background-prompt/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ versionId }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to restore prompt');
+  }
+  return res.json();
+}
+
+export async function getStoryProductionConfig(
+  storyId: string,
+): Promise<{ success: boolean; config: import('../types/productionConfig').VideoProductionConfig; capabilities: any[] }> {
+  const res = await fetch(`${API_URL}/api/content/stories/${encodeURIComponent(storyId)}/production-config`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to load production configuration');
+  }
+  return res.json();
+}
+
+export async function updateStoryProductionConfig(
+  storyId: string,
+  patch: Partial<import('../types/productionConfig').VideoProductionConfig>,
+): Promise<{ success: boolean; config: import('../types/productionConfig').VideoProductionConfig; visualBible: any }> {
+  const res = await fetch(`${API_URL}/api/content/stories/${encodeURIComponent(storyId)}/production-config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to save production configuration');
+  }
   return res.json();
 }
 

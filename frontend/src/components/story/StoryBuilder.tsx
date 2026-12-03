@@ -21,16 +21,25 @@ export interface StoryFormState {
 
 interface StoryBuilderProps {
   initialState?: Partial<StoryFormState>;
+  initialMode?: "generate" | "import";
   characters: Character[];
   loading?: boolean;
   onGenerate: (data: StoryFormState) => void;
+  onImport?: (data: {
+    rawText: string;
+    title?: string;
+    language?: string;
+    format?: string;
+    genre?: string;
+    targetDurationSeconds?: number;
+  }) => void;
 }
 
 const defaultState: StoryFormState = {
   topic: "",
   ageGroup: "4-7 years",
-  desiredDurationSeconds: 60,
-  language: "English",
+  desiredDurationSeconds: 0,
+  language: "Hindi",
   title: "",
   genre: "Adventure",
   visualStyle: "Storybook",
@@ -48,7 +57,8 @@ export const INSPIRATION_CHIPS = [
     label: "Space Explorer",
     category: "Adventure • 4–7 yrs",
     theme: "space",
-    prompt: "Pip the bear and Sammy build a cardboard rocket that flies them to a glowing candy planet.",
+    prompt:
+      "Pip the bear and Sammy build a cardboard rocket that flies them to a glowing candy planet.",
     genre: "Adventure",
     ageGroup: "4-7 years",
   },
@@ -58,7 +68,8 @@ export const INSPIRATION_CHIPS = [
     label: "Secret Treehouse",
     category: "Adventure • 4–7 yrs",
     theme: "treehouse",
-    prompt: "In the whispering woods, Pip discovers a hidden treehouse full of curious musical instruments and woodland friends.",
+    prompt:
+      "In the whispering woods, Pip discovers a hidden treehouse full of curious musical instruments and woodland friends.",
     genre: "Adventure",
     ageGroup: "4-7 years",
   },
@@ -68,7 +79,8 @@ export const INSPIRATION_CHIPS = [
     label: "Painting Robot",
     category: "Friendship • 4–7 yrs",
     theme: "robot",
-    prompt: "Sparky the little robot is shy about showing his colorful paintings until his friends help him create a rainbow mural.",
+    prompt:
+      "Sparky the little robot is shy about showing his colorful paintings until his friends help him create a rainbow mural.",
     genre: "Friendship",
     ageGroup: "4-7 years",
   },
@@ -78,7 +90,8 @@ export const INSPIRATION_CHIPS = [
     label: "Gentle Dinosaur",
     category: "Learning • 2–4 yrs",
     theme: "dino",
-    prompt: "A tiny gentle dinosaur is nervous on his first day at preschool until a kind bear shares his building blocks.",
+    prompt:
+      "A tiny gentle dinosaur is nervous on his first day at preschool until a kind bear shares his building blocks.",
     genre: "Educational",
     ageGroup: "2-4 years",
   },
@@ -88,7 +101,8 @@ export const INSPIRATION_CHIPS = [
     label: "Cloud Lullaby",
     category: "Bedtime • 2–4 yrs",
     theme: "lullaby",
-    prompt: "A sleepy little bear floats on a soft silver cloud, waving goodnight to the twinkling moon and gentle star friends.",
+    prompt:
+      "A sleepy little bear floats on a soft silver cloud, waving goodnight to the twinkling moon and gentle star friends.",
     genre: "Bedtime",
     ageGroup: "2-4 years",
   },
@@ -98,7 +112,8 @@ export const INSPIRATION_CHIPS = [
     label: "Ocean Quest",
     category: "Adventure • 7–10 yrs",
     theme: "ocean",
-    prompt: "Sammy explores a magical coral reef with playful dolphins to find a lost glowing seashell for the sea turtle king.",
+    prompt:
+      "Sammy explores a magical coral reef with playful dolphins to find a lost glowing seashell for the sea turtle king.",
     genre: "Adventure",
     ageGroup: "7-10 years",
   },
@@ -106,11 +121,16 @@ export const INSPIRATION_CHIPS = [
 
 export default function StoryBuilder({
   initialState = {},
+  initialMode = "generate",
   characters = [],
   loading = false,
   onGenerate,
+  onImport,
 }: StoryBuilderProps) {
-  const [form, setForm] = useState<StoryFormState>({ ...defaultState, ...initialState });
+  const [form, setForm] = useState<StoryFormState>({
+    ...defaultState,
+    ...initialState,
+  });
   const [errors, setErrors] = useState<{ topic?: string }>({});
   const [selectedSparkId, setSelectedSparkId] = useState<string | null>(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -125,7 +145,7 @@ export default function StoryBuilder({
     }));
   }
 
-  function handleSelectInspiration(item: typeof INSPIRATION_CHIPS[0]) {
+  function handleSelectInspiration(item: (typeof INSPIRATION_CHIPS)[0]) {
     setForm((prev) => ({
       ...prev,
       topic: item.prompt,
@@ -147,7 +167,8 @@ export default function StoryBuilder({
     const newErrors: { topic?: string } = {};
 
     if (!form.topic.trim()) {
-      newErrors.topic = "Please enter a story concept or choose a Story Spark inspiration.";
+      newErrors.topic =
+        "Please enter a story concept or choose a Story Spark inspiration.";
     }
 
     setErrors(newErrors);
@@ -159,417 +180,953 @@ export default function StoryBuilder({
     onGenerate(form);
   }
 
+  const [studioMode, setStudioMode] = useState<"generate" | "import">(
+    initialMode,
+  );
+  const [importText, setImportText] = useState<string>("");
+  const [importTitle, setImportTitle] = useState<string>("");
+  const [importLanguage, setImportLanguage] = useState<string>("Hindi");
+  const [importDuration, setImportDuration] = useState<number>(0); // 0 = No Limit (Auto / Full Script Length)
+  const [isCustomDuration, setIsCustomDuration] = useState<boolean>(false);
+  const [customDurationInput, setCustomDurationInput] = useState<string>("120");
+  const [importFormat, setImportFormat] = useState<"16:9" | "9:16" | "1:1" | "4:5">("16:9");
+  const [importGenre, setImportGenre] = useState<string>("Auto"); // Auto = Auto-Detect from Script (No Limit)
+  const [isCustomGenre, setIsCustomGenre] = useState<boolean>(false);
+  const [customGenreInput, setCustomGenreInput] = useState<string>("");
+  const [customAiGenreInput, setCustomAiGenreInput] = useState<string>("");
+  const [importError, setImportError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (initialMode) {
+      setStudioMode(initialMode);
+    }
+  }, [initialMode]);
+
+  const SAMPLE_FOUR_SEASONS = `# Title: Earth's Promise: The Four Seasons
+Logline: Earth teaches children how the four seasons bring balance, beauty, and life to our planet.
+Lesson: Every season has a special purpose in nature.
+
+## Characters
+- Earth (Protagonist): Our smiling, wise living planet with blue oceans and green continents.
+
+## Scene 1: Golden Summer
+Visual: Sun-drenched golden meadows with distant mountains, vibrant sunshine rays and heat shimmer.
+Narration: ग्रीष्म ऋतु में सूरज अपनी सुनहरी किरणें बिखेरता है और प्रकृति खिल उठती है।
+Earth: नमस्ते नन्हे दोस्तों! मैं तुम्हारी पृथ्वी हूँ। देखो, सूरज की धूप फसलों को पका रही है! (Emotion: happy)
+
+## Scene 2: The Monsoon Rain
+Visual: Lush green hills and valleys covered in fresh gentle monsoon rain, rolling clouds and water splashes.
+Narration: वर्षा ऋतु में काले बादल गरजते हैं और ठंडी बारिश सूखी धरती को नया जीवन देती है।
+Earth: आहा! बारिश की हर बूंद नदियों और झरनों में नई जान फूंक देती है। (Emotion: excited)
+
+## Scene 3: Peaceful Winter
+Visual: Serene snowy forest with pine trees covered in soft snowfall, gentle fog and mist.
+Narration: शीत ऋतु में बर्फ की सफेद चादर बिछ जाती है और पेड़-पौधे विश्राम करते हैं।
+Earth: सर्दी हमें सिखाती है कि नए जीवन की तैयारी के लिए विश्राम भी जरूरी है। (Emotion: calm)
+
+## Scene 4: Colorful Autumn
+Visual: Forest hills with golden falling leaves swirling in the breeze and flying birds in the sky.
+Narration: शरद ऋतु में पत्ते सुनहरे होकर गिरते हैं और पक्षी सुहाने मौसम में उड़ते हैं।
+Earth: पतझड़ के बाद नया बसंत आता है! प्रकृति का यह चक्र हमेशा मुस्कुराता रहता है। (Emotion: cheerful)
+`;
+
+  function handleLoadSample() {
+    setImportTitle("Earth's Promise: The Four Seasons");
+    setImportText(SAMPLE_FOUR_SEASONS);
+    setImportLanguage("Hindi");
+    setImportDuration(0); // 0 = No Limit (Auto)
+    setIsCustomDuration(false);
+    setImportGenre("Auto"); // Auto = Auto-Detect from Script (No Limit)
+    setIsCustomGenre(false);
+    setCustomGenreInput("");
+    setImportError(null);
+  }
+
+  function handleImportSubmit() {
+    if (!importText.trim()) {
+      setImportError("Please enter or paste your story script.");
+      return;
+    }
+    setImportError(null);
+
+    const parsedCustomDuration = parseInt(customDurationInput, 10);
+    const effectiveDuration = isCustomDuration
+      ? (Number.isFinite(parsedCustomDuration) && parsedCustomDuration > 0 ? parsedCustomDuration : 0)
+      : importDuration;
+
+    const effectiveGenre = isCustomGenre && customGenreInput.trim()
+      ? customGenreInput.trim()
+      : (importGenre === "Auto" ? undefined : importGenre);
+
+    if (onImport) {
+      onImport({
+        rawText: importText,
+        title: importTitle || undefined,
+        language: importLanguage,
+        format: importFormat,
+        genre: effectiveGenre,
+        targetDurationSeconds: effectiveDuration,
+      });
+    }
+  }
+
   const estimatedScenes =
-    form.desiredDurationSeconds <= 30 ? "3" : form.desiredDurationSeconds <= 60 ? "4" : "5–6";
+    form.desiredDurationSeconds === 0
+      ? "Auto / Full Story"
+      : form.desiredDurationSeconds <= 30
+        ? "3"
+        : form.desiredDurationSeconds <= 60
+          ? "4"
+          : "5–6";
 
   return (
     <div className="story-studio-workbench">
-      {/* 1. Creative Story Sparks Row */}
-      <div className="story-spark-bar">
-        <div className="spark-bar-title">
-          <SparklesIcon size={14} color="var(--studio-violet, #8b5cf6)" />
-          <span>Story Sparks:</span>
+      {/* Studio Mode Selector (AI Generator vs Import Script) */}
+      <div className="studio-mode-selector">
+        <div
+          className={`studio-mode-card mode-generate ${studioMode === "generate" ? "active" : ""}`}
+          onClick={() => setStudioMode("generate")}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setStudioMode("generate")}
+        >
+          <div className="studio-mode-header">
+            <span className="studio-mode-icon">✨</span>
+            <strong className="studio-mode-title">
+              A. Create Story with AI
+            </strong>
+          </div>
+          <p className="studio-mode-desc">
+            Enter a prompt or choose story sparks. AI will generate a complete, structured story script with scenes for review.
+          </p>
         </div>
-        <div className="spark-chips-container" role="region" aria-label="Story Spark Inspirations">
-          {INSPIRATION_CHIPS.map((chip) => {
-            const isActive = selectedSparkId === chip.id;
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                className={`spark-card spark-${chip.theme} ${isActive ? "active" : ""}`}
-                onClick={() => handleSelectInspiration(chip)}
-                title={`${chip.label} — ${chip.prompt}`}
-                aria-pressed={isActive}
-              >
-                <span className="spark-emoji">{chip.emoji}</span>
-                <div className="spark-body">
-                  <span className="spark-label">{chip.label}</span>
-                  <span className="spark-category">{chip.category}</span>
-                </div>
-              </button>
-            );
-          })}
+
+        <div
+          className={`studio-mode-card mode-import ${studioMode === "import" ? "active" : ""}`}
+          onClick={() => setStudioMode("import")}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setStudioMode("import")}
+        >
+          <div className="studio-mode-header">
+            <span className="studio-mode-icon">📄</span>
+            <strong className="studio-mode-title">
+              B. Import Existing Script
+            </strong>
+          </div>
+          <p className="studio-mode-desc">
+            Paste a complete screenplay or Markdown script from Claude, Gemini, ChatGPT or another AI to convert into editable scenes.
+          </p>
         </div>
       </div>
 
-      {/* 2. Main Studio Two-Column Grid */}
-      <div className="story-studio-grid">
-        {/* LEFT COLUMN: The Story Prompt & Starring Cast */}
-        <div className="story-studio-left">
-          {/* Card 1: Core Prompt */}
-          <div className="studio-card prompt-card">
-            <div className="studio-card-header">
-              <div className="card-heading">
-                <span className="step-pill">1</span>
-                <h3>Story Concept & Prompt *</h3>
-              </div>
-              <span className="char-badge">{form.topic.length} chars</span>
+      {studioMode === "import" ? (
+        <div className="studio-card studio-import-card">
+          <div className="studio-import-topbar">
+            <div>
+              <h3 className="studio-import-title">
+                Import or Write Story Script
+              </h3>
+              <p className="studio-import-desc">
+                Paste from Claude, ChatGPT, Gemini, or type your own scenes.
+                Automatically detects character dialogue, emotions, narration,
+                and seasonal weather overlays.
+              </p>
             </div>
-
-            <textarea
-              className="studio-textarea"
-              value={form.topic}
-              onChange={(e) => handleTopicChange(e.target.value)}
-              placeholder="e.g., Pip the gentle bear and Sammy find a glowing map in the whispering woods that leads to a secret musical treehouse..."
-              rows={3}
-              aria-label="Story Concept or Prompt"
-              aria-required="true"
-            />
-
-            {errors.topic && (
-              <div className="studio-error-badge" role="alert">
-                <span>⚠️</span>
-                <span>{errors.topic}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Card 2: Starring Cast Tray */}
-          <div className="studio-card cast-card">
-            <div className="studio-card-header">
-              <div className="card-heading">
-                <span className="step-pill">2</span>
-                <div>
-                  <h3>Starring Cast</h3>
-                  <span className="card-heading-meta">
-                    {form.characterIds.length === 0
-                      ? "Choose cast or let AI generate"
-                      : `${form.characterIds.length} chosen`}
-                  </span>
-                </div>
-              </div>
+            <div className="studio-import-actions">
               <button
                 type="button"
-                className="cast-browse-btn"
-                onClick={() => setIsPickerOpen(true)}
+                className="studio-btn-sample"
+                onClick={handleLoadSample}
               >
-                <UsersIcon size={13} />
-                <span>+ Browse Library ({characters.length})</span>
+                🌍 Load "Earth's Four Seasons" Sample
+              </button>
+              <button
+                type="button"
+                className="studio-btn-clear"
+                onClick={() => {
+                  setImportText("");
+                  setImportTitle("");
+                  setImportDuration(0);
+                  setIsCustomDuration(false);
+                  setImportGenre("Auto");
+                  setIsCustomGenre(false);
+                  setCustomGenreInput("");
+                  setImportError(null);
+                }}
+              >
+                Clear
               </button>
             </div>
+          </div>
 
-            <div className="cast-avatars-tray" role="group" aria-label="Selectable Characters">
-              {characters.slice(0, 8).map((c) => {
-                const isSelected = form.characterIds.includes(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={isSelected}
-                    className={`cast-card-chip ${isSelected ? "selected" : ""}`}
-                    onClick={() => handleToggleCharacter(c.id)}
-                    title={`${c.name} (${c.species || "Character"}) • Click to ${isSelected ? "remove" : "cast"}`}
-                  >
-                    <div className="cast-avatar-circle">
-                      {c.referenceImageUrl ? (
-                        <img src={c.referenceImageUrl} alt={c.name} className="cast-avatar-img" />
-                      ) : (
-                        <span>{c.name ? c.name.charAt(0).toUpperCase() : "C"}</span>
-                      )}
-                    </div>
-                    <div className="cast-info">
-                      <span className="cast-name">{c.name}</span>
-                      {c.species && <span className="cast-species">{c.species}</span>}
-                    </div>
-                    <div className="cast-status-icon">
-                      {isSelected ? <CheckIcon size={12} color="#ffffff" /> : <PlusIcon size={12} />}
-                    </div>
-                  </button>
-                );
-              })}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: "16px",
+            }}
+          >
+            <div className="studio-field">
+              <label className="studio-label">Story Title (Optional)</label>
+              <input
+                type="text"
+                className="studio-input"
+                placeholder="e.g., Earth's Promise: The Four Seasons"
+                value={importTitle}
+                onChange={(e) => setImportTitle(e.target.value)}
+              />
+            </div>
 
-              {characters.length === 0 && (
-                <div className="cast-empty-notice">
-                  <span className="cast-empty-icon">🎭</span>
-                  <div className="cast-empty-text">
-                    <strong>No library characters yet.</strong>{" "}
-                    AI will automatically design original characters with 2D vector rigs tailored to your story!
-                  </div>
+            <div className="studio-field">
+              <label className="studio-label">
+                Primary Language (Speech & Subtitles)
+              </label>
+              <select
+                className="studio-input"
+                value={importLanguage}
+                onChange={(e) => setImportLanguage(e.target.value)}
+              >
+                <option value="Hindi">Hindi (Default • Kokoro hf_alpha)</option>
+                <option value="English">English (Kokoro 28 Voices)</option>
+              </select>
+            </div>
+
+            <div className="studio-field">
+              <label className="studio-label">Target Format</label>
+              <select
+                className="studio-input"
+                value={importFormat}
+                onChange={(e) => setImportFormat(e.target.value as any)}
+              >
+                <option value="16:9">16:9 Landscape (YouTube / Desktop)</option>
+                <option value="9:16">
+                  9:16 Vertical Reel / Short (Instagram / Shorts / TikTok)
+                </option>
+                <option value="1:1">1:1 Square (Instagram / Facebook)</option>
+                <option value="4:5">4:5 Portrait (Instagram / Social)</option>
+              </select>
+            </div>
+
+            <div className="studio-field">
+              <label className="studio-label">Target Duration</label>
+              <select
+                className="studio-input"
+                value={isCustomDuration ? "custom" : importDuration}
+                onChange={(e) => {
+                  if (e.target.value === "custom") {
+                    setIsCustomDuration(true);
+                  } else {
+                    setIsCustomDuration(false);
+                    setImportDuration(Number(e.target.value));
+                  }
+                }}
+              >
+                <option value={0}>♾️ No Limit / Script Length (Auto)</option>
+                <option value={30}>30s (~2 scenes)</option>
+                <option value={60}>60s (~4 scenes)</option>
+                <option value={90}>90s (~5 scenes)</option>
+                <option value={120}>2 min (~6 scenes)</option>
+                <option value={180}>3 min (~8 scenes)</option>
+                <option value={300}>5 min (~12 scenes)</option>
+                <option value={600}>10 min (~20 scenes)</option>
+                <option value={900}>15 min (Extended Story)</option>
+                <option value="custom">✏️ Custom Duration...</option>
+              </select>
+              {isCustomDuration && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' }}>
+                  <input
+                    type="number"
+                    min="1"
+                    className="studio-input"
+                    placeholder="Enter seconds (e.g. 150)"
+                    value={customDurationInput}
+                    onChange={(e) => setCustomDurationInput(e.target.value)}
+                    style={{ flex: 1 }}
+                    autoFocus
+                  />
+                  <span style={{ fontSize: '12px', color: 'var(--ed-text-muted, #64748b)', whiteSpace: 'nowrap' }}>
+                    seconds
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="studio-field">
+              <label className="studio-label">Genre</label>
+              <select
+                className="studio-input"
+                value={isCustomGenre ? "custom" : importGenre}
+                onChange={(e) => {
+                  if (e.target.value === "custom") {
+                    setIsCustomGenre(true);
+                  } else {
+                    setIsCustomGenre(false);
+                    setImportGenre(e.target.value);
+                  }
+                }}
+              >
+                <option value="Auto">✨ Auto-Detect from Script (No Limit)</option>
+                <option value="Educational">Educational & Science</option>
+                <option value="Adventure">Adventure & Quest</option>
+                <option value="Bedtime">Bedtime & Calm</option>
+                <option value="Comedy">Fun & Playful / Comedy</option>
+                <option value="Fantasy">Magic & Fantasy</option>
+                <option value="Moral">Moral & Fable</option>
+                <option value="Sci-Fi">Sci-Fi & Space</option>
+                <option value="Friendship">Friendship & Social</option>
+                <option value="Nature">Nature & Animals</option>
+                <option value="Superhero">Action & Superhero</option>
+                <option value="Mystery">Mystery & Detective</option>
+                <option value="Rhymes">Nursery Rhyme & Music</option>
+                <option value="DailyLife">Everyday Life & Family</option>
+                <option value="custom">✏️ Custom Genre...</option>
+              </select>
+              {isCustomGenre && (
+                <div style={{ marginTop: '6px' }}>
+                  <input
+                    type="text"
+                    className="studio-input"
+                    placeholder="Type custom genre (e.g. Space Dinosaurs, Mythology)..."
+                    value={customGenreInput}
+                    onChange={(e) => setCustomGenreInput(e.target.value)}
+                    autoFocus
+                  />
                 </div>
               )}
             </div>
           </div>
 
-          {/* Card 3: Optional Fine-Tuning Drawer */}
-          <div className="studio-card finetune-card">
+          <div className="studio-field">
             <div
-              className="studio-card-header clickable"
-              onClick={() => setShowAdvanced(!showAdvanced)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setShowAdvanced(!showAdvanced);
-                }
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginBottom: "6px",
               }}
-              aria-expanded={showAdvanced}
             >
-              <div className="card-heading">
-                <span className="step-pill optional">Opt</span>
-                <h3>Fine-Tune Details (Title, Moral, Tone)</h3>
-              </div>
-              <button
-                type="button"
-                className="studio-toggle-arrow"
-                aria-label="Toggle options"
-              >
-                {showAdvanced ? "▲ Hide" : "▼ Refine"}
-              </button>
+              <label className="studio-label" style={{ margin: 0 }}>
+                Story Script (Markdown, Screenplay, or JSON) *
+              </label>
+              <span className="studio-char-counter">
+                {importText.length} characters
+              </span>
             </div>
-
-            {showAdvanced && (
-              <div className="finetune-form-grid">
-                <div className="finetune-two-col">
-                  <div className="studio-field">
-                    <label htmlFor="story-working-title">Working Title (Optional)</label>
-                    <input
-                      id="story-working-title"
-                      type="text"
-                      className="studio-input"
-                      value={form.title || ""}
-                      onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-                      placeholder="e.g. Milo and the Starlit Garden"
-                    />
-                  </div>
-                  <div className="studio-field">
-                    <label htmlFor="story-tone-select">Story Tone</label>
-                    <select
-                      id="story-tone-select"
-                      className="studio-input"
-                      value={form.tone || "cheerful"}
-                      onChange={(e) => setForm((prev) => ({ ...prev, tone: e.target.value }))}
-                    >
-                      <option value="cheerful">☀️ Cheerful & Warm</option>
-                      <option value="funny">🎈 Funny & Silly</option>
-                      <option value="exciting">🚀 Exciting & Adventurous</option>
-                      <option value="gentle">🌙 Gentle & Calming</option>
-                      <option value="educational">🔬 Curious & Educational</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="studio-field">
-                  <label htmlFor="story-moral-lesson">Moral Lesson / Takeaway</label>
-                  <input
-                    id="story-moral-lesson"
-                    type="text"
-                    className="studio-input"
-                    value={form.lesson}
-                    onChange={(e) => setForm((prev) => ({ ...prev, lesson: e.target.value }))}
-                    placeholder="e.g. Sharing toys and helping friends in need makes everything more fun"
-                  />
-                </div>
-
-                <div className="finetune-two-col">
-                  <div className="studio-field">
-                    <label htmlFor="story-scene-count">Scene Count</label>
-                    <select
-                      id="story-scene-count"
-                      className="studio-input"
-                      value={form.sceneCount || ""}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          sceneCount: e.target.value ? Number(e.target.value) : undefined,
-                        }))
-                      }
-                    >
-                      <option value="">Auto (Optimized for duration)</option>
-                      <option value="3">3 Scenes</option>
-                      <option value="4">4 Scenes</option>
-                      <option value="5">5 Scenes</option>
-                      <option value="6">6 Scenes</option>
-                    </select>
-                  </div>
-                  <div className="studio-field">
-                    <label htmlFor="story-content-restrictions">Things to Avoid</label>
-                    <input
-                      id="story-content-restrictions"
-                      type="text"
-                      className="studio-input"
-                      value={form.contentRestrictions || ""}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, contentRestrictions: e.target.value }))
-                      }
-                      placeholder="e.g. No monsters, no loud sounds"
-                    />
-                  </div>
-                </div>
-              </div>
+            <textarea
+              className="studio-textarea"
+              style={{
+                fontFamily: "monospace",
+                fontSize: "13px",
+                minHeight: "260px",
+                lineHeight: "1.5",
+              }}
+              placeholder={`# Title: Earth's Promise: The Four Seasons\n\n## Scene 1: Summer\nVisual: Golden meadow with sunshine rays...\nNarration: ग्रीष्म ऋतु में...\nEarth: नमस्ते दोस्तों! (Emotion: happy)\n\n## Scene 2: Monsoon\nVisual: Rain drops and rolling clouds...\nEarth: देखो बारिश! (Emotion: excited)`}
+              value={importText}
+              onChange={(e) => {
+                setImportText(e.target.value);
+                setImportError(null);
+              }}
+              rows={12}
+            />
+            {importError && (
+              <span
+                className="field-error"
+                style={{
+                  color: "#ef4444",
+                  fontSize: "12px",
+                  marginTop: "4px",
+                  display: "block",
+                }}
+              >
+                {importError}
+              </span>
             )}
           </div>
-        </div>
 
-        {/* RIGHT COLUMN: Studio Director Controls */}
-        <div className="story-studio-right">
-          <div className="studio-card director-card">
-            <div className="studio-card-header">
-              <div className="card-heading">
-                <span className="step-pill">3</span>
-                <div>
-                  <h3>Director Settings</h3>
-                  <span className="card-heading-meta">Tailor pacing, audience & art style</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Target Audience Segmented Buttons */}
-            <div className="studio-control-block">
-              <label className="studio-label">Target Audience / Age</label>
-              <div className="studio-segmented-group cols-2" role="radiogroup" aria-label="Target Audience">
-                {[
-                  { id: "2-4 years", label: "2–4 yrs", icon: "👶", desc: "Toddlers" },
-                  { id: "4-7 years", label: "4–7 yrs", icon: "🧒", desc: "Early Readers" },
-                  { id: "7-10 years", label: "7–10 yrs", icon: "🎒", desc: "Big Kids" },
-                  { id: "Family", label: "All Ages", icon: "👨‍👩‍👧", desc: "Family" },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.ageGroup === item.id}
-                    className={`segmented-card ${form.ageGroup === item.id ? "active" : ""}`}
-                    onClick={() => setForm((prev) => ({ ...prev, ageGroup: item.id }))}
-                  >
-                    <span className="segmented-icon">{item.icon}</span>
-                    <div className="segmented-text">
-                      <span className="segmented-title">{item.label}</span>
-                      <span className="segmented-desc">{item.desc}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Target Duration Segmented Buttons */}
-            <div className="studio-control-block">
-              <label className="studio-label">Pacing & Duration</label>
-              <div className="studio-segmented-group cols-3" role="radiogroup" aria-label="Pacing & Duration">
-                {[
-                  { id: 30, label: "30s", icon: "⚡", desc: "~3 scenes" },
-                  { id: 60, label: "60s", icon: "⏱️", desc: "~4 scenes" },
-                  { id: 120, label: "2 min", icon: "🎬", desc: "~5–6 scenes" },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.desiredDurationSeconds === item.id}
-                    className={`segmented-card ${form.desiredDurationSeconds === item.id ? "active" : ""}`}
-                    onClick={() => setForm((prev) => ({ ...prev, desiredDurationSeconds: item.id }))}
-                  >
-                    <span className="segmented-icon">{item.icon}</span>
-                    <div className="segmented-text">
-                      <span className="segmented-title">{item.label}</span>
-                      <span className="segmented-desc">{item.desc}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Genre Pills */}
-            <div className="studio-control-block">
-              <label className="studio-label">Genre & Theme</label>
-              <div className="studio-genre-grid" role="radiogroup" aria-label="Genre & Theme">
-                {[
-                  { id: "Adventure", label: "Adventure", icon: "🌟" },
-                  { id: "Bedtime", label: "Bedtime", icon: "🌙" },
-                  { id: "Comedy", label: "Fun & Comedy", icon: "🎈" },
-                  { id: "Educational", label: "Learning", icon: "🔬" },
-                  { id: "Fantasy", label: "Magic & Fantasy", icon: "🪄" },
-                  { id: "Friendship", label: "Friendship", icon: "🤝" },
-                ].map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.genre === g.id}
-                    className={`genre-badge-pill ${form.genre === g.id ? "active" : ""}`}
-                    onClick={() => setForm((prev) => ({ ...prev, genre: g.id }))}
-                  >
-                    <span>{g.icon}</span>
-                    <span>{g.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Language & Visual Style Compact Row */}
-            <div className="studio-control-block">
-              <div className="studio-duo-row">
-                <div className="studio-field">
-                  <label htmlFor="studio-language-select" className="studio-label">Language</label>
-                  <select
-                    id="studio-language-select"
-                    className="studio-input"
-                    value={form.language}
-                    onChange={(e) => setForm((prev) => ({ ...prev, language: e.target.value }))}
-                  >
-                    <option value="English">English</option>
-                    <option value="Spanish">Spanish</option>
-                    <option value="French">French</option>
-                    <option value="German">German</option>
-                    <option value="Japanese">Japanese</option>
-                    <option value="Hindi">Hindi</option>
-                  </select>
-                </div>
-                <div className="studio-field">
-                  <label htmlFor="studio-visual-style-select" className="studio-label">Visual Style</label>
-                  <select
-                    id="studio-visual-style-select"
-                    className="studio-input"
-                    value={form.visualStyle}
-                    onChange={(e) => setForm((prev) => ({ ...prev, visualStyle: e.target.value }))}
-                  >
-                    <option value="Storybook">Storybook Vector</option>
-                    <option value="Cartoon">Vibrant Cartoon</option>
-                    <option value="Watercolor">Soft Watercolor</option>
-                    <option value="3D Cute">3D Playful</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Production Launch Bar */}
-            <div className="studio-production-card">
-              <div className="production-info-line">
-                <span className="prod-badge">PROD</span>
-                <span className="prod-text">
-                  Generates <strong>~{estimatedScenes} scenes</strong> • {form.desiredDurationSeconds}s • {form.ageGroup} • {form.visualStyle}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                className="studio-generate-btn"
-                onClick={handleGenerate}
-                disabled={loading}
-              >
-                {loading ? (
-                  <>
-                    <span className="studio-spinner" aria-hidden="true" />
-                    <span>Crafting Animated Story...</span>
-                  </>
-                ) : (
-                  <>
-                    <SparklesIcon size={16} />
-                    <span>Generate Story</span>
-                  </>
-                )}
-              </button>
-            </div>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              className="studio-generate-btn"
+              onClick={handleImportSubmit}
+              disabled={loading}
+              style={{
+                minWidth: "240px",
+                background: "linear-gradient(135deg, #0284c7, #38bdf8)",
+              }}
+            >
+              {loading ? (
+                <>
+                  <span className="studio-spinner" aria-hidden="true" />
+                  <span>Parsing & Creating Video Project...</span>
+                </>
+              ) : (
+                <>
+                  <span>🚀</span>
+                  <span>Import & Create Video Project</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
-      </div>
+      ) : (
+        <>
+          {/* 1. Creative Story Sparks Row */}
+          <div className="story-spark-bar">
+            <div className="spark-bar-title">
+              <SparklesIcon size={14} color="var(--studio-violet, #8b5cf6)" />
+              <span>Story Sparks:</span>
+            </div>
+            <div
+              className="spark-chips-container"
+              role="region"
+              aria-label="Story Spark Inspirations"
+            >
+              {INSPIRATION_CHIPS.map((chip) => {
+                const isActive = selectedSparkId === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    className={`spark-card spark-${chip.theme} ${isActive ? "active" : ""}`}
+                    onClick={() => handleSelectInspiration(chip)}
+                    title={`${chip.label} — ${chip.prompt}`}
+                    aria-pressed={isActive}
+                  >
+                    <span className="spark-emoji">{chip.emoji}</span>
+                    <div className="spark-body">
+                      <span className="spark-label">{chip.label}</span>
+                      <span className="spark-category">{chip.category}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Main Studio Two-Column Grid */}
+          <div className="story-studio-grid">
+            {/* LEFT COLUMN: The Story Prompt & Starring Cast */}
+            <div className="story-studio-left">
+              {/* Card 1: Core Prompt */}
+              <div className="studio-card prompt-card">
+                <div className="studio-card-header">
+                  <div className="card-heading">
+                    <span className="step-pill">1</span>
+                    <h3>Story Concept & Prompt *</h3>
+                  </div>
+                  <span className="char-badge">{form.topic.length} chars</span>
+                </div>
+
+                <textarea
+                  className="studio-textarea"
+                  value={form.topic}
+                  onChange={(e) => handleTopicChange(e.target.value)}
+                  placeholder="e.g., Pip the gentle bear and Sammy find a glowing map in the whispering woods that leads to a secret musical treehouse..."
+                  rows={3}
+                  aria-label="Story Concept or Prompt"
+                  aria-required="true"
+                />
+
+                {errors.topic && (
+                  <div className="studio-error-badge" role="alert">
+                    <span>⚠️</span>
+                    <span>{errors.topic}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Card 2: Starring Cast Tray */}
+              <div className="studio-card cast-card">
+                <div className="studio-card-header">
+                  <div className="card-heading">
+                    <span className="step-pill">2</span>
+                    <div>
+                      <h3>Starring Cast</h3>
+                      <span className="card-heading-meta">
+                        {form.characterIds.length === 0
+                          ? "Choose cast or let AI generate"
+                          : `${form.characterIds.length} chosen`}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="cast-browse-btn"
+                    onClick={() => setIsPickerOpen(true)}
+                  >
+                    <UsersIcon size={13} />
+                    <span>+ Browse Library ({characters.length})</span>
+                  </button>
+                </div>
+
+                <div
+                  className="cast-avatars-tray"
+                  role="group"
+                  aria-label="Selectable Characters"
+                >
+                  {characters.slice(0, 8).map((c) => {
+                    const isSelected = form.characterIds.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={isSelected}
+                        className={`cast-card-chip ${isSelected ? "selected" : ""}`}
+                        onClick={() => handleToggleCharacter(c.id)}
+                        title={`${c.name} (${c.species || "Character"}) • Click to ${isSelected ? "remove" : "cast"}`}
+                      >
+                        <div className="cast-avatar-circle">
+                          {c.referenceImageUrl ? (
+                            <img
+                              src={c.referenceImageUrl}
+                              alt={c.name}
+                              className="cast-avatar-img"
+                            />
+                          ) : (
+                            <span>
+                              {c.name ? c.name.charAt(0).toUpperCase() : "C"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="cast-info">
+                          <span className="cast-name">{c.name}</span>
+                          {c.species && (
+                            <span className="cast-species">{c.species}</span>
+                          )}
+                        </div>
+                        <div className="cast-status-icon">
+                          {isSelected ? (
+                            <CheckIcon size={12} color="#ffffff" />
+                          ) : (
+                            <PlusIcon size={12} />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {characters.length === 0 && (
+                    <div className="cast-empty-notice">
+                      <span className="cast-empty-icon">🎭</span>
+                      <div className="cast-empty-text">
+                        <strong>No library characters yet.</strong> AI will
+                        automatically design original characters with 2D vector
+                        rigs tailored to your story!
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Card 3: Optional Fine-Tuning Drawer */}
+              <div className="studio-card finetune-card">
+                <div
+                  className="studio-card-header clickable"
+                  onClick={() => setShowAdvanced(!showAdvanced)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setShowAdvanced(!showAdvanced);
+                    }
+                  }}
+                  aria-expanded={showAdvanced}
+                >
+                  <div className="card-heading">
+                    <span className="step-pill optional">Opt</span>
+                    <h3>Fine-Tune Details (Title, Moral, Tone)</h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="studio-toggle-arrow"
+                    aria-label="Toggle options"
+                  >
+                    {showAdvanced ? "▲ Hide" : "▼ Refine"}
+                  </button>
+                </div>
+
+                {showAdvanced && (
+                  <div className="finetune-form-grid">
+                    <div className="finetune-two-col">
+                      <div className="studio-field">
+                        <label htmlFor="story-working-title">
+                          Working Title (Optional)
+                        </label>
+                        <input
+                          id="story-working-title"
+                          type="text"
+                          className="studio-input"
+                          value={form.title || ""}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              title: e.target.value,
+                            }))
+                          }
+                          placeholder="e.g. Milo and the Starlit Garden"
+                        />
+                      </div>
+                      <div className="studio-field">
+                        <label htmlFor="story-tone-select">Story Tone</label>
+                        <select
+                          id="story-tone-select"
+                          className="studio-input"
+                          value={form.tone || "cheerful"}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              tone: e.target.value,
+                            }))
+                          }
+                        >
+                          <option value="cheerful">☀️ Cheerful & Warm</option>
+                          <option value="funny">🎈 Funny & Silly</option>
+                          <option value="exciting">
+                            🚀 Exciting & Adventurous
+                          </option>
+                          <option value="gentle">🌙 Gentle & Calming</option>
+                          <option value="educational">
+                            🔬 Curious & Educational
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="studio-field">
+                      <label htmlFor="story-moral-lesson">
+                        Moral Lesson / Takeaway
+                      </label>
+                      <input
+                        id="story-moral-lesson"
+                        type="text"
+                        className="studio-input"
+                        value={form.lesson}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            lesson: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g. Sharing toys and helping friends in need makes everything more fun"
+                      />
+                    </div>
+
+                    <div className="finetune-two-col">
+                      <div className="studio-field">
+                        <label htmlFor="story-scene-count">Scene Count</label>
+                        <select
+                          id="story-scene-count"
+                          className="studio-input"
+                          value={form.sceneCount || ""}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              sceneCount: e.target.value
+                                ? Number(e.target.value)
+                                : undefined,
+                            }))
+                          }
+                        >
+                          <option value="">
+                            Auto (Optimized for duration)
+                          </option>
+                          <option value="3">3 Scenes</option>
+                          <option value="4">4 Scenes</option>
+                          <option value="5">5 Scenes</option>
+                          <option value="6">6 Scenes</option>
+                        </select>
+                      </div>
+                      <div className="studio-field">
+                        <label htmlFor="story-content-restrictions">
+                          Things to Avoid
+                        </label>
+                        <input
+                          id="story-content-restrictions"
+                          type="text"
+                          className="studio-input"
+                          value={form.contentRestrictions || ""}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              contentRestrictions: e.target.value,
+                            }))
+                          }
+                          placeholder="e.g. No monsters, no loud sounds"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* RIGHT COLUMN: Studio Director Controls */}
+            <div className="story-studio-right">
+              <div className="studio-card director-card">
+                <div className="studio-card-header">
+                  <div className="card-heading">
+                    <span className="step-pill">3</span>
+                    <div>
+                      <h3>Director Settings</h3>
+                      <span className="card-heading-meta">
+                        Tailor pacing, audience & art style
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Target Audience Segmented Buttons */}
+                <div className="studio-control-block">
+                  <label className="studio-label">Target Audience / Age</label>
+                  <div
+                    className="studio-segmented-group cols-2"
+                    role="radiogroup"
+                    aria-label="Target Audience"
+                  >
+                    {[
+                      {
+                        id: "2-4 years",
+                        label: "2–4 yrs",
+                        icon: "👶",
+                        desc: "Toddlers",
+                      },
+                      {
+                        id: "4-7 years",
+                        label: "4–7 yrs",
+                        icon: "🧒",
+                        desc: "Early Readers",
+                      },
+                      {
+                        id: "7-10 years",
+                        label: "7–10 yrs",
+                        icon: "🎒",
+                        desc: "Big Kids",
+                      },
+                      {
+                        id: "Family",
+                        label: "All Ages",
+                        icon: "👨‍👩‍👧",
+                        desc: "Family",
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.ageGroup === item.id}
+                        className={`segmented-card ${form.ageGroup === item.id ? "active" : ""}`}
+                        onClick={() =>
+                          setForm((prev) => ({ ...prev, ageGroup: item.id }))
+                        }
+                      >
+                        <span className="segmented-icon">{item.icon}</span>
+                        <div className="segmented-text">
+                          <span className="segmented-title">{item.label}</span>
+                          <span className="segmented-desc">{item.desc}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Target Duration Segmented Buttons */}
+                <div className="studio-control-block">
+                  <label className="studio-label">Pacing & Duration</label>
+                  <div
+                    className="studio-segmented-group cols-4"
+                    role="radiogroup"
+                    aria-label="Pacing & Duration"
+                  >
+                    {[
+                      { id: 0, label: "No Limit", icon: "♾️", desc: "Adaptive" },
+                      { id: 30, label: "30s", icon: "⚡", desc: "~3 scenes" },
+                      { id: 60, label: "60s", icon: "⏱️", desc: "~4 scenes" },
+                      {
+                        id: 120,
+                        label: "2 min",
+                        icon: "🎬",
+                        desc: "~5–6 scenes",
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.desiredDurationSeconds === item.id}
+                        className={`segmented-card ${form.desiredDurationSeconds === item.id ? "active" : ""}`}
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            desiredDurationSeconds: item.id,
+                          }))
+                        }
+                      >
+                        <span className="segmented-icon">{item.icon}</span>
+                        <div className="segmented-text">
+                          <span className="segmented-title">{item.label}</span>
+                          <span className="segmented-desc">{item.desc}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Genre Pills */}
+                <div className="studio-control-block">
+                  <label className="studio-label">Genre & Theme</label>
+                  <div
+                    className="studio-genre-grid"
+                    role="radiogroup"
+                    aria-label="Genre & Theme"
+                  >
+                    {[
+                      { id: "Adventure", label: "Adventure", icon: "🌟" },
+                      { id: "Bedtime", label: "Bedtime", icon: "🌙" },
+                      { id: "Comedy", label: "Fun & Comedy", icon: "🎈" },
+                      { id: "Educational", label: "Learning", icon: "🔬" },
+                      { id: "Fantasy", label: "Magic & Fantasy", icon: "🪄" },
+                      { id: "Friendship", label: "Friendship", icon: "🤝" },
+                      { id: "Moral", label: "Moral & Fable", icon: "📖" },
+                      { id: "Sci-Fi", label: "Sci-Fi & Space", icon: "🚀" },
+                      { id: "Custom", label: "Custom...", icon: "✏️" },
+                    ].map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.genre === g.id || (g.id === "Custom" && !["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi"].includes(form.genre))}
+                        className={`genre-badge-pill ${form.genre === g.id || (g.id === "Custom" && !["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi"].includes(form.genre)) ? "active" : ""}`}
+                        onClick={() => {
+                          if (g.id === "Custom") {
+                            setForm((prev) => ({ ...prev, genre: customAiGenreInput || "Custom" }));
+                          } else {
+                            setForm((prev) => ({ ...prev, genre: g.id }));
+                          }
+                        }}
+                      >
+                        <span>{g.icon}</span>
+                        <span>{g.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {(!["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi"].includes(form.genre) || form.genre === "Custom") && (
+                    <div style={{ marginTop: "10px" }}>
+                      <input
+                        type="text"
+                        className="studio-input"
+                        placeholder="Enter custom genre / theme (e.g. Space Dinosaurs, Mythology)..."
+                        value={customAiGenreInput}
+                        onChange={(e) => {
+                          setCustomAiGenreInput(e.target.value);
+                          setForm((prev) => ({ ...prev, genre: e.target.value || "Custom" }));
+                        }}
+                        autoFocus
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Language & Visual Style Compact Row */}
+                <div className="studio-control-block">
+                  <div className="studio-duo-row">
+                    <div className="studio-field">
+                      <label
+                        htmlFor="studio-language-select"
+                        className="studio-label"
+                      >
+                        Language
+                      </label>
+                      <select
+                        id="studio-language-select"
+                        className="studio-input"
+                        value={form.language}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            language: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="Hindi">Hindi (हिन्दी) [Default]</option>
+                        <option value="English">English</option>
+                        <option value="Spanish">Spanish</option>
+                        <option value="French">French</option>
+                        <option value="German">German</option>
+                        <option value="Japanese">Japanese</option>
+                      </select>
+                    </div>
+                    <div className="studio-field">
+                      <label
+                        htmlFor="studio-visual-style-select"
+                        className="studio-label"
+                      >
+                        Visual Style
+                      </label>
+                      <select
+                        id="studio-visual-style-select"
+                        className="studio-input"
+                        value={form.visualStyle}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            visualStyle: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="Storybook">Storybook Vector</option>
+                        <option value="Cartoon">Vibrant Cartoon</option>
+                        <option value="Watercolor">Soft Watercolor</option>
+                        <option value="3D Cute">3D Playful</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Production Launch Bar */}
+                <div className="studio-production-card">
+                  <div className="production-info-line">
+                    <span className="prod-badge">PROD</span>
+                    <span className="prod-text">
+                      Generates <strong>~{estimatedScenes} scenes</strong> •{" "}
+                      {form.desiredDurationSeconds === 0 ? "Adaptive Duration (No Limit)" : `${form.desiredDurationSeconds}s`} • {form.ageGroup} •{" "}
+                      {form.visualStyle}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="studio-generate-btn"
+                    onClick={handleGenerate}
+                    disabled={loading}
+                  >
+                    {loading ? (
+                      <>
+                        <span className="studio-spinner" aria-hidden="true" />
+                        <span>Crafting Animated Story...</span>
+                      </>
+                    ) : (
+                      <>
+                        <SparklesIcon size={16} />
+                        <span>Generate Story</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Modal for browsing character library */}
       <CharacterPickerModal
         isOpen={isPickerOpen}
-        characters={characters.map((c) => ({ ...c, description: c.visualDescription }))}
+        characters={characters.map((c) => ({
+          ...c,
+          description: c.visualDescription,
+        }))}
         selectedIds={form.characterIds}
         onToggle={handleToggleCharacter}
         onClose={() => setIsPickerOpen(false)}

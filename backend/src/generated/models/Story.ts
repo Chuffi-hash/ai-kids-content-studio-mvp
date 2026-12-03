@@ -46,6 +46,9 @@ export type StoryMinAggregateOutputType = {
   genre: string | null
   visualStyle: string | null
   targetDuration: number | null
+  flowProjectId: string | null
+  originalScript: string | null
+  productionStage: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -62,6 +65,9 @@ export type StoryMaxAggregateOutputType = {
   genre: string | null
   visualStyle: string | null
   targetDuration: number | null
+  flowProjectId: string | null
+  originalScript: string | null
+  productionStage: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -78,6 +84,10 @@ export type StoryCountAggregateOutputType = {
   genre: number
   visualStyle: number
   targetDuration: number
+  visualBible: number
+  flowProjectId: number
+  originalScript: number
+  productionStage: number
   createdAt: number
   updatedAt: number
   _all: number
@@ -104,6 +114,9 @@ export type StoryMinAggregateInputType = {
   genre?: true
   visualStyle?: true
   targetDuration?: true
+  flowProjectId?: true
+  originalScript?: true
+  productionStage?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -120,6 +133,9 @@ export type StoryMaxAggregateInputType = {
   genre?: true
   visualStyle?: true
   targetDuration?: true
+  flowProjectId?: true
+  originalScript?: true
+  productionStage?: true
   createdAt?: true
   updatedAt?: true
 }
@@ -136,6 +152,10 @@ export type StoryCountAggregateInputType = {
   genre?: true
   visualStyle?: true
   targetDuration?: true
+  visualBible?: true
+  flowProjectId?: true
+  originalScript?: true
+  productionStage?: true
   createdAt?: true
   updatedAt?: true
   _all?: true
@@ -239,6 +259,10 @@ export type StoryGroupByOutputType = {
   genre: string | null
   visualStyle: string | null
   targetDuration: number | null
+  visualBible: runtime.JsonValue | null
+  flowProjectId: string | null
+  originalScript: string | null
+  productionStage: string | null
   createdAt: Date
   updatedAt: Date
   _count: StoryCountAggregateOutputType | null
@@ -278,10 +302,16 @@ export type StoryWhereInput = {
   genre?: Prisma.StringNullableFilter<"Story"> | string | null
   visualStyle?: Prisma.StringNullableFilter<"Story"> | string | null
   targetDuration?: Prisma.IntNullableFilter<"Story"> | number | null
+  visualBible?: Prisma.JsonNullableFilter<"Story">
+  flowProjectId?: Prisma.StringNullableFilter<"Story"> | string | null
+  originalScript?: Prisma.StringNullableFilter<"Story"> | string | null
+  productionStage?: Prisma.StringNullableFilter<"Story"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Story"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Story"> | Date | string
   scenes?: Prisma.SceneListRelationFilter
   storyCharacters?: Prisma.StoryCharacterListRelationFilter
+  shots?: Prisma.ShotListRelationFilter
+  flowCharacterMappings?: Prisma.FlowCharacterMappingListRelationFilter
 }
 
 export type StoryOrderByWithRelationInput = {
@@ -296,10 +326,16 @@ export type StoryOrderByWithRelationInput = {
   genre?: Prisma.SortOrderInput | Prisma.SortOrder
   visualStyle?: Prisma.SortOrderInput | Prisma.SortOrder
   targetDuration?: Prisma.SortOrderInput | Prisma.SortOrder
+  visualBible?: Prisma.SortOrderInput | Prisma.SortOrder
+  flowProjectId?: Prisma.SortOrderInput | Prisma.SortOrder
+  originalScript?: Prisma.SortOrderInput | Prisma.SortOrder
+  productionStage?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   scenes?: Prisma.SceneOrderByRelationAggregateInput
   storyCharacters?: Prisma.StoryCharacterOrderByRelationAggregateInput
+  shots?: Prisma.ShotOrderByRelationAggregateInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingOrderByRelationAggregateInput
 }
 
 export type StoryWhereUniqueInput = Prisma.AtLeast<{
@@ -317,10 +353,16 @@ export type StoryWhereUniqueInput = Prisma.AtLeast<{
   genre?: Prisma.StringNullableFilter<"Story"> | string | null
   visualStyle?: Prisma.StringNullableFilter<"Story"> | string | null
   targetDuration?: Prisma.IntNullableFilter<"Story"> | number | null
+  visualBible?: Prisma.JsonNullableFilter<"Story">
+  flowProjectId?: Prisma.StringNullableFilter<"Story"> | string | null
+  originalScript?: Prisma.StringNullableFilter<"Story"> | string | null
+  productionStage?: Prisma.StringNullableFilter<"Story"> | string | null
   createdAt?: Prisma.DateTimeFilter<"Story"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Story"> | Date | string
   scenes?: Prisma.SceneListRelationFilter
   storyCharacters?: Prisma.StoryCharacterListRelationFilter
+  shots?: Prisma.ShotListRelationFilter
+  flowCharacterMappings?: Prisma.FlowCharacterMappingListRelationFilter
 }, "id" | "storyId">
 
 export type StoryOrderByWithAggregationInput = {
@@ -335,6 +377,10 @@ export type StoryOrderByWithAggregationInput = {
   genre?: Prisma.SortOrderInput | Prisma.SortOrder
   visualStyle?: Prisma.SortOrderInput | Prisma.SortOrder
   targetDuration?: Prisma.SortOrderInput | Prisma.SortOrder
+  visualBible?: Prisma.SortOrderInput | Prisma.SortOrder
+  flowProjectId?: Prisma.SortOrderInput | Prisma.SortOrder
+  originalScript?: Prisma.SortOrderInput | Prisma.SortOrder
+  productionStage?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   _count?: Prisma.StoryCountOrderByAggregateInput
@@ -359,6 +405,10 @@ export type StoryScalarWhereWithAggregatesInput = {
   genre?: Prisma.StringNullableWithAggregatesFilter<"Story"> | string | null
   visualStyle?: Prisma.StringNullableWithAggregatesFilter<"Story"> | string | null
   targetDuration?: Prisma.IntNullableWithAggregatesFilter<"Story"> | number | null
+  visualBible?: Prisma.JsonNullableWithAggregatesFilter<"Story">
+  flowProjectId?: Prisma.StringNullableWithAggregatesFilter<"Story"> | string | null
+  originalScript?: Prisma.StringNullableWithAggregatesFilter<"Story"> | string | null
+  productionStage?: Prisma.StringNullableWithAggregatesFilter<"Story"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Story"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Story"> | Date | string
 }
@@ -375,10 +425,16 @@ export type StoryCreateInput = {
   genre?: string | null
   visualStyle?: string | null
   targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
   storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateInput = {
@@ -393,10 +449,16 @@ export type StoryUncheckedCreateInput = {
   genre?: string | null
   visualStyle?: string | null
   targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
   storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUpdateInput = {
@@ -411,10 +473,16 @@ export type StoryUpdateInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
   storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateInput = {
@@ -429,10 +497,16 @@ export type StoryUncheckedUpdateInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
   storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryCreateManyInput = {
@@ -447,6 +521,10 @@ export type StoryCreateManyInput = {
   genre?: string | null
   visualStyle?: string | null
   targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -463,6 +541,10 @@ export type StoryUpdateManyMutationInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -479,6 +561,10 @@ export type StoryUncheckedUpdateManyInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -495,6 +581,10 @@ export type StoryCountOrderByAggregateInput = {
   genre?: Prisma.SortOrder
   visualStyle?: Prisma.SortOrder
   targetDuration?: Prisma.SortOrder
+  visualBible?: Prisma.SortOrder
+  flowProjectId?: Prisma.SortOrder
+  originalScript?: Prisma.SortOrder
+  productionStage?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -515,6 +605,9 @@ export type StoryMaxOrderByAggregateInput = {
   genre?: Prisma.SortOrder
   visualStyle?: Prisma.SortOrder
   targetDuration?: Prisma.SortOrder
+  flowProjectId?: Prisma.SortOrder
+  originalScript?: Prisma.SortOrder
+  productionStage?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -531,6 +624,9 @@ export type StoryMinOrderByAggregateInput = {
   genre?: Prisma.SortOrder
   visualStyle?: Prisma.SortOrder
   targetDuration?: Prisma.SortOrder
+  flowProjectId?: Prisma.SortOrder
+  originalScript?: Prisma.SortOrder
+  productionStage?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
 }
@@ -578,6 +674,20 @@ export type StoryUpdateOneRequiredWithoutScenesNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.StoryUpdateToOneWithWhereWithoutScenesInput, Prisma.StoryUpdateWithoutScenesInput>, Prisma.StoryUncheckedUpdateWithoutScenesInput>
 }
 
+export type StoryCreateNestedOneWithoutShotsInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutShotsInput, Prisma.StoryUncheckedCreateWithoutShotsInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutShotsInput
+  connect?: Prisma.StoryWhereUniqueInput
+}
+
+export type StoryUpdateOneRequiredWithoutShotsNestedInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutShotsInput, Prisma.StoryUncheckedCreateWithoutShotsInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutShotsInput
+  upsert?: Prisma.StoryUpsertWithoutShotsInput
+  connect?: Prisma.StoryWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.StoryUpdateToOneWithWhereWithoutShotsInput, Prisma.StoryUpdateWithoutShotsInput>, Prisma.StoryUncheckedUpdateWithoutShotsInput>
+}
+
 export type StoryCreateNestedOneWithoutStoryCharactersInput = {
   create?: Prisma.XOR<Prisma.StoryCreateWithoutStoryCharactersInput, Prisma.StoryUncheckedCreateWithoutStoryCharactersInput>
   connectOrCreate?: Prisma.StoryCreateOrConnectWithoutStoryCharactersInput
@@ -592,6 +702,20 @@ export type StoryUpdateOneRequiredWithoutStoryCharactersNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.StoryUpdateToOneWithWhereWithoutStoryCharactersInput, Prisma.StoryUpdateWithoutStoryCharactersInput>, Prisma.StoryUncheckedUpdateWithoutStoryCharactersInput>
 }
 
+export type StoryCreateNestedOneWithoutFlowCharacterMappingsInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutFlowCharacterMappingsInput, Prisma.StoryUncheckedCreateWithoutFlowCharacterMappingsInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutFlowCharacterMappingsInput
+  connect?: Prisma.StoryWhereUniqueInput
+}
+
+export type StoryUpdateOneRequiredWithoutFlowCharacterMappingsNestedInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutFlowCharacterMappingsInput, Prisma.StoryUncheckedCreateWithoutFlowCharacterMappingsInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutFlowCharacterMappingsInput
+  upsert?: Prisma.StoryUpsertWithoutFlowCharacterMappingsInput
+  connect?: Prisma.StoryWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.StoryUpdateToOneWithWhereWithoutFlowCharacterMappingsInput, Prisma.StoryUpdateWithoutFlowCharacterMappingsInput>, Prisma.StoryUncheckedUpdateWithoutFlowCharacterMappingsInput>
+}
+
 export type StoryCreateWithoutScenesInput = {
   id?: string
   storyId: string
@@ -604,9 +728,15 @@ export type StoryCreateWithoutScenesInput = {
   genre?: string | null
   visualStyle?: string | null
   targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateWithoutScenesInput = {
@@ -621,9 +751,15 @@ export type StoryUncheckedCreateWithoutScenesInput = {
   genre?: string | null
   visualStyle?: string | null
   targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryCreateOrConnectWithoutScenesInput = {
@@ -654,9 +790,15 @@ export type StoryUpdateWithoutScenesInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateWithoutScenesInput = {
@@ -671,9 +813,123 @@ export type StoryUncheckedUpdateWithoutScenesInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryCreateWithoutShotsInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
+}
+
+export type StoryUncheckedCreateWithoutShotsInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
+}
+
+export type StoryCreateOrConnectWithoutShotsInput = {
+  where: Prisma.StoryWhereUniqueInput
+  create: Prisma.XOR<Prisma.StoryCreateWithoutShotsInput, Prisma.StoryUncheckedCreateWithoutShotsInput>
+}
+
+export type StoryUpsertWithoutShotsInput = {
+  update: Prisma.XOR<Prisma.StoryUpdateWithoutShotsInput, Prisma.StoryUncheckedUpdateWithoutShotsInput>
+  create: Prisma.XOR<Prisma.StoryCreateWithoutShotsInput, Prisma.StoryUncheckedCreateWithoutShotsInput>
+  where?: Prisma.StoryWhereInput
+}
+
+export type StoryUpdateToOneWithWhereWithoutShotsInput = {
+  where?: Prisma.StoryWhereInput
+  data: Prisma.XOR<Prisma.StoryUpdateWithoutShotsInput, Prisma.StoryUncheckedUpdateWithoutShotsInput>
+}
+
+export type StoryUpdateWithoutShotsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryUncheckedUpdateWithoutShotsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryCreateWithoutStoryCharactersInput = {
@@ -688,9 +944,15 @@ export type StoryCreateWithoutStoryCharactersInput = {
   genre?: string | null
   visualStyle?: string | null
   targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateWithoutStoryCharactersInput = {
@@ -705,9 +967,15 @@ export type StoryUncheckedCreateWithoutStoryCharactersInput = {
   genre?: string | null
   visualStyle?: string | null
   targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
   createdAt?: Date | string
   updatedAt?: Date | string
   scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryCreateOrConnectWithoutStoryCharactersInput = {
@@ -738,9 +1006,15 @@ export type StoryUpdateWithoutStoryCharactersInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateWithoutStoryCharactersInput = {
@@ -755,9 +1029,123 @@ export type StoryUncheckedUpdateWithoutStoryCharactersInput = {
   genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryCreateWithoutFlowCharacterMappingsInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
+}
+
+export type StoryUncheckedCreateWithoutFlowCharacterMappingsInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
+}
+
+export type StoryCreateOrConnectWithoutFlowCharacterMappingsInput = {
+  where: Prisma.StoryWhereUniqueInput
+  create: Prisma.XOR<Prisma.StoryCreateWithoutFlowCharacterMappingsInput, Prisma.StoryUncheckedCreateWithoutFlowCharacterMappingsInput>
+}
+
+export type StoryUpsertWithoutFlowCharacterMappingsInput = {
+  update: Prisma.XOR<Prisma.StoryUpdateWithoutFlowCharacterMappingsInput, Prisma.StoryUncheckedUpdateWithoutFlowCharacterMappingsInput>
+  create: Prisma.XOR<Prisma.StoryCreateWithoutFlowCharacterMappingsInput, Prisma.StoryUncheckedCreateWithoutFlowCharacterMappingsInput>
+  where?: Prisma.StoryWhereInput
+}
+
+export type StoryUpdateToOneWithWhereWithoutFlowCharacterMappingsInput = {
+  where?: Prisma.StoryWhereInput
+  data: Prisma.XOR<Prisma.StoryUpdateWithoutFlowCharacterMappingsInput, Prisma.StoryUncheckedUpdateWithoutFlowCharacterMappingsInput>
+}
+
+export type StoryUpdateWithoutFlowCharacterMappingsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryUncheckedUpdateWithoutFlowCharacterMappingsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 
@@ -768,11 +1156,15 @@ export type StoryUncheckedUpdateWithoutStoryCharactersInput = {
 export type StoryCountOutputType = {
   scenes: number
   storyCharacters: number
+  shots: number
+  flowCharacterMappings: number
 }
 
 export type StoryCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   scenes?: boolean | StoryCountOutputTypeCountScenesArgs
   storyCharacters?: boolean | StoryCountOutputTypeCountStoryCharactersArgs
+  shots?: boolean | StoryCountOutputTypeCountShotsArgs
+  flowCharacterMappings?: boolean | StoryCountOutputTypeCountFlowCharacterMappingsArgs
 }
 
 /**
@@ -799,6 +1191,20 @@ export type StoryCountOutputTypeCountStoryCharactersArgs<ExtArgs extends runtime
   where?: Prisma.StoryCharacterWhereInput
 }
 
+/**
+ * StoryCountOutputType without action
+ */
+export type StoryCountOutputTypeCountShotsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.ShotWhereInput
+}
+
+/**
+ * StoryCountOutputType without action
+ */
+export type StoryCountOutputTypeCountFlowCharacterMappingsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.FlowCharacterMappingWhereInput
+}
+
 
 export type StorySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -812,10 +1218,16 @@ export type StorySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   genre?: boolean
   visualStyle?: boolean
   targetDuration?: boolean
+  visualBible?: boolean
+  flowProjectId?: boolean
+  originalScript?: boolean
+  productionStage?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   scenes?: boolean | Prisma.Story$scenesArgs<ExtArgs>
   storyCharacters?: boolean | Prisma.Story$storyCharactersArgs<ExtArgs>
+  shots?: boolean | Prisma.Story$shotsArgs<ExtArgs>
+  flowCharacterMappings?: boolean | Prisma.Story$flowCharacterMappingsArgs<ExtArgs>
   _count?: boolean | Prisma.StoryCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["story"]>
 
@@ -831,6 +1243,10 @@ export type StorySelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   genre?: boolean
   visualStyle?: boolean
   targetDuration?: boolean
+  visualBible?: boolean
+  flowProjectId?: boolean
+  originalScript?: boolean
+  productionStage?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["story"]>
@@ -847,6 +1263,10 @@ export type StorySelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   genre?: boolean
   visualStyle?: boolean
   targetDuration?: boolean
+  visualBible?: boolean
+  flowProjectId?: boolean
+  originalScript?: boolean
+  productionStage?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }, ExtArgs["result"]["story"]>
@@ -863,14 +1283,20 @@ export type StorySelectScalar = {
   genre?: boolean
   visualStyle?: boolean
   targetDuration?: boolean
+  visualBible?: boolean
+  flowProjectId?: boolean
+  originalScript?: boolean
+  productionStage?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type StoryOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "storyId" | "title" | "logline" | "lesson" | "topic" | "ageGroup" | "audience" | "genre" | "visualStyle" | "targetDuration" | "createdAt" | "updatedAt", ExtArgs["result"]["story"]>
+export type StoryOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "storyId" | "title" | "logline" | "lesson" | "topic" | "ageGroup" | "audience" | "genre" | "visualStyle" | "targetDuration" | "visualBible" | "flowProjectId" | "originalScript" | "productionStage" | "createdAt" | "updatedAt", ExtArgs["result"]["story"]>
 export type StoryInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   scenes?: boolean | Prisma.Story$scenesArgs<ExtArgs>
   storyCharacters?: boolean | Prisma.Story$storyCharactersArgs<ExtArgs>
+  shots?: boolean | Prisma.Story$shotsArgs<ExtArgs>
+  flowCharacterMappings?: boolean | Prisma.Story$flowCharacterMappingsArgs<ExtArgs>
   _count?: boolean | Prisma.StoryCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type StoryIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -881,6 +1307,8 @@ export type $StoryPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   objects: {
     scenes: Prisma.$ScenePayload<ExtArgs>[]
     storyCharacters: Prisma.$StoryCharacterPayload<ExtArgs>[]
+    shots: Prisma.$ShotPayload<ExtArgs>[]
+    flowCharacterMappings: Prisma.$FlowCharacterMappingPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -894,6 +1322,10 @@ export type $StoryPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     genre: string | null
     visualStyle: string | null
     targetDuration: number | null
+    visualBible: runtime.JsonValue | null
+    flowProjectId: string | null
+    originalScript: string | null
+    productionStage: string | null
     createdAt: Date
     updatedAt: Date
   }, ExtArgs["result"]["story"]>
@@ -1292,6 +1724,8 @@ export interface Prisma__StoryClient<T, Null = never, ExtArgs extends runtime.Ty
   readonly [Symbol.toStringTag]: "PrismaPromise"
   scenes<T extends Prisma.Story$scenesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$scenesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ScenePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   storyCharacters<T extends Prisma.Story$storyCharactersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$storyCharactersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$StoryCharacterPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  shots<T extends Prisma.Story$shotsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$shotsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ShotPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  flowCharacterMappings<T extends Prisma.Story$flowCharacterMappingsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$flowCharacterMappingsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FlowCharacterMappingPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1332,6 +1766,10 @@ export interface StoryFieldRefs {
   readonly genre: Prisma.FieldRef<"Story", 'String'>
   readonly visualStyle: Prisma.FieldRef<"Story", 'String'>
   readonly targetDuration: Prisma.FieldRef<"Story", 'Int'>
+  readonly visualBible: Prisma.FieldRef<"Story", 'Json'>
+  readonly flowProjectId: Prisma.FieldRef<"Story", 'String'>
+  readonly originalScript: Prisma.FieldRef<"Story", 'String'>
+  readonly productionStage: Prisma.FieldRef<"Story", 'String'>
   readonly createdAt: Prisma.FieldRef<"Story", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"Story", 'DateTime'>
 }
@@ -1772,6 +2210,54 @@ export type Story$storyCharactersArgs<ExtArgs extends runtime.Types.Extensions.I
   take?: number
   skip?: number
   distinct?: Prisma.StoryCharacterScalarFieldEnum | Prisma.StoryCharacterScalarFieldEnum[]
+}
+
+/**
+ * Story.shots
+ */
+export type Story$shotsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Shot
+   */
+  select?: Prisma.ShotSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Shot
+   */
+  omit?: Prisma.ShotOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ShotInclude<ExtArgs> | null
+  where?: Prisma.ShotWhereInput
+  orderBy?: Prisma.ShotOrderByWithRelationInput | Prisma.ShotOrderByWithRelationInput[]
+  cursor?: Prisma.ShotWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.ShotScalarFieldEnum | Prisma.ShotScalarFieldEnum[]
+}
+
+/**
+ * Story.flowCharacterMappings
+ */
+export type Story$flowCharacterMappingsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the FlowCharacterMapping
+   */
+  select?: Prisma.FlowCharacterMappingSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the FlowCharacterMapping
+   */
+  omit?: Prisma.FlowCharacterMappingOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.FlowCharacterMappingInclude<ExtArgs> | null
+  where?: Prisma.FlowCharacterMappingWhereInput
+  orderBy?: Prisma.FlowCharacterMappingOrderByWithRelationInput | Prisma.FlowCharacterMappingOrderByWithRelationInput[]
+  cursor?: Prisma.FlowCharacterMappingWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.FlowCharacterMappingScalarFieldEnum | Prisma.FlowCharacterMappingScalarFieldEnum[]
 }
 
 /**

@@ -18,7 +18,7 @@ export interface StorySettingsProps {
 export default function StorySettings({
   ageGroup = '4-7 years',
   durationSeconds = 60,
-  language = 'English',
+  language = 'Hindi',
   audience,
   genre,
   visualStyle,
@@ -58,6 +58,7 @@ export default function StorySettings({
             value={durationSeconds}
             onChange={(e) => onDurationChange(Number(e.target.value))}
           >
+            <option value={0}>♾️ No Limit / Script Length (Auto)</option>
             <option value={30}>30s (Quick Teaser ~3 scenes)</option>
             <option value={60}>60s (Standard 1 Min ~4 scenes)</option>
             <option value={120}>120s (Extended 2 Mins ~5 scenes)</option>
@@ -73,12 +74,12 @@ export default function StorySettings({
             value={language}
             onChange={(e) => onLanguageChange(e.target.value)}
           >
+            <option value="Hindi">Hindi (हिन्दी) [Default]</option>
             <option value="English">English</option>
             <option value="Spanish">Spanish</option>
             <option value="French">French</option>
             <option value="German">German</option>
             <option value="Japanese">Japanese</option>
-            <option value="Hindi">Hindi</option>
           </select>
         </label>
       )}
@@ -86,12 +87,26 @@ export default function StorySettings({
       <label>
         Genre
         <select value={genre} onChange={(e) => onGenreChange(e.target.value)}>
-          <option value="Adventure">Adventure</option>
-          <option value="Comedy">Comedy & Silly</option>
-          <option value="Fantasy">Fantasy & Magic</option>
-          <option value="Mystery">Mystery & Detective</option>
-          <option value="Educational">Educational & Science</option>
+          <option value="Adventure">Adventure & Quest</option>
           <option value="Bedtime">Bedtime & Calm</option>
+          <option value="Educational">Educational & Science</option>
+          <option value="Comedy">Fun & Playful / Comedy</option>
+          <option value="Fantasy">Magic & Fantasy</option>
+          <option value="Friendship">Friendship & Social</option>
+          <option value="Moral">Moral & Fable</option>
+          <option value="Sci-Fi">Sci-Fi & Space</option>
+          <option value="Nature">Nature & Animals</option>
+          <option value="Superhero">Action & Superhero</option>
+          <option value="Mystery">Mystery & Detective</option>
+          <option value="Rhymes">Nursery Rhyme & Music</option>
+          <option value="DailyLife">Everyday Life & Family</option>
+          {![
+            "Adventure", "Bedtime", "Educational", "Comedy", "Fantasy",
+            "Friendship", "Moral", "Sci-Fi", "Nature", "Superhero",
+            "Mystery", "Rhymes", "DailyLife"
+          ].includes(genre) && (
+            <option value={genre}>{genre}</option>
+          )}
         </select>
       </label>
 
