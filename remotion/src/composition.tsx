@@ -461,10 +461,10 @@ function SceneView({
   // Scene fades use the shared sequence layout, so preview and MP4 export
   // animate exactly the same incoming/outgoing overlap frames.
   const fadeIn = transitionInFrames > 0
-    ? Math.min(1, frame / transitionInFrames)
+    ? Math.max(0, Math.min(1, frame / transitionInFrames))
     : 1;
   const fadeOut = transitionOutFrames > 0
-    ? Math.min(1, (totalFrames - 1 - frame) / transitionOutFrames)
+    ? Math.max(0, Math.min(1, (totalFrames - 1 - frame) / transitionOutFrames))
     : 1;
   const sceneOpacity = Math.min(fadeIn, fadeOut);
 
@@ -726,8 +726,11 @@ function SceneView({
 
   // Active dialogue line for subtitles
   const dialogues = scene.dialogues || [];
+  // Incoming visuals begin during the transition, while narration/dialogue and
+  // their subtitles retain the original serial scene timing.
+  const speechRelativeMs = sceneRelativeMs - ((transitionInFrames * 1000) / fps);
   const activeDialogue = dialogues.find(
-    (d) => sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs
+    (d) => speechRelativeMs >= d.startMs && speechRelativeMs <= d.startMs + d.durationMs
   );
 
   const narrationUrl = scene.narration?.url || scene.narrationUrl;
@@ -735,16 +738,16 @@ function SceneView({
   const narrationDurationMs = scene.narration?.durationMs || scene.durationMs;
   const isNarrationSpeaking = Boolean(
     narrationUrl &&
-    sceneRelativeMs >= narrStartMs &&
-    sceneRelativeMs <= narrStartMs + narrationDurationMs
+    speechRelativeMs >= narrStartMs &&
+    speechRelativeMs <= narrStartMs + narrationDurationMs
   );
 
-  const dialogueRelativeMs = activeDialogue ? sceneRelativeMs - activeDialogue.startMs : 0;
+  const dialogueRelativeMs = activeDialogue ? speechRelativeMs - activeDialogue.startMs : 0;
   const activeDialogueWordIndex = activeDialogue?.wordTimings?.findIndex(
     (word) => dialogueRelativeMs >= word.startMs && dialogueRelativeMs < word.endMs
   ) ?? -1;
 
-  const narrativeRelativeMs = Math.max(0, sceneRelativeMs - narrStartMs);
+  const narrativeRelativeMs = Math.max(0, speechRelativeMs - narrStartMs);
   const narrationWordTimings = scene.narration?.wordTimings;
   const activeNarrWordIndex = narrationWordTimings?.findIndex(
     (w) => narrativeRelativeMs >= w.startMs && narrativeRelativeMs < w.endMs
@@ -1218,7 +1221,7 @@ function SceneView({
       {/* Narration Audio: Strictly sequenced to startMs and durationMs */}
       {narrationUrl && (
         <Sequence
-          from={frames(scene.narration?.startMs || 0, fps)}
+          from={transitionInFrames + frames(scene.narration?.startMs || 0, fps)}
           durationInFrames={frames(scene.narration?.durationMs || scene.durationMs, fps)}
         >
           <Audio
@@ -1233,7 +1236,7 @@ function SceneView({
       {dialogues.map((d) => {
         const audioSrc = d.url || d.audioUrl;
         if (!audioSrc) return null;
-        const fromFrame = frames(d.startMs, fps);
+        const fromFrame = transitionInFrames + frames(d.startMs, fps);
         const durationFrames = frames(d.durationMs, fps);
         return (
           <Sequence
@@ -1254,7 +1257,7 @@ function SceneView({
       {scene.audioTracks?.map((track, i) => (
         <Sequence
           key={`scene-audio-track-${i}`}
-          from={frames(track.startMs, fps)}
+          from={transitionInFrames + frames(track.startMs, fps)}
           durationInFrames={frames(track.durationMs, fps)}
         >
           <Audio
