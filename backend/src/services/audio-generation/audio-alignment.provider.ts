@@ -3,7 +3,8 @@ import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { promisify } from 'util';
-import { execFile } from 'child_process';
+import { spawn, type ChildProcessWithoutNullStreams, execFile } from 'child_process';
+import readline from 'readline';
 // @ts-ignore
 import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
 import { MouthShape, VisemeCue } from '../animation/vector-animation.engine.js';
@@ -93,6 +94,9 @@ export interface AudioAlignmentResult {
   timingSource: AlignmentTimingSource;
   visemeCues: VisemeCue[];
   wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+  wordTimingSource?: 'forced_aligner' | 'estimated' | 'none';
+  wordTimingIsApproximate?: boolean;
+  wordTimingWarning?: string;
   warning?: string;
 }
 
@@ -305,6 +309,236 @@ export class WavEnergyEnvelopeAlignmentProvider implements AudioAlignmentProvide
   }
 }
 
+export function normalizeWhisperXWordTimings(
+  words: unknown,
+  durationMs: number,
+): Array<{ text: string; startMs: number; endMs: number }> {
+  if (!Array.isArray(words) || !Number.isFinite(durationMs) || durationMs <= 0) return [];
+
+  const normalized: Array<{ text: string; startMs: number; endMs: number }> = [];
+  for (const item of words) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    const text = String(raw.text || '').trim();
+    const startSeconds = Number(raw.start);
+    const endSeconds = Number(raw.end);
+    if (!text || !Number.isFinite(startSeconds) || !Number.isFinite(endSeconds)) continue;
+
+    const startMs = Math.max(0, Math.min(durationMs, Math.round(startSeconds * 1000)));
+    const endMs = Math.max(startMs, Math.min(durationMs, Math.round(endSeconds * 1000)));
+    if (endMs <= startMs) continue;
+    normalized.push({ text, startMs, endMs });
+  }
+
+  return normalized.sort((a, b) => a.startMs - b.startMs);
+}
+
+type WhisperXPendingRequest = {
+  resolve: (words: Array<{ text: string; startMs: number; endMs: number }>) => void;
+  reject: (error: Error) => void;
+  timeout: ReturnType<typeof setTimeout>;
+};
+
+/**
+ * Optional local forced aligner for exact TTS transcripts.
+ *
+ * The Python process stays alive and caches one WhisperX alignment model per
+ * language, avoiding a multi-hundred-megabyte model reload for every dialogue.
+ * Install WhisperX in the backend Python environment and set WHISPERX_ENABLED=true
+ * to activate it. Without it, the existing Rhubarb/WAV viseme path remains active
+ * and word timing is explicitly marked as estimated.
+ */
+export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
+  public readonly name = 'whisperx_forced_aligner';
+  public readonly alignmentMode: AlignmentMode = 'word_aligned';
+
+  private static singleton: WhisperXForcedAlignmentProvider | null = null;
+  private worker?: ChildProcessWithoutNullStreams;
+  private startup?: Promise<void>;
+  private available?: Promise<boolean>;
+  private requestQueue: Promise<void> = Promise.resolve();
+  private pending = new Map<string, WhisperXPendingRequest>();
+
+  public static getInstance(): WhisperXForcedAlignmentProvider {
+    if (!this.singleton) this.singleton = new WhisperXForcedAlignmentProvider();
+    return this.singleton;
+  }
+
+  private getPythonExecutable(): string {
+    return process.env.WHISPERX_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  }
+
+  private getWorkerScript(): string | undefined {
+    const candidates = [
+      process.env.WHISPERX_ALIGN_WORKER,
+      path.resolve(process.cwd(), 'scripts', 'whisperx-align-worker.py'),
+      path.resolve(process.cwd(), 'backend', 'scripts', 'whisperx-align-worker.py'),
+    ].filter((value): value is string => Boolean(value && value.trim()));
+
+    return candidates.map((candidate) => path.resolve(candidate)).find((candidate) => fs.existsSync(candidate));
+  }
+
+  public async isAvailable(): Promise<boolean> {
+    // Explicit opt-in: WhisperX downloads sizeable language models and can be CPU/GPU intensive.
+    if (process.env.WHISPERX_ENABLED?.trim().toLowerCase() !== 'true') return false;
+    if (!this.available) {
+      this.available = (async () => {
+        const script = this.getWorkerScript();
+        if (!script) return false;
+        try {
+          await execFileAsync(this.getPythonExecutable(), ['-c', 'import whisperx'], {
+            timeout: Number(process.env.WHISPERX_PROBE_TIMEOUT_MS) || 8000,
+            maxBuffer: 1024 * 1024,
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+    }
+    return this.available;
+  }
+
+  private rejectPending(error: Error): void {
+    for (const request of this.pending.values()) {
+      clearTimeout(request.timeout);
+      request.reject(error);
+    }
+    this.pending.clear();
+  }
+
+  private async ensureWorker(): Promise<void> {
+    if (this.worker && this.worker.exitCode === null && !this.worker.killed) return;
+    if (this.startup) return this.startup;
+
+    this.startup = new Promise<void>((resolve, reject) => {
+      const script = this.getWorkerScript();
+      if (!script) {
+        reject(new Error('WhisperX alignment worker script was not found. Set WHISPERX_ALIGN_WORKER.'));
+        return;
+      }
+
+      const child = spawn(this.getPythonExecutable(), [script], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: process.env,
+        windowsHide: true,
+      }) as ChildProcessWithoutNullStreams;
+      this.worker = child;
+
+      const output = readline.createInterface({ input: child.stdout });
+      output.on('line', (line) => {
+        let response: any;
+        try {
+          response = JSON.parse(line);
+        } catch {
+          console.warn('[WhisperX] Ignoring non-JSON worker output.');
+          return;
+        }
+        const pending = this.pending.get(String(response.id || ''));
+        if (!pending) return;
+        clearTimeout(pending.timeout);
+        this.pending.delete(String(response.id));
+        if (!response.ok) {
+          pending.reject(new Error(String(response.error || 'WhisperX alignment failed.')));
+          return;
+        }
+        const words = normalizeWhisperXWordTimings(response.words, Number(response.durationMs) || 0);
+        pending.resolve(words);
+      });
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        const diagnostic = String(chunk).trim();
+        if (diagnostic) console.warn('[WhisperX]', diagnostic.slice(0, 2000));
+      });
+
+      child.once('error', (error) => {
+        this.worker = undefined;
+        this.startup = undefined;
+        this.rejectPending(error);
+        reject(error);
+      });
+
+      child.once('exit', (code, signal) => {
+        const error = new Error(`WhisperX worker exited (code=${code ?? 'none'}, signal=${signal ?? 'none'}).`);
+        this.worker = undefined;
+        this.startup = undefined;
+        this.rejectPending(error);
+      });
+
+      child.once('spawn', () => resolve());
+    }).catch((error) => {
+      this.startup = undefined;
+      throw error;
+    });
+
+    return this.startup;
+  }
+
+  private async alignSerial(input: AudioAlignmentInput): Promise<AudioAlignmentResult> {
+    let audioPath = input.audioPath;
+    let tempDir: string | undefined;
+    if (!audioPath || !fs.existsSync(audioPath)) {
+      if (!input.audioBuffer?.length) throw new Error('WhisperX needs an audio file or buffer.');
+      tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'whisperx-audio-'));
+      audioPath = path.join(tempDir, 'input.audio');
+      await fs.promises.writeFile(audioPath, input.audioBuffer);
+    }
+
+    try {
+      await this.ensureWorker();
+      const child = this.worker;
+      if (!child || !child.stdin.writable) throw new Error('WhisperX worker is not accepting requests.');
+
+      const id = randomUUID();
+      const timeoutMs = Number(process.env.WHISPERX_ALIGN_TIMEOUT_MS) || 180000;
+      const words = await new Promise<Array<{ text: string; startMs: number; endMs: number }>>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          this.pending.delete(id);
+          reject(new Error(`WhisperX alignment timed out after ${timeoutMs}ms.`));
+        }, timeoutMs);
+        this.pending.set(id, { resolve, reject, timeout });
+
+        child.stdin.write(JSON.stringify({
+          id,
+          audioPath,
+          text: input.text,
+          lang: input.lang,
+          durationMs: input.durationMs,
+        }) + String.fromCharCode(10), (error) => {
+          if (!error) return;
+          const pending = this.pending.get(id);
+          if (pending) {
+            clearTimeout(pending.timeout);
+            this.pending.delete(id);
+          }
+          reject(error);
+        });
+      });
+
+      if (words.length === 0) throw new Error('WhisperX returned no usable word timestamps.');
+      return {
+        mode: 'word_aligned',
+        provider: this.name,
+        isApproximate: false,
+        isPhonemeAligned: false,
+        timingSource: 'forced_aligner',
+        visemeCues: [],
+        wordTimings: words,
+        wordTimingSource: 'forced_aligner',
+        wordTimingIsApproximate: false,
+      };
+    } finally {
+      if (tempDir) await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  public align(input: AudioAlignmentInput): Promise<AudioAlignmentResult> {
+    const operation = this.requestQueue.then(() => this.alignSerial(input));
+    this.requestQueue = operation.then(() => undefined, () => undefined);
+    return operation;
+  }
+}
+
 export class AudioAlignmentProviderRegistry {
   private static customProviders: AudioAlignmentProvider[] = [];
   private static warnedMissingRhubarb = false;
@@ -366,19 +600,93 @@ export class AudioAlignmentProviderRegistry {
     }
 
     const primary = await this.resolveBestProvider(options?.provider);
+    let baseResult: AudioAlignmentResult;
     try {
-      const res = await primary.align(input);
-      if (res.mode !== 'unaligned' || primary instanceof WavEnergyEnvelopeAlignmentProvider) {
-        return res;
+      const result = await primary.align(input);
+      if (result.mode !== 'unaligned' || primary instanceof WavEnergyEnvelopeAlignmentProvider) {
+        baseResult = result;
+      } else {
+        baseResult = await new WavEnergyEnvelopeAlignmentProvider().align(input);
       }
     } catch (err: any) {
       console.warn(
         `[AudioAlignment] Primary provider "${primary.name}" failed (${err?.message || err}); falling back to WAV energy envelope alignment.`,
       );
+      baseResult = await new WavEnergyEnvelopeAlignmentProvider().align(input);
     }
 
-    const fallback = new WavEnergyEnvelopeAlignmentProvider();
-    return fallback.align(input);
+    // Viseme recognition and word-level forced alignment are different tasks.
+    // WhisperX augments (never replaces) the existing mouth-cue provider.
+    const wordAligner = WhisperXForcedAlignmentProvider.getInstance();
+    if (await wordAligner.isAvailable()) {
+      try {
+        const wordResult = await wordAligner.align(input);
+        return {
+          ...baseResult,
+          wordTimings: wordResult.wordTimings,
+          wordTimingSource: 'forced_aligner',
+          wordTimingIsApproximate: false,
+          wordTimingWarning: undefined,
+        };
+      } catch (err: any) {
+        return {
+          ...baseResult,
+          wordTimingSource: baseResult.wordTimings ? (baseResult.wordTimingSource || 'estimated') : 'estimated',
+          wordTimingIsApproximate: true,
+          wordTimingWarning: `WhisperX word alignment failed; estimated word timing will be used. ${err?.message || String(err)}`,
+        };
+      }
+    }
+
+    return {
+      ...baseResult,
+      wordTimingSource: baseResult.wordTimings ? (baseResult.wordTimingSource || 'forced_aligner') : 'estimated',
+      wordTimingIsApproximate: baseResult.wordTimingIsApproximate ?? true,
+      wordTimingWarning: baseResult.wordTimingWarning || 'WhisperX is not installed or enabled; word timing will be estimated.',
+    };
+  }
+
+  /**
+   * Aligns narration/subtitle words without producing character mouth cues.
+   * The caller must keep estimated fallback metadata explicit in persisted scene data.
+   */
+  public static async alignWordTimings(input: AudioAlignmentInput): Promise<{
+    wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+    wordTimingSource: 'forced_aligner' | 'estimated' | 'none';
+    wordTimingIsApproximate: boolean;
+    wordTimingWarning?: string;
+  }> {
+    if (!input.text?.trim()) {
+      return {
+        wordTimingSource: 'none',
+        wordTimingIsApproximate: true,
+        wordTimingWarning: 'No narration text is available for word alignment.',
+      };
+    }
+
+    const aligner = WhisperXForcedAlignmentProvider.getInstance();
+    if (!(await aligner.isAvailable())) {
+      return {
+        wordTimingSource: 'estimated',
+        wordTimingIsApproximate: true,
+        wordTimingWarning: 'WhisperX is not installed or enabled; narration word timing will be estimated.',
+      };
+    }
+
+    try {
+      const result = await aligner.align(input);
+      return {
+        wordTimings: result.wordTimings,
+        wordTimingSource: 'forced_aligner',
+        wordTimingIsApproximate: false,
+      };
+    } catch (error: any) {
+      return {
+        wordTimingSource: 'estimated',
+        wordTimingIsApproximate: true,
+        wordTimingWarning: `WhisperX narration alignment failed; estimated timing will be used. ${error?.message || String(error)}`,
+      };
+    }
   }
 }
 

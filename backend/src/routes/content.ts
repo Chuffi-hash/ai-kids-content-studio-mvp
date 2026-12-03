@@ -43,6 +43,7 @@ import {
   getBackgroundImageVersions,
   getBackgroundImageVersion,
   restoreBackgroundImageVersion,
+  prisma,
 } from "../services/database/database.service.js";
 import { validateAndExtractFlowProjectId } from "../services/google-flow/google-flow.validator.js";
 import { ImageGenerationService } from "../services/image-generation/image-generation.service.js";
@@ -54,10 +55,11 @@ import { VisualBibleService } from "../services/story-generation/visual-bible.se
 import { ScenePromptV2Service } from "../services/story-generation/scene-prompt-v2.service.js";
 import { VisualStylesService } from "../services/visual-styles/visual-styles.service.js";
 import { AudioGenerationService } from "../services/audio-generation/audio-generation.service.js";
+import { WhisperXForcedAlignmentProvider } from "../services/audio-generation/audio-alignment.provider.js";
 import { VideoAssemblyService } from "../services/video-assembly/video-assembly.service.js";
 import { suggestEmotionForText } from "../services/audio-generation/emotion-suggester.service.js";
 import { estimateSpeechDurationMs, formatTimeMs } from "../services/timing/timing.service.js";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 
 export const contentRouter = Router();
 const audioGenerationService = new AudioGenerationService();
@@ -1131,6 +1133,40 @@ contentRouter.post("/scenes/:sceneId/versions/:versionId/restore", async (req, r
   }
 });
 
+// Report whether optional local forced word alignment is actually available.
+contentRouter.get("/audio/alignment/status", async (_req, res) => {
+  try {
+    const enabled = process.env.WHISPERX_ENABLED?.trim().toLowerCase() === 'true';
+    const available = await WhisperXForcedAlignmentProvider.getInstance().isAvailable();
+    return res.json({
+      success: true,
+      wordAlignment: {
+        provider: 'whisperx',
+        enabled,
+        available,
+        status: available ? 'ready' : (enabled ? 'unavailable' : 'disabled'),
+        languages: ['en', 'hi'],
+        timingSource: 'forced_aligner',
+        message: available
+          ? 'Word-level forced alignment is ready for supported English and Hindi Devanagari transcripts.'
+          : (enabled
+              ? 'WhisperX is enabled but its Python worker or model dependencies are unavailable.'
+              : 'Forced word alignment is disabled. Current subtitle timing will be marked as estimated.'),
+      },
+      visemeAlignment: {
+        provider: 'rhubarb_or_wav_energy_fallback',
+        separateFromWordAlignment: true,
+        message: 'Mouth-shape visemes are a separate alignment stream and are not word timestamps.',
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      message: error?.message || 'Failed to inspect word-alignment availability',
+    });
+  }
+});
+
 // Get available TTS voices, provider status, and effects
 contentRouter.get("/tts/voices", async (req, res) => {
   try {
@@ -1595,31 +1631,123 @@ export interface DirectorJob {
   exportJobId?: string;
   downloadUrl?: string;
   error?: string;
+  request?: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;
 }
 
 const directorJobs = new Map<string, DirectorJob>();
-const directorIdempotencyMap = new Map<string, string>();
 const directorAbortControllers = new Map<string, AbortController>();
+const directorGenerationJobModel = (prisma as any).generationJob;
+const directorInstanceId = randomUUID();
+const terminalDirectorStates = ['COMPLETED', 'FAILED', 'CANCELLED'];
+let directorRecoveryPromise: Promise<void> | null = null;
 
 export function getDirectorJobs() {
   return directorJobs;
 }
 
+function directorJobFromRecord(record: any): DirectorJob {
+  const metadata = record?.metadata && typeof record.metadata === 'object'
+    ? record.metadata as Record<string, unknown>
+    : {};
+  const state = String(metadata.lifecycleState || record?.status || 'FAILED') as DirectorLifecycleState;
+  return {
+    id: String(record.id),
+    status: state,
+    lifecycleState: state,
+    stage: String(metadata.stage || 'Restored AI Director job'),
+    progress: Number.isFinite(Number(record.progress)) ? Number(record.progress) : 0,
+    storyId: (metadata.storyId || record.storyId || undefined) as string | undefined,
+    exportJobId: (metadata.exportJobId || undefined) as string | undefined,
+    downloadUrl: (record.resultUrl || metadata.downloadUrl || undefined) as string | undefined,
+    error: (record.error || metadata.error || undefined) as string | undefined,
+    request: (metadata.request && typeof metadata.request === 'object' ? metadata.request : undefined) as Record<string, unknown> | undefined,
+    createdAt: record.createdAt instanceof Date ? record.createdAt : new Date(record.createdAt || Date.now()),
+    updatedAt: record.updatedAt instanceof Date ? record.updatedAt : new Date(record.updatedAt || Date.now()),
+  };
+}
+
+function directorJobMetadata(job: DirectorJob) {
+  return {
+    lifecycleState: job.lifecycleState,
+    stage: job.stage,
+    storyId: job.storyId || null,
+    exportJobId: job.exportJobId || null,
+    downloadUrl: job.downloadUrl || null,
+    ownerInstanceId: directorInstanceId,
+    error: job.error || null,
+    request: job.request || null,
+  };
+}
+
 /**
- * Centrally manages atomic transitions for AI Director jobs.
- * Enforces terminal state immutability: once COMPLETED, FAILED, or CANCELLED,
- * the state can never be modified or overwritten.
+ * A backend restart cannot resume an in-flight generation/render process.
+ * Mark jobs owned by the previous process as failed, keeping their story/job IDs
+ * so the UI can offer a safe retry instead of polling forever.
+ *
+ * This service currently runs AI Director work inside the API process; it must
+ * be deployed as a single active worker instance until a distributed queue is
+ * introduced. The owner ID prevents this process from recovering its own jobs.
  */
-function transitionDirectorState(
+async function ensureDirectorJobRecovery(): Promise<void> {
+  if (!directorRecoveryPromise) {
+    directorRecoveryPromise = (async () => {
+      const interrupted = await directorGenerationJobModel.findMany({
+        where: {
+          targetType: 'ai_director',
+          status: { notIn: terminalDirectorStates },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      for (const record of interrupted) {
+        const metadata = record.metadata && typeof record.metadata === 'object'
+          ? record.metadata as Record<string, unknown>
+          : {};
+        if (metadata.ownerInstanceId === directorInstanceId) continue;
+
+        const error = 'AI Director was interrupted by a backend restart. Retry this job to continue.';
+        const updatedMetadata = {
+          ...metadata,
+          lifecycleState: 'FAILED',
+          stage: 'Interrupted by backend restart',
+          error,
+          ownerInstanceId: directorInstanceId,
+        };
+        await directorGenerationJobModel.updateMany({
+          where: { id: record.id, status: { notIn: terminalDirectorStates } },
+          data: {
+            status: 'FAILED',
+            error,
+            completedAt: new Date(),
+            metadata: updatedMetadata,
+          },
+        });
+        const recoveredRecord = await directorGenerationJobModel.findUnique({ where: { id: record.id } });
+        if (recoveredRecord) directorJobs.set(record.id, directorJobFromRecord(recoveredRecord));
+      }
+    })().catch((error) => {
+      directorRecoveryPromise = null;
+      throw error;
+    });
+  }
+  await directorRecoveryPromise;
+}
+
+/**
+ * Persist lifecycle transitions with a conditional update so a terminal job
+ * cannot be overwritten by a late worker continuation or cancellation race.
+ */
+async function transitionDirectorState(
   job: DirectorJob,
   newState: DirectorLifecycleState,
   meta?: { stage?: string; progress?: number; downloadUrl?: string; error?: string }
-): boolean {
+): Promise<boolean> {
   if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
     return false;
   }
+
   job.status = newState;
   job.lifecycleState = newState;
   if (meta?.stage !== undefined) job.stage = meta.stage;
@@ -1627,6 +1755,25 @@ function transitionDirectorState(
   if (meta?.downloadUrl !== undefined) job.downloadUrl = meta.downloadUrl;
   if (meta?.error !== undefined) job.error = meta.error;
   job.updatedAt = new Date();
+
+  const result = await directorGenerationJobModel.updateMany({
+    where: { id: job.id, status: { notIn: terminalDirectorStates } },
+    data: {
+      storyId: job.storyId || null,
+      status: newState,
+      progress: job.progress,
+      error: job.error || null,
+      resultUrl: job.downloadUrl || null,
+      metadata: directorJobMetadata(job),
+      ...(terminalDirectorStates.includes(newState) ? { completedAt: new Date() } : {}),
+    },
+  });
+
+  if (result.count === 0) {
+    const persisted = await directorGenerationJobModel.findUnique({ where: { id: job.id } });
+    if (persisted) Object.assign(job, directorJobFromRecord(persisted));
+    return false;
+  }
   return true;
 }
 
@@ -1646,6 +1793,11 @@ contentRouter.post("/story/director", async (req, res) => {
   if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
     return res.status(400).json({ message: 'Invalid resolution or FPS' });
   }
+  const rawDuration = req.body?.desiredDurationSeconds ?? req.body?.targetDuration ?? 60;
+  const desiredDurationSeconds = Number(rawDuration);
+  if (!Number.isFinite(desiredDurationSeconds) || desiredDurationSeconds < 0) {
+    return res.status(400).json({ message: 'desiredDurationSeconds must be zero (adaptive) or a positive number' });
+  }
 
   const effectiveStoryGeneration = directorServiceOverrides?.storyGenerationService || StoryGenerationService;
   const effectiveImageGeneration = directorServiceOverrides?.imageGenerationService || imageGenerationService;
@@ -1653,40 +1805,106 @@ contentRouter.post("/story/director", async (req, res) => {
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
   const effectiveGetScenes = directorServiceOverrides?.getScenesByStoryId || getScenesByStoryId;
 
+  await ensureDirectorJobRecovery();
+
   const idempotencyKey = typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
     ? req.body.idempotencyKey.trim()
     : undefined;
+  const idempotencyKeyHash = idempotencyKey
+    ? createHash('sha256').update(idempotencyKey).digest('hex')
+    : undefined;
 
-  if (idempotencyKey && directorIdempotencyMap.has(idempotencyKey)) {
-    const existingJobId = directorIdempotencyMap.get(idempotencyKey)!;
-    const existingJob = directorJobs.get(existingJobId);
-    if (existingJob) {
-      console.log(`[AIDirector] Returning existing job ${existingJobId} for idempotencyKey: ${idempotencyKey}`);
+  if (idempotencyKeyHash) {
+    const existingRecord = await directorGenerationJobModel.findUnique({
+      where: { idempotencyKey: idempotencyKeyHash },
+    });
+    if (existingRecord) {
+      const existingJob = directorJobFromRecord(existingRecord);
+      directorJobs.set(existingJob.id, existingJob);
       return res.status(200).json({
         success: true,
-        directorJobId: existingJobId,
-        statusUrl: `/api/content/story/director/${existingJobId}`,
+        directorJobId: existingJob.id,
+        status: existingJob.status,
+        statusUrl: `/api/content/story/director/${existingJob.id}`,
       });
     }
   }
 
+  const directorRequest: Record<string, unknown> = {
+    topic: topic.trim(),
+    ageGroup: req.body.ageGroup || req.body.audience || '4-7 years',
+    desiredDurationSeconds,
+    language,
+    format,
+    resolution,
+    fps,
+    title: req.body.title,
+    genre: req.body.genre || 'Adventure',
+    lesson: req.body.lesson,
+    characterIds: Array.isArray(req.body.characterIds) ? req.body.characterIds : [],
+    newCharacters: Array.isArray(req.body.newCharacters) ? req.body.newCharacters : [],
+    sceneCount: Number.isInteger(req.body.sceneCount) ? req.body.sceneCount : undefined,
+    tone: req.body.tone,
+    contentRestrictions: req.body.contentRestrictions,
+    visualStyle: req.body.visualStyle,
+    audience: req.body.audience,
+    templateId: req.body.templateId || 'kids-story',
+    subtitleTheme: req.body.subtitleTheme || 'speech-bubble',
+    backgroundMusic: req.body.backgroundMusic,
+    musicVolume: req.body.musicVolume,
+    ttsProvider: req.body.ttsProvider,
+  };
+
   const directorJobId = randomUUID();
-  if (idempotencyKey) {
-    directorIdempotencyMap.set(idempotencyKey, directorJobId);
-  }
-
-  const abortController = new AbortController();
-  directorAbortControllers.set(directorJobId, abortController);
-
   const job: DirectorJob = {
     id: directorJobId,
     status: 'QUEUED',
     lifecycleState: 'QUEUED',
     stage: 'Job queued for AI Director...',
     progress: 0,
+    request: directorRequest,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
+
+  // The GenerationJob table is shared with the other production pipelines.
+  // AI Director uses its own targetType and a unique, hashed idempotency key.
+  try {
+    await directorGenerationJobModel.create({
+      data: {
+        id: directorJobId,
+        provider: 'ai_director',
+        model: 'ai-director-v1',
+        targetType: 'ai_director',
+        prompt: topic.trim(),
+        idempotencyKey: idempotencyKeyHash || null,
+        status: 'QUEUED',
+        progress: 0,
+        metadata: directorJobMetadata(job),
+      },
+    });
+  } catch (error: any) {
+    // Concurrent requests with the same key race at the unique DB constraint.
+    if (error?.code === 'P2002' && idempotencyKeyHash) {
+      const existingRecord = await directorGenerationJobModel.findUnique({
+        where: { idempotencyKey: idempotencyKeyHash },
+      });
+      if (existingRecord) {
+        const existingJob = directorJobFromRecord(existingRecord);
+        directorJobs.set(existingJob.id, existingJob);
+        return res.status(200).json({
+          success: true,
+          directorJobId: existingJob.id,
+          status: existingJob.status,
+          statusUrl: `/api/content/story/director/${existingJob.id}`,
+        });
+      }
+    }
+    throw error;
+  }
+
+  const abortController = new AbortController();
+  directorAbortControllers.set(directorJobId, abortController);
   directorJobs.set(directorJobId, job);
 
   const isTerminated = () =>
@@ -1699,42 +1917,43 @@ contentRouter.post("/story/director", async (req, res) => {
   void (async () => {
     try {
       if (isTerminated()) return;
-      transitionDirectorState(job, 'GENERATING_STORY', {
+      await transitionDirectorState(job, 'GENERATING_STORY', {
         stage: 'Generating structured story...',
         progress: 5,
       });
 
       const generated = await effectiveStoryGeneration.generateAndPersistStory({
-        topic: topic.trim(),
-        ageGroup: req.body.ageGroup || req.body.audience || '4-7 years',
-        desiredDurationSeconds: Number(req.body.desiredDurationSeconds || req.body.targetDuration || 60),
-        language,
-        title: req.body.title,
-        genre: req.body.genre || 'Adventure',
-        lesson: req.body.lesson,
-        characterIds: Array.isArray(req.body.characterIds) ? req.body.characterIds : [],
-        newCharacters: Array.isArray(req.body.newCharacters) ? req.body.newCharacters : [],
-        sceneCount: Number.isInteger(req.body.sceneCount) ? req.body.sceneCount : undefined,
-        tone: req.body.tone,
-        contentRestrictions: req.body.contentRestrictions,
-        visualStyle: req.body.visualStyle,
-        audience: req.body.audience,
+        topic: String(directorRequest.topic),
+        ageGroup: directorRequest.ageGroup,
+        desiredDurationSeconds: directorRequest.desiredDurationSeconds,
+        language: String(directorRequest.language),
+        title: directorRequest.title,
+        genre: directorRequest.genre,
+        lesson: directorRequest.lesson,
+        characterIds: directorRequest.characterIds,
+        newCharacters: directorRequest.newCharacters,
+        sceneCount: directorRequest.sceneCount,
+        tone: directorRequest.tone,
+        contentRestrictions: directorRequest.contentRestrictions,
+        visualStyle: directorRequest.visualStyle,
+        audience: directorRequest.audience,
         idempotencyKey,
       });
 
       if (isTerminated()) return;
       job.storyId = generated.storyId;
 
-      transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
+      await transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
         stage: 'Generating scene backgrounds...',
         progress: 25,
       });
 
       const scenes = generated.scenes || [];
+      const generationFailures: string[] = [];
       for (let index = 0; index < scenes.length; index += 1) {
         if (isTerminated()) return;
         const scene = scenes[index];
-        transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
+        await transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
           stage: `Generating background ${index + 1} of ${scenes.length}...`,
           progress: 25 + Math.round((index / Math.max(1, scenes.length)) * 25),
         });
@@ -1778,64 +1997,134 @@ contentRouter.post("/story/director", async (req, res) => {
             visualPrompt: prompt,
             generationStatus: 'completed',
           });
-        } catch (imgErr) {
+        } catch (imgErr: any) {
           if (isTerminated()) return;
-          console.warn(`[AIDirector] Background generation notice for scene ${scene.sceneId}:`, imgErr);
+          const message = imgErr?.message || String(imgErr);
+          generationFailures.push(`Scene ${scene.number || index + 1} background failed: ${message}`);
+          console.warn(`[AIDirector] Background generation failed for scene ${scene.sceneId}:`, imgErr);
         }
       }
 
       if (isTerminated()) return;
 
-      transitionDirectorState(job, 'GENERATING_AUDIO', {
+      await transitionDirectorState(job, 'GENERATING_AUDIO', {
         stage: 'Generating scene narration and character dialogues...',
         progress: 55,
       });
 
-      // Ensure all scenes have narration and dialogue audio generated
+      // Generate narration and dialogue through the authoritative scene speech service
+      // where available so measured durations and all word/viseme metadata are persisted.
       const currentScenes = await effectiveGetScenes(generated.storyId, false);
       if (isTerminated()) return;
 
       for (let i = 0; i < currentScenes.length; i++) {
         if (isTerminated()) return;
         const sc = currentScenes[i];
-        transitionDirectorState(job, 'GENERATING_AUDIO', {
+        await transitionDirectorState(job, 'GENERATING_AUDIO', {
           stage: `Generating audio for scene ${i + 1} of ${currentScenes.length}...`,
           progress: 55 + Math.round((i / Math.max(1, currentScenes.length)) * 15),
         });
 
-        if (sc.narration && !sc.audioUrl) {
+        const dialogueLines = Array.isArray((sc as any).animationData?.dialogueLines)
+          ? (sc as any).animationData.dialogueLines
+          : [];
+        const needsNarration = Boolean(sc.narration && sc.narration.trim() && !sc.audioUrl);
+        const needsDialogue = dialogueLines.some((line: any) =>
+          Boolean(line.text?.trim()) && (!line.audioUrl || line.audioStatus === 'failed')
+        );
+
+        if (typeof effectiveAudioGeneration.generateSceneSpeechAudio === 'function' && (needsNarration || needsDialogue)) {
           try {
-            await effectiveAudioGeneration.generateNarrationAudio({
-              sceneId: sc.sceneId || sc.id,
-              narration: sc.narration,
-              lang: language,
+            const speechResult = await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id, {
+              provider: directorRequest.ttsProvider,
             });
-          } catch (narrErr) {
-            if (isTerminated()) return;
-            console.warn(`[AIDirector] Narration audio notice for scene ${sc.sceneId}:`, narrErr);
-          }
-        }
-
-        if (isTerminated()) return;
-
-        if (Array.isArray((sc as any).animationData?.dialogueLines)) {
-          const hasUnbuiltDialogue = (sc as any).animationData.dialogueLines.some((d: any) => {
-            return d.text && d.text.trim() && !d.audioUrl;
-          });
-          if (hasUnbuiltDialogue) {
-            try {
-              await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id);
-            } catch (dlgErr) {
-              if (isTerminated()) return;
-              console.warn(`[AIDirector] Dialogue audio notice for scene ${sc.sceneId}:`, dlgErr);
+            for (const failure of speechResult?.partialFailures || []) {
+              generationFailures.push(
+                `Scene ${sc.number || i + 1} ${failure.type} ${failure.id}: ${failure.error}`
+              );
             }
+          } catch (speechErr: any) {
+            if (isTerminated()) return;
+            generationFailures.push(
+              `Scene ${sc.number || i + 1} speech generation failed: ${speechErr?.message || String(speechErr)}`
+            );
+          }
+        } else if (needsNarration || needsDialogue) {
+          // Compatibility fallback for injected service adapters that expose the
+          // two lower-level methods instead of generateSceneSpeechAudio.
+          if (needsNarration && typeof effectiveAudioGeneration.generateNarrationAudio === 'function') {
+            try {
+              await effectiveAudioGeneration.generateNarrationAudio({
+                sceneId: sc.sceneId || sc.id,
+                narration: sc.narration,
+                lang: language,
+              });
+            } catch (narrErr: any) {
+              if (isTerminated()) return;
+              generationFailures.push(
+                `Scene ${sc.number || i + 1} narration failed: ${narrErr?.message || String(narrErr)}`
+              );
+            }
+          }
+          if (needsDialogue && typeof effectiveAudioGeneration.generateSceneSpeechAudio === 'function') {
+            try {
+              const speechResult = await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id);
+              for (const failure of speechResult?.partialFailures || []) {
+                generationFailures.push(`Scene ${sc.number || i + 1} dialogue ${failure.id}: ${failure.error}`);
+              }
+            } catch (dlgErr: any) {
+              if (isTerminated()) return;
+              generationFailures.push(
+                `Scene ${sc.number || i + 1} dialogue generation failed: ${dlgErr?.message || String(dlgErr)}`
+              );
+            }
+          } else if (needsDialogue) {
+            generationFailures.push(`Scene ${sc.number || i + 1} has dialogue but no dialogue-generation service is available.`);
           }
         }
       }
 
       if (isTerminated()) return;
 
-      transitionDirectorState(job, 'RENDER_QUEUED', {
+      // Re-read persisted rows: a successful provider call is not enough. Export
+      // only when every expected scene image and speech asset actually exists.
+      const verifiedScenes = await effectiveGetScenes(generated.storyId, false);
+      const missingAssets: string[] = [];
+      if (!verifiedScenes?.length) {
+        missingAssets.push('The generated story has no persisted scenes.');
+      }
+      for (let i = 0; i < (verifiedScenes || []).length; i += 1) {
+        const sc = verifiedScenes[i];
+        const label = `Scene ${sc.number || i + 1}`;
+        const hasVisualAsset = Boolean(
+          sc.imageUrl || sc.videoUrl || (sc.animationData as any)?.background?.imageUrl
+        );
+        if (!hasVisualAsset) missingAssets.push(`${label} is missing its background image or video.`);
+
+        if (sc.narration?.trim() && !sc.audioUrl) {
+          missingAssets.push(`${label} is missing narration audio.`);
+        }
+        const dialogueLines = Array.isArray((sc.animationData as any)?.dialogueLines)
+          ? (sc.animationData as any).dialogueLines
+          : [];
+        for (const line of dialogueLines) {
+          if (line.text?.trim() && (!line.audioUrl || line.audioStatus === 'failed')) {
+            missingAssets.push(`${label} is missing audio for dialogue "${line.characterName || 'Character'}".`);
+          }
+        }
+      }
+
+      if (generationFailures.length > 0 || missingAssets.length > 0) {
+        const summary = [...generationFailures, ...missingAssets].slice(0, 12).join(' | ');
+        await transitionDirectorState(job, 'FAILED', {
+          stage: 'Generation incomplete — fix or retry the missing scene assets',
+          progress: 70,
+          error: summary || 'Required scene assets or speech audio could not be verified.',
+        });
+        return;
+      }
+
+      await transitionDirectorState(job, 'RENDER_QUEUED', {
         stage: 'Queued for Remotion video render...',
         progress: 72,
       });
@@ -1878,7 +2167,7 @@ contentRouter.post("/story/director", async (req, res) => {
           if (exportJob?.id) {
             await effectiveVideoAssembly.cancelExportJob(exportJob.id).catch(() => {});
           }
-          transitionDirectorState(job, 'FAILED', {
+          await transitionDirectorState(job, 'FAILED', {
             stage: 'Render job exceeded maximum timeout',
             error: `Render job timed out after ${Math.round(MAX_EXPORT_WAIT_MS / 1000)}s`,
           });
@@ -1897,7 +2186,7 @@ contentRouter.post("/story/director", async (req, res) => {
 
         const currentExportJob = effectiveVideoAssembly.getJob(exportJob.id);
         if (!currentExportJob) {
-          transitionDirectorState(job, 'FAILED', {
+          await transitionDirectorState(job, 'FAILED', {
             stage: 'Render job lost or terminated unexpectedly',
             error: 'Render job lost or terminated unexpectedly',
           });
@@ -1905,31 +2194,31 @@ contentRouter.post("/story/director", async (req, res) => {
         }
 
         if (currentExportJob.status === 'processing') {
-          transitionDirectorState(job, 'RENDERING', {
+          await transitionDirectorState(job, 'RENDERING', {
             stage: currentExportJob.stage || 'Rendering frames with Remotion...',
             progress: Math.min(99, Math.round(72 + (currentExportJob.progress || 0) * 0.27)),
           });
         } else if (currentExportJob.status === 'queued') {
-          transitionDirectorState(job, 'RENDER_QUEUED', {
+          await transitionDirectorState(job, 'RENDER_QUEUED', {
             stage: currentExportJob.stage || 'Waiting in Remotion render queue...',
             progress: 72,
           });
         } else if (currentExportJob.status === 'completed') {
           if (isTerminated()) break;
-          transitionDirectorState(job, 'COMPLETED', {
+          await transitionDirectorState(job, 'COMPLETED', {
             stage: 'Video export completed successfully!',
             progress: 100,
             downloadUrl: currentExportJob.downloadUrl,
           });
           break;
         } else if (currentExportJob.status === 'cancelled') {
-          transitionDirectorState(job, 'CANCELLED', {
+          await transitionDirectorState(job, 'CANCELLED', {
             stage: 'Render export was cancelled',
           });
           break;
         } else if (currentExportJob.status === 'failed') {
           if (isTerminated()) break;
-          transitionDirectorState(job, 'FAILED', {
+          await transitionDirectorState(job, 'FAILED', {
             stage: 'Remotion video render failed',
             error: currentExportJob.error || 'Remotion video rendering failed',
           });
@@ -1941,7 +2230,7 @@ contentRouter.post("/story/director", async (req, res) => {
         return;
       }
       console.error(`[AIDirector] Job ${directorJobId} failed:`, error);
-      transitionDirectorState(job, 'FAILED', {
+      await transitionDirectorState(job, 'FAILED', {
         stage: 'AI Director failed',
         error: error?.message || 'AI Director pipeline failed',
       });
@@ -1957,18 +2246,45 @@ contentRouter.post("/story/director", async (req, res) => {
   });
 });
 
-contentRouter.get("/story/director/:jobId", (req, res) => {
+contentRouter.get("/story/director/:jobId", async (req, res) => {
+  await ensureDirectorJobRecovery();
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
-  const job = directorJobs.get(req.params.jobId);
-  if (!job) return res.status(404).json({ message: 'AI Director job not found' });
+  const record = await directorGenerationJobModel.findFirst({
+    where: { id: req.params.jobId, targetType: 'ai_director' },
+  });
+  if (!record) return res.status(404).json({ message: 'AI Director job not found' });
+
+  // Refresh the cache from durable state without replacing an object still held
+  // by the in-process worker that is advancing this job.
+  const persistedJob = directorJobFromRecord(record);
+  let job = directorJobs.get(req.params.jobId);
+  if (job) {
+    Object.assign(job, persistedJob);
+  } else {
+    job = persistedJob;
+    directorJobs.set(job.id, job);
+  }
+
   const exportJob = job.exportJobId ? effectiveVideoAssembly.getJob(job.exportJobId) : undefined;
   return res.json({ ...job, exportJob });
 });
 
 contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
+  await ensureDirectorJobRecovery();
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
-  const job = directorJobs.get(req.params.jobId);
-  if (!job) return res.status(404).json({ message: 'AI Director job not found' });
+  const record = await directorGenerationJobModel.findFirst({
+    where: { id: req.params.jobId, targetType: 'ai_director' },
+  });
+  if (!record) return res.status(404).json({ message: 'AI Director job not found' });
+
+  const persistedJob = directorJobFromRecord(record);
+  let job = directorJobs.get(req.params.jobId);
+  if (job) {
+    Object.assign(job, persistedJob);
+  } else {
+    job = persistedJob;
+    directorJobs.set(job.id, job);
+  }
   if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
     return res.status(400).json({ message: `Cannot cancel job in terminal state: ${job.status}` });
   }
@@ -1977,7 +2293,7 @@ contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
   if (job.exportJobId) {
     const exportJob = effectiveVideoAssembly.getJob(job.exportJobId);
     if (exportJob && exportJob.status === 'completed') {
-      transitionDirectorState(job, 'COMPLETED', {
+      await transitionDirectorState(job, 'COMPLETED', {
         stage: 'Video export completed successfully!',
         progress: 100,
         downloadUrl: exportJob.downloadUrl,
@@ -1991,7 +2307,7 @@ contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
     abortController.abort();
   }
 
-  transitionDirectorState(job, 'CANCELLED', {
+  await transitionDirectorState(job, 'CANCELLED', {
     stage: 'AI Director job cancelled by user',
   });
 

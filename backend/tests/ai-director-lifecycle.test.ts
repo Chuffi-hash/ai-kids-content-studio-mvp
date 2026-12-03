@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { contentRouter, setDirectorServiceOverrides } from '../src/routes/content.js';
+import { contentRouter, getDirectorJobs, setDirectorServiceOverrides } from '../src/routes/content.js';
+import { prisma } from '../src/services/database/database.service.js';
 
 function createDeferred<T>() {
   let resolve!: (val: T) => void;
@@ -56,7 +57,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateAllSceneDialogues: async () => [],
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3' },
+        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3', imageUrl: '/storage/img1.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => {
@@ -135,7 +136,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateAllSceneDialogues: async () => [],
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3' },
+        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3', imageUrl: '/storage/img1.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
@@ -341,7 +342,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: () => audioDeferred.promise,
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-aud-1', narration: 'Narration line to generate', audioUrl: null },
+        { sceneId: 'sc-aud-1', narration: 'Narration line to generate', audioUrl: null, imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => {
@@ -413,7 +414,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: async () => ({ audioUrl: '/storage/audio.mp3' }),
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3' },
+        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3', imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
@@ -487,7 +488,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: async () => ({ audioUrl: '/storage/audio.mp3' }),
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3' },
+        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3', imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
@@ -552,7 +553,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: async () => ({ audioUrl: '/storage/audio.mp3' }),
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3' },
+        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3', imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
@@ -595,6 +596,120 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         process.env.DIRECTOR_EXPORT_TIMEOUT_MS = prevTimeout;
       } else {
         delete process.env.DIRECTOR_EXPORT_TIMEOUT_MS;
+      }
+    }
+  });
+
+  await t.test('9. Director job and idempotency survive loss of in-memory cache', async () => {
+    const idempotencyKey = `director-durable-${Date.now()}`;
+    const exportJob = {
+      id: `export-durable-${Date.now()}`,
+      status: 'completed',
+      progress: 100,
+      stage: 'Export completed successfully',
+      downloadUrl: '/storage/exports/durable-director-test.mp4',
+    };
+
+    setDirectorServiceOverrides({
+      storyGenerationService: {
+        generateAndPersistStory: async () => ({
+          storyId: `story-durable-${Date.now()}`,
+          story: { visualStyle: 'Storybook' },
+          scenes: [{
+            sceneId: 'scene-durable-1',
+            number: 1,
+            title: 'Durable Scene',
+            imageUrl: '/storage/durable-background.jpg',
+          }],
+        }),
+      },
+      imageGenerationService: {
+        generateSceneImage: async () => ({
+          imageBuffer: Buffer.from('unused'),
+          mimeType: 'image/jpeg',
+        }),
+      },
+      audioGenerationService: {
+        generateNarrationAudio: async () => ({ audioUrl: '/storage/durable-narration.mp3' }),
+      },
+      getScenesByStoryId: async () => [{
+        sceneId: 'scene-durable-1',
+        number: 1,
+        narration: 'A persisted test narration.',
+        audioUrl: '/storage/durable-narration.mp3',
+        imageUrl: '/storage/durable-background.jpg',
+        animationData: { dialogueLines: [] },
+      }],
+      videoAssemblyService: {
+        startExportJob: () => exportJob,
+        getJob: () => exportJob,
+        cancelExportJob: async () => true,
+      },
+    });
+
+    let directorJobId = '';
+    try {
+      const startRes = await fetch(`${baseUrl}/api/content/story/director`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: 'A story whose job state survives process cache loss',
+          language: 'English',
+          format: '16:9',
+          resolution: '720p',
+          fps: 30,
+          sceneCount: 1,
+          idempotencyKey,
+        }),
+      });
+      assert.equal(startRes.status, 202);
+      const started = await startRes.json();
+      directorJobId = started.directorJobId;
+      assert.ok(directorJobId);
+
+      // Remove only the process-local cache entry. The database record remains.
+      getDirectorJobs().delete(directorJobId);
+      const recoveredRes = await fetch(`${baseUrl}/api/content/story/director/${directorJobId}`);
+      assert.equal(recoveredRes.status, 200);
+      const recovered = await recoveredRes.json();
+      assert.equal(recovered.id, directorJobId);
+      assert.equal(recovered.request.topic, 'A story whose job state survives process cache loss');
+      assert.equal(recovered.request.language, 'English');
+      assert.ok(['QUEUED', 'GENERATING_STORY', 'GENERATING_BACKGROUNDS', 'GENERATING_AUDIO', 'RENDER_QUEUED', 'RENDERING', 'COMPLETED'].includes(recovered.status));
+
+      const duplicateRes = await fetch(`${baseUrl}/api/content/story/director`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: 'A story whose job state survives process cache loss',
+          language: 'English',
+          format: '16:9',
+          resolution: '720p',
+          fps: 30,
+          sceneCount: 1,
+          idempotencyKey,
+        }),
+      });
+      assert.equal(duplicateRes.status, 200);
+      const duplicate = await duplicateRes.json();
+      assert.equal(duplicate.directorJobId, directorJobId);
+
+      let completed: any = null;
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const statusRes = await fetch(`${baseUrl}/api/content/story/director/${directorJobId}`);
+        const status = await statusRes.json();
+        if (status.status === 'COMPLETED') {
+          completed = status;
+          break;
+        }
+      }
+      assert.ok(completed, 'Durable Director job should finish after being restored from the database');
+      assert.equal(completed.downloadUrl, exportJob.downloadUrl);
+    } finally {
+      getDirectorJobs().delete(directorJobId);
+      if (directorJobId) {
+        await (prisma as any).generationJob.deleteMany({ where: { id: directorJobId } });
       }
     }
   });

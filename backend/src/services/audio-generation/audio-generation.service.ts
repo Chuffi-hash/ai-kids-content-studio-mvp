@@ -348,6 +348,10 @@ export class AudioGenerationService {
     effect: AudioEffectType;
     emotion: SpeakingEmotion;
     emotionIntensity: number;
+    wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+    wordTimingSource: 'forced_aligner' | 'estimated' | 'none';
+    wordTimingIsApproximate: boolean;
+    wordTimingWarning?: string;
   }> {
     const { sceneId, narration, provider, voice, speed = 1.0, effect = 'normal', lang, emotion = 'neutral', emotionIntensity } = options;
 
@@ -480,13 +484,30 @@ export class AudioGenerationService {
     }
 
     const audioUrl = `/storage/audio/${filename}`;
+    const wordAlignment = await AudioAlignmentProviderRegistry.alignWordTimings({
+      audioPath: filePath,
+      audioBuffer: ttsResult.audioBuffer,
+      text: textToSpeak,
+      lang: effectiveLang,
+      durationMs,
+    });
 
-    // Update scene in database
+    // Update scene and persist narrator word-timing provenance with the same audio asset.
     const existingScene = await getSceneBySceneId(sceneId);
     if (existingScene) {
+      const existingAnimationData = (existingScene.animationData as any) || {};
       await updateScene(existingScene.sceneId, {
         audioUrl,
         actualAudioDurationMs: durationMs,
+        animationData: {
+          ...existingAnimationData,
+          narrationSourceText: narration,
+          narrationSpokenText: textToSpeak,
+          narrationWordTimings: wordAlignment.wordTimings || [],
+          narrationWordTimingSource: wordAlignment.wordTimingSource,
+          narrationWordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
+          narrationWordTimingWarning: wordAlignment.wordTimingWarning,
+        },
         generationStatus: 'completed',
       });
 
@@ -517,6 +538,10 @@ export class AudioGenerationService {
       effect: ttsResult.effect,
       emotion,
       emotionIntensity: delivery.intensity,
+      wordTimings: wordAlignment.wordTimings,
+      wordTimingSource: wordAlignment.wordTimingSource,
+      wordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
+      wordTimingWarning: wordAlignment.wordTimingWarning,
     };
   }
 
@@ -822,23 +847,28 @@ export class AudioGenerationService {
       speakerType === 'narrator' ||
       (!characterId && !characterInstanceId && characterName?.trim().toLowerCase() === 'narrator');
 
+    const alignmentInput = {
+      audioPath: filePath,
+      audioBuffer: ttsResult.audioBuffer,
+      text: textToSpeak,
+      lang: effectiveLang,
+      durationMs,
+    };
     const alignmentResult = isNarratorSpeaker
-      ? {
+      ? await AudioAlignmentProviderRegistry.alignWordTimings(alignmentInput).then((wordAlignment) => ({
           mode: 'unaligned' as const,
           provider: 'none',
           isApproximate: false,
           isPhonemeAligned: false,
           timingSource: 'none' as const,
           visemeCues: [],
-        }
+          wordTimings: wordAlignment.wordTimings,
+          wordTimingSource: wordAlignment.wordTimingSource,
+          wordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
+          wordTimingWarning: wordAlignment.wordTimingWarning,
+        }))
       : await AudioAlignmentProviderRegistry.alignAudio(
-          {
-            audioPath: filePath,
-            audioBuffer: ttsResult.audioBuffer,
-            text: textToSpeak,
-            lang: effectiveLang,
-            durationMs,
-          },
+          alignmentInput,
           { provider: alignmentProvider },
         );
 
@@ -883,6 +913,9 @@ export class AudioGenerationService {
       durationMs,
       visemeCues: alignmentResult.visemeCues,
       wordTimings: alignmentResult.wordTimings,
+      wordTimingSource: alignmentResult.wordTimingSource || 'estimated',
+      wordTimingIsApproximate: alignmentResult.wordTimingIsApproximate ?? true,
+      wordTimingWarning: alignmentResult.wordTimingWarning,
       lipSyncMeta: isNarratorSpeaker ? undefined : buildLipSyncMeta(alignmentResult),
     };
 
@@ -900,6 +933,9 @@ export class AudioGenerationService {
       audioMeta: undefined,
       visemeCues: [],
       wordTimings: undefined,
+      wordTimingSource: 'none',
+      wordTimingIsApproximate: true,
+      wordTimingWarning: 'Dialogue audio failed; word timing is unavailable.',
       audioStatus: 'failed',
       audioError: errorMessage,
       lipSyncMeta: {

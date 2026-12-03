@@ -293,6 +293,7 @@ model GenerationJob {
   prompt        String
   flowProjectId String?
   workerJobId   String?
+  idempotencyKey String?   @unique
   status        String    @default("queued")
   progress      Int       @default(0)
   error         String?
