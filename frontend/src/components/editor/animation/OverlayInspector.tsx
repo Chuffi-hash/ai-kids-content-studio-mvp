@@ -226,11 +226,20 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
               return (
                 <div
                   key={o.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onSelectOverlay(o.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectOverlay(o.id);
+                    }
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    gap: '6px',
                     padding: '6px 8px',
                     borderRadius: '5px',
                     background: isSelected ? 'rgba(56, 189, 248, 0.15)' : 'transparent',
@@ -588,8 +597,10 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
           )}
         </div>
       ) : (
-        <div style={{ textAlign: 'center', padding: '16px', color: 'var(--ed-text-muted, #94a3b8)', fontSize: '12px' }}>
-          Select an overlay on the canvas or click a button above to add one.
+        <div style={{ textAlign: 'center', padding: '16px', color: 'var(--ed-text-muted, #94a3b8)', fontSize: '12px', border: '1px dashed var(--ed-border, #334155)', borderRadius: '8px', lineHeight: 1.5 }}>
+          {overlays.length === 0
+            ? 'No overlays in this scene yet. Choose a Weather, Atmosphere, or Educational graphic above to add one.'
+            : 'Select an overlay above or on the stage canvas to edit its timing and style.'}
         </div>
       )}
     </div>

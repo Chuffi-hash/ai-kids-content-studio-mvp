@@ -440,17 +440,18 @@ export const Timeline: React.FC<TimelineProps> = ({
 
   // Synchronize activeOverlayGroupPopover when overlayClusters changes (e.g., overlay deleted or added)
   useEffect(() => {
-    if (!activeOverlayGroupPopover) return;
-    const matching = overlayClusters.find(
-      (c) =>
-        c.id === activeOverlayGroupPopover.cluster.id ||
-        (c.scene.sceneId === activeOverlayGroupPopover.cluster.scene.sceneId && c.isGroup)
-    );
-    if (!matching || matching.items.length <= 1) {
-      setActiveOverlayGroupPopover(null);
-    } else {
-      setActiveOverlayGroupPopover((prev) => (prev ? { ...prev, cluster: matching } : null));
-    }
+    setActiveOverlayGroupPopover((prev) => {
+      if (!prev) return null;
+      const matching = overlayClusters.find(
+        (c) =>
+          c.id === prev.cluster.id ||
+          (c.scene.sceneId === prev.cluster.scene.sceneId && c.isGroup)
+      );
+      if (!matching || matching.items.length <= 1) {
+        return null;
+      }
+      return { ...prev, cluster: matching };
+    });
   }, [overlayClusters]);
 
   const overlayTrackHeight = 44;
@@ -937,7 +938,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onSelectTrack?.('visuals');
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-visuals', sceneId: activeSceneId || undefined } });
             }}
           >
@@ -952,7 +952,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onSelectTrack?.('rig');
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-rig', sceneId: activeSceneId || undefined } });
             }}
           >
@@ -967,7 +966,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onSelectTrack?.('dialogue');
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-dialogue', sceneId: activeSceneId || undefined } });
             }}
           >
@@ -995,7 +993,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onSelectTrack?.('overlays');
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-overlays', sceneId: activeSceneId || undefined } });
             }}
           >
@@ -1013,8 +1010,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (activeSceneId && onSelectNarration) onSelectNarration(activeSceneId);
-              else onSelectTrack?.('narration');
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-narration', sceneId: activeSceneId || undefined } });
             }}
           >
@@ -1029,7 +1024,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onSelectTrack?.('soundtrack');
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-soundtrack', sceneId: activeSceneId || undefined } });
             }}
           >
@@ -1080,6 +1074,20 @@ export const Timeline: React.FC<TimelineProps> = ({
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-visuals')}
           >
+            {scenes.length === 0 && (
+              <div
+                style={{
+                  padding: '0 14px',
+                  fontSize: '11px',
+                  color: 'var(--ed-text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <span>Timeline empty — click "+ Add Scene" or "Import Script" to create clips.</span>
+              </div>
+            )}
             {scenes.map((scene) => {
               const isSelected = scene.sceneId === activeSceneId;
               const leftPx = msToPx(scene.startMs);
@@ -1100,6 +1108,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   onDragOver={handleDragOver}
                   onDrop={(e) => handleDrop(e, scene.sceneId)}
                   onClick={(e) => {
+                    e.stopPropagation();
                     onSelectScene(scene.sceneId);
                     if (rulerRef.current) {
                       const rect = rulerRef.current.getBoundingClientRect();
@@ -1120,7 +1129,16 @@ export const Timeline: React.FC<TimelineProps> = ({
                   }}
                   title={`${scene.title} (${formatDurationHuman(scene.endMs - scene.startMs)})`}
                 >
-                  {thumb && <img src={resolveAssetUrl(thumb)} alt="" className="ed-clip-thumb" />}
+                  {thumb && (
+                    <img
+                      src={resolveAssetUrl(thumb)}
+                      alt=""
+                      className="ed-clip-thumb"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  )}
                   <div className="ed-clip-body">
                     <div className="ed-clip-title">
                       <span className={`ed-clip-badge ${hasVideo ? 'video' : 'still'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -1212,6 +1230,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                       zIndex: isSelected ? 5 : 2,
                     }}
                     onClick={(e) => {
+                      e.stopPropagation();
                       onSelectScene(scene.sceneId);
                       if (onSelectInstance) onSelectInstance(inst.instanceId);
                       if (rulerRef.current) {
@@ -1450,6 +1469,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   <div
                     className="ed-dialogue-handle right"
                     onMouseDown={(e) => handleDialogueResizeRightMouseDown(e, scene, dlg.id)}
+                    onClick={(e) => e.stopPropagation()}
                     title="Drag to trim dialogue duration"
                   />
                 </div>
@@ -1609,6 +1629,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   <div
                     className="ed-overlay-handle right"
                     onMouseDown={(e) => handleOverlayResizeRightMouseDown(e, scene, ov.id)}
+                    onClick={(e) => e.stopPropagation()}
                     title="Drag to trim overlay duration"
                   />
                 </div>
@@ -1621,7 +1642,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             className="ed-track-row track-narration"
             onClick={handleTrackRowClick}
             onContextMenu={(e) => {
-              if (activeSceneId && onSelectNarration) onSelectNarration(activeSceneId);
               handleTrackContextMenu(e, 'track-narration');
             }}
           >
@@ -1772,7 +1792,10 @@ export const Timeline: React.FC<TimelineProps> = ({
                   gap: '6px',
                   cursor: 'pointer',
                 }}
-                onClick={() => onOpenBrandingModal?.()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBrandingModal?.();
+                }}
               >
                 <span>🏷️ No Channel Logo Added</span>
                 <span style={{ color: '#a78bfa', textDecoration: 'underline' }}>+ Add Channel Logo</span>

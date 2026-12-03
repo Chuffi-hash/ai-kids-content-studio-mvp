@@ -113,7 +113,11 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
 
   const [previewingAudio, setPreviewingAudio] = useState<string | null>(null);
   const [musicTracks, setMusicTracks] = useState<MusicTrackInfo[]>([]);
+  const [isLoadingMusicTracks, setIsLoadingMusicTracks] = useState<boolean>(false);
   const [libraryCharacters, setLibraryCharacters] = useState<Character[]>([]);
+  const [isLoadingLibraryChars, setIsLoadingLibraryChars] = useState<boolean>(false);
+  const [libraryCharsError, setLibraryCharsError] = useState<string | null>(null);
+  const [failedMediaKeys, setFailedMediaKeys] = useState<Record<string, boolean>>({});
   const [isStoryAiListOpen, setIsStoryAiListOpen] = useState(true);
   const [storyAiSearch, setStoryAiSearch] = useState('');
   const [isVectorRigListOpen, setIsVectorRigListOpen] = useState(false);
@@ -124,11 +128,34 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   const [dragOverSceneIdx, setDragOverSceneIdx] = useState<number | null>(null);
   const [regeneratingSceneId, setRegeneratingSceneId] = useState<string | null>(null);
 
+  const tabContentRef = useRef<HTMLDivElement | null>(null);
+
   // Load library characters for 2D custom rig insertion
   useEffect(() => {
+    let active = true;
+    setIsLoadingLibraryChars(true);
+    setLibraryCharsError(null);
     getAllCharacters()
-      .then((chars) => setLibraryCharacters(chars))
-      .catch((err) => console.warn('Could not load library characters:', err));
+      .then((chars) => {
+        if (active) setLibraryCharacters(chars);
+      })
+      .catch((err: any) => {
+        console.warn('Could not load library characters:', err);
+        if (active) setLibraryCharsError(err?.message || 'Failed to load custom vector characters.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingLibraryChars(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
+
+  // Reset drawer scroll position when switching left tabs
+  useEffect(() => {
+    if (tabContentRef.current) {
+      tabContentRef.current.scrollTop = 0;
+    }
   }, [activeTab]);
 
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -154,6 +181,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
 
   // Load music tracks from server
   const loadMusicTracks = async () => {
+    setIsLoadingMusicTracks(true);
     try {
       const tracks = await fetchMusicTracks();
       setMusicTracks(tracks);
@@ -165,6 +193,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
         { id: 'whimsical-forest', label: 'Whimsical Forest (Magical & Light)', isPreset: true },
         { id: 'none', label: 'No Background Music (Voice Only)', isPreset: true },
       ]);
+    } finally {
+      setIsLoadingMusicTracks(false);
     }
   };
 
@@ -260,6 +290,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
             className="ed-icon-btn"
             onClick={onClose}
             title="Collapse drawer"
+            aria-label="Collapse asset drawer"
             style={{ width: '26px', height: '26px', fontSize: '11px', display: 'grid', placeItems: 'center' }}
           >
             ✕
@@ -268,7 +299,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
       </div>
 
       {/* Tab Content */}
-      <div className="ed-asset-tab-content">
+      <div className="ed-asset-tab-content" ref={tabContentRef}>
         {/* 1. SCENES TAB */}
         {activeTab === 'scenes' && (
           <>
@@ -287,6 +318,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                   </button>
                 )}
                 <button
+                  type="button"
                   className="ed-tool-btn"
                   onClick={onAddScene}
                   style={{ background: 'var(--ed-surface-elevated)' }}
@@ -295,6 +327,15 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                 </button>
               </div>
             </div>
+
+            {scenes.length === 0 && (
+              <div className="ed-character-empty" style={{ textAlign: 'center', padding: '20px 12px' }}>
+                <p style={{ margin: '0 0 10px' }}>No scenes in this story yet.</p>
+                <button type="button" className="ed-btn-action primary" onClick={onAddScene} style={{ width: '100%' }}>
+                  + Add First Scene
+                </button>
+              </div>
+            )}
 
             {scenes.map((scene, idx) => {
               const isSelected = scene.sceneId === activeSceneId;
@@ -351,8 +392,12 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                     ⠿
                   </div>
                   <div className="ed-asset-thumb">
-                    {scene.imageUrl || scene.image?.imageUrl ? (
-                      <img src={resolveAssetUrl(scene.imageUrl || scene.image?.imageUrl)} alt={scene.title} />
+                    {(scene.imageUrl || scene.image?.imageUrl) && !failedMediaKeys[`scene-${scene.sceneId}`] ? (
+                      <img
+                        src={resolveAssetUrl(scene.imageUrl || scene.image?.imageUrl)}
+                        alt={scene.title}
+                        onError={() => setFailedMediaKeys((prev) => ({ ...prev, [`scene-${scene.sceneId}`]: true }))}
+                      />
                     ) : (
                       <span>#{idx + 1}</span>
                     )}
@@ -555,8 +600,13 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                       return (
                         <article key={char.id} className="ed-character-card ed-story-ai-character-card">
                           <div className="ed-char-avatar ed-story-ai-character-avatar">
-                            {masterUrl ? (
-                              <img src={masterUrl} alt={char.name} loading="lazy" />
+                            {masterUrl && !failedMediaKeys[`char-${char.id}`] ? (
+                              <img
+                                src={masterUrl}
+                                alt={char.name}
+                                loading="lazy"
+                                onError={() => setFailedMediaKeys((prev) => ({ ...prev, [`char-${char.id}`]: true }))}
+                              />
                             ) : (
                               <span>{char.name?.[0] || '?'}</span>
                             )}
@@ -693,7 +743,14 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                       </div>
                     </div>
                   )}
-                  {libraryCharacters
+                  {isLoadingLibraryChars ? (
+                    <p className="ed-character-empty">Loading custom vector rigs...</p>
+                  ) : libraryCharsError ? (
+                    <p className="ed-character-empty" style={{ color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+                      {libraryCharsError}
+                    </p>
+                  ) : (
+                    libraryCharacters
                     .filter((char) => char.canonicalAppearance?.version === 1)
                     .filter((char) => {
                       const query = vectorRigSearch.trim().toLowerCase();
@@ -717,7 +774,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                           </button>
                         </div>
                       </div>
-                    ))}
+                    ))
+                  )}
                   {vectorRigSearch.trim() &&
                     !['pip the bear bear grizzly fully rigged vector', 'sammy the kid kid boy fully rigged vector'].some((value) => value.includes(vectorRigSearch.trim().toLowerCase())) &&
                     !libraryCharacters.some((char) => char.canonicalAppearance?.version === 1 && [char.name, char.species, char.personality].some((value) => String(value || '').toLowerCase().includes(vectorRigSearch.trim().toLowerCase()))) && (
@@ -753,7 +811,15 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                   title="Click to assign to currently selected scene"
                 >
                   <div className="ed-asset-thumb" style={{ width: '64px', height: '42px' }}>
-                    <img src={resolveAssetUrl(img.url)} alt={img.prompt} />
+                    {!failedMediaKeys[`img-${img.sceneId}-${i}`] ? (
+                      <img
+                        src={resolveAssetUrl(img.url)}
+                        alt={img.prompt}
+                        onError={() => setFailedMediaKeys((prev) => ({ ...prev, [`img-${img.sceneId}-${i}`]: true }))}
+                      />
+                    ) : (
+                      <span>No Img</span>
+                    )}
                   </div>
                   <div className="ed-asset-info">
                     <div className="ed-asset-title">{img.sceneTitle}</div>
@@ -825,7 +891,15 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                   onClick={() => activeScene && onSelectMediaForScene(activeScene.sceneId, vid.url, 'video')}
                 >
                   <div className="ed-asset-thumb" style={{ width: '64px', height: '42px' }}>
-                    <video src={resolveAssetUrl(vid.url)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    {!failedMediaKeys[`vid-${vid.sceneId}-${i}`] ? (
+                      <video
+                        src={resolveAssetUrl(vid.url)}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        onError={() => setFailedMediaKeys((prev) => ({ ...prev, [`vid-${vid.sceneId}-${i}`]: true }))}
+                      />
+                    ) : (
+                      <span>Clip</span>
+                    )}
                   </div>
                   <div className="ed-asset-info">
                     <div className="ed-asset-title">{vid.sceneTitle}</div>
@@ -880,6 +954,12 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                 </button>
               )}
             </div>
+
+            {scenes.length === 0 && (
+              <div className="ed-character-empty" style={{ textAlign: 'center', padding: '20px 12px' }}>
+                No scenes created yet. Add a scene first to generate or preview voice narration.
+              </div>
+            )}
 
             {scenes.map((scene) => {
               const isSelected = scene.sceneId === activeSceneId;
@@ -970,7 +1050,12 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
             )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {musicTracks.map((track) => {
+              {isLoadingMusicTracks ? (
+                <div className="ed-character-empty" style={{ textAlign: 'center', padding: '16px' }}>
+                  Loading soundtrack library...
+                </div>
+              ) : (
+                musicTracks.map((track) => {
                 const trackIdentifier = track.url || track.id;
                 const isSelected = selectedMusic === trackIdentifier || (track.id === 'none' && (selectedMusic === null || selectedMusic === 'none'));
                 const isPlayingThis = previewingAudio === track.url;
@@ -1007,7 +1092,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                     )}
                   </div>
                 );
-              })}
+                })
+              )}
             </div>
 
             <div style={{ marginTop: '16px' }}>

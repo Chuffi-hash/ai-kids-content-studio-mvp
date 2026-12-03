@@ -17,6 +17,14 @@ import { EditorAudioManager } from '../utils/editorAudioManager';
 import { TopToolbar } from '../components/editor/TopToolbar';
 import { SidebarNavigation, SidebarSection } from '../components/editor/SidebarNavigation';
 import { LeftAssetPanel, AssetTab } from '../components/editor/LeftAssetPanel';
+import {
+  LeftAssetSection,
+  isLeftDrawerSection,
+  mapSidebarToInspectorTab,
+  mapInspectorTabToSidebarSection,
+  sanitizeSceneSelection,
+  shouldUseSingleDrawerMode,
+} from '../components/editor/editorLayout.utils';
 import { PreviewCanvas } from '../components/editor/PreviewCanvas';
 import { PropertiesInspector } from '../components/editor/PropertiesInspector';
 import { Timeline } from '../components/editor/Timeline';
@@ -57,10 +65,24 @@ export default function StoryDetailPage() {
 
   // Layout & Sidebar states
   const [activeSidebarSection, setActiveSidebarSection] = useState<SidebarSection>('scenes');
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [leftAssetTab, setLeftAssetTab] = useState<LeftAssetSection>('scenes');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 1150 : false
+  );
   const [isLeftDrawerOpen, setIsLeftDrawerOpen] = useState<boolean>(true);
-  const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(true);
+  const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 1150 : true
+  );
   const [activeInspectorTab, setActiveInspectorTab] = useState<string>('overview');
+  const [editorNotice, setEditorNotice] = useState<{ type: 'error' | 'info'; message: string } | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showEditorNotice = useCallback((type: 'error' | 'info', message: string) => {
+    setEditorNotice({ type, message });
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => {
+      setEditorNotice(null);
+    }, 5500);
+  }, []);
 
   // Playback & timeline state
   const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
@@ -108,22 +130,53 @@ export default function StoryDetailPage() {
 
   // Refs for debounced autosave and playback loop
   const autosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveGenerationRef = useRef<number>(0);
+  const activeStoryLoadRef = useRef<number>(0);
   const isInitialMountRef = useRef<boolean>(true);
   const lastTickRef = useRef<number>(performance.now());
   const animationFrameRef = useRef<number | null>(null);
   const latestScenesRef = useRef<EditorScene[]>(scenes);
   latestScenesRef.current = scenes;
+  const activeSceneIdRef = useRef<string | null>(activeSceneId);
+  activeSceneIdRef.current = activeSceneId;
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  // Ensure active selection IDs are always valid for the currently selected scene
+  useEffect(() => {
+    const currentScene = scenes.find((s) => s.sceneId === activeSceneId) || null;
+    const sanitized = sanitizeSceneSelection(currentScene, {
+      selectedInstanceId,
+      selectedOverlayId,
+      selectedDialogueId,
+    });
+    if (sanitized.selectedInstanceId !== selectedInstanceId) {
+      setSelectedInstanceId(sanitized.selectedInstanceId);
+    }
+    if (sanitized.selectedOverlayId !== selectedOverlayId) {
+      setSelectedOverlayId(sanitized.selectedOverlayId);
+    }
+    if (sanitized.selectedDialogueId !== selectedDialogueId) {
+      setSelectedDialogueId(sanitized.selectedDialogueId);
+    }
+  }, [activeSceneId, scenes, selectedInstanceId, selectedOverlayId, selectedDialogueId]);
 
   // ----------------------------------------------------
   // Initial Data Loading
   // ----------------------------------------------------
   const loadStoryData = useCallback(async () => {
     if (!storyId) return;
+    const requestId = ++activeStoryLoadRef.current;
     try {
       setIsLoading(true);
       setInitialLoadError(null);
       const loadedStory = await editorService.fetchEditorStory(storyId);
-      
+      if (requestId !== activeStoryLoadRef.current) return;
+
       // Ensure scenes have contiguous timeline timing
       const rawScenes = loadedStory.scenes || [];
       const orderedScenes = rawScenes.length > 0
@@ -131,21 +184,22 @@ export default function StoryDetailPage() {
         : [];
 
       setStory(loadedStory);
+      latestScenesRef.current = orderedScenes;
       setScenes(orderedScenes);
+      setSelectedInstanceId(null);
+      setSelectedOverlayId(null);
+      setSelectedDialogueId(null);
       // The first user edit must be saved. The previous guard consumed that
       // first edit rather than suppressing only an initial render save.
       isInitialMountRef.current = false;
 
       if (orderedScenes.length > 0) {
-        const initialSceneId = orderedScenes[0].sceneId;
+        const preservedScene = orderedScenes.find((s) => s.sceneId === activeSceneIdRef.current);
+        const initialSceneId = preservedScene ? preservedScene.sceneId : orderedScenes[0].sceneId;
         setActiveSceneId(initialSceneId);
-        // Load version history for initial scene
-        try {
-          const versions = await editorService.getSceneVersions(initialSceneId);
-          setActiveVersions(versions);
-        } catch (e) {
-          console.warn('Could not load versions:', e);
-        }
+      } else {
+        setActiveSceneId(null);
+        setActiveVersions([]);
       }
 
       // Load channel branding config
@@ -188,6 +242,7 @@ export default function StoryDetailPage() {
       return;
     }
     let cancelled = false;
+    setActiveVersions([]);
     editorService
       .getSceneVersions(activeSceneId)
       .then((vers) => {
@@ -234,6 +289,7 @@ export default function StoryDetailPage() {
     }
     if (!pendingSaveDataRef.current || !storyId) return;
     const { scenes: scenesToSave, story: storyToSave } = pendingSaveDataRef.current;
+    const saveGen = ++saveGenerationRef.current;
     pendingSaveDataRef.current = null;
     setSaveStatus('saving');
     try {
@@ -252,9 +308,12 @@ export default function StoryDetailPage() {
         );
       }
       await Promise.all(promises);
-      setSaveStatus('saved');
+      if (saveGen === saveGenerationRef.current && !pendingSaveDataRef.current) {
+        setSaveStatus('saved');
+      }
     } catch (err: any) {
       console.error('Autosave flush error:', err);
+      pendingSaveDataRef.current = { scenes: scenesToSave, story: storyToSave };
       setSaveStatus('error');
       setSaveError(err.message || 'Save failed');
     }
@@ -267,38 +326,45 @@ export default function StoryDetailPage() {
         return;
       }
 
+      const saveGen = ++saveGenerationRef.current;
       setSaveStatus('saving');
       setSaveError(null);
-      pendingSaveDataRef.current = { scenes: updatedScenes, story: updatedStory };
+      pendingSaveDataRef.current = {
+        scenes: updatedScenes,
+        story: updatedStory ?? pendingSaveDataRef.current?.story,
+      };
 
       if (autosaveTimeoutRef.current) {
         clearTimeout(autosaveTimeoutRef.current);
       }
 
       autosaveTimeoutRef.current = setTimeout(async () => {
-        if (!storyId) return;
+        if (!storyId || !pendingSaveDataRef.current) return;
+        const { scenes: scenesSnapshot, story: storySnapshot } = pendingSaveDataRef.current;
         try {
           // Save scene timeline and metadata in parallel
           const promises: Promise<any>[] = [];
 
-          if (updatedScenes.length > 0) {
-            promises.push(editorService.batchSaveTimeline(storyId, updatedScenes));
+          if (scenesSnapshot.length > 0) {
+            promises.push(editorService.batchSaveTimeline(storyId, scenesSnapshot));
           }
 
-          if (updatedStory) {
+          if (storySnapshot) {
             promises.push(
               editorService.saveStoryMetadata(storyId, {
-                title: updatedStory.title,
-                targetDuration: updatedStory.targetDuration,
-                logline: updatedStory.logline,
-                lesson: updatedStory.lesson,
+                title: storySnapshot.title,
+                targetDuration: storySnapshot.targetDuration,
+                logline: storySnapshot.logline,
+                lesson: storySnapshot.lesson,
               })
             );
           }
 
           await Promise.all(promises);
-          pendingSaveDataRef.current = null;
-          setSaveStatus('saved');
+          if (saveGen === saveGenerationRef.current) {
+            pendingSaveDataRef.current = null;
+            setSaveStatus('saved');
+          }
         } catch (err: any) {
           console.error('Autosave error:', err);
           setSaveStatus('error');
@@ -530,6 +596,10 @@ export default function StoryDetailPage() {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.tagName === 'A' ||
+          target.tagName === 'SUMMARY' ||
+          target.getAttribute('role') === 'button' ||
           target.isContentEditable)
       ) {
         return;
@@ -558,13 +628,13 @@ export default function StoryDetailPage() {
   // AI Scene Director
   // ----------------------------------------------------
   const handleAutoDirect = async () => {
-    if (!storyId) return;
+    if (!storyId || isAutoDirecting) return;
     try {
       setIsAutoDirecting(true);
       const res = await autoDirectStory(storyId, previewFormat);
       if (res.scenes && Array.isArray(res.scenes)) {
-        setScenes((prev) =>
-          prev.map((s) => {
+        setScenes((prev) => {
+          const updated = prev.map((s) => {
             const directed = res.scenes.find((d: any) => d.sceneId === s.sceneId);
             if (directed) {
               return {
@@ -574,11 +644,15 @@ export default function StoryDetailPage() {
               };
             }
             return s;
-          })
-        );
+          });
+          latestScenesRef.current = updated;
+          return updated;
+        });
+        showEditorNotice('info', 'Auto-Directed camera shots and framing across scenes.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Auto direct failed:', err);
+      showEditorNotice('error', err?.message || 'Auto-Direct Story failed.');
     } finally {
       setIsAutoDirecting(false);
     }
@@ -608,7 +682,17 @@ export default function StoryDetailPage() {
   // ----------------------------------------------------
   const handleSelectScene = (sceneId: string) => {
     setActiveSceneId(sceneId);
-    const targetScene = scenes.find((s) => s.sceneId === sceneId);
+    const currentScenes = latestScenesRef.current;
+    const targetScene = currentScenes.find((s) => s.sceneId === sceneId);
+    const sanitized = sanitizeSceneSelection(targetScene, {
+      selectedInstanceId,
+      selectedOverlayId,
+      selectedDialogueId,
+    });
+    setSelectedInstanceId(sanitized.selectedInstanceId);
+    setSelectedOverlayId(sanitized.selectedOverlayId);
+    setSelectedDialogueId(sanitized.selectedDialogueId);
+
     if (targetScene) {
       // Seek playhead to start of scene if playhead is outside its range
       if (currentTimeMs < targetScene.startMs || currentTimeMs >= targetScene.endMs) {
@@ -623,21 +707,22 @@ export default function StoryDetailPage() {
   const handleAddScene = async () => {
     if (!storyId) return;
     try {
-      pushHistorySnapshot(scenes);
-      const newOrder = scenes.length;
+      const currentScenes = latestScenesRef.current;
+      pushHistorySnapshot(currentScenes);
+      const newOrder = currentScenes.length;
       const defaultDuration = 5000;
-      const lastSceneEnd = scenes.length > 0 ? scenes[scenes.length - 1].endMs : 0;
+      const lastSceneEnd = currentScenes.length > 0 ? currentScenes[currentScenes.length - 1].endMs : 0;
 
       const created = await editorService.createScene(storyId, {
         title: `Scene ${newOrder + 1}`,
         narration: 'A new adventure unfolds in the story.',
         visualPrompt: 'A bright, colorful storybook scene.',
-        cameraDirection: 'Eye level wide establishing shot',
+        cameraDirection: 'Eye-level wide shot',
         durationMs: defaultDuration,
       });
 
       const updatedRaw = [
-        ...scenes,
+        ...latestScenesRef.current,
         {
           ...created,
           order: newOrder,
@@ -648,64 +733,81 @@ export default function StoryDetailPage() {
       ];
 
       const recalculated = recalculateContiguousTimeline(updatedRaw);
+      latestScenesRef.current = recalculated;
       setScenes(recalculated);
       setActiveSceneId(created.sceneId);
+      setCurrentTimeMs(recalculated.find((s) => s.sceneId === created.sceneId)?.startMs ?? 0);
+      setSelectedInstanceId(null);
+      setSelectedOverlayId(null);
+      setSelectedDialogueId(null);
       triggerDebouncedSave(recalculated);
     } catch (err: any) {
       console.error('Failed to add scene:', err);
-      alert(err.message || 'Failed to add scene');
+      showEditorNotice('error', err.message || 'Failed to add scene');
     }
   };
 
   const handleDuplicateScene = async (sceneId: string) => {
     try {
-      pushHistorySnapshot(scenes);
+      const currentScenes = latestScenesRef.current;
+      pushHistorySnapshot(currentScenes);
       const duplicated = await editorService.duplicateScene(sceneId);
-      
-      const sourceIndex = scenes.findIndex((s) => s.sceneId === sceneId);
-      const updatedList = [...scenes];
-      
+
+      const latestList = [...latestScenesRef.current];
+      const sourceIndex = latestList.findIndex((s) => s.sceneId === sceneId);
+
       if (sourceIndex >= 0) {
-        updatedList.splice(sourceIndex + 1, 0, duplicated);
+        latestList.splice(sourceIndex + 1, 0, duplicated);
       } else {
-        updatedList.push(duplicated);
+        latestList.push(duplicated);
       }
 
-      const recalculated = recalculateContiguousTimeline(updatedList);
+      const recalculated = recalculateContiguousTimeline(latestList);
+      latestScenesRef.current = recalculated;
       setScenes(recalculated);
       setActiveSceneId(duplicated.sceneId);
+      setSelectedInstanceId(null);
+      setSelectedOverlayId(null);
+      setSelectedDialogueId(null);
       triggerDebouncedSave(recalculated);
     } catch (err: any) {
       console.error('Failed to duplicate scene:', err);
-      alert(err.message || 'Failed to duplicate scene');
+      showEditorNotice('error', err.message || 'Failed to duplicate scene');
     }
   };
 
   const handleDeleteScene = async (sceneId: string) => {
-    if (scenes.length <= 1) {
-      alert('A project must have at least one scene.');
+    const currentScenes = latestScenesRef.current;
+    if (currentScenes.length <= 1) {
+      showEditorNotice('info', 'A project must have at least one scene.');
       return;
     }
 
     try {
-      pushHistorySnapshot(scenes);
+      pushHistorySnapshot(currentScenes);
       await editorService.deleteScene(sceneId);
 
-      const targetIndex = scenes.findIndex((s) => s.sceneId === sceneId);
-      const remaining = scenes.filter((s) => s.sceneId !== sceneId);
+      const latest = latestScenesRef.current;
+      const targetIndex = latest.findIndex((s) => s.sceneId === sceneId);
+      const remaining = latest.filter((s) => s.sceneId !== sceneId);
       const recalculated = recalculateContiguousTimeline(remaining);
+      latestScenesRef.current = recalculated;
       setScenes(recalculated);
 
-      // Select adjacent scene
-      const nextIndex = Math.min(targetIndex, recalculated.length - 1);
+      // Select adjacent scene and clear stale sub-selections
+      const nextIndex = Math.min(Math.max(0, targetIndex), recalculated.length - 1);
       if (recalculated[nextIndex]) {
         setActiveSceneId(recalculated[nextIndex].sceneId);
+        setCurrentTimeMs(recalculated[nextIndex].startMs);
       }
+      setSelectedInstanceId(null);
+      setSelectedOverlayId(null);
+      setSelectedDialogueId(null);
 
       triggerDebouncedSave(recalculated);
     } catch (err: any) {
       console.error('Failed to delete scene:', err);
-      alert(err.message || 'Failed to delete scene');
+      showEditorNotice('error', err.message || 'Failed to delete scene');
     }
   };
 
@@ -750,62 +852,73 @@ export default function StoryDetailPage() {
 
   // Handler for script-to-storyboard import
   const handleImportSuccess = (importedScenes: EditorScene[], updatedTitle?: string) => {
-    pushHistorySnapshot(scenes);
+    pushHistorySnapshot(latestScenesRef.current);
     const contiguous = recalculateContiguousTimeline(importedScenes);
+    latestScenesRef.current = contiguous;
     setScenes(contiguous);
+    setSelectedInstanceId(null);
+    setSelectedOverlayId(null);
+    setSelectedDialogueId(null);
     if (contiguous.length > 0) {
       setActiveSceneId(contiguous[0].sceneId);
+      setCurrentTimeMs(contiguous[0].startMs);
+    } else {
+      setActiveSceneId(null);
+      setCurrentTimeMs(0);
     }
     if (updatedTitle && updatedTitle.trim()) {
       setStory((prev) => (prev ? { ...prev, title: updatedTitle.trim() } : prev));
     }
     triggerDebouncedSave(contiguous, updatedTitle ? { title: updatedTitle } : undefined);
-    setSaveStatus('saved');
   };
 
   // Scene metadata update from Properties Inspector
-  const handleUpdateActiveScene = (sceneId: string, updates: Partial<EditorScene>) => {
-    pushHistorySnapshot(scenes);
+  const handleUpdateActiveScene = useCallback((sceneId: string, updates: Partial<EditorScene>) => {
+    const currentScenes = latestScenesRef.current;
+    pushHistorySnapshot(currentScenes);
     let updated: EditorScene[];
     if (isRippleOn && updates.endMs !== undefined) {
-      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      const targetScene = currentScenes.find((s) => s.sceneId === sceneId);
       if (targetScene) {
         const newDuration = Math.max(
           1500,
           updates.endMs - (updates.startMs !== undefined ? updates.startMs : targetScene.startMs)
         );
-        const rippled = calculateRippleEdit(scenes, sceneId, newDuration);
+        const rippled = calculateRippleEdit(currentScenes, sceneId, newDuration);
         updated = rippled.map((s) => (s.sceneId === sceneId ? { ...s, ...updates, endMs: s.startMs + newDuration } : s));
       } else {
-        updated = scenes.map((s) => (s.sceneId !== sceneId ? s : { ...s, ...updates }));
+        updated = currentScenes.map((s) => (s.sceneId !== sceneId ? s : { ...s, ...updates }));
       }
     } else {
-      updated = scenes.map((s) => {
+      updated = currentScenes.map((s) => {
         if (s.sceneId !== sceneId) return s;
         return { ...s, ...updates };
       });
     }
+    latestScenesRef.current = updated;
     setScenes(updated);
     triggerDebouncedSave(updated);
-  };
+  }, [isRippleOn, pushHistorySnapshot, triggerDebouncedSave]);
 
   // ----------------------------------------------------
   // 2D Character Animation & Overlay Operations
   // ----------------------------------------------------
   const handleUpdateAnimationData = useCallback(
     (sceneId: string, newData: VectorSceneData) => {
-      pushHistorySnapshot(scenes);
-      const updated = scenes.map((s) => {
+      const currentScenes = latestScenesRef.current;
+      pushHistorySnapshot(currentScenes);
+      const updated = currentScenes.map((s) => {
         if (s.sceneId !== sceneId) return s;
         return {
           ...s,
           animationData: newData,
         };
       });
+      latestScenesRef.current = updated;
       setScenes(updated);
       triggerDebouncedSave(updated);
     },
-    [scenes, pushHistorySnapshot, triggerDebouncedSave]
+    [pushHistorySnapshot, triggerDebouncedSave]
   );
 
   const handleSelectInstance = useCallback((instanceId: string | null) => {
@@ -816,6 +929,9 @@ export default function StoryDetailPage() {
       setActiveSidebarSection('rig');
       setActiveInspectorTab('animation');
       setIsInspectorOpen(true);
+      if (typeof window !== 'undefined' && shouldUseSingleDrawerMode(window.innerWidth)) {
+        setIsLeftDrawerOpen(false);
+      }
     }
   }, []);
 
@@ -827,6 +943,9 @@ export default function StoryDetailPage() {
       setActiveSidebarSection('overlays');
       setActiveInspectorTab('overlays');
       setIsInspectorOpen(true);
+      if (typeof window !== 'undefined' && shouldUseSingleDrawerMode(window.innerWidth)) {
+        setIsLeftDrawerOpen(false);
+      }
     }
   }, []);
 
@@ -838,6 +957,9 @@ export default function StoryDetailPage() {
       setActiveSidebarSection('dialogue');
       setActiveInspectorTab('dialogue');
       setIsInspectorOpen(true);
+      if (typeof window !== 'undefined' && shouldUseSingleDrawerMode(window.innerWidth)) {
+        setIsLeftDrawerOpen(false);
+      }
     }
   }, []);
 
@@ -849,6 +971,9 @@ export default function StoryDetailPage() {
     setActiveSidebarSection('narration');
     setActiveInspectorTab('narration');
     setIsInspectorOpen(true);
+    if (typeof window !== 'undefined' && shouldUseSingleDrawerMode(window.innerWidth)) {
+      setIsLeftDrawerOpen(false);
+    }
   }, []);
 
   const handlePreviewNarration = useCallback((scene: EditorScene) => {
@@ -860,11 +985,13 @@ export default function StoryDetailPage() {
     }
   }, []);
 
+  const generateVoiceRef = useRef<(sceneId: string, opts?: any) => void>(() => {});
   const handleRegenerateNarration = useCallback((sceneId: string) => {
-    handleGenerateVoice(sceneId);
+    generateVoiceRef.current(sceneId);
   }, []);
 
   const handleSelectTrack = useCallback((track: string) => {
+    const isNarrow = typeof window !== 'undefined' && shouldUseSingleDrawerMode(window.innerWidth);
     if (track === 'track-narration' || track === 'narration') {
       if (activeSceneId) handleSelectNarration(activeSceneId);
       else {
@@ -874,6 +1001,7 @@ export default function StoryDetailPage() {
         setActiveSidebarSection('narration');
         setActiveInspectorTab('narration');
         setIsInspectorOpen(true);
+        if (isNarrow) setIsLeftDrawerOpen(false);
       }
     } else if (track === 'track-dialogue' || track === 'dialogue') {
       setSelectedInstanceId(null);
@@ -881,42 +1009,49 @@ export default function StoryDetailPage() {
       setActiveSidebarSection('dialogue');
       setActiveInspectorTab('dialogue');
       setIsInspectorOpen(true);
+      if (isNarrow) setIsLeftDrawerOpen(false);
     } else if (track === 'track-rig' || track === 'rig') {
       setSelectedDialogueId(null);
       setSelectedOverlayId(null);
       setActiveSidebarSection('rig');
       setActiveInspectorTab('characters');
       setIsInspectorOpen(true);
+      if (isNarrow) setIsLeftDrawerOpen(false);
     } else if (track === 'track-overlays' || track === 'overlays') {
       setSelectedInstanceId(null);
       setSelectedDialogueId(null);
       setActiveSidebarSection('overlays');
       setActiveInspectorTab('overlays');
       setIsInspectorOpen(true);
+      if (isNarrow) setIsLeftDrawerOpen(false);
     } else if (track === 'track-visuals' || track === 'visuals') {
       setActiveSidebarSection('overview');
       setActiveInspectorTab('overview');
       setIsInspectorOpen(true);
+      if (isNarrow) setIsLeftDrawerOpen(false);
     } else if (track === 'track-soundtrack' || track === 'soundtrack') {
-      setActiveSidebarSection('audio');
+      setActiveSidebarSection('music');
+      setLeftAssetTab('music');
       setIsLeftDrawerOpen(true);
+      if (isNarrow) setIsInspectorOpen(false);
     }
   }, [activeSceneId, handleSelectNarration]);
 
   const handleSelectSidebarSection = useCallback((section: SidebarSection) => {
+    const isNarrow = typeof window !== 'undefined' && shouldUseSingleDrawerMode(window.innerWidth);
     setActiveSidebarSection(section);
-    if (['scenes', 'characters', 'images', 'videos', 'audio'].includes(section)) {
+    if (isLeftDrawerSection(section)) {
+      setLeftAssetTab(section);
       setIsLeftDrawerOpen(true);
+      if (isNarrow) {
+        setIsInspectorOpen(false);
+      }
     } else {
       setIsInspectorOpen(true);
-      if (section === 'overview' || section === 'scene_settings') setActiveInspectorTab('overview');
-      else if (section === 'timing') setActiveInspectorTab('timing');
-      else if (section === 'narration') setActiveInspectorTab('narration');
-      else if (section === 'background') setActiveInspectorTab('background');
-      else if (section === 'shots') setActiveInspectorTab('shots');
-      else if (section === 'characters' || section === 'rig') setActiveInspectorTab('characters');
-      else if (section === 'dialogue') setActiveInspectorTab('dialogue');
-      else if (section === 'overlays') setActiveInspectorTab('overlays');
+      setActiveInspectorTab(mapSidebarToInspectorTab(section));
+      if (isNarrow) {
+        setIsLeftDrawerOpen(false);
+      }
     }
   }, []);
 
@@ -1151,12 +1286,12 @@ export default function StoryDetailPage() {
       setActiveInspectorTab('dialogue');
       setIsInspectorOpen(true);
     },
-    [scenes, story]
+    [story, handleUpdateAnimationData]
   );
 
   const handleAddOverlay = useCallback(
     (sceneId: string, type: EducationalOverlayType, startOffsetMs?: number) => {
-      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
       if (!targetScene) return;
 
       const sceneDuration = targetScene.endMs - targetScene.startMs;
@@ -1188,7 +1323,7 @@ export default function StoryDetailPage() {
       setActiveInspectorTab('overlays');
       setIsInspectorOpen(true);
     },
-    [scenes]
+    [handleUpdateAnimationData]
   );
 
   const handlePreviewDialogue = useCallback(
@@ -1425,7 +1560,7 @@ export default function StoryDetailPage() {
       };
 
       const defaultClip: AnimationClip = {
-        clipId: `clip-${Date.now().toString(36)}`,
+        clipId: `clip-${Date.now().toString(36)}-${characterId.slice(-4)}-${count}`,
         instanceId: newInstanceId,
         action: isRasterCharacter ? 'idle' : 'walk',
         startMs: 0,
@@ -1459,7 +1594,7 @@ export default function StoryDetailPage() {
 
   const handleRemoveCharacterFromScene = useCallback(
     (sceneId: string, instanceId: string) => {
-      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
       if (!targetScene) return;
 
       const currentAnimData: VectorSceneData = targetScene.animationData || {
@@ -1475,12 +1610,19 @@ export default function StoryDetailPage() {
       const remainingInstances = currentAnimData.characterInstances.filter(
         (instance) => instance.instanceId !== instanceId
       );
+      const remainingPerformances = { ...(currentAnimData.characterPerformances || {}) };
+      delete remainingPerformances[instanceId];
+
       const updatedAnimData: VectorSceneData = {
         ...currentAnimData,
         characterInstances: remainingInstances,
         animationClips: currentAnimData.animationClips.filter(
           (clip) => clip.instanceId !== instanceId
         ),
+        expressionCues: (currentAnimData.expressionCues || []).filter(
+          (cue) => cue.instanceId !== instanceId && cue.characterInstanceId !== instanceId
+        ),
+        characterPerformances: remainingPerformances,
       };
       const characterStillInScene = Boolean(
         removedInstance &&
@@ -1500,7 +1642,7 @@ export default function StoryDetailPage() {
         setSelectedInstanceId(null);
       }
     },
-    [scenes, selectedInstanceId, handleUpdateActiveScene]
+    [selectedInstanceId, handleUpdateActiveScene]
   );
 
 
@@ -1571,11 +1713,12 @@ export default function StoryDetailPage() {
 
   const handleSetBackgroundForScene = useCallback(
     (sceneId: string, imageUrl: string) => {
-      handleSetBackground(sceneId, imageUrl, 'cover').catch((err) => {
+      handleSetBackground(sceneId, imageUrl, 'cover').catch((err: any) => {
         console.error('Failed to set background for scene:', err);
+        showEditorNotice('error', err?.message || 'Failed to apply scene background.');
       });
     },
-    [handleSetBackground]
+    [handleSetBackground, showEditorNotice]
   );
 
   // ----------------------------------------------------
@@ -1590,7 +1733,7 @@ export default function StoryDetailPage() {
     try {
       setGeneratingImageForScene(sceneId);
       const characters = story.characters || [];
-      const targetScene = scenes.find((s) => s.sceneId === sceneId);
+      const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
       const effectiveCameraDirection = options?.cameraDirection || targetScene?.cameraDirection || undefined;
       const effectiveCameraMovement = options?.cameraMovement || (targetScene?.animationData as any)?.cameraMovement || undefined;
 
@@ -1613,9 +1756,15 @@ export default function StoryDetailPage() {
         // Update scene with generated image. If the current animation background is unset
         // or was using the previous scene image, keep the editor preview and export in sync.
         // Preserve a separately selected background if it differs from the scene's image.
-        const updated = scenes.map((s) => {
+        const updated = latestScenesRef.current.map((s) => {
           if (s.sceneId !== sceneId) return s;
 
+          const baseAnimData = s.animationData || {
+            version: 1,
+            viewport: { width: 1280, height: 720 },
+            characterInstances: [],
+            animationClips: [],
+          };
           const currentBackgroundUrl = s.animationData?.background?.imageUrl;
           const shouldSyncAnimationBackground =
             !!s.animationData &&
@@ -1623,7 +1772,7 @@ export default function StoryDetailPage() {
 
           const updatedAnim = shouldSyncAnimationBackground
             ? {
-                ...s.animationData!,
+                ...baseAnimData,
                 background: {
                   imageUrl: result.url,
                   fit: options?.fit || s.animationData?.background?.fit || 'cover',
@@ -1634,33 +1783,38 @@ export default function StoryDetailPage() {
                 },
                 ...(effectiveCameraMovement ? { cameraMovement: effectiveCameraMovement } : {}),
               }
-            : {
-                ...s.animationData!,
+            : s.animationData || effectiveCameraMovement
+            ? {
+                ...baseAnimData,
                 ...(effectiveCameraMovement ? { cameraMovement: effectiveCameraMovement } : {}),
-              };
+              }
+            : undefined;
 
           return {
             ...s,
             imageUrl: result.url,
             cameraDirection: effectiveCameraDirection || s.cameraDirection,
-            animationData: updatedAnim,
+            ...(updatedAnim ? { animationData: updatedAnim } : {}),
             visualPrompt: promptOverride || s.visualPrompt,
             generationStatus: 'completed' as const,
           };
         });
 
+        latestScenesRef.current = updated;
         setScenes(updated);
         triggerDebouncedSave(updated);
 
         // Refresh versions
-        const vers = await editorService.getSceneVersions(sceneId);
-        setActiveVersions(vers);
+        if (activeSceneIdRef.current === sceneId) {
+          const vers = await editorService.getSceneVersions(sceneId);
+          setActiveVersions(vers);
+        }
       }
 
       return result;
     } catch (err: any) {
       console.error('Image generation error:', err);
-      alert(`Image generation failed: ${err.message || 'Provider error'}`);
+      showEditorNotice('error', `Image generation failed: ${err.message || 'Provider error'}`);
       throw err;
     } finally {
       setGeneratingImageForScene(null);
@@ -1679,7 +1833,7 @@ export default function StoryDetailPage() {
       emotionIntensity?: number;
     }
   ) => {
-    const targetScene = scenes.find((s) => s.sceneId === sceneId);
+    const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
     if (!targetScene) return;
 
     try {
@@ -1690,12 +1844,13 @@ export default function StoryDetailPage() {
         options
       );
 
+      const latestTarget = latestScenesRef.current.find((s) => s.sceneId === sceneId) || targetScene;
       // If speech duration exceeds scene duration, automatically expand the scene
-      const currentDuration = targetScene.endMs - targetScene.startMs;
+      const currentDuration = latestTarget.endMs - latestTarget.startMs;
       const minNeededMs = Math.max(result.durationMs, 2000);
       const shouldExpand = minNeededMs > currentDuration;
 
-      let updatedList = scenes.map((s) => {
+      let updatedList = latestScenesRef.current.map((s) => {
         if (s.sceneId !== sceneId) return s;
         return {
           ...s,
@@ -1709,25 +1864,29 @@ export default function StoryDetailPage() {
         updatedList = recalculateContiguousTimeline(updatedList);
       }
 
+      latestScenesRef.current = updatedList;
       setScenes(updatedList);
       triggerDebouncedSave(updatedList);
 
       // Refresh versions
-      const vers = await editorService.getSceneVersions(sceneId);
-      setActiveVersions(vers);
+      if (activeSceneIdRef.current === sceneId) {
+        const vers = await editorService.getSceneVersions(sceneId);
+        setActiveVersions(vers);
+      }
     } catch (err: any) {
       console.error('Voice generation error:', err);
-      alert(`Voice generation failed: ${err.message || 'TTS service error'}`);
+      showEditorNotice('error', `Voice generation failed: ${err.message || 'TTS service error'}`);
     } finally {
       setGeneratingVoiceForScene(null);
     }
   };
+  generateVoiceRef.current = handleGenerateVoice;
 
   const handleGenerateAllSpeech = async (
     sceneId: string,
     options?: { forceRegenerate?: boolean; provider?: string }
   ) => {
-    const targetScene = scenes.find((s) => s.sceneId === sceneId);
+    const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
     if (!targetScene) return;
 
     try {
@@ -1735,7 +1894,7 @@ export default function StoryDetailPage() {
       const result = await editorService.generateSceneAllSpeech(sceneId, options);
 
       if (result.scene) {
-        let updatedList = scenes.map((s) => {
+        let updatedList = latestScenesRef.current.map((s) => {
           if (s.sceneId !== sceneId) return s;
           return {
             ...s,
@@ -1748,15 +1907,18 @@ export default function StoryDetailPage() {
         });
 
         updatedList = recalculateContiguousTimeline(updatedList);
+        latestScenesRef.current = updatedList;
         setScenes(updatedList);
         triggerDebouncedSave(updatedList);
 
-        const vers = await editorService.getSceneVersions(sceneId);
-        setActiveVersions(vers);
+        if (activeSceneIdRef.current === sceneId) {
+          const vers = await editorService.getSceneVersions(sceneId);
+          setActiveVersions(vers);
+        }
       }
     } catch (err: any) {
       console.error('Batch speech generation error:', err);
-      alert(`Speech generation failed: ${err.message || 'TTS service error'}`);
+      showEditorNotice('error', `Speech generation failed: ${err.message || 'TTS service error'}`);
     } finally {
       setGeneratingVoiceForScene(null);
     }
@@ -1768,20 +1930,21 @@ export default function StoryDetailPage() {
       if (storyId) {
         try {
           await saveBrandingConfig(newB, storyId);
-        } catch (err) {
+        } catch (err: any) {
           console.warn('[StoryDetailPage] Failed to auto-persist branding:', err);
+          showEditorNotice('error', err?.message || 'Failed to save channel branding changes.');
         }
       }
     },
-    [storyId]
+    [storyId, showEditorNotice]
   );
 
   const handleRemoveVoice = async (sceneId: string) => {
     try {
-      pushHistorySnapshot(scenes);
+      pushHistorySnapshot(latestScenesRef.current);
       await editorService.removeSceneVoice(sceneId);
 
-      const updated = scenes.map((s) => {
+      const updated = latestScenesRef.current.map((s) => {
         if (s.sceneId !== sceneId) return s;
         return {
           ...s,
@@ -1790,25 +1953,28 @@ export default function StoryDetailPage() {
         };
       });
 
+      latestScenesRef.current = updated;
       setScenes(updated);
       triggerDebouncedSave(updated);
 
       // Refresh versions
-      const vers = await editorService.getSceneVersions(sceneId);
-      setActiveVersions(vers);
+      if (activeSceneIdRef.current === sceneId) {
+        const vers = await editorService.getSceneVersions(sceneId);
+        setActiveVersions(vers);
+      }
     } catch (err: any) {
       console.error('Failed to remove voice:', err);
-      alert(err.message || 'Failed to remove voice audio');
+      showEditorNotice('error', err.message || 'Failed to remove voice audio');
     }
   };
 
   const handleGenerateVideo = async (sceneId: string, workflow: 'ffmpeg' | 'ai' = 'ffmpeg') => {
-    const targetScene = scenes.find((s) => s.sceneId === sceneId);
+    const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
     if (!targetScene) return;
 
     const img = targetScene.imageUrl || targetScene.image?.imageUrl;
     if (workflow === 'ffmpeg' && !img) {
-      alert('Ken Burns motion rendering requires a scene image. Please generate or assign an image first.');
+      showEditorNotice('info', 'Ken Burns motion rendering requires a scene image. Please generate or assign an image first.');
       return;
     }
 
@@ -1823,7 +1989,7 @@ export default function StoryDetailPage() {
         targetScene.visualPrompt || targetScene.narration
       );
 
-      const updated = scenes.map((s) => {
+      const updated = latestScenesRef.current.map((s) => {
         if (s.sceneId !== sceneId) return s;
         return {
           ...s,
@@ -1832,15 +1998,18 @@ export default function StoryDetailPage() {
         };
       });
 
+      latestScenesRef.current = updated;
       setScenes(updated);
       triggerDebouncedSave(updated);
 
       // Refresh versions
-      const vers = await editorService.getSceneVersions(sceneId);
-      setActiveVersions(vers);
+      if (activeSceneIdRef.current === sceneId) {
+        const vers = await editorService.getSceneVersions(sceneId);
+        setActiveVersions(vers);
+      }
     } catch (err: any) {
       console.error('Video clip generation error:', err);
-      alert(`Video clip generation failed: ${err.message || 'Video generation error'}`);
+      showEditorNotice('error', `Video clip generation failed: ${err.message || 'Video generation error'}`);
     } finally {
       setGeneratingVideoForScene(null);
     }
@@ -1862,7 +2031,7 @@ export default function StoryDetailPage() {
       await loadStoryData();
     } catch (err: any) {
       console.error('Failed to generate initial scenes:', err);
-      alert(err.message || 'Failed to generate initial scenes');
+      showEditorNotice('error', err.message || 'Failed to generate initial scenes');
     } finally {
       setGeneratingAllScenes(false);
     }
@@ -1874,18 +2043,18 @@ export default function StoryDetailPage() {
       await loadStoryData();
     } catch (err: any) {
       console.error('Failed to generate character reference image:', err);
-      alert(err.message || 'Failed to generate reference image');
+      showEditorNotice('error', err.message || 'Failed to generate reference image');
     }
   };
 
   const handleRestoreVersion = async (sceneId: string, versionId: string) => {
     try {
-      pushHistorySnapshot(scenes);
+      pushHistorySnapshot(latestScenesRef.current);
       await editorService.restoreSceneVersion(sceneId, versionId);
       await loadStoryData();
     } catch (err: any) {
       console.error('Failed to restore version:', err);
-      alert(err.message || 'Failed to restore scene version');
+      showEditorNotice('error', err.message || 'Failed to restore scene version');
     }
   };
 
@@ -2035,7 +2204,43 @@ export default function StoryDetailPage() {
         onOpenProductionGuide={() => setIsProductionGuideOpen(true)}
       />
 
-      {/* 2. Main Middle Workspace Area (Left Persistent Sidebar + Left Drawer + Center Preview Canvas + Right Inspector) */}
+      {/* 2. Main Middle Workspace Area (Left Persistent Sidebar + Workspace Stage) */}
+      {editorNotice && (
+        <div
+          role={editorNotice.type === 'error' ? 'alert' : 'status'}
+          style={{
+            position: 'fixed',
+            top: '62px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1250,
+            background: editorNotice.type === 'error' ? '#7f1d1d' : '#1e293b',
+            color: '#f8fafc',
+            border: `1px solid ${editorNotice.type === 'error' ? '#ef4444' : '#8b5cf6'}`,
+            borderRadius: '8px',
+            padding: '8px 14px',
+            fontSize: '12px',
+            fontWeight: 500,
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.45)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            maxWidth: 'min(520px, 92vw)',
+          }}
+        >
+          <span>{editorNotice.message}</span>
+          <button
+            type="button"
+            className="ed-icon-btn"
+            onClick={() => setEditorNotice(null)}
+            aria-label="Dismiss notification"
+            style={{ width: '20px', height: '20px', fontSize: '11px', border: 'none', color: '#cbd5e1' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div className="ed-body">
         {/* Left Persistent Vertical Sidebar */}
         <SidebarNavigation
@@ -2049,13 +2254,16 @@ export default function StoryDetailPage() {
             images: scenes.filter((s) => s.imageUrl || s.image?.imageUrl).length,
             videos: scenes.filter((s) => s.videoUrl).length,
             audio: scenes.filter((s) => s.audioUrl).length,
+            music: selectedMusic && selectedMusic !== 'none' ? 1 : 0,
             rig: (activeScene?.animationData?.characterInstances || []).length,
             dialogue: (activeScene?.animationData?.dialogueLines || []).length,
             overlays: (activeScene?.animationData?.overlays || []).length,
+            operations: activeVersions.length,
           }}
         />
 
-        {/* Collapsible Left Asset Panel Drawer (Scenes, Characters, Images, Videos, Audio) */}
+        <div className="ed-workspace-stage">
+        {/* Collapsible Left Asset Panel Drawer (Scenes, Characters, Images, Videos, Audio, Soundtrack) */}
         <LeftAssetPanel
           story={story}
           scenes={scenes}
@@ -2095,21 +2303,12 @@ export default function StoryDetailPage() {
           }}
           onSetBackgroundForScene={handleSetBackgroundForScene}
           onOpenImportScript={() => setIsImportScriptOpen(true)}
-          isOpen={isLeftDrawerOpen && ['scenes', 'characters', 'images', 'videos', 'audio'].includes(activeSidebarSection)}
+          isOpen={isLeftDrawerOpen}
           onClose={() => setIsLeftDrawerOpen(false)}
-          activeTab={
-            activeSidebarSection === 'videos'
-              ? 'videos'
-              : activeSidebarSection === 'characters'
-              ? 'characters'
-              : activeSidebarSection === 'images'
-              ? 'images'
-              : activeSidebarSection === 'audio'
-              ? 'audio'
-              : 'scenes'
-          }
+          activeTab={leftAssetTab}
           onTabChange={(t) => {
-            setActiveSidebarSection(t === 'music' ? 'audio' : t);
+            setLeftAssetTab(t);
+            setActiveSidebarSection(t);
           }}
         />
 
@@ -2153,7 +2352,10 @@ export default function StoryDetailPage() {
         ) : (
           <div
             style={{
-              flex: 1,
+              flex: '1 1 0%',
+              minWidth: 0,
+              minHeight: 0,
+              overflowY: 'auto',
               display: 'grid',
               placeItems: 'center',
               background: '#060911',
@@ -2257,16 +2459,10 @@ export default function StoryDetailPage() {
           activeInspectorTab={activeInspectorTab}
           onTabChange={(tab: any) => {
             setActiveInspectorTab(tab);
-            if (tab === 'overview' || tab === 'scene') setActiveSidebarSection('overview');
-            else if (tab === 'timing') setActiveSidebarSection('timing');
-            else if (tab === 'narration') setActiveSidebarSection('narration');
-            else if (tab === 'background') setActiveSidebarSection('background');
-            else if (tab === 'shots') setActiveSidebarSection('shots');
-            else if (tab === 'characters' || tab === 'animation' || tab === 'rig') setActiveSidebarSection('characters');
-            else if (tab === 'dialogue') setActiveSidebarSection('dialogue');
-            else if (tab === 'overlays') setActiveSidebarSection('overlays');
+            setActiveSidebarSection(mapInspectorTabToSidebarSection(tab));
           }}
         />
+        </div>
       </div>
 
       {/* 3. Bottom Multi-Track Professional Timeline */}

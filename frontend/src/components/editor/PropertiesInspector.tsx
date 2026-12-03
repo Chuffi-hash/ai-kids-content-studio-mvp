@@ -171,7 +171,46 @@ interface PropertiesInspectorProps {
   onClose?: () => void;
 }
 
-export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
+interface PropertiesInspectorContentProps extends Omit<PropertiesInspectorProps, 'scene' | 'isOpen'> {
+  scene: EditorScene;
+}
+
+export const PropertiesInspector: React.FC<PropertiesInspectorProps> = (props) => {
+  const { isOpen = true, scene, onClose, ...rest } = props;
+
+  if (!isOpen) {
+    return null;
+  }
+
+  if (!scene) {
+    return (
+      <aside className="ed-inspector" aria-label="Scene properties inspector">
+        <div className="ed-inspector-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <h3>Properties</h3>
+          {onClose && (
+            <button
+              type="button"
+              className="ed-icon-btn"
+              onClick={onClose}
+              title="Close inspector"
+              aria-label="Close inspector"
+              style={{ width: '26px', height: '26px', fontSize: '11px', display: 'grid', placeItems: 'center' }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        <div style={{ padding: '24px', color: 'var(--ed-text-muted)', fontSize: '13px', lineHeight: 1.5 }}>
+          Select a scene from the timeline or asset panel to edit its properties.
+        </div>
+      </aside>
+    );
+  }
+
+  return <PropertiesInspectorContent {...rest} scene={scene} onClose={onClose} />;
+};
+
+const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   scene,
   characters,
   playheadMs,
@@ -221,58 +260,29 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   onSaveCharacterDefault,
   activeInspectorTab: activeInspectorTabProp,
   onTabChange,
-  isOpen = true,
   onClose,
 }) => {
-  if (!isOpen) {
-    return null;
-  }
-
-  if (!scene) {
-    return (
-      <aside className="ed-inspector">
-        <div className="ed-inspector-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3>Properties</h3>
-          {onClose && (
-            <button
-              type="button"
-              className="ed-icon-btn"
-              onClick={onClose}
-              title="Close inspector"
-              style={{ width: '26px', height: '26px', fontSize: '11px', display: 'grid', placeItems: 'center' }}
-            >
-              ✕
-            </button>
-          )}
-        </div>
-        <div style={{ padding: '24px', color: 'var(--ed-text-muted)', fontSize: '13px' }}>
-          Select a scene from the timeline or asset panel to edit its properties.
-        </div>
-      </aside>
-    );
-  }
-
-  // Local editing state for inputs
-  const [localTitle, setLocalTitle] = useState(scene.title);
-  const [localNarration, setLocalNarration] = useState(scene.narration);
-  const [localPrompt, setLocalPrompt] = useState(scene.visualPrompt || '');
-  const [localCamera, setLocalCamera] = useState(scene.cameraDirection || 'Eye level wide establishing shot');
+  // Local editing state for inputs (all hooks must remain unconditional)
+  const [localTitle, setLocalTitle] = useState(scene?.title || '');
+  const [localNarration, setLocalNarration] = useState(scene?.narration || '');
+  const [localPrompt, setLocalPrompt] = useState(scene?.visualPrompt || '');
+  const [localCamera, setLocalCamera] = useState(scene?.cameraDirection || 'Eye-level wide shot');
   const [localCameraMovement, setLocalCameraMovement] = useState<string>(
-    (scene.animationData as any)?.cameraMovement || 'Static (no movement)'
+    (scene?.animationData as any)?.cameraMovement || 'Static (no movement)'
   );
   const [localCameraRotation, setLocalCameraRotation] = useState<string>(
-    (scene.animationData as any)?.cameraRotation || 'none'
+    (scene?.animationData as any)?.cameraRotation || 'none'
   );
   const [localCameraRotationDegrees, setLocalCameraRotationDegrees] = useState<number>(
-    typeof (scene.animationData as any)?.cameraRotationDegrees === 'number'
-      ? (scene.animationData as any).cameraRotationDegrees
+    typeof (scene?.animationData as any)?.cameraRotationDegrees === 'number'
+      ? (scene?.animationData as any).cameraRotationDegrees
       : 10
   );
   const [localAspectRatio, setLocalAspectRatio] = useState<string>(
-    (scene.animationData as any)?.background?.aspectRatio || '16:9'
+    (scene?.animationData as any)?.background?.aspectRatio || '16:9'
   );
   const [localVisualStyle, setLocalVisualStyle] = useState<string>('storybook_illustration');
-  const initBg = (scene.animationData as any)?.background || {};
+  const initBg = (scene?.animationData as any)?.background || {};
   const initOverrides = initBg.visualOverrides || {};
   const [localStyleIntensity, setLocalStyleIntensity] = useState<StyleIntensity>(initOverrides.styleIntensity || 'balanced');
   const [localColorPalette, setLocalColorPalette] = useState<ColorPalettePreset>(initOverrides.colorPalette || 'vibrant');
@@ -288,7 +298,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const [resolvedVisualSettings, setResolvedVisualSettings] = useState<ResolvedVisualSettings | null>(
     initBg.visualSpecification?.resolvedVisualSettings || null
   );
-  const [synthesizedPromptBaseline, setSynthesizedPromptBaseline] = useState<string>(scene.visualPrompt || '');
+  const [synthesizedPromptBaseline, setSynthesizedPromptBaseline] = useState<string>(scene?.visualPrompt || '');
   const [isGeneratingBg, setIsGeneratingBg] = useState<boolean>(false);
   const [generatedPreview, setGeneratedPreview] = useState<{
     url: string;
@@ -301,6 +311,8 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
   // Scene Background State (Phase 1 & Background Studio)
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
+  const inspectorContentRef = useRef<HTMLDivElement | null>(null);
+  const prevSceneIdRef = useRef<string | undefined>(scene?.sceneId);
   const [isUploadingBg, setIsUploadingBg] = useState(false);
   const [bgError, setBgError] = useState<string | null>(null);
   const [showBgPicker, setShowBgPicker] = useState(false);
@@ -309,6 +321,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const [isLoadingStoryBackgrounds, setIsLoadingStoryBackgrounds] = useState(false);
   const [studioBackgrounds, setStudioBackgrounds] = useState<BackgroundAsset[]>([]);
   const [isLoadingStudioBackgrounds, setIsLoadingStudioBackgrounds] = useState(false);
+  const [bgPickerError, setBgPickerError] = useState<string | null>(null);
   const [showRemoveBgConfirm, setShowRemoveBgConfirm] = useState(false);
   const [isAutoDirectingScene, setIsAutoDirectingScene] = useState(false);
 
@@ -329,9 +342,9 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const flowFileInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploadingFlowBg, setIsUploadingFlowBg] = useState<boolean>(false);
 
-  const isBgExplicitlyRemoved = Boolean((scene.animationData as any)?.background?.removed);
-  const currentBgUrl = isBgExplicitlyRemoved ? '' : (scene.animationData?.background?.imageUrl || scene.imageUrl || '');
-  const currentBgFit = scene.animationData?.background?.fit || 'cover';
+  const isBgExplicitlyRemoved = Boolean((scene?.animationData as any)?.background?.removed);
+  const currentBgUrl = isBgExplicitlyRemoved ? '' : (scene?.animationData?.background?.imageUrl || scene?.imageUrl || '');
+  const currentBgFit = scene?.animationData?.background?.fit || 'cover';
 
   // Multi-aspect-ratio background reuse and adaptation state
   const [adaptationMode, setAdaptationMode] = useState<'cover' | 'contain' | 'ai_extend' | 'variant'>('cover');
@@ -377,19 +390,42 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const [audioVolume, setAudioVolume] = useState<number>(1.0);
   const [audioError, setAudioError] = useState<string | null>(null);
 
+  // Kokoro TTS Studio state
+  const [ttsVoices, setTtsVoices] = useState<SupportedVoice[]>([]);
+  const [isKokoroAvailable, setIsKokoroAvailable] = useState<boolean>(true);
+  const [fishAudioVoices, setFishAudioVoices] = useState<SupportedVoice[]>([]);
+  const [isFishAudioAvailable, setIsFishAudioAvailable] = useState<boolean>(false);
+  const [selectedProvider, setSelectedProvider] = useState<'kokoro' | 'fish_audio' | 'google'>('kokoro');
+  const [selectedLanguage, setSelectedLanguage] = useState<string>('hi');
+  const [selectedVoice, setSelectedVoice] = useState<string>('hf_alpha');
+  const [voiceEmotion, setVoiceEmotion] = useState<SpeakingEmotion>('neutral');
+  const [voiceEmotionIntensity, setVoiceEmotionIntensity] = useState<number>(0);
+  const [voiceSpeed, setVoiceSpeed] = useState<number>(1.0);
+  const [voiceEffect, setVoiceEffect] = useState<'normal' | 'robot' | 'cartoon' | 'whisper' | 'shout'>('normal');
+  const [narratorGenderFilter, setNarratorGenderFilter] = useState<'all' | 'female' | 'male'>('all');
+
+  // Preview state
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
+  const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
+  const [isPlayingPreview, setIsPlayingPreview] = useState<boolean>(false);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
   useEffect(() => {
-    setLocalTitle(scene.title);
-    setLocalNarration(scene.narration);
-    setLocalPrompt(scene.visualPrompt || '');
-    setLocalCamera(scene.cameraDirection || 'Eye level wide establishing shot');
-    setLocalCameraMovement((scene.animationData as any)?.cameraMovement || 'Static (no movement)');
-    setLocalCameraRotation((scene.animationData as any)?.cameraRotation || 'none');
+    const didSceneChange = prevSceneIdRef.current !== scene.sceneId;
+    prevSceneIdRef.current = scene?.sceneId;
+
+    setLocalTitle(scene?.title || '');
+    setLocalNarration(scene?.narration || '');
+    setLocalPrompt(scene?.visualPrompt || '');
+    setLocalCamera(scene?.cameraDirection || 'Eye-level wide shot');
+    setLocalCameraMovement((scene?.animationData as any)?.cameraMovement || 'Static (no movement)');
+    setLocalCameraRotation((scene?.animationData as any)?.cameraRotation || 'none');
     setLocalCameraRotationDegrees(
-      typeof (scene.animationData as any)?.cameraRotationDegrees === 'number'
-        ? (scene.animationData as any).cameraRotationDegrees
+      typeof (scene?.animationData as any)?.cameraRotationDegrees === 'number'
+        ? (scene?.animationData as any).cameraRotationDegrees
         : 10
     );
-    setLocalAspectRatio((scene.animationData as any)?.background?.aspectRatio || '16:9');
+    setLocalAspectRatio((scene?.animationData as any)?.background?.aspectRatio || '16:9');
     setShowRemoveVoiceConfirm(false);
     setAudioPlaying(false);
     setAudioCurrentTime(0);
@@ -401,59 +437,78 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
       audioPlayerRef.current.currentTime = 0;
     }
 
-    const narrationCfg = (scene.animationData as any)?.narrationConfig;
-    if (narrationCfg?.provider) {
-      setSelectedProvider(narrationCfg.provider);
-    }
-    if (narrationCfg?.voice) {
-      setSelectedVoice(narrationCfg.voice);
-    }
-    if (narrationCfg?.lang) {
-      setSelectedLanguage(narrationCfg.lang);
-    }
-    if (narrationCfg?.emotion) {
-      setVoiceEmotion(narrationCfg.emotion);
-    }
-    if (typeof narrationCfg?.emotionIntensity === 'number') {
-      setVoiceEmotionIntensity(narrationCfg.emotionIntensity);
-    }
-    if (typeof narrationCfg?.speed === 'number') {
-      setVoiceSpeed(narrationCfg.speed);
+    if (didSceneChange) {
+      setGeneratedPreview(null);
+      setBgError(null);
+      setBgPickerError(null);
+      setDirectGenError(null);
+      setShowPromptHistory(false);
+      setPromptValidationInfo(null);
+      setOriginalSourceUrl(null);
+      setShowBgVersionHistory(false);
+      setShowDeleteConfirm(false);
+      setShowRemoveBgConfirm(false);
+      setShowBgPicker(false);
+      setPreviewAudioUrl(null);
+      setIsPlayingPreview(false);
+      if (inspectorContentRef.current) {
+        inspectorContentRef.current.scrollTop = 0;
+      }
     }
 
-    const currentBg = (scene.animationData as any)?.background || {};
+    const narrationCfg = (scene?.animationData as any)?.narrationConfig;
+    const bibleStyle = visualBible?.artDirection?.style || visualBible?.artDirection?.primaryStyle;
+    const currentBg = (scene?.animationData as any)?.background || {};
     const curOverrides = currentBg.visualOverrides || {};
-    if (curOverrides.visualStyle) setLocalVisualStyle(curOverrides.visualStyle);
-    if (curOverrides.styleIntensity) setLocalStyleIntensity(curOverrides.styleIntensity);
-    if (curOverrides.colorPalette) setLocalColorPalette(curOverrides.colorPalette);
-    if (curOverrides.customColorPalette) setLocalCustomColorPalette(curOverrides.customColorPalette);
-    if (curOverrides.mood) setLocalMood(curOverrides.mood);
-    if (curOverrides.customMood) setLocalCustomMood(curOverrides.customMood);
-    if (curOverrides.lighting) setLocalLighting(curOverrides.lighting);
-    if (curOverrides.customLighting) setLocalCustomLighting(curOverrides.customLighting);
-    if (curOverrides.backgroundComplexity) setLocalComplexity(curOverrides.backgroundComplexity);
-    if (curOverrides.characterSafeArea) setLocalCharacterSafeArea(curOverrides.characterSafeArea);
-    if (curOverrides.customStagingArea) setLocalCustomStagingArea(curOverrides.customStagingArea);
-    if (curOverrides.customInstructions) setLocalCustomInstructions(curOverrides.customInstructions);
-    if (currentBg.visualSpecification?.resolvedVisualSettings) {
-      setResolvedVisualSettings(currentBg.visualSpecification.resolvedVisualSettings);
+
+    if (didSceneChange) {
+      setSelectedProvider(narrationCfg?.provider || (isKokoroAvailable ? 'kokoro' : (isFishAudioAvailable ? 'fish_audio' : 'google')));
+      setSelectedVoice(narrationCfg?.voice || 'hf_alpha');
+      setSelectedLanguage(narrationCfg?.lang || 'hi');
+      setVoiceEmotion(narrationCfg?.emotion || 'neutral');
+      setVoiceEmotionIntensity(typeof narrationCfg?.emotionIntensity === 'number' ? narrationCfg.emotionIntensity : 0);
+      setVoiceSpeed(typeof narrationCfg?.speed === 'number' ? narrationCfg.speed : 1.0);
+    } else {
+      if (narrationCfg?.provider) setSelectedProvider(narrationCfg.provider);
+      if (narrationCfg?.voice) setSelectedVoice(narrationCfg.voice);
+      if (narrationCfg?.lang) setSelectedLanguage(narrationCfg.lang);
+      if (narrationCfg?.emotion) setVoiceEmotion(narrationCfg.emotion);
+      if (typeof narrationCfg?.emotionIntensity === 'number') setVoiceEmotionIntensity(narrationCfg.emotionIntensity);
+      if (typeof narrationCfg?.speed === 'number') setVoiceSpeed(narrationCfg.speed);
     }
-    setSynthesizedPromptBaseline(scene.visualPrompt || '');
+
+    setLocalVisualStyle(curOverrides.visualStyle || bibleStyle || 'storybook_illustration');
+    setLocalStyleIntensity(curOverrides.styleIntensity || 'balanced');
+    setLocalColorPalette(curOverrides.colorPalette || 'vibrant');
+    setLocalCustomColorPalette(curOverrides.customColorPalette || '');
+    setLocalMood(curOverrides.mood || '');
+    setLocalCustomMood(curOverrides.customMood || '');
+    setLocalLighting(curOverrides.lighting || '');
+    setLocalCustomLighting(curOverrides.customLighting || '');
+    setLocalComplexity(curOverrides.backgroundComplexity || 'balanced');
+    setLocalCharacterSafeArea(curOverrides.characterSafeArea || 'open_center');
+    setLocalCustomStagingArea(curOverrides.customStagingArea || '');
+    setLocalCustomInstructions(curOverrides.customInstructions || '');
+    setResolvedVisualSettings(currentBg.visualSpecification?.resolvedVisualSettings || null);
+    setSynthesizedPromptBaseline(scene?.visualPrompt || '');
   }, [
-    scene.sceneId,
-    scene.title,
-    scene.narration,
-    scene.visualPrompt,
-    scene.cameraDirection,
-    scene.audioUrl,
-    (scene.animationData as any)?.narrationConfig,
-    (scene.animationData as any)?.cameraMovement,
-    (scene.animationData as any)?.cameraRotation,
-    (scene.animationData as any)?.cameraRotationDegrees,
-    (scene.animationData as any)?.background?.aspectRatio,
-    (scene.animationData as any)?.background?.removed,
-    (scene.animationData as any)?.background?.imageUrl,
-    scene.imageUrl,
+    scene?.sceneId,
+    scene?.title,
+    scene?.narration,
+    scene?.visualPrompt,
+    scene?.cameraDirection,
+    scene?.audioUrl,
+    (scene?.animationData as any)?.narrationConfig,
+    (scene?.animationData as any)?.cameraMovement,
+    (scene?.animationData as any)?.cameraRotation,
+    (scene?.animationData as any)?.cameraRotationDegrees,
+    (scene?.animationData as any)?.background?.aspectRatio,
+    (scene?.animationData as any)?.background?.removed,
+    (scene?.animationData as any)?.background?.imageUrl,
+    scene?.imageUrl,
+    visualBible,
+    isKokoroAvailable,
+    isFishAudioAvailable,
   ]);
 
   // Load Story Visual Bible
@@ -475,32 +530,14 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
   // Load Scene Prompt History
   useEffect(() => {
-    if (scene.sceneId) {
+    if (scene?.sceneId) {
       getScenePromptHistory(scene.sceneId)
         .then((hist) => setPromptHistory(hist))
         .catch((err) => console.warn('Could not load prompt history:', err));
+    } else {
+      setPromptHistory([]);
     }
-  }, [scene.sceneId]);
-
-  // Kokoro TTS Studio state
-  const [ttsVoices, setTtsVoices] = useState<SupportedVoice[]>([]);
-  const [isKokoroAvailable, setIsKokoroAvailable] = useState<boolean>(true);
-  const [fishAudioVoices, setFishAudioVoices] = useState<SupportedVoice[]>([]);
-  const [isFishAudioAvailable, setIsFishAudioAvailable] = useState<boolean>(false);
-  const [selectedProvider, setSelectedProvider] = useState<'kokoro' | 'fish_audio' | 'google'>('kokoro');
-  const [selectedLanguage, setSelectedLanguage] = useState<string>('hi');
-  const [selectedVoice, setSelectedVoice] = useState<string>('hf_alpha');
-  const [voiceEmotion, setVoiceEmotion] = useState<SpeakingEmotion>('neutral');
-  const [voiceEmotionIntensity, setVoiceEmotionIntensity] = useState<number>(0);
-  const [voiceSpeed, setVoiceSpeed] = useState<number>(1.0);
-  const [voiceEffect, setVoiceEffect] = useState<'normal' | 'robot' | 'cartoon' | 'whisper' | 'shout'>('normal');
-  const [narratorGenderFilter, setNarratorGenderFilter] = useState<'all' | 'female' | 'male'>('all');
-
-  // Preview state
-  const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
-  const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
-  const [isPlayingPreview, setIsPlayingPreview] = useState<boolean>(false);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  }, [scene?.sceneId]);
 
   // Filtered narrator voices catalog
   const narratorVoicesList = React.useMemo(() => {
@@ -521,6 +558,14 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
       } else {
         list = presets;
       }
+    } else if (selectedProvider === 'google') {
+      list = [
+        { id: 'hi-IN-Standard', name: 'Google Hindi Standard (Male/Female)', gender: 'neutral', lang: 'hi' },
+        { id: 'hi-IN-Wavenet-A', name: 'Google Hindi WaveNet A', gender: 'female', lang: 'hi' },
+        { id: 'hi-IN-Wavenet-B', name: 'Google Hindi WaveNet B', gender: 'male', lang: 'hi' },
+        { id: 'en-US-Standard', name: 'Google English US Standard', gender: 'female', lang: 'en-us' },
+        { id: 'en-GB-Standard', name: 'Google English UK Standard', gender: 'female', lang: 'en-gb' },
+      ].filter((v) => !selectedLanguage || v.lang === selectedLanguage);
     } else {
       list = ttsVoices.filter((v: any) => {
         if (selectedLanguage === 'hi') {
@@ -647,8 +692,8 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   };
 
 
-  const durationMs = scene.endMs > scene.startMs ? scene.endMs - scene.startMs : scene.estimatedDurationMs || 5000;
-  const timingValidation = validateSceneTiming(scene);
+  const durationMs = scene ? (scene.endMs > scene.startMs ? scene.endMs - scene.startMs : scene.estimatedDurationMs || 5000) : 5000;
+  const timingValidation = scene ? validateSceneTiming(scene) : { isValid: true };
   const estimatedSpeechMs = estimateSpeechDurationMs(localNarration);
 
   const [durationInputVal, setDurationInputVal] = useState<string>(
@@ -1141,11 +1186,15 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const handleOpenStoryBackgroundsModal = () => {
     setBgPickerTab('story');
     setShowBgPicker(true);
+    setBgPickerError(null);
     if (storyId) {
       setIsLoadingStoryBackgrounds(true);
       fetchStoryBackgrounds(storyId)
         .then((bgs) => setStoryBackgrounds(bgs))
-        .catch((err) => console.warn('Failed to load story backgrounds:', err))
+        .catch((err: any) => {
+          console.warn('Failed to load story backgrounds:', err);
+          setBgPickerError(err?.message || 'Failed to load story backgrounds.');
+        })
         .finally(() => setIsLoadingStoryBackgrounds(false));
     }
   };
@@ -1153,10 +1202,14 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   const handleOpenStudioBackgroundsModal = () => {
     setBgPickerTab('studio');
     setShowBgPicker(true);
+    setBgPickerError(null);
     setIsLoadingStudioBackgrounds(true);
     getAllBackgroundAssets()
       .then((assets) => setStudioBackgrounds(assets))
-      .catch((err) => console.warn('Failed to load studio backgrounds:', err))
+      .catch((err: any) => {
+        console.warn('Failed to load studio backgrounds:', err);
+        setBgPickerError(err?.message || 'Failed to load Background Studio assets.');
+      })
       .finally(() => setIsLoadingStudioBackgrounds(false));
   };
 
@@ -1418,13 +1471,33 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     setGeneratedPreview(null);
   };
 
-  const canSplitAtPlayhead =
-    playheadMs > scene.startMs + 500 && playheadMs < scene.endMs - 500;
+  const canSplitAtPlayhead = Boolean(
+    scene && playheadMs > scene.startMs + 500 && playheadMs < scene.endMs - 500
+  );
 
   const [internalSection, setInternalSection] = useState<InspectorSection>(
     normalizeInspectorSection(activeInspectorTabProp)
   );
   const activeSection = normalizeInspectorSection(activeInspectorTabProp) || internalSection;
+
+  // Scroll inspector body to top when changing section tabs
+  useEffect(() => {
+    if (inspectorContentRef.current) {
+      inspectorContentRef.current.scrollTop = 0;
+    }
+  }, [activeSection]);
+
+  // Escape closes stage background picker modal
+  useEffect(() => {
+    if (!showBgPicker) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowBgPicker(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [showBgPicker]);
 
   // Collapsible inspector section states (smart defaults to minimize scrolling)
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
@@ -1504,19 +1577,19 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
   useEffect(() => {
     if (selectedInstanceId) {
-      handleSectionChange('characters');
+      setInternalSection('characters');
     }
   }, [selectedInstanceId]);
 
   useEffect(() => {
     if (selectedDialogueId) {
-      handleSectionChange('dialogue');
+      setInternalSection('dialogue');
     }
   }, [selectedDialogueId]);
 
   useEffect(() => {
     if (selectedOverlayId) {
-      handleSectionChange('overlays');
+      setInternalSection('overlays');
     }
   }, [selectedOverlayId]);
 
@@ -1586,9 +1659,9 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     onUpdateScene(scene.sceneId, { animationData: nextAnim });
   };
 
-  const characterInstances = scene.animationData?.characterInstances || [];
+  const characterInstances = scene?.animationData?.characterInstances || [];
   const selectedCharacterInstance = characterInstances.find((i) => i.instanceId === selectedInstanceId) || null;
-  const storyCharactersNotPlaced = (scene.characterIds || []).filter(
+  const storyCharactersNotPlaced = (scene?.characterIds || []).filter(
     (characterId) => !characterInstances.some((instance) => instance.characterId === characterId),
   );
 
@@ -1651,7 +1724,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
     }
   };
 
-  const currentAnimationData: VectorSceneData = scene.animationData || {
+  const currentAnimationData: VectorSceneData = scene?.animationData || {
     version: 1,
     viewport: { width: 1280, height: 720 },
     characterInstances: [],
@@ -1897,7 +1970,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
   };
 
   return (
-    <aside className="ed-inspector">
+    <aside className="ed-inspector" aria-label="Scene properties inspector">
       <div className="ed-inspector-header">
         <div>
           <h3 style={{ fontSize: '13px', fontWeight: 700, margin: 0, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -1942,6 +2015,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               className="ed-icon-btn"
               onClick={onClose}
               title="Collapse inspector"
+              aria-label="Collapse inspector"
               style={{ width: '26px', height: '26px', fontSize: '11px', display: 'grid', placeItems: 'center' }}
             >
               ✕
@@ -1951,7 +2025,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
       </div>
 
       {/* Content area */}
-      <div className="ed-inspector-content">
+      <div className="ed-inspector-content" ref={inspectorContentRef}>
           {activeSection === 'overview' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <CollapsibleSection
@@ -1993,6 +2067,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   <label className="ed-field-label">Camera Direction</label>
                   <select className="ed-select" value={localCamera} onChange={handleCameraChange}>
                     <option value="Eye-level wide shot">Eye-level wide shot</option>
+                    <option value="Eye level wide establishing shot">Eye level wide establishing shot</option>
                     <option value="Medium shot">Medium shot</option>
                     <option value="Close-up">Close-up</option>
                     <option value="High angle / Bird's eye view">High angle / Bird's eye view</option>
@@ -2164,7 +2239,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                   </div>
 
                   {/* Duration Adjust: Direct Numeric Input & Steppers */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 8px', marginTop: '6px' }}>
                     <span style={{ fontSize: '11px', color: 'var(--ed-text-muted)' }}>Duration:</span>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                       <input
@@ -2442,11 +2517,15 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                 value={selectedVoice}
                 onChange={(e) => setSelectedVoice(e.target.value)}
               >
-                {narratorVoicesList.map((v: any) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} ({v.gender || 'voice'}{v.desc ? ` • ${v.desc}` : ''})
-                  </option>
-                ))}
+                {narratorVoicesList.length === 0 ? (
+                  <option value="">No voices available for this filter</option>
+                ) : (
+                  narratorVoicesList.map((v: any) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} ({v.gender || 'voice'}{v.desc ? ` • ${v.desc}` : ''})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
@@ -2615,7 +2694,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               <label style={{ fontSize: '10px', color: 'var(--ed-text-muted)', display: 'block', marginBottom: '4px' }}>
                 Narrator Voice Style & Audio Effect
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '4px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(72px, 1fr))', gap: '4px' }}>
                 <button
                   type="button"
                   className={`ed-tool-btn ${voiceEffect === 'normal' ? 'primary' : ''}`}
@@ -3003,12 +3082,19 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                       </div>
                     </div>
                     <div className="ed-bg-preview-box">
-                      <img
-                        src={resolveAssetUrl(currentBgUrl)}
-                        onError={() => setBgImgLoadError(true)}
-                        alt="Scene Background"
-                        className={currentBgFit === 'contain' ? 'fit-contain' : 'fit-cover'}
-                      />
+                      {bgImgLoadError ? (
+                        <div style={{ padding: '16px', textAlign: 'center', fontSize: '11px', color: '#f87171', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+                          <AlertTriangleIcon size={18} color="#f87171" />
+                          <span>Background image could not be loaded.</span>
+                        </div>
+                      ) : (
+                        <img
+                          src={resolveAssetUrl(currentBgUrl)}
+                          onError={() => setBgImgLoadError(true)}
+                          alt="Scene Background"
+                          className={`ed-bg-preview-img ${currentBgFit === 'contain' ? 'fit-contain' : 'fit-cover'}`}
+                        />
+                      )}
                     </div>
 
                     {/* Fit Mode Toggle */}
@@ -3225,7 +3311,9 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                             Background Version
                           </span>
                           <span style={{ fontSize: '10px', fontWeight: 700, color: '#a78bfa' }}>
-                            v{(scene.animationData as any)?.background?.activeVersion || (scene as any).activeBackgroundVersion || 1} of {Math.max(backgroundVersions.length, 1)} (Active)
+                            {isLoadingBgVersions
+                              ? 'Loading...'
+                              : `v${(scene.animationData as any)?.background?.activeVersion || (scene as any).activeBackgroundVersion || 1} of ${Math.max(backgroundVersions.length, 1)} (Active)`}
                           </span>
                         </div>
                         <button
@@ -3827,6 +3915,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               <label className="ed-field-label" style={{ fontSize: '11px' }}>Camera Perspective (Still Image)</label>
               <select className="ed-select" value={localCamera} onChange={handleCameraChange}>
                 <option value="Eye-level wide shot">Eye-level wide shot</option>
+                <option value="Eye level wide establishing shot">Eye level wide establishing shot</option>
                 <option value="Medium shot">Medium shot</option>
                 <option value="Close-up">Close-up</option>
                 <option value="High angle / Bird's eye view">High angle / Bird's eye view</option>
@@ -4238,6 +4327,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
 
                 return (
                   <CharacterAnimationInspector
+                    key={effectiveInstance.instanceId}
                     instance={effectiveInstance}
                     animationData={scene.animationData}
                     sceneDurationMs={durationMs}
@@ -4433,6 +4523,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           {activeSection === 'dialogue' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <DialogueInspector
+            key={scene.sceneId}
             scene={scene}
             characters={characters}
             selectedDialogueId={selectedDialogueId || null}
@@ -4448,6 +4539,7 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
           {activeSection === 'overlays' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <OverlayInspector
+            key={scene.sceneId}
             animationData={currentAnimationData}
             selectedOverlayId={selectedOverlayId || null}
             onSelectOverlay={(id) => {
@@ -4540,20 +4632,20 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
               </CollapsibleSection>
 
               {/* Version History */}
-              {versions && versions.length > 0 && (
-                <CollapsibleSection
-                  id="op-history"
-                  title="Version History"
-                  subtitle="Restore previous scene edits"
-                  badge={
-                    <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>
-                      {versions.length} Available
-                    </span>
-                  }
-                  isOpen={isSectionOpen('op-history', true)}
-                  onToggle={() => toggleSection('op-history', true)}
-                  variant="card"
-                >
+              <CollapsibleSection
+                id="op-history"
+                title="Version History"
+                subtitle="Restore previous scene edits"
+                badge={
+                  <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>
+                    {versions ? `${versions.length} Available` : '0 Available'}
+                  </span>
+                }
+                isOpen={isSectionOpen('op-history', true)}
+                onToggle={() => toggleSection('op-history', true)}
+                variant="card"
+              >
+                {versions && versions.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '140px', overflowY: 'auto' }}>
                     {versions.map((ver) => (
                       <div
@@ -4582,8 +4674,12 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
                       </div>
                     ))}
                   </div>
-                </CollapsibleSection>
-              )}
+                ) : (
+                  <div style={{ fontSize: '11px', color: 'var(--ed-text-muted)', padding: '6px 2px', lineHeight: 1.4 }}>
+                    No saved version checkpoints for this scene yet. Snapshots are created automatically when generating visuals or voice.
+                  </div>
+                )}
+              </CollapsibleSection>
             </div>
           )}
 
@@ -4632,6 +4728,12 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = ({
             </div>
 
             <div className="ed-bg-modal-body">
+              {bgPickerError && (
+                <div className="ed-warning-box" style={{ background: 'rgba(239, 68, 68, 0.1)', borderColor: '#ef4444', color: '#fca5a5', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <AlertTriangleIcon size={14} color="#fca5a5" />
+                  <span>{bgPickerError}</span>
+                </div>
+              )}
               {bgPickerTab === 'studio' ? (
                 isLoadingStudioBackgrounds ? (
                   <div className="ed-bg-picker-empty">

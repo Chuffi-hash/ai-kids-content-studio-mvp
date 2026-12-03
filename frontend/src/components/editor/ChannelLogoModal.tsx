@@ -46,12 +46,36 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [logoImgError, setLogoImgError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setConfig({ ...currentBranding });
     setSelectedFormat(activeFormat);
+    setLogoImgError(false);
   }, [currentBranding, activeFormat, isOpen]);
+
+  useEffect(() => {
+    setLogoImgError(false);
+  }, [config.logoUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving && !isUploading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isSaving, isUploading, onClose]);
 
   if (!isOpen) return null;
 
@@ -62,6 +86,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
   const currentWidth = formatPreset.width ?? config.width ?? 140;
   const currentHeight = formatPreset.height ?? config.height ?? 50;
   const currentOpacity = formatPreset.opacity ?? config.opacity ?? 0.9;
+  const currentCustomX = formatPreset.customX ?? config.customX ?? 0;
+  const currentCustomY = formatPreset.customY ?? config.customY ?? 0;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -92,7 +118,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         height: res.height ? Math.min(100, Math.round(res.height / 2)) : prev.height || 50,
       }));
       setSuccessMessage('Logo uploaded successfully!');
-      setTimeout(() => setSuccessMessage(null), 3500);
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+      successTimerRef.current = setTimeout(() => setSuccessMessage(null), 3500);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to upload logo image');
     } finally {
@@ -157,9 +184,12 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         justifyContent: 'center',
         padding: '20px',
       }}
-      onClick={onClose}
+      onClick={() => { if (!isSaving && !isUploading) onClose(); }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Channel Identity & Logo Overlay"
         style={{
           width: '700px',
           maxWidth: '96vw',
@@ -199,7 +229,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => { if (!isSaving && !isUploading) onClose(); }}
+            disabled={isSaving || isUploading}
+            aria-label="Close channel branding modal"
             style={{
               background: 'transparent',
               border: 'none',
@@ -296,15 +328,16 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   flexShrink: 0,
                 }}
               >
-                {config.logoUrl ? (
+                {config.logoUrl && !logoImgError ? (
                   <img
                     src={resolveAssetUrl(config.logoUrl)}
                     alt="Channel Logo"
+                    onError={() => setLogoImgError(true)}
                     style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
                   />
                 ) : (
-                  <span style={{ fontSize: '11.5px', color: '#94a3b8', fontWeight: 500, textAlign: 'center' }}>
-                    No Logo
+                  <span style={{ fontSize: '11.5px', color: logoImgError ? '#fca5a5' : '#94a3b8', fontWeight: 500, textAlign: 'center' }}>
+                    {logoImgError ? 'Failed to load' : 'No Logo'}
                   </span>
                 )}
               </div>
@@ -519,7 +552,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                             normalizedY: undefined,
                           };
                           updateFormatPreset(posUpdates);
-                          setConfig((prev) => ({ ...prev, ...posUpdates }));
+                          if (selectedFormat === '16:9') {
+                            setConfig((prev) => ({ ...prev, ...posUpdates }));
+                          }
                         }}
                         style={{
                           padding: '10px 8px',
@@ -547,7 +582,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               </div>
 
               {/* Sliders: Size, Padding, Opacity */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '16px' }}>
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', marginBottom: '6px' }}>
                     <span style={{ color: '#e2e8f0', fontWeight: 600 }}>Width</span>
@@ -562,8 +597,11 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       const ratio = currentHeight / (currentWidth || 1);
-                      updateFormatPreset({ width: val, height: Math.round(val * ratio) });
-                      setConfig((prev) => ({ ...prev, width: val, height: Math.round(val * ratio) }));
+                      const sizeUpdate = { width: val, height: Math.round(val * ratio) };
+                      updateFormatPreset(sizeUpdate);
+                      if (selectedFormat === '16:9') {
+                        setConfig((prev) => ({ ...prev, ...sizeUpdate }));
+                      }
                     }}
                     style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
                   />
@@ -583,7 +621,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       updateFormatPreset({ padding: val });
-                      setConfig((prev) => ({ ...prev, padding: val }));
+                      if (selectedFormat === '16:9') {
+                        setConfig((prev) => ({ ...prev, padding: val }));
+                      }
                     }}
                     style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
                   />
@@ -603,7 +643,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       updateFormatPreset({ opacity: val });
-                      setConfig((prev) => ({ ...prev, opacity: val }));
+                      if (selectedFormat === '16:9') {
+                        setConfig((prev) => ({ ...prev, opacity: val }));
+                      }
                     }}
                     style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
                   />
@@ -614,17 +656,23 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               {currentPos === 'custom' && (
                 <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
                   <div style={{ fontSize: '12px', color: '#c4b5fd', fontWeight: 600, marginBottom: '8px' }}>
-                    ✥ Drag logo on the video preview canvas, or adjust precise coordinates:
+                    ✥ Drag logo on the video preview canvas, or adjust precise coordinates ({selectedFormat}):
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div>
                       <label style={{ fontSize: '11px', color: '#cbd5e1', display: 'block', marginBottom: '4px' }}>
-                        X Coordinate (px): {config.customX || 0}
+                        X Coordinate (px): {currentCustomX}
                       </label>
                       <input
                         type="number"
-                        value={config.customX || 0}
-                        onChange={(e) => setConfig((prev) => ({ ...prev, customX: Number(e.target.value) }))}
+                        value={currentCustomX}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          updateFormatPreset({ customX: val });
+                          if (selectedFormat === '16:9') {
+                            setConfig((prev) => ({ ...prev, customX: val }));
+                          }
+                        }}
                         style={{
                           width: '100%',
                           fontSize: '12px',
@@ -639,12 +687,18 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     </div>
                     <div>
                       <label style={{ fontSize: '11px', color: '#cbd5e1', display: 'block', marginBottom: '4px' }}>
-                        Y Coordinate (px): {config.customY || 0}
+                        Y Coordinate (px): {currentCustomY}
                       </label>
                       <input
                         type="number"
-                        value={config.customY || 0}
-                        onChange={(e) => setConfig((prev) => ({ ...prev, customY: Number(e.target.value) }))}
+                        value={currentCustomY}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          updateFormatPreset({ customY: val });
+                          if (selectedFormat === '16:9') {
+                            setConfig((prev) => ({ ...prev, customY: val }));
+                          }
+                        }}
                         style={{
                           width: '100%',
                           fontSize: '12px',
@@ -800,7 +854,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         >
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => { if (!isSaving && !isUploading) onClose(); }}
+            disabled={isSaving || isUploading}
             style={{
               padding: '8px 16px',
               fontSize: '12.5px',
