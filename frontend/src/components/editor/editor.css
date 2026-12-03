@@ -94,7 +94,7 @@ body.theme-light .editor-root {
   --ed-playhead: #e11d48;
 
   /* Timeline & Track Tokens for Light Theme */
-  --ed-timeline-bg: #f1f5f9;
+  --ed-timeline-bg: var(--ed-surface);
   --ed-timeline-ruler: #e2e8f0;
   --ed-track-bg: #ffffff;
   --ed-track-border: #cbd5e1;
@@ -2083,7 +2083,7 @@ body.theme-light .ed-tb-popover {
 
 .ed-tracks-headers {
   width: 140px;
-  background: var(--ed-surface);
+  background: var(--ed-timeline-bg);
   border-right: 1px solid var(--ed-border);
   flex-shrink: 0;
   position: sticky;
@@ -2097,9 +2097,12 @@ body.theme-light .ed-tb-popover {
   border-bottom: 1px solid var(--ed-border);
   padding: 0 12px;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   font-size: 11px;
+  line-height: 1.2;
+  overflow: hidden;
   font-weight: 600;
   color: var(--ed-text-muted);
   text-transform: uppercase;
@@ -2121,6 +2124,7 @@ body.theme-light .ed-tb-popover {
   position: relative;
   display: flex;
   flex-direction: column;
+  background: var(--ed-timeline-bg);
   z-index: 10;
 }
 
@@ -2195,10 +2199,12 @@ body.theme-light .ed-tb-popover {
 
 /* Track Row */
 .ed-track-row {
+  flex-shrink: 0;
   border-bottom: 1px solid var(--ed-border);
   position: relative;
   display: flex;
   align-items: center;
+  background: var(--ed-timeline-bg);
 }
 
 /* Synchronized Track Heights for Header and Row */
@@ -3503,12 +3509,18 @@ body.theme-light .ed-bg-picker-caption {
 }
 
 .ed-sidebar-section-title {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 24px;
   font-size: 10px;
   font-weight: 700;
+  line-height: 1.35;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--ed-text-faint);
-  padding: 8px 14px 5px;
+  padding: 5px 14px 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
