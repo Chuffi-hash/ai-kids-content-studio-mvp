@@ -997,6 +997,25 @@ export class RemotionManifestAdapter {
           }
         }
 
+        const resolvedWordTimingSource = line.wordTimingSource === 'forced_aligner'
+          ? 'forced_aligner' as const
+          : (line.wordTimings?.length ? (line.wordTimingSource || 'estimated') : 'estimated') as 'forced_aligner' | 'estimated' | 'none';
+        const resolvedWordTimings = Array.isArray(line.wordTimings) && line.wordTimings.length > 0
+          ? line.wordTimings
+          : estimateWordTimings(line.text || '', lineDurationMs);
+        const wordTimingIsApproximate = resolvedWordTimingSource !== 'forced_aligner';
+
+        if (caps.animatedSubtitles && (line.text || '').trim() && wordTimingIsApproximate) {
+          validationWarnings.push({
+            code: 'APPROXIMATE_WORD_TIMING',
+            severity: 'info',
+            sceneId: sceneIdentifier,
+            dialogueId: lineId,
+            message: line.wordTimingWarning
+              || `Dialogue "${lineId}" in scene ${sceneNum} uses estimated word timestamps. Enable the local WhisperX forced aligner for word-level timing.`,
+          });
+        }
+
         const adaptedLine = {
           id: lineId,
           speakerType: adaptedSpeakerType,
@@ -1016,9 +1035,10 @@ export class RemotionManifestAdapter {
           lipSyncMeta: resolvedLipSyncMeta,
           audioStatus: line.audioStatus,
           audioError: line.audioError,
-          wordTimings: Array.isArray(line.wordTimings) && line.wordTimings.length > 0
-            ? line.wordTimings
-            : estimateWordTimings(line.text || '', lineDurationMs),
+          wordTimings: resolvedWordTimings,
+          wordTimingSource: resolvedWordTimingSource,
+          wordTimingIsApproximate,
+          wordTimingWarning: line.wordTimingWarning,
           allowSimultaneous: Boolean(line.allowSimultaneous),
         };
 
