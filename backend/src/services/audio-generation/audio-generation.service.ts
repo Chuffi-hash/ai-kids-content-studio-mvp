@@ -821,6 +821,9 @@ export class AudioGenerationService {
       durationMs,
       visemeCues: alignmentResult.visemeCues,
       wordTimings: alignmentResult.wordTimings,
+      wordTimingSource: alignmentResult.wordTimingSource || 'estimated',
+      wordTimingIsApproximate: alignmentResult.wordTimingIsApproximate ?? true,
+      wordTimingWarning: alignmentResult.wordTimingWarning,
       lipSyncMeta: isNarratorSpeaker ? undefined : buildLipSyncMeta(alignmentResult),
     };
 
@@ -838,6 +841,9 @@ export class AudioGenerationService {
       audioMeta: undefined,
       visemeCues: [],
       wordTimings: undefined,
+      wordTimingSource: 'none',
+      wordTimingIsApproximate: true,
+      wordTimingWarning: 'Dialogue audio failed; word timing is unavailable.',
       audioStatus: 'failed',
       audioError: errorMessage,
       lipSyncMeta: {
