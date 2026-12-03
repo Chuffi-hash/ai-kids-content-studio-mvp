@@ -1,0 +1,462 @@
+import { register } from 'node:module';
+
+// Allow Node ESM test runner to load UI components whose transitive dependencies import .css stylesheets or Vite env.
+register(
+  'data:text/javascript,' +
+    encodeURIComponent(
+      'export async function load(url, context, nextLoad) { ' +
+        'if (url.endsWith(".css")) return { format: "module", shortCircuit: true, source: "export default {};" }; ' +
+        'if (url.endsWith("/utils/urlHelper.ts")) return { format: "module", shortCircuit: true, source: "export const getApiUrl = () => \\"http://localhost:5001\\"; export const resolveAssetUrl = (u) => !u ? \\"\\" : (u.startsWith(\\"http://\\") || u.startsWith(\\"https://\\")) ? u : \\"http://localhost:5001\\" + u;" }; ' +
+        'return nextLoad(url, context); }'
+    )
+);
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  isLeftDrawerSection,
+  mapSidebarToInspectorTab,
+  mapInspectorTabToSidebarSection,
+  mapSidebarToLeftAssetTab,
+  sanitizeSceneSelection,
+  shouldUseSingleDrawerMode,
+  clampPopupPosition,
+} from '../src/components/editor/editorLayout.utils.js';
+import type { EditorScene, EditorStory } from '../src/types/editor.js';
+
+const { SidebarNavigation } = await import('../src/components/editor/SidebarNavigation.js');
+const { LeftAssetPanel } = await import('../src/components/editor/LeftAssetPanel.js');
+const { PropertiesInspector } = await import('../src/components/editor/PropertiesInspector.js');
+const { OverlayInspector } = await import('../src/components/editor/animation/OverlayInspector.js');
+const { ExportModal } = await import('../src/components/editor/ExportModal.js');
+const { ChannelLogoModal } = await import('../src/components/editor/ChannelLogoModal.js');
+const { StoryDetailsModal } = await import('../src/components/editor/StoryDetailsModal.js');
+
+const mockScene1: EditorScene = {
+  sceneId: 'scene-1',
+  number: 1,
+  order: 0,
+  title: 'Morning Meadow',
+  narration: 'The sun rises over the meadow.',
+  visualPrompt: 'Golden meadow sunrise',
+  cameraDirection: 'Eye-level wide shot',
+  estimatedDurationMs: 5000,
+  startMs: 0,
+  endMs: 5000,
+  imageUrl: '/uploads/scene1.png',
+  characterIds: ['char-1'],
+  animationData: {
+    version: 1,
+    viewport: { width: 1280, height: 720 },
+    characterInstances: [
+      {
+        instanceId: 'inst-scene1',
+        characterId: 'char-1',
+        name: 'Pip',
+        assetType: 'vector_rig',
+        x: 320,
+        y: 440,
+        scale: 1,
+        rotation: 0,
+        flipX: false,
+        zIndex: 1,
+      },
+    ],
+    animationClips: [],
+    overlays: [
+      {
+        id: 'ov-scene1',
+        type: 'location_pin',
+        x: 640,
+        y: 360,
+        startMs: 0,
+        durationMs: 2500,
+      },
+    ],
+    dialogueLines: [
+      {
+        id: 'dlg-scene1',
+        characterName: 'Pip',
+        text: 'Hello!',
+        startMs: 500,
+        durationMs: 2000,
+      },
+    ],
+  },
+};
+
+const mockScene2: EditorScene = {
+  ...mockScene1,
+  sceneId: 'scene-2',
+  number: 2,
+  order: 1,
+  title: 'Rainy Valley',
+  startMs: 5000,
+  endMs: 10000,
+  animationData: {
+    version: 1,
+    viewport: { width: 1280, height: 720 },
+    characterInstances: [],
+    animationClips: [],
+    overlays: [],
+    dialogueLines: [],
+  },
+};
+
+const mockStory: EditorStory = {
+  storyId: 'story-1',
+  title: 'Test Story',
+  scenes: [mockScene1, mockScene2],
+  characters: [
+    {
+      id: 'char-1',
+      name: 'Pip',
+      species: 'bear',
+    },
+  ],
+};
+
+test('sidebar and inspector routing keeps 2D Rig and Characters mutually exclusive and exposes music + operations', () => {
+  assert.equal(isLeftDrawerSection('scenes'), true);
+  assert.equal(isLeftDrawerSection('music'), true);
+  assert.equal(isLeftDrawerSection('rig'), false);
+  assert.equal(isLeftDrawerSection('operations'), false);
+
+  assert.equal(mapSidebarToInspectorTab('rig'), 'characters');
+  assert.equal(mapSidebarToInspectorTab('operations'), 'operations');
+  assert.equal(mapSidebarToLeftAssetTab('music'), 'music');
+
+  // Inspecting a canvas rig ('animation' / 'characters' / 'rig') must map back to 'rig',
+  // never 'characters' (which would unexpectedly pop open LeftAssetPanel).
+  assert.equal(mapInspectorTabToSidebarSection('animation'), 'rig');
+  assert.equal(mapInspectorTabToSidebarSection('characters'), 'rig');
+  assert.equal(mapInspectorTabToSidebarSection('rig'), 'rig');
+  assert.equal(mapInspectorTabToSidebarSection('operations'), 'operations');
+});
+
+test('sanitizeSceneSelection clears stale instance, overlay, and dialogue IDs across scene switches', () => {
+  const validInScene1 = sanitizeSceneSelection(mockScene1, {
+    selectedInstanceId: 'inst-scene1',
+    selectedOverlayId: 'ov-scene1',
+    selectedDialogueId: 'dlg-scene1',
+  });
+  assert.deepEqual(validInScene1, {
+    selectedInstanceId: 'inst-scene1',
+    selectedOverlayId: 'ov-scene1',
+    selectedDialogueId: 'dlg-scene1',
+  });
+
+  // Switching to scene 2 strips stale scene-1 selection IDs
+  const switchedToScene2 = sanitizeSceneSelection(mockScene2, validInScene1);
+  assert.deepEqual(switchedToScene2, {
+    selectedInstanceId: null,
+    selectedOverlayId: null,
+    selectedDialogueId: null,
+  });
+
+  // Null scene strips everything
+  assert.deepEqual(sanitizeSceneSelection(null, validInScene1), {
+    selectedInstanceId: null,
+    selectedOverlayId: null,
+    selectedDialogueId: null,
+  });
+});
+
+test('responsive drawer helper and context menu clamping keep popups inside viewport bounds', () => {
+  assert.equal(shouldUseSingleDrawerMode(1024), true);
+  assert.equal(shouldUseSingleDrawerMode(1150), true);
+  assert.equal(shouldUseSingleDrawerMode(1280), false);
+
+  const clamped = clampPopupPosition(1250, 740, 240, 340, 1280, 800, 12);
+  assert.equal(clamped.left, 1028);
+  assert.equal(clamped.top, 448);
+
+  const tinyViewport = clampPopupPosition(-20, -10, 240, 340, 200, 300, 12);
+  assert.equal(tinyViewport.left, 12);
+  assert.equal(tinyViewport.top, 12);
+});
+
+test('SidebarNavigation exposes Soundtrack & Scene Ops, accurate 2D Rig count, and ARIA toggle state', () => {
+  const expandedHtml = renderToStaticMarkup(
+    React.createElement(SidebarNavigation, {
+      activeSection: 'scenes',
+      onSelectSection: () => {},
+      isCollapsed: false,
+      onToggleCollapse: () => {},
+      counts: { scenes: 2, characters: 4, rig: 0, music: 1, operations: 3 },
+    })
+  );
+
+  assert.match(expandedHtml, /Soundtrack/);
+  assert.match(expandedHtml, /Scene Ops/);
+  assert.match(expandedHtml, /aria-expanded="true"/);
+  assert.match(expandedHtml, /aria-label="2D Rig"/);
+  assert.doesNotMatch(expandedHtml, /aria-label="2D Rig \(4\)"/);
+
+  const collapsedHtml = renderToStaticMarkup(
+    React.createElement(SidebarNavigation, {
+      activeSection: 'operations',
+      onSelectSection: () => {},
+      isCollapsed: true,
+      onToggleCollapse: () => {},
+      counts: { operations: 3 },
+    })
+  );
+  assert.match(collapsedHtml, /aria-expanded="false"/);
+  assert.match(collapsedHtml, /aria-label="Expand navigation sidebar"/);
+  assert.match(collapsedHtml, /aria-label="Scene Ops \(3\)"/);
+});
+
+test('PropertiesInspector renders closed, empty-scene, background fit class, and operations empty states without hook violations', () => {
+  const closedHtml = renderToStaticMarkup(
+    React.createElement(PropertiesInspector, {
+      scene: mockScene1,
+      characters: mockStory.characters || [],
+      playheadMs: 0,
+      onUpdateScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onSplitScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      versions: [],
+      onRestoreVersion: () => {},
+      isOpen: false,
+    })
+  );
+  assert.equal(closedHtml, '');
+
+  const noSceneHtml = renderToStaticMarkup(
+    React.createElement(PropertiesInspector, {
+      scene: null,
+      characters: [],
+      playheadMs: 0,
+      onUpdateScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onSplitScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      versions: [],
+      onRestoreVersion: () => {},
+      isOpen: true,
+    })
+  );
+  assert.match(noSceneHtml, /Select a scene from the timeline or asset panel/);
+
+  const bgHtml = renderToStaticMarkup(
+    React.createElement(PropertiesInspector, {
+      scene: mockScene1,
+      characters: mockStory.characters || [],
+      playheadMs: 1000,
+      onUpdateScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onSplitScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      versions: [],
+      onRestoreVersion: () => {},
+      activeInspectorTab: 'background',
+      isOpen: true,
+    })
+  );
+  assert.match(bgHtml, /class="ed-bg-preview-img fit-cover"/);
+
+  const opsEmptyHtml = renderToStaticMarkup(
+    React.createElement(PropertiesInspector, {
+      scene: mockScene1,
+      characters: [],
+      playheadMs: 1000,
+      onUpdateScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onSplitScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      versions: [],
+      onRestoreVersion: () => {},
+      activeInspectorTab: 'operations',
+      isOpen: true,
+    })
+  );
+  assert.match(opsEmptyHtml, /No saved version checkpoints for this scene yet/);
+});
+
+test('LeftAssetPanel, OverlayInspector, and Modals render dialog roles and empty states cleanly', () => {
+  const emptyScenesHtml = renderToStaticMarkup(
+    React.createElement(LeftAssetPanel, {
+      story: { ...mockStory, scenes: [] },
+      scenes: [],
+      activeSceneId: null,
+      onSelectScene: () => {},
+      onAddScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onToggleCharacterForScene: () => {},
+      onSelectMediaForScene: () => {},
+      selectedMusic: null,
+      onSelectMusic: () => {},
+      musicVolume: 0.2,
+      onMusicVolumeChange: () => {},
+      generatingImageForScene: null,
+      generatingVoiceForScene: null,
+      generatingVideoForScene: null,
+      onGenerateCharacterReference: async () => {},
+      activeTab: 'scenes',
+      isOpen: true,
+    })
+  );
+  assert.match(emptyScenesHtml, /No scenes in this story yet/);
+
+  const emptyAudioHtml = renderToStaticMarkup(
+    React.createElement(LeftAssetPanel, {
+      story: { ...mockStory, scenes: [] },
+      scenes: [],
+      activeSceneId: null,
+      onSelectScene: () => {},
+      onAddScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onToggleCharacterForScene: () => {},
+      onSelectMediaForScene: () => {},
+      selectedMusic: null,
+      onSelectMusic: () => {},
+      musicVolume: 0.2,
+      onMusicVolumeChange: () => {},
+      generatingImageForScene: null,
+      generatingVoiceForScene: null,
+      generatingVideoForScene: null,
+      onGenerateCharacterReference: async () => {},
+      activeTab: 'audio',
+      isOpen: true,
+    })
+  );
+  assert.match(emptyAudioHtml, /No scenes created yet/);
+
+  const emptyOverlayHtml = renderToStaticMarkup(
+    React.createElement(OverlayInspector, {
+      animationData: mockScene2.animationData!,
+      selectedOverlayId: null,
+      onSelectOverlay: () => {},
+      onUpdateOverlay: () => {},
+      onAddOverlay: () => {},
+      onDeleteOverlay: () => {},
+    })
+  );
+  assert.match(emptyOverlayHtml, /No overlays in this scene yet/);
+
+  const exportModalHtml = renderToStaticMarkup(
+    React.createElement(ExportModal, {
+      isOpen: true,
+      onClose: () => {},
+      story: mockStory,
+      totalDurationMs: 10000,
+      selectedMusic: null,
+      musicVolume: 0.2,
+      onExportSuccess: () => {},
+    })
+  );
+  assert.match(exportModalHtml, /role="dialog"/);
+  assert.match(exportModalHtml, /aria-label="Close export modal"/);
+
+  const logoModalHtml = renderToStaticMarkup(
+    React.createElement(ChannelLogoModal, {
+      isOpen: true,
+      onClose: () => {},
+      storyId: 'story-1',
+      currentBranding: {
+        enabled: true,
+        position: 'custom',
+        padding: 24,
+        width: 140,
+        height: 50,
+        opacity: 0.9,
+        alwaysVisible: true,
+        customX: 40,
+        customY: 80,
+        formatPresets: {
+          '9:16': { position: 'custom', customX: 120, customY: 220 },
+        },
+      },
+      onBrandingSaved: () => {},
+      activeFormat: '9:16',
+    })
+  );
+  assert.match(logoModalHtml, /X Coordinate \(px\): 120/);
+  assert.match(logoModalHtml, /Y Coordinate \(px\): 220/);
+  assert.match(logoModalHtml, /background-color:var\(--color-surface\)/);
+  assert.match(logoModalHtml, /color:var\(--color-text\)/);
+
+  const detailsModalHtml = renderToStaticMarkup(
+    React.createElement(StoryDetailsModal, {
+      isOpen: true,
+      story: mockStory,
+      onClose: () => {},
+      onStoryUpdated: () => {},
+    })
+  );
+  assert.match(detailsModalHtml, /role="dialog"/);
+});
+
+test('editor.css enforces responsive drawer breakpoints, stage sizing, and sticky timeline header stacking', () => {
+  const cssPath = path.resolve('src/components/editor/editor.css');
+  const css = fs.readFileSync(cssPath, 'utf8');
+
+  assert.match(css, /@media\s*\(max-width:\s*1150px\)/);
+  assert.match(css, /@media\s*\(max-height:\s*760px\)/);
+  assert.match(css, /\.ed-workspace-stage\s*\{/);
+  assert.match(css, /\.ed-preview-stage\s*\{[\s\S]*container-type:\s*size;/);
+  assert.match(css, /\.ed-tracks-headers\s*\{[\s\S]*z-index:\s*40;/);
+  assert.match(css, /\.ed-playhead-line\s*\{[\s\S]*z-index:\s*25;/);
+  assert.match(css, /\.ed-tracks-content\s*\{[\s\S]*flex:\s*0 0 auto;/);
+  assert.match(css, /--ed-timeline-bg:\s*var\(--ed-surface\)/);
+  assert.match(css, /\.ed-timeline-toolbar\s*\{[\s\S]*background:\s*var\(--ed-timeline-bg\)/);
+  assert.match(css, /\.ed-track-header\s*\{[\s\S]*flex-shrink:\s*0;/);
+  assert.match(css, /\.ed-track-row\s*\{[\s\S]*flex-shrink:\s*0;/);
+  assert.match(css, /\.ed-sidebar-section-title\s*\{[\s\S]*flex:\s*0 0 auto;/);
+
+  const inspectorSource = fs.readFileSync(path.resolve('src/components/editor/PropertiesInspector.tsx'), 'utf8');
+  assert.match(inspectorSource, /await onUpdateBackgroundFit\(scene\.sceneId, newFit\)/);
+  assert.match(inspectorSource, /catch \(err\)/);
+
+  assert.match(css, /\.track-soundtrack\s*\{[\s\S]*height:\s*48px !important;[\s\S]*min-height:\s*48px !important;[\s\S]*max-height:\s*48px !important;/);
+  assert.match(css, /\.track-branding\s*\{[\s\S]*height:\s*48px !important;[\s\S]*min-height:\s*48px !important;[\s\S]*max-height:\s*48px !important;/);
+  assert.match(css, /\.ed-music-block\s*\{[\s\S]*top:\s*50%;[\s\S]*transform:\s*translateY\(-50%\);/);
+
+  const timelineSource = fs.readFileSync(path.resolve('src/components/editor/Timeline.tsx'), 'utf8');
+  assert.doesNotMatch(timelineSource, /height:\s*'34px'/);
+  assert.match(timelineSource, /className="ed-track-row track-branding"[\s\S]*?top:\s*'50%'[\s\S]*?transform:\s*'translateY\(-50%\)'/);
+
+  assert.match(css, /--ed-range-track:\s*#cbd5e1/);
+  assert.match(css, /\.ed-inspector-slider,[\s\S]*?background:\s*var\(--ed-range-track\)/);
+  assert.match(css, /\.ed-scrubber:focus-visible[\s\S]*?outline:\s*2px solid var\(--ed-accent\)/);
+  assert.match(css, /\.ed-bg-modal-card\s*\{[\s\S]*?max-height:\s*min\(85dvh/);
+  assert.match(css, /\.ed-bg-modal-body\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?overflow-y:\s*auto/);
+  assert.match(css, /\.ed-overlay-popover\s*\{[\s\S]*?width:\s*min\(320px,[\s\S]*?max-width:\s*calc\(100vw - 24px\)/);
+  assert.match(css, /\.ed-details-tabs\s*\{[\s\S]*?overflow-x:\s*auto/);
+  assert.match(css, /\.ed-details-body div\[style\*="grid-template-columns"\][\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) !important/);
+
+  const brandingSource = fs.readFileSync(path.resolve('src/components/editor/ChannelLogoModal.tsx'), 'utf8');
+  assert.match(brandingSource, /width: 'min\(700px, calc\(100vw - 40px\)\)'/);
+  assert.match(brandingSource, /className="ed-channel-branding-info-grid"/);
+  assert.match(brandingSource, /className="ed-channel-branding-position-grid"/);
+  assert.match(brandingSource, /className="ed-channel-branding-body"[\s\S]*?minHeight: 0/);
+  assert.doesNotMatch(brandingSource, /color: isSelected \? '#ffffff' : 'var\(--color-text-secondary\)'/);
+  assert.doesNotMatch(inspectorSource, /className="ed-bg-modal-card"[^>]*style=\{\{/);
+  assert.match(timelineSource, /const popoverWidth = Math.max\(1, Math.min\(320, window.innerWidth - 24\)\)/);
+});

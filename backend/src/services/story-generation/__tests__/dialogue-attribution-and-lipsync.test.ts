@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { evaluatePose } from '../../animation/vector-animation.engine.js';
 import { IntelligentScriptParser } from '../parser/intelligent-script-parser.js';
 import { CharacterResolutionService, ResolvedCharacterInfo } from '../character-resolution.service.js';
 import { ScenePreparationService } from '../scene-preparation.service.js';
@@ -21,6 +22,7 @@ import {
   mapPrestonBlairMouthCode,
 } from '../../audio-generation/audio-alignment.provider.js';
 import { resolveCanonicalVoiceForCharacter } from '../../audio-generation/language-resolver.service.js';
+import { extendSceneWindowsForSpeech } from '../../audio-generation/speech-schedule.types.js';
 import { RemotionManifestAdapter } from '../../video-assembly/remotion-manifest.adapter.js';
 import { AudioGenerationService } from '../../audio-generation/audio-generation.service.js';
 import { TTSProviderFactory } from '../../audio-generation/tts-provider.factory.js';
@@ -382,6 +384,53 @@ test('Remotion manifest rejects unknown legacy visemes and corrects old Rhubarb 
   );
 });
 
+test('ScenePreparationService creates a one-shot eased walk for walking action variants', () => {
+  const walker: ResolvedCharacterInfo = {
+    id: 'char-walker',
+    name: 'Chutki',
+    species: 'human',
+    personality: '',
+    visualDescription: '',
+    distinctiveFeatures: '',
+    canonicalAppearance: {},
+    isExisting: true,
+  };
+
+  const prepared = ScenePreparationService.prepareScenes(
+    [{
+      sceneNumber: 1,
+      title: 'Forest path',
+      summary: 'Chutki walks along the forest path',
+      visualDescription: 'A sunny forest path',
+      location: 'Forest',
+      timeOfDay: 'Day',
+      narration: '',
+      dialogue: [],
+      characterActions: [{
+        characterName: 'Chutki',
+        action: 'walking',
+        description: 'Chutki is walking toward the right side of the path',
+      }],
+      charactersPresent: ['Chutki'],
+      durationSeconds: 12,
+    }],
+    new Map([['chutki', walker]]),
+    [walker]
+  );
+
+  const clip = prepared[0].animationData.animationClips.find(
+    (candidate) => candidate.instanceId === prepared[0].animationData.characterInstances[0].instanceId
+  );
+  assert.ok(clip, 'A character action must produce an animation clip');
+  assert.equal(clip.action, 'walk', 'Inflected walking action labels must not fall back to idle');
+  assert.equal(clip.motionMode, 'motion_path');
+  assert.equal(clip.loop, false, 'A path walk must not loop back to its starting position');
+  assert.equal(clip.durationMs, 3000, 'A path walk should finish before the full scene ends');
+  assert.equal(clip.motionPath?.startX, prepared[0].animationData.characterInstances[0].x - 120);
+  assert.equal(clip.motionPath?.endX, prepared[0].animationData.characterInstances[0].x);
+  assert.equal(clip.motionPath?.easing, 'easeInOut');
+});
+
 test('ScenePreparationService strictly rejects unresolved speaker names, invalid characterIds, and invalid characterInstanceIds', () => {
   const roster: ResolvedCharacterInfo[] = [
     { id: 'c-dadaji', name: 'Dadaji', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
@@ -703,4 +752,91 @@ test('Partial TTS forced regeneration failure clears stale audio, reports failed
     kokoro.setMockAvailability(prevAvailable ? undefined : false);
     await deleteStory(storyId).catch(() => {});
   }
+});
+
+test('actual dialogue duration extends its scene and ripples every following scene', () => {
+  const original = [
+    { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 5000, estimatedDurationMs: 5000 },
+    { sceneId: 'scene-2', order: 2, startMs: 5000, endMs: 10000, estimatedDurationMs: 5000 },
+    { sceneId: 'scene-3', order: 3, startMs: 10000, endMs: 15000, estimatedDurationMs: 5000 },
+  ];
+  const updated = extendSceneWindowsForSpeech(original, 'scene-1', 7200, 400);
+  assert.equal(updated[0].startMs, 0);
+  assert.equal(updated[0].endMs, 7600);
+  assert.equal(updated[0].estimatedDurationMs, 7600);
+  assert.equal(updated[1].startMs, 7600);
+  assert.equal(updated[1].endMs, 12600);
+  assert.equal(updated[2].startMs, 12600);
+  assert.equal(updated[2].endMs, 17600);
+  assert.equal(original[1].startMs, 5000, 'Input scene data must not be mutated');
+});
+
+test('speech timeline expansion never shrinks an already long enough scene', () => {
+  const original = [
+    { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 10000, estimatedDurationMs: 10000 },
+    { sceneId: 'scene-2', order: 2, startMs: 10000, endMs: 15000, estimatedDurationMs: 5000 },
+  ];
+  const updated = extendSceneWindowsForSpeech(original, 'scene-1', 4000, 400);
+  assert.deepEqual(updated, original);
+});
+
+test('directional turn clips rotate from front through side to back and persist the final facing', () => {
+  const instance: any = {
+    instanceId: 'turner-1',
+    characterId: 'bear',
+    name: 'Bear',
+    x: 640,
+    y: 520,
+    scale: 1,
+    rotation: 0,
+    flipX: false,
+    facingDirection: 'front',
+    appearance: { species: 'bear' },
+  };
+  const turn: any = {
+    clipId: 'turn-1',
+    instanceId: instance.instanceId,
+    action: 'turn',
+    startMs: 0,
+    durationMs: 1600,
+    loop: false,
+    facingDirection: 'back',
+  };
+
+  assert.equal(evaluatePose(instance, [turn], 0).facingDirection, 'front');
+  assert.equal(evaluatePose(instance, [turn], 800).facingDirection, 'right');
+  assert.equal(evaluatePose(instance, [turn], 1600).facingDirection, 'back');
+  assert.equal(evaluatePose(instance, [turn], 1900).facingDirection, 'back');
+});
+
+test('walk clips face the travel direction and produce an alternating limb gait', () => {
+  const instance: any = {
+    instanceId: 'walker-1',
+    characterId: 'bear',
+    name: 'Bear',
+    x: 640,
+    y: 520,
+    scale: 1,
+    rotation: 0,
+    flipX: false,
+    facingDirection: 'front',
+    appearance: { species: 'bear' },
+  };
+  const walk: any = {
+    clipId: 'walk-1',
+    instanceId: instance.instanceId,
+    action: 'walk',
+    startMs: 0,
+    durationMs: 3000,
+    loop: false,
+    motionMode: 'motion_path',
+    motionPath: { startX: 760, startY: 520, endX: 640, endY: 520, easing: 'linear' },
+  };
+
+  const pose = evaluatePose(instance, [walk], 350);
+  assert.equal(pose.facingDirection, 'left');
+  assert.equal(pose.flipX, true);
+  assert.ok(Math.abs(pose.leftLegAngle) > 5);
+  assert.ok(Math.abs(pose.rightLegAngle) > 5);
+  assert.ok(Math.sign(pose.leftLegAngle) !== Math.sign(pose.rightLegAngle));
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { EditorScene } from '../../types/editor';
 import { SceneDialogue, EducationalOverlay, EducationalOverlayType } from '../../types/animation';
+import { clampPopupPosition } from './editorLayout.utils';
 import {
   PlusIcon,
   TrashIcon,
@@ -101,11 +102,23 @@ export const TimelineContextMenu: React.FC<TimelineContextMenuProps> = ({
     };
   }, [onClose]);
 
-  // Viewport boundary clamp
-  const approxWidth = 230;
-  const approxHeight = 220;
-  const left = Math.max(12, Math.min(x, window.innerWidth - approxWidth - 12));
-  const top = Math.max(12, Math.min(y, window.innerHeight - approxHeight - 12));
+  // Viewport boundary clamp using estimated height tailored to target menu contents
+  const approxWidth = 240;
+  const approxHeight =
+    target.type === 'empty' && (target.track === 'track-overlays' || target.track === 'track-dialogue')
+      ? 340
+      : target.type === 'overlay' || target.type === 'scene'
+      ? 280
+      : 220;
+  const { left, top } = clampPopupPosition(
+    x,
+    y,
+    approxWidth,
+    approxHeight,
+    window.innerWidth,
+    window.innerHeight,
+    12
+  );
 
   const renderEmptyTrackMenu = (track: string, timeMs: number, sceneId?: string) => {
     return (
@@ -699,6 +712,8 @@ export const TimelineContextMenu: React.FC<TimelineContextMenuProps> = ({
         position: 'fixed',
         left: `${left}px`,
         top: `${top}px`,
+        maxHeight: 'calc(100vh - 24px)',
+        overflowY: 'auto',
         zIndex: 9999,
       }}
       onClick={(e) => e.stopPropagation()}

@@ -95,6 +95,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
+  const [imageLoadError, setImageLoadError] = useState<boolean>(false);
   const [forceStillPreview, setForceStillPreview] = useState(false);
   const [activeFormat, setActiveFormat] = useState<AspectRatioType>(
     propsActiveFormat || "16:9"
@@ -199,10 +200,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     }
   }, [currentTimeMs, previewMode, activeScene]);
 
-  // Reset video error on scene or previewMode switch
+  // Reset media error and still override cleanly on scene or previewMode switch
   useEffect(() => {
     setVideoError(null);
+    setImageLoadError(false);
   }, [activeScene?.sceneId, previewMode]);
+
+  useEffect(() => {
+    setForceStillPreview(false);
+  }, [activeScene?.sceneId]);
 
   // Fullscreen canvas helper
   const handleToggleFullscreen = () => {
@@ -243,6 +249,246 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
 
   return (
     <main className="ed-canvas-area ed-center-canvas" ref={containerRef}>
+      {/* Docked Preview Mode & Aspect Ratio Header Bar (never covers canvas/branding/gizmos) */}
+      <div className="ed-preview-badge-overlay">
+        <span
+          style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
+        >
+          {previewMode === "export" ? (
+            <><FilmIcon size={12} /><span>Full Movie Export</span></>
+          ) : previewMode === "remotion" ? (
+            <><SparklesIcon size={12} /><span>Remotion Composition Preview</span></>
+          ) : (
+            <span>Scene {activeScene?.number ?? 1}</span>
+          )}
+        </span>
+
+        {/* 2D Vector Animation Indicator Badge */}
+        {previewMode === "scene" && hasAnimation && (
+          <span
+            style={{
+              marginLeft: "4px",
+              background: "rgba(139, 92, 246, 0.18)",
+              border: "1px solid rgba(139, 92, 246, 0.45)",
+              color: "#a78bfa",
+              fontSize: "10px",
+              borderRadius: "4px",
+              padding: "2px 6px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "3px",
+            }}
+          >
+            <SparklesIcon size={10} />
+            <span>
+              2D Animation (
+              {activeScene?.animationData?.characterInstances?.length || 0})
+            </span>
+          </span>
+        )}
+
+        {exportVideoUrl && (
+          <button
+            type="button"
+            style={{
+              marginLeft: "4px",
+              background: "var(--ed-surface-elevated)",
+              border: "1px solid var(--ed-border)",
+              color: "var(--ed-text)",
+              fontSize: "10px",
+              borderRadius: "4px",
+              padding: "2px 7px",
+              cursor: "pointer",
+            }}
+            onClick={() =>
+              onTogglePreviewMode &&
+              onTogglePreviewMode(
+                previewMode === "scene" ? "export" : "scene",
+              )
+            }
+          >
+            Switch to {previewMode === "scene" ? "Full Movie" : "Scene"}
+          </button>
+        )}
+
+        {onTogglePreviewMode && previewMode !== "remotion" && (
+          <button
+            type="button"
+            style={{
+              marginLeft: "4px",
+              background: "rgba(139, 92, 246, 0.16)",
+              border: "1px solid rgba(139, 92, 246, 0.5)",
+              color: "var(--ed-text)",
+              fontSize: "10px",
+              borderRadius: "4px",
+              padding: "2px 7px",
+              cursor: "pointer",
+            }}
+            onClick={() => onTogglePreviewMode("remotion")}
+            title="Preview the complete story using the Remotion composition"
+          >
+            Remotion Player
+          </button>
+        )}
+        {onTogglePreviewMode && previewMode === "remotion" && (
+          <button
+            type="button"
+            style={{
+              marginLeft: "4px",
+              background: "rgba(59, 130, 246, 0.2)",
+              border: "1px solid rgba(96, 165, 250, 0.5)",
+              color: "#60a5fa",
+              fontSize: "11px",
+              fontWeight: 600,
+              borderRadius: "4px",
+              padding: "2px 8px",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+            }}
+            onClick={() => onTogglePreviewMode("scene")}
+            title="Return to interactive 2D canvas editor"
+          >
+            ← Back to Scene Editor
+          </button>
+        )}
+
+        {/* If scene has both animation/video or image/video, offer toggle */}
+        {previewMode === "scene" && activeScene?.videoUrl && (
+          <button
+            type="button"
+            style={{
+              marginLeft: "4px",
+              background: forceStillPreview
+                ? "rgba(139, 92, 246, 0.28)"
+                : "var(--ed-surface-elevated)",
+              border: "1px solid var(--ed-border)",
+              color: "var(--ed-text)",
+              fontSize: "10px",
+              borderRadius: "4px",
+              padding: "2px 7px",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+            }}
+            onClick={() => setForceStillPreview(!forceStillPreview)}
+            title={
+              hasAnimation
+                ? "Toggle between 2D Animation canvas and rendered video clip"
+                : "Toggle between rendered video clip and still reference image"
+            }
+          >
+            {forceStillPreview ? (
+              <>
+                <FilmIcon size={11} />
+                <span>Switch to Video Clip</span>
+              </>
+            ) : hasAnimation ? (
+              <>
+                <SparklesIcon size={11} />
+                <span>View 2D Canvas</span>
+              </>
+            ) : (
+              <>
+                <ImageIcon size={11} />
+                <span>View Still Image</span>
+              </>
+            )}
+          </button>
+        )}
+
+        {/* Format Switcher Pills */}
+        <div
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "4px",
+          }}
+        >
+          {[
+            { id: "16:9", label: "16:9 Land" },
+            { id: "9:16", label: "9:16 Reel" },
+            { id: "1:1", label: "1:1 Sq" },
+            { id: "4:5", label: "4:5 Post" },
+          ].map((fmt) => (
+            <button
+              key={fmt.id}
+              type="button"
+              style={{
+                background:
+                  activeFormat === fmt.id
+                    ? fmt.id === "9:16"
+                      ? "#ec4899"
+                      : "var(--ed-accent)"
+                    : "var(--ed-surface-elevated)",
+                border:
+                  "1px solid " +
+                  (activeFormat === fmt.id
+                    ? fmt.id === "9:16"
+                      ? "#ec4899"
+                      : "var(--ed-accent)"
+                    : "var(--ed-border)"),
+                color: activeFormat === fmt.id ? "#ffffff" : "var(--ed-text-muted)",
+                fontSize: "10px",
+                borderRadius: "4px",
+                padding: "2px 6px",
+                cursor: "pointer",
+                fontWeight: activeFormat === fmt.id ? 600 : 500,
+              }}
+              onClick={() => handleFormatChange(fmt.id as AspectRatioType)}
+            >
+              {fmt.label}
+            </button>
+          ))}
+          {activeFormat === "9:16" && (
+            <button
+              type="button"
+              style={{
+                background: showSafeGuides
+                  ? "rgba(56, 189, 248, 0.2)"
+                  : "var(--ed-surface-elevated)",
+                border:
+                  "1px solid " +
+                  (showSafeGuides ? "#38bdf8" : "var(--ed-border)"),
+                color: showSafeGuides ? "#38bdf8" : "var(--ed-text-muted)",
+                fontSize: "10px",
+                borderRadius: "4px",
+                padding: "2px 6px",
+                cursor: "pointer",
+              }}
+              onClick={() => setShowSafeGuides(!showSafeGuides)}
+              title="Toggle mobile safe area guidelines"
+            >
+              Guides {showSafeGuides ? "On" : "Off"}
+            </button>
+          )}
+          {activeFormat !== "16:9" && hasAnimation && onUpdateAnimationData && (
+            <button
+              type="button"
+              style={{
+                background: "var(--ed-surface-elevated)",
+                border: "1px solid var(--ed-border)",
+                color: "var(--ed-text)",
+                fontSize: "10px",
+                borderRadius: "4px",
+                padding: "2px 6px",
+                cursor: "pointer",
+              }}
+              onClick={() => handleResetFormatFraming(activeFormat)}
+              title={`Reset ${activeFormat} character positions to auto-framing`}
+            >
+              ↺ Reset Framing
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Size-aware Stage Container ensuring exact aspect ratio fit across viewport heights */}
+      <div className="ed-preview-stage">
       {/* Dynamic Aspect Ratio Viewport */}
       <div
         className={`ed-preview-viewport format-${activeFormat.replace(":", "-")}`}
@@ -263,234 +509,6 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             </div>
           </div>
         )}
-
-        {/* Preview Mode Badge Overlay */}
-        <div className="ed-preview-badge-overlay">
-          <span
-            style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}
-          >
-            {previewMode === "export" ? (
-              <><FilmIcon size={12} /><span>Full Movie Export</span></>
-            ) : previewMode === "remotion" ? (
-              <><SparklesIcon size={12} /><span>Remotion Composition Preview</span></>
-            ) : (
-              <span>Scene {activeScene?.number ?? 1}</span>
-            )}
-          </span>
-
-          {/* 2D Vector Animation Indicator Badge */}
-          {previewMode === "scene" && hasAnimation && (
-            <span
-              style={{
-                marginLeft: "4px",
-                background: "rgba(139, 92, 246, 0.22)",
-                border: "1px solid rgba(139, 92, 246, 0.5)",
-                color: "#c4b5fd",
-                fontSize: "10px",
-                borderRadius: "3px",
-                padding: "1px 6px",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "3px",
-              }}
-            >
-              <SparklesIcon size={10} />
-              <span>
-                2D Animation (
-                {activeScene?.animationData?.characterInstances?.length || 0})
-              </span>
-            </span>
-          )}
-
-          {exportVideoUrl && (
-            <button
-              type="button"
-              style={{
-                marginLeft: "6px",
-                background: "rgba(255, 255, 255, 0.1)",
-                border: "none",
-                color: "white",
-                fontSize: "10px",
-                borderRadius: "3px",
-                padding: "2px 6px",
-                cursor: "pointer",
-              }}
-              onClick={() =>
-                onTogglePreviewMode &&
-                onTogglePreviewMode(
-                  previewMode === "scene" ? "export" : "scene",
-                )
-              }
-            >
-              Switch to {previewMode === "scene" ? "Full Movie" : "Scene"}
-            </button>
-          )}
-
-          {onTogglePreviewMode && previewMode !== "remotion" && (
-            <button
-              type="button"
-              style={{ marginLeft: "6px", background: "rgba(139,92,246,0.25)", border: "1px solid rgba(167,139,250,0.6)", color: "white", fontSize: "10px", borderRadius: "3px", padding: "2px 6px", cursor: "pointer" }}
-              onClick={() => onTogglePreviewMode("remotion")}
-              title="Preview the complete story using the Remotion composition"
-            >
-              Remotion Player
-            </button>
-          )}
-          {onTogglePreviewMode && previewMode === "remotion" && (
-            <button
-              type="button"
-              style={{
-                marginLeft: "8px",
-                background: "rgba(59, 130, 246, 0.25)",
-                border: "1px solid rgba(96, 165, 250, 0.5)",
-                color: "#93c5fd",
-                fontSize: "11px",
-                fontWeight: 600,
-                borderRadius: "4px",
-                padding: "3px 8px",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
-              onClick={() => onTogglePreviewMode("scene")}
-              title="Return to interactive 2D canvas editor"
-            >
-              ← Back to Scene Editor
-            </button>
-          )}
-
-          {/* If scene has both animation/video or image/video, offer toggle */}
-          {previewMode === "scene" && activeScene?.videoUrl && (
-            <button
-              type="button"
-              style={{
-                marginLeft: "6px",
-                background: forceStillPreview
-                  ? "rgba(139, 92, 246, 0.45)"
-                  : "rgba(255, 255, 255, 0.15)",
-                border: "1px solid rgba(255, 255, 255, 0.25)",
-                color: "white",
-                fontSize: "10px",
-                borderRadius: "3px",
-                padding: "2px 6px",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
-              onClick={() => setForceStillPreview(!forceStillPreview)}
-              title={
-                hasAnimation
-                  ? "Toggle between 2D Animation canvas and rendered video clip"
-                  : "Toggle between rendered video clip and still reference image"
-              }
-            >
-              {forceStillPreview ? (
-                <>
-                  <FilmIcon size={11} />
-                  <span>Switch to Video Clip</span>
-                </>
-              ) : hasAnimation ? (
-                <>
-                  <SparklesIcon size={11} />
-                  <span>View 2D Canvas</span>
-                </>
-              ) : (
-                <>
-                  <ImageIcon size={11} />
-                  <span>View Still Image</span>
-                </>
-              )}
-            </button>
-          )}
-
-          {/* Format Switcher Pills */}
-          <div
-            style={{
-              marginLeft: "auto",
-              display: "flex",
-              alignItems: "center",
-              gap: "4px",
-            }}
-          >
-            {[
-              { id: "16:9", label: "16:9 Land" },
-              { id: "9:16", label: "9:16 Reel" },
-              { id: "1:1", label: "1:1 Sq" },
-              { id: "4:5", label: "4:5 Post" },
-            ].map((fmt) => (
-              <button
-                key={fmt.id}
-                type="button"
-                style={{
-                  background:
-                    activeFormat === fmt.id
-                      ? fmt.id === "9:16"
-                        ? "#ec4899"
-                        : "var(--ed-accent)"
-                      : "rgba(255, 255, 255, 0.1)",
-                  border:
-                    "1px solid " +
-                    (activeFormat === fmt.id
-                      ? fmt.id === "9:16"
-                        ? "#ec4899"
-                        : "var(--ed-accent)"
-                      : "rgba(255, 255, 255, 0.2)"),
-                  color: "white",
-                  fontSize: "10px",
-                  borderRadius: "4px",
-                  padding: "2px 6px",
-                  cursor: "pointer",
-                  fontWeight: activeFormat === fmt.id ? 600 : 400,
-                }}
-                onClick={() => handleFormatChange(fmt.id as AspectRatioType)}
-              >
-                {fmt.label}
-              </button>
-            ))}
-            {activeFormat === "9:16" && (
-              <button
-                type="button"
-                style={{
-                  background: showSafeGuides
-                    ? "rgba(56, 189, 248, 0.25)"
-                    : "rgba(255, 255, 255, 0.1)",
-                  border:
-                    "1px solid " +
-                    (showSafeGuides ? "#38bdf8" : "rgba(255, 255, 255, 0.2)"),
-                  color: showSafeGuides ? "#7dd3fc" : "#94a3b8",
-                  fontSize: "10px",
-                  borderRadius: "4px",
-                  padding: "2px 6px",
-                  cursor: "pointer",
-                }}
-                onClick={() => setShowSafeGuides(!showSafeGuides)}
-                title="Toggle mobile safe area guidelines"
-              >
-                Guides {showSafeGuides ? "On" : "Off"}
-              </button>
-            )}
-            {activeFormat !== "16:9" && hasAnimation && onUpdateAnimationData && (
-              <button
-                type="button"
-                style={{
-                  background: "rgba(255, 255, 255, 0.1)",
-                  border: "1px solid rgba(255, 255, 255, 0.2)",
-                  color: "#e2e8f0",
-                  fontSize: "10px",
-                  borderRadius: "4px",
-                  padding: "2px 6px",
-                  cursor: "pointer",
-                }}
-                onClick={() => handleResetFormatFraming(activeFormat)}
-                title={`Reset ${activeFormat} character positions to auto-framing`}
-              >
-                ↺ Reset Framing
-              </button>
-            )}
-          </div>
-        </div>
 
         {/* Loading Overlay */}
         {(isGeneratingImage || isGeneratingVideo) && (
@@ -601,22 +619,33 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             playsInline
             onError={() => setVideoError("Scene video clip failed to load.")}
           />
-        ) : mediaUrl ? (
+        ) : mediaUrl && !imageLoadError ? (
           <img
             src={resolveAssetUrl(mediaUrl)}
             alt={activeScene?.title || "Scene Preview"}
             className="ed-preview-media"
+            onError={() => setImageLoadError(true)}
           />
         ) : (
           <div className="ed-preview-empty-state">
-            <ImageIcon size={40} color="var(--color-text-faint)" />
+            {imageLoadError ? (
+              <AlertTriangleIcon size={36} color="#f59e0b" />
+            ) : (
+              <ImageIcon size={40} color="var(--color-text-faint)" />
+            )}
             <div className="ed-preview-empty-title">
-              {activeScene ? activeScene.title : "No Scene Selected"}
+              {imageLoadError
+                ? "Scene Image Failed to Load"
+                : activeScene
+                  ? activeScene.title
+                  : "No Scene Selected"}
             </div>
             <div className="ed-preview-empty-desc">
-              {activeScene?.visualPrompt ||
-                activeScene?.narration ||
-                "This scene has no generated visuals yet. Click below to generate an AI image for this scene."}
+              {imageLoadError
+                ? "The scene background image URL could not be reached. You can regenerate or assign a new image."
+                : activeScene?.visualPrompt ||
+                  activeScene?.narration ||
+                  "This scene has no generated visuals yet. Click below to generate an AI image for this scene."}
             </div>
             {onGenerateImage && activeScene && (
               <button
@@ -650,6 +679,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             onOpenModal={onOpenBrandingModal}
           />
         )}
+      </div>
       </div>
 
       {/* Preview Transport Scrubber Bar - only displayed for scene/export modes; Remotion Player renders its own transport bar */}

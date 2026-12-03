@@ -30,7 +30,7 @@ async function verifyStructuredStoryExport() {
   try {
     const result = await StoryGenerationService.generateAndPersistStory({
       topic: 'Pip the Bear and Sammy explore an enchanted forest, help a lost friend cross a sparkling stream, and discover that kindness and teamwork make every adventure brighter.',
-      title: 'Pip and Sammy's Enchanted Forest Adventure',
+      title: "Pip and Sammy's Enchanted Forest Adventure",
       ageGroup: 'Family',
       audience: 'All ages',
       desiredDurationSeconds: 30,
@@ -46,7 +46,7 @@ async function verifyStructuredStoryExport() {
     }
 
     assert.ok(testStoryId, 'Story generation must return a persisted story ID');
-    assert.equal(result.story.title, 'Pip and Sammy's Enchanted Forest Adventure');
+    assert.equal(result.story.title, "Pip and Sammy's Enchanted Forest Adventure");
     assert.ok(result.characters.length >= 2, 'The story should resolve both main characters');
     assert.ok(result.scenes.length >= 3, 'The story should contain at least three scenes');
 

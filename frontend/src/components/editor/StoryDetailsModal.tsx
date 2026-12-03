@@ -76,6 +76,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
   const [projectAspectRatio, setProjectAspectRatio] = useState<'16:9' | '9:16' | '1:1' | '4:5'>('16:9');
   const [projectCustomInstructions, setProjectCustomInstructions] = useState<string>('');
   const [stylePresetsList, setStylePresetsList] = useState<VisualStylePreset[]>([]);
+  const [isLoadingStyleConfig, setIsLoadingStyleConfig] = useState<boolean>(false);
   const [isSavingStyle, setIsSavingStyle] = useState<boolean>(false);
   const [styleSuccessMsg, setStyleSuccessMsg] = useState<string | null>(null);
 
@@ -137,36 +138,45 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
     }
   }, [flowProjectUrl, isOpen]);
 
-  // Load characters on open
+  // Load characters & visual configuration on open
   useEffect(() => {
-    if (isOpen) {
-      setTitle(story.title || '');
-      setLogline(story.logline || '');
-      setLesson(story.lesson || '');
-      setAudience(story.audience || '4-7 years');
-      setGenre(story.genre || 'Adventure');
-      setTopic(story.topic || '');
-      setTargetDuration(
-        story.targetDuration ? Math.round(story.targetDuration / 1000) : ''
-      );
-      setLinkedCharacterIds(
-        story.characters ? story.characters.map((c) => c.id) : []
-      );
-      setErrorMsg(null);
+    if (!isOpen) return;
+    let cancelled = false;
 
-      // Fetch all library characters
-      setIsLoadingChars(true);
-      getAllCharacters()
-        .then((chars) => {
-          setAllCharacters(chars);
-        })
-        .catch((err) => {
-          console.error('Failed to load library characters:', err);
-        })
-        .finally(() => setIsLoadingChars(false));
-      // Fetch project visual settings and presets
+    setTitle(story.title || '');
+    setLogline(story.logline || '');
+    setLesson(story.lesson || '');
+    setAudience(story.audience || '4-7 years');
+    setGenre(story.genre || 'Adventure');
+    setTopic(story.topic || '');
+    setTargetDuration(
+      story.targetDuration ? Math.round(story.targetDuration / 1000) : ''
+    );
+    setLinkedCharacterIds(
+      story.characters ? story.characters.map((c) => c.id) : []
+    );
+    setErrorMsg(null);
+    setStyleSuccessMsg(null);
+
+    // Fetch all library characters
+    setIsLoadingChars(true);
+    getAllCharacters()
+      .then((chars) => {
+        if (!cancelled) setAllCharacters(chars);
+      })
+      .catch((err) => {
+        console.error('Failed to load library characters:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingChars(false);
+      });
+
+    // Fetch project visual settings and production config
+    setIsLoadingStyleConfig(true);
+    Promise.all([
       getStoryVisualSettings(story.storyId)
         .then((data) => {
+          if (cancelled) return;
           if (data.settings) {
             if (data.settings.visualStyle) setProjectStyle(data.settings.visualStyle);
             if (data.settings.styleIntensity) setProjectIntensity(data.settings.styleIntensity);
@@ -184,28 +194,45 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
         })
         .catch((err) => {
           console.warn('Failed to load project visual settings:', err);
-        });
+        }),
       getStoryProductionConfig(story.storyId)
         .then(({ config }) => {
-          if (config) {
-            setProdVisualStyle(config.visualStyle);
-            setProdOutputFormat(config.activeOutputFormat);
-            setProdAnimPreset(config.animationPreset);
-            setProdCapabilities(config.animationCapabilities);
-            setProdRenderSettings(config.renderSettings);
-            if (config.referenceStyleProfile) {
-              setRefStyleProfile(config.referenceStyleProfile);
-            }
-            setProjectAspectRatio(
-              config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9',
-            );
+          if (cancelled || !config) return;
+          setProdVisualStyle(config.visualStyle);
+          setProdOutputFormat(config.activeOutputFormat);
+          setProdAnimPreset(config.animationPreset);
+          setProdCapabilities(config.animationCapabilities);
+          setProdRenderSettings(config.renderSettings);
+          if (config.referenceStyleProfile) {
+            setRefStyleProfile(config.referenceStyleProfile);
           }
+          setProjectAspectRatio(
+            config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9',
+          );
         })
         .catch((err) => {
           console.warn('Failed to load production config:', err);
-        });
-    }
+        }),
+    ]).finally(() => {
+      if (!cancelled) setIsLoadingStyleConfig(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, story]);
+
+  // Escape key closes modal when idle
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving && !isRegenerating && !isSavingStyle) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isSaving, isRegenerating, isSavingStyle, onClose]);
 
   const handleSaveVisualSettings = async () => {
     setIsSavingStyle(true);
@@ -288,7 +315,43 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
       // 2. Update linked story characters
       const updatedChars = await setStoryCharacters(story.storyId, linkedCharacterIds);
 
-      // 3. Notify parent
+      // 3. Also persist visual/production config if user edited or saved from Style tab
+      let updatedVisualStyle: string | undefined;
+      if (activeTab === 'style') {
+        const styleMap: Record<ProductionVisualStyle, string> = {
+          stylized_3d: '3d_animated',
+          illustrated_2d: 'storybook_illustrated',
+          cinematic_hybrid: 'cinematic',
+          reference_match: projectStyle || 'storybook_illustrated',
+        };
+        const effectiveStyle = styleMap[prodVisualStyle] || projectStyle;
+        const effectiveRatio = prodOutputFormat === 'portrait_9_16' ? '9:16' : projectAspectRatio;
+
+        await updateStoryProductionConfig(story.storyId, {
+          visualStyle: prodVisualStyle,
+          activeOutputFormat: prodOutputFormat,
+          animationPreset: prodAnimPreset,
+          animationCapabilities: prodCapabilities,
+          renderSettings: prodRenderSettings,
+          referenceStyleProfile:
+            prodVisualStyle === 'reference_match' ? refStyleProfile : undefined,
+        });
+
+        const updatedSettings = await updateStoryVisualSettings(story.storyId, {
+          visualStyle: effectiveStyle,
+          styleIntensity: projectIntensity,
+          colorPalette: projectPalette as any,
+          customColorPalette: projectCustomPalette,
+          defaultLighting: projectLighting as any,
+          customLighting: projectCustomLighting,
+          backgroundComplexity: projectComplexity,
+          aspectRatio: effectiveRatio,
+          customStyleInstructions: projectCustomInstructions,
+        });
+        updatedVisualStyle = updatedSettings.visualStyle;
+      }
+
+      // 4. Notify parent
       onStoryUpdated({
         ...updatedMetadata,
         title: title.trim(),
@@ -299,6 +362,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
         topic: topic.trim(),
         targetDuration: targetDurationMs,
         characters: updatedChars,
+        ...(updatedVisualStyle ? { visualStyle: updatedVisualStyle } : {}),
       });
 
       onClose();
@@ -346,8 +410,8 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="ed-details-overlay" onClick={onClose}>
-      <div className="ed-details-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="ed-details-overlay" onClick={() => { if (!isSaving && !isRegenerating && !isSavingStyle) onClose(); }}>
+      <div className="ed-details-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Story Details & Roles">
         {/* Modal Header */}
         <div className="ed-details-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -360,7 +424,8 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
           <button
             type="button"
             className="ed-btn ed-btn-ghost"
-            onClick={onClose}
+            onClick={() => { if (!isSaving && !isRegenerating && !isSavingStyle) onClose(); }}
+            disabled={isSaving || isRegenerating || isSavingStyle}
             aria-label="Close"
             style={{
               background: 'transparent',
@@ -859,6 +924,11 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
           {/* TAB 4: PROJECT VISUAL STYLE & VIDEO PRODUCTION CONFIG */}
           {activeTab === 'style' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px' }}>
+              {isLoadingStyleConfig && (
+                <div style={{ padding: '10px 12px', borderRadius: '6px', background: 'rgba(139, 92, 246, 0.1)', color: '#c4b5fd', fontSize: '11.5px' }}>
+                  Loading saved visual style and production configuration...
+                </div>
+              )}
               <div>
                 <h4 style={{ fontSize: '13px', fontWeight: 700, margin: '0 0 4px 0', color: 'var(--ed-text)' }}>
                   Visual Style &amp; Video Production Configuration
@@ -1346,7 +1416,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={onClose}
-              disabled={isSaving || isRegenerating}
+              disabled={isSaving || isRegenerating || isSavingStyle}
             >
               Cancel
             </button>
@@ -1354,7 +1424,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
               type="button"
               className="btn btn-primary btn-sm"
               onClick={handleSave}
-              disabled={isSaving || isRegenerating}
+              disabled={isSaving || isRegenerating || isSavingStyle || (activeTab === 'style' && isLoadingStyleConfig)}
             >
               {isSaving ? 'Saving...' : 'Save Changes'}
             </button>

@@ -1292,6 +1292,16 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
       return res.status(404).json({ message: "Scene not found" });
     }
 
+    const currentAnimationData = (scene as any).animationData;
+    const currentDialogueLines = Array.isArray(currentAnimationData?.dialogueLines)
+      ? currentAnimationData.dialogueLines
+      : [];
+    const requestedLineId = req.body.id || req.body.dialogueId;
+    const previousDialogue = currentDialogueLines.find((line: any) =>
+      (requestedLineId && line.id === requestedLineId) ||
+      (line.characterName === (characterName || "Character") && line.text === text)
+    );
+
     const dialogue = await audioGenerationService.generateCharacterDialogueAudio({
       id: req.body.id || req.body.dialogueId,
       sceneId,
@@ -1306,47 +1316,27 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
       emotionIntensity: emotionIntensity !== undefined ? Number(emotionIntensity) : (emotion && emotion !== "neutral" ? 15 : 0),
       facialExpression,
       speed: speed ? parseFloat(speed) : undefined,
-      startMs: typeof startMs === "number" ? startMs : 0,
+      startMs: typeof startMs === "number" ? startMs : (previousDialogue?.startMs ?? 0),
       effect,
       volume: volume !== undefined ? parseFloat(volume) : undefined,
       provider,
       lang,
-      allowSimultaneous: Boolean(allowSimultaneous),
+      allowSimultaneous: typeof allowSimultaneous === "boolean" ? allowSimultaneous : Boolean(previousDialogue?.allowSimultaneous),
     });
 
-    // Update scene animationData.dialogueLines (initialize animationData if null)
-    const animData = ((scene as any).animationData && typeof (scene as any).animationData === "object")
-      ? { ...(scene as any).animationData }
-      : { dialogueLines: [] };
-    const existingLines = Array.isArray(animData.dialogueLines) ? [...animData.dialogueLines] : [];
-    const lineId = req.body.id || req.body.dialogueId;
-    if (lineId) {
-      dialogue.id = lineId;
-    }
-    const matchIdx = existingLines.findIndex((l: any) =>
-      (lineId && l.id === lineId) ||
-      (l.characterName === dialogue.characterName && l.text === dialogue.text)
-    );
-    if (matchIdx >= 0) {
-      existingLines[matchIdx] = {
-        ...existingLines[matchIdx],
-        ...dialogue,
-        id: existingLines[matchIdx].id || dialogue.id,
-      };
-    } else {
-      existingLines.push(dialogue);
-    }
-    await updateScene(scene.sceneId, {
-      animationData: {
-        ...animData,
-        dialogueLines: existingLines,
-      },
-    });
+    const lineId = req.body.id || req.body.dialogueId || previousDialogue?.id;
+    if (lineId) dialogue.id = lineId;
+
+    const persisted = await audioGenerationService.upsertAndAlignSceneDialogue(sceneId, dialogue);
 
     return res.json({
       success: true,
       sceneId,
-      dialogue,
+      dialogue: persisted.dialogue,
+      dialogueLines: persisted.dialogueLines,
+      scene: persisted.scene,
+      scenes: persisted.scenes,
+      speechSchedule: persisted.speechSchedule,
     });
   } catch (error: any) {
     console.error(`[Content] Failed to generate dialogue audio for scene ${req.params.sceneId}:`, error);
