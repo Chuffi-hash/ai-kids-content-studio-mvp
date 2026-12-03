@@ -340,6 +340,9 @@ export interface NarrationConfig {
   volume?: number;
   text?: string;
   wordTimings?: WordTiming[];
+  wordTimingSource?: 'forced_aligner' | 'estimated' | 'none';
+  wordTimingIsApproximate?: boolean;
+  wordTimingWarning?: string;
   startMs?: number;
 }
 
