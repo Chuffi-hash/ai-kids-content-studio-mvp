@@ -226,8 +226,9 @@ test('fade scene transitions overlap adjacent scenes without extending total dur
   assert.equal(layout[1].from, 75);
   assert.equal(layout[1].transitionInFrames, 15);
   assert.equal(layout[1].transitionOutFrames, 0);
-  assert.equal(layout[2].from, 165);
-  assert.equal(getVideoDurationInFrames(scenes, 30), 255);
+  assert.equal(layout[2].from, 180);
+  assert.equal(layout[1].durationInFrames, 105);
+  assert.equal(getVideoDurationInFrames(scenes, 30), 270);
 });
 
 test('scene fade overlap is capped to half of the shorter adjacent scene', () => {
@@ -240,7 +241,8 @@ test('scene fade overlap is capped to half of the shorter adjacent scene', () =>
   assert.equal(layout[0].transitionOutFrames, 7);
   assert.equal(layout[1].transitionInFrames, 7);
   assert.equal(layout[1].from, 8);
-  assert.equal(getVideoDurationInFrames(scenes, 30), 158);
+  assert.equal(layout[1].durationInFrames, 157);
+  assert.equal(getVideoDurationInFrames(scenes, 30), 165);
 });
 
 test('cut transitions remain contiguous and empty timelines keep one frame', () => {
