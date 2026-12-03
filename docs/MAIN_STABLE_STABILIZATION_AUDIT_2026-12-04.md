@@ -16,6 +16,10 @@ This is a source and CI audit, not a claim that every UI interaction was manuall
 - `main-stable` currently points to `156d2acfbe36bc520a32f5775631a4bd34e5a9ad`, a merge of PR #19.
 - PR #19's source is already included in `main-stable`; PR #21 points to the same source commit and must not be integrated twice.
 - Relative to `main-stable`, `integration/all-production-features-2026-12-03` is 91 commits ahead and 1 behind.
+- PRs #20, #21 and #22 are now **closed as merged into the integration branch**, not into `main-stable`. Their changes are present in the integration candidate and still need to be reconciled/validated before they reach `main-stable`.
+- PR #20 (character animation) contributes changes across 34 files, including the vector animation engine, parser/character resolution, Google Flow browser and prompts, frontend character controls, and Remotion animation evaluation.
+- PR #21 shares the same source head as merged PR #19, so avoid integrating that source twice.
+- PR #22's remaining compare delta against the current `main-stable` head is limited to `Timeline.tsx`, `editor.css`, and `editorLayoutAndUi.test.ts`; inspect and retain the useful layout/test changes without copying duplicate functionality.
 - The latest `main-stable` commit has two completed successful push workflows:
   - Google Flow Worker & Integration Checks: backend checks, worker tests, frontend build, and Remotion checks all succeeded.
   - Dialogue and lip-sync regression: succeeded.
