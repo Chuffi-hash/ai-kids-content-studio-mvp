@@ -75,6 +75,51 @@ test('speech-driven scene extension shifts all later scenes without timeline ove
   assert.equal(timeline.updates[1].endMs, timeline.updates[2].startMs);
 });
 
+test('ScenePreparationService recognizes narrator aliases without creating a narrator character target', () => {
+  const dadaji: ResolvedCharacterInfo = {
+    id: 'char-dadaji',
+    name: 'Dadaji',
+    species: 'human',
+    personality: '',
+    visualDescription: '',
+    distinctiveFeatures: '',
+    canonicalAppearance: {},
+    isExisting: true,
+  };
+
+  const prepared = ScenePreparationService.prepareScenes(
+    [{
+      sceneNumber: 1,
+      title: 'Garden',
+      summary: 'Narrator introduction',
+      visualDescription: 'A quiet garden',
+      location: 'Garden',
+      timeOfDay: 'Morning',
+      narration: '',
+      dialogue: [{
+        characterName: 'Narrator (V.O.)',
+        text: 'Once upon a time.',
+      }],
+      characterActions: [],
+      charactersPresent: [],
+      durationSeconds: 8,
+    }],
+    new Map([['dadaji', dadaji]]),
+    [dadaji],
+  );
+
+  const line = prepared[0].animationData.dialogueLines?.[0];
+  assert.equal(line?.speakerType, 'narrator');
+  assert.equal(line?.characterName, 'Narrator');
+  assert.equal(line?.characterId, undefined);
+  assert.equal(line?.characterInstanceId, undefined);
+  assert.deepEqual(
+    prepared[0].animationData.characterInstances.map((instance) => instance.characterId),
+    ['char-dadaji'],
+    'Narrator labels must not create a fake character rig',
+  );
+});
+
 
 function buildSyntheticWavBuffer(params: {
   sampleRate?: number;
