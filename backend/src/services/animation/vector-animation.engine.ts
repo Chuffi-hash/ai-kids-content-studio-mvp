@@ -16,7 +16,7 @@ import {
   buildRigFromAppearance,
   CustomCharacterAppearance,
 } from './templates/custom-character-rig.js';
-import { getHeadShapesForPose } from './face-renderer.js';
+import { resolveDirectionalRig } from './directional-rig-resolver.js';
 import {
   EducationalOverlay,
   EducationalOverlayType,
@@ -1015,6 +1015,7 @@ export class VectorAnimationEngine {
           animationData.dialogueLines
         );
         const parts = rig.parts;
+        const directional = resolveDirectionalRig(rig, pose);
 
         const rootTransform = `translate(${pose.x}, ${pose.y}) scale(${pose.scale * (pose.flipX ? -1 : 1)}, ${pose.scale}) rotate(${pose.rotation})`;
         const leftLegTransform = `rotate(${pose.leftLegAngle}, ${parts.leftLeg.pivot.x}, ${parts.leftLeg.pivot.y})`;
@@ -1022,11 +1023,11 @@ export class VectorAnimationEngine {
         const torsoTransform = `translate(0, ${pose.torsoBobY}) rotate(${pose.torsoAngle}, ${parts.torso.pivot.x}, ${parts.torso.pivot.y}) scale(1, ${pose.chestScaleY})`;
         const leftArmTransform = `translate(0, ${pose.torsoBobY}) rotate(${pose.leftArmAngle}, ${parts.leftArm.pivot.x}, ${parts.leftArm.pivot.y})`;
         const leftArmXml = `
-          <g transform="${leftArmTransform}">
-            ${renderPartXml(parts.leftArm, 'translate(0, 0)')}
+          <g transform="${leftArmTransform}" opacity="${directional.leftArmOpacity ?? 1}">
+            ${renderPartXml({ ...parts.leftArm, shapes: directional.leftArmShapes }, 'translate(0, 0)')}
             ${parts.leftForearm
               ? renderPartXml(
-                  parts.leftForearm,
+                  { ...parts.leftForearm, shapes: directional.leftForearmShapes || parts.leftForearm.shapes },
                   `rotate(${pose.leftForearmAngle}, ${parts.leftForearm.pivot.x}, ${parts.leftForearm.pivot.y})`
                 )
               : ''}
@@ -1034,11 +1035,11 @@ export class VectorAnimationEngine {
         `;
         const rightArmTransform = `translate(0, ${pose.torsoBobY}) rotate(${pose.rightArmAngle}, ${parts.rightArm.pivot.x}, ${parts.rightArm.pivot.y})`;
         const rightArmXml = `
-          <g transform="${rightArmTransform}">
-            ${renderPartXml(parts.rightArm, 'translate(0, 0)')}
+          <g transform="${rightArmTransform}" opacity="${directional.rightArmOpacity ?? 1}">
+            ${renderPartXml({ ...parts.rightArm, shapes: directional.rightArmShapes }, 'translate(0, 0)')}
             ${parts.rightForearm
               ? renderPartXml(
-                  parts.rightForearm,
+                  { ...parts.rightForearm, shapes: directional.rightForearmShapes || parts.rightForearm.shapes },
                   `rotate(${pose.rightForearmAngle}, ${parts.rightForearm.pivot.x}, ${parts.rightForearm.pivot.y})`
                 )
               : ''}
@@ -1047,7 +1048,19 @@ export class VectorAnimationEngine {
         const headTransform = `translate(0, ${pose.torsoBobY}) rotate(${pose.headAngle}, ${parts.head.pivot.x}, ${parts.head.pivot.y})`;
         const dynamicHeadPart: VectorRigPart = {
           ...parts.head,
-          shapes: getHeadShapesForPose(rig, pose),
+          shapes: directional.headShapes,
+        };
+        const directionalTorsoPart: VectorRigPart = {
+          ...parts.torso,
+          shapes: directional.torsoShapes,
+        };
+        const directionalLeftLegPart: VectorRigPart = {
+          ...parts.leftLeg,
+          shapes: directional.leftLegShapes,
+        };
+        const directionalRightLegPart: VectorRigPart = {
+          ...parts.rightLeg,
+          shapes: directional.rightLegShapes,
         };
 
         const shadowY = pose.y + (rig.baseHeight / 2) * pose.scale - 8;
@@ -1057,10 +1070,10 @@ export class VectorAnimationEngine {
 
         const characterXml = `
           <g id="char-${instance.instanceId}" data-character="${instance.characterId}" transform="${rootTransform}">
-            ${renderPartXml(parts.leftLeg, leftLegTransform)}
-            ${renderPartXml(parts.rightLeg, rightLegTransform)}
+            ${renderPartXml(directionalLeftLegPart, leftLegTransform)}
+            ${renderPartXml(directionalRightLegPart, rightLegTransform)}
             ${leftArmXml}
-            ${renderPartXml(parts.torso, torsoTransform)}
+            ${renderPartXml(directionalTorsoPart, torsoTransform)}
             ${rightArmXml}
             ${renderPartXml(dynamicHeadPart, headTransform)}
           </g>
