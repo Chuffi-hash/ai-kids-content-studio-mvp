@@ -4704,7 +4704,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
 
       {showBgPicker && (
         <div className="ed-bg-modal-overlay" onClick={() => setShowBgPicker(false)}>
-          <div className="ed-bg-modal-card" onClick={(e) => e.stopPropagation()} style={{ width: '560px', maxWidth: '94vw' }}>
+          <div className="ed-bg-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="ed-bg-modal-header">
               <div className="ed-bg-modal-tabs">
                 <button
@@ -4736,8 +4736,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
 
             <div className="ed-bg-modal-body">
               {bgPickerError && (
-                <div className="ed-warning-box" style={{ background: 'rgba(239, 68, 68, 0.1)', borderColor: '#ef4444', color: '#fca5a5', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <AlertTriangleIcon size={14} color="#fca5a5" />
+                <div className="ed-warning-box" style={{ background: 'var(--color-danger-soft)', borderColor: 'var(--ed-danger)', color: 'var(--ed-danger)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <AlertTriangleIcon size={14} color="var(--ed-danger)" />
                   <span>{bgPickerError}</span>
                 </div>
               )}
