@@ -31,7 +31,6 @@ def normalize_language(value: str) -> str:
         "en-us": "en",
         "en-gb": "en",
         "hi-in": "hi",
-        "hi-latn": "hi",
     }
     return aliases.get(raw, raw.split("-", 1)[0] or "en")
 
