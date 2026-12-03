@@ -920,11 +920,33 @@ export class RemotionManifestAdapter {
         const lineEndMs = lineStartMs + lineDurationMs;
 
         const rawCues = Array.isArray(line.visemeCues) ? line.visemeCues : [];
-        const isExplicitlyUnalignedDraft =
-          line.lipSyncMeta?.mode === 'unaligned' ||
-          line.lipSyncMeta?.timingSource === 'none';
+        const isLegacyRhubarbPhonemeClaim =
+          line.lipSyncMeta?.mode === 'phoneme_aligned' &&
+          line.lipSyncMeta?.provider === 'rhubarb_lip_sync';
+
+        // Migrate metadata written by the previous implementation: Rhubarb emits
+        // speech-recognized mouth cues, not phoneme/word forced-alignment timestamps.
+        let resolvedLipSyncMeta: LipSyncMeta | undefined = isLegacyRhubarbPhonemeClaim
+          ? {
+              mode: 'speech_recognized_visemes',
+              provider: 'rhubarb_lip_sync',
+              isApproximate: true,
+              isPhonemeAligned: false,
+              timingSource: 'rhubarb_recognizer',
+              alignedAt: line.lipSyncMeta?.alignedAt,
+              warning: 'Migrated legacy Rhubarb metadata: output is speech-recognized mouth cues, not phoneme-level alignment.',
+            }
+          : line.lipSyncMeta;
+
+        const hasTrustedAlignmentMetadata = Boolean(
+          resolvedLipSyncMeta &&
+          resolvedLipSyncMeta.mode !== 'unaligned' &&
+          resolvedLipSyncMeta.timingSource !== 'none'
+        );
+        // Legacy text-estimated cues without trustworthy source metadata are unsafe:
+        // discard them instead of presenting them as audio-aligned animation.
+        const isExplicitlyUnalignedDraft = !hasTrustedAlignmentMetadata;
         let normalizedVisemes = isExplicitlyUnalignedDraft ? [] : rawCues;
-        let resolvedLipSyncMeta: LipSyncMeta | undefined = line.lipSyncMeta;
 
         if (adaptedSpeakerType !== 'narrator' && (line.text || '').trim().length > 0) {
           if (rawCues.length === 0 || isExplicitlyUnalignedDraft) {
@@ -951,13 +973,15 @@ export class RemotionManifestAdapter {
               normalizedVisemes = rescaleVisemeCues(rawCues, lineDurationMs);
             }
             if (!resolvedLipSyncMeta) {
+              // Defensive guard: the branch above should have classified this line as unaligned.
+              normalizedVisemes = [];
               resolvedLipSyncMeta = {
-                mode: 'audio_envelope_approx',
-                provider: 'unverified_or_legacy',
-                isApproximate: true,
+                mode: 'unaligned',
+                provider: 'unknown',
+                isApproximate: false,
                 isPhonemeAligned: false,
-                timingSource: 'wav_energy_envelope',
-                warning: 'Alignment source metadata missing; treating mouth movement as approximate.',
+                timingSource: 'none',
+                warning: 'Mouth cues had no trustworthy alignment source metadata and were discarded.',
               };
             }
             if (!resolvedLipSyncMeta.isPhonemeAligned || resolvedLipSyncMeta.isApproximate) {
