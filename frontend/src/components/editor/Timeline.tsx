@@ -1032,7 +1032,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           </div>
           <div
             className="ed-track-header track-branding"
-            style={{ cursor: 'pointer', height: '34px', minHeight: '34px' }}
+            style={{ cursor: 'pointer' }}
             onClick={() => onOpenBrandingModal?.()}
             title="Click to configure Channel Logo and Branding overlay"
           >
@@ -1737,7 +1737,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Track: Channel Branding Overlay */}
           <div
             className="ed-track-row track-branding"
-            style={{ height: '34px', minHeight: '34px', position: 'relative' }}
+            
             onClick={handleTrackRowClick}
             onDoubleClick={() => onOpenBrandingModal?.()}
             title="Branding Overlay Track (Click to edit timing, double-click to open settings)"
@@ -1750,7 +1750,8 @@ export const Timeline: React.FC<TimelineProps> = ({
                   left: `${msToPx(branding.startTimeMs || 0)}px`,
                   width: `${Math.max(40, msToPx(branding.alwaysVisible ? totalDurationMs : Math.max(1000, (branding.endTimeMs || totalDurationMs) - (branding.startTimeMs || 0))))}px`,
                   height: '24px',
-                  top: '5px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
                   background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.4), rgba(99, 102, 241, 0.35))',
                   border: '1px solid #8b5cf6',
                   borderRadius: '4px',
@@ -1784,7 +1785,8 @@ export const Timeline: React.FC<TimelineProps> = ({
                 style={{
                   position: 'absolute',
                   left: '10px',
-                  top: '5px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
                   fontSize: '11px',
                   color: 'var(--ed-text-muted, #94a3b8)',
                   display: 'flex',
