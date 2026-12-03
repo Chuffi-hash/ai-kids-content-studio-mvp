@@ -48,3 +48,23 @@ export function partitionDialogueLines<T extends Pick<SceneDialogue, 'speakerTyp
 
   return { characterLines, narratorLines };
 }
+
+/**
+ * Keep dense timeline tracks compact by showing a limited number of lanes until
+ * the user expands the track. Invalid or empty lane counts always resolve to one.
+ */
+export function getVisibleLaneCount(
+  totalLanes: number,
+  isExpanded: boolean,
+  collapsedLaneLimit = 2,
+): number {
+  const safeTotal = Number.isFinite(totalLanes)
+    ? Math.max(1, Math.floor(totalLanes))
+    : 1;
+  if (isExpanded) return safeTotal;
+
+  const safeLimit = Number.isFinite(collapsedLaneLimit)
+    ? Math.max(1, Math.floor(collapsedLaneLimit))
+    : 2;
+  return Math.min(safeTotal, safeLimit);
+}
