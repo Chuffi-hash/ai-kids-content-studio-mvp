@@ -1447,11 +1447,47 @@ export class AudioGenerationService {
       return dlg;
     });
 
-    // 5. Expand scene duration if speech exceeds current duration
-    const currentSceneDuration = scene.endMs - scene.startMs;
-    const neededDuration = speechSchedule.totalSpeechDurationMs + 500; // 500ms scene tail buffer
-    const shouldExpand = neededDuration > currentSceneDuration;
-    const newEndMs = shouldExpand ? scene.startMs + Math.max(neededDuration, 3000) : scene.endMs;
+    // 5. Expand the owning scene for measured narration/dialogue duration and
+    // ripple every later scene so no speech clip is pushed into the next scene.
+    let newEndMs = scene.endMs;
+    if (scene.storyId) {
+      const currentScenes = await getScenesByStoryId(scene.storyId);
+      const extendedScenes = extendSceneWindowsForSpeech(
+        currentScenes as any,
+        scene.sceneId,
+        speechSchedule.totalSpeechDurationMs,
+        500,
+      );
+      const extendedTarget = extendedScenes.find((item: any) => item.sceneId === scene.sceneId);
+      if (extendedTarget) newEndMs = extendedTarget.endMs;
+
+      const changedScenes = extendedScenes.filter((next: any) => {
+        const current = currentScenes.find((item: any) => item.sceneId === next.sceneId);
+        return Boolean(current) && (
+          current!.startMs !== next.startMs ||
+          current!.endMs !== next.endMs ||
+          current!.estimatedDurationMs !== next.estimatedDurationMs
+        );
+      });
+      if (changedScenes.length > 0) {
+        await batchUpdateSceneTimelines(
+          scene.storyId,
+          changedScenes.map((item: any, index: number) => ({
+            sceneId: item.sceneId,
+            order: item.order ?? item.number ?? index + 1,
+            startMs: item.startMs,
+            endMs: item.endMs,
+            estimatedDurationMs: item.estimatedDurationMs,
+          })),
+        );
+      }
+    } else {
+      const currentSceneDuration = scene.endMs - scene.startMs;
+      const neededDuration = speechSchedule.totalSpeechDurationMs + 500;
+      if (neededDuration > currentSceneDuration) {
+        newEndMs = scene.startMs + Math.max(neededDuration, 3000);
+      }
+    }
 
     // 6. Update database record
     const updatedAnimData = {
