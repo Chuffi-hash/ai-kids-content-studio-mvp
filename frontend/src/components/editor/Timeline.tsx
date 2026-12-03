@@ -1922,7 +1922,7 @@ export const Timeline: React.FC<TimelineProps> = ({
 
       {/* Overlapping Effects Popover */}
       {activeOverlayGroupPopover && (() => {
-        const popoverWidth = 320;
+        const popoverWidth = Math.max(1, Math.min(320, window.innerWidth - 24));
         const popoverMaxHeight = Math.min(360, Math.max(160, activeOverlayGroupPopover.anchorRect.top - 24));
         const top = Math.max(12, activeOverlayGroupPopover.anchorRect.top - popoverMaxHeight - 8);
         const left = Math.max(12, Math.min(window.innerWidth - popoverWidth - 12, activeOverlayGroupPopover.anchorRect.left));
