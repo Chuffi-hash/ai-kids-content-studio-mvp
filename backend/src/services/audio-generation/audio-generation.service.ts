@@ -5,7 +5,7 @@ import { execFile } from 'child_process';
 import { randomUUID, createHash } from 'crypto';
 // @ts-ignore
 import ffprobeStatic from '@ffprobe-installer/ffprobe';
-import { updateScene, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
+import { updateScene, batchUpdateSceneTimelines, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
 import { TTSProviderFactory } from './tts-provider.factory.js';
 import { AudioEffectType, SupportedVoice } from './tts-provider.interface.js';
 import {
@@ -25,6 +25,7 @@ import {
 } from './language-resolver.service.js';
 import {
   calculateAuthoritativeSpeechSchedule,
+  extendSceneWindowsForSpeech,
   INITIAL_PAUSE_MS,
   SPEECH_GAP_MS,
   SceneSpeechSchedule,
@@ -883,6 +884,58 @@ export class AudioGenerationService {
     return { speechSchedule, alignedDialogueLines };
   }
 
+
+  private async persistAlignedSceneDialogue(
+    scene: any,
+    animData: any,
+    alignedDialogueLines: SceneDialogue[],
+    speechSchedule: SceneSpeechSchedule,
+    generationStatus: 'completed' | 'failed',
+  ): Promise<void> {
+    // A real TTS duration can be longer than the generation-time estimate. Expand
+    // this scene and ripple every later scene before persisting the aligned clips.
+    if (scene.storyId) {
+      const currentScenes = await getScenesByStoryId(scene.storyId);
+      const extendedScenes = extendSceneWindowsForSpeech(
+        currentScenes as any,
+        scene.sceneId,
+        speechSchedule.totalSpeechDurationMs,
+        400,
+      );
+      const changedScenes = extendedScenes.filter((next: any) => {
+        const current = currentScenes.find((candidate: any) => candidate.sceneId === next.sceneId);
+        return Boolean(current) && (
+          current!.startMs !== next.startMs ||
+          current!.endMs !== next.endMs ||
+          current!.estimatedDurationMs !== next.estimatedDurationMs
+        );
+      });
+
+      if (changedScenes.length > 0) {
+        await batchUpdateSceneTimelines(
+          scene.storyId,
+          changedScenes.map((item: any, index: number) => ({
+            sceneId: item.sceneId,
+            order: item.order ?? item.number ?? index + 1,
+            startMs: item.startMs,
+            endMs: item.endMs,
+            estimatedDurationMs: item.estimatedDurationMs,
+          })),
+        );
+      }
+    }
+
+    await updateScene(scene.sceneId, {
+      animationData: {
+        ...animData,
+        dialogueLines: alignedDialogueLines,
+        speechSchedule,
+      },
+      generationStatus,
+    });
+  }
+
+
   /**
    * Batch generates speech audio for all dialogue lines in a scene,
    * updates viseme cues, and saves the updated dialogue lines to the scene.
@@ -1011,14 +1064,13 @@ export class AudioGenerationService {
 
     const { speechSchedule, alignedDialogueLines } = this.alignSceneDialogueSchedule(scene, updatedDialogueLines);
 
-    await updateScene(scene.sceneId, {
-      animationData: {
-        ...animData,
-        dialogueLines: alignedDialogueLines,
-        speechSchedule,
-      },
-      generationStatus: failedDialogueIds.length > 0 ? 'failed' : 'completed',
-    });
+    await this.persistAlignedSceneDialogue(
+      scene,
+      animData,
+      alignedDialogueLines,
+      speechSchedule,
+      failedDialogueIds.length > 0 ? 'failed' : 'completed',
+    );
 
     return Object.assign(alignedDialogueLines, { failedDialogueIds, failures });
   }
@@ -1100,14 +1152,13 @@ export class AudioGenerationService {
 
     const { speechSchedule, alignedDialogueLines } = this.alignSceneDialogueSchedule(scene, updatedDialogueLines);
 
-    await updateScene(scene.sceneId, {
-      animationData: {
-        ...animData,
-        dialogueLines: alignedDialogueLines,
-        speechSchedule,
-      },
-      generationStatus: failedDialogueIds.length > 0 ? 'failed' : 'completed',
-    });
+    await this.persistAlignedSceneDialogue(
+      scene,
+      animData,
+      alignedDialogueLines,
+      speechSchedule,
+      failedDialogueIds.length > 0 ? 'failed' : 'completed',
+    );
 
     return Object.assign(alignedDialogueLines, { failedDialogueIds, failures });
   }
