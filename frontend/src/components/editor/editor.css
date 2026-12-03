@@ -1449,6 +1449,8 @@ body.theme-light .ed-center-canvas {
 
 .ed-timeline-scrollable {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   overflow-x: auto;
   overflow-y: auto;
@@ -1500,7 +1502,9 @@ body.theme-light .ed-center-canvas {
 }
 
 .ed-tracks-content {
-  flex: 1;
+  /* Keep the explicit timeline width so horizontal scrolling covers the full time range. */
+  flex: 0 0 auto;
+  min-width: 0;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1580,6 +1584,8 @@ body.theme-light .ed-center-canvas {
   border-bottom: 1px solid var(--ed-border);
   position: relative;
   display: flex;
+  flex: 0 0 auto;
+  width: 100%;
   align-items: center;
 }
 
@@ -1607,9 +1613,8 @@ body.theme-light .ed-center-canvas {
 }
 
 .track-narration {
-  height: 48px !important;
+  /* Height is supplied by Timeline when narrator speech needs extra sub-lanes. */
   min-height: 48px !important;
-  max-height: 48px !important;
 }
 
 .track-soundtrack {
