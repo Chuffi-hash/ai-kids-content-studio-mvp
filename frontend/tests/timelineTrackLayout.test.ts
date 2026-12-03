@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isNarratorDialogue, partitionDialogueLines } from '../src/utils/timelineTrackLayout.js';
+import { evaluateCharacterPose, interpolateFacingDirection } from '../src/utils/animationEngine.js';
 
 test('explicit narrator speaker type is assigned to the narration track', () => {
   assert.equal(
@@ -47,4 +48,41 @@ test('dialogue intervals that fit keep their original scene-relative position', 
   assert.equal(clipped.startMs, 3500);
   assert.equal(clipped.durationMs, 2200);
   assert.equal(clipped.isOverflow, false);
+});
+
+test('editor evaluator interpolates a full turn through side-facing directions', () => {
+  assert.equal(interpolateFacingDirection('front', 'back', 0), 'front');
+  assert.equal(interpolateFacingDirection('front', 'back', 0.5), 'right');
+  assert.equal(interpolateFacingDirection('front', 'back', 1), 'back');
+  assert.equal(interpolateFacingDirection('front', 'left', 0.5), 'front-left');
+});
+
+test('editor walking evaluator keeps the facing direction and opposing leg swing in sync', () => {
+  const instance: any = {
+    instanceId: 'editor-walker',
+    characterId: 'bear',
+    name: 'Bear',
+    x: 640,
+    y: 520,
+    scale: 1,
+    rotation: 0,
+    flipX: false,
+    facingDirection: 'front',
+    appearance: { species: 'bear' },
+  };
+  const walk: any = {
+    clipId: 'editor-walk',
+    instanceId: instance.instanceId,
+    action: 'walk',
+    startMs: 0,
+    durationMs: 3000,
+    loop: false,
+    motionMode: 'motion_path',
+    motionPath: { startX: 760, startY: 520, endX: 640, endY: 520, easing: 'linear' },
+  };
+  const pose = evaluateCharacterPose(instance, [walk], 350);
+  assert.equal(pose.facingDirection, 'left');
+  assert.ok(Math.abs(pose.leftLegAngle) > 5);
+  assert.ok(Math.abs(pose.rightLegAngle) > 5);
+  assert.ok(Math.sign(pose.leftLegAngle) !== Math.sign(pose.rightLegAngle));
 });
