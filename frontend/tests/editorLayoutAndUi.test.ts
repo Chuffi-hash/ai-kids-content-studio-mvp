@@ -399,8 +399,8 @@ test('LeftAssetPanel, OverlayInspector, and Modals render dialog roles and empty
   );
   assert.match(logoModalHtml, /X Coordinate \(px\): 120/);
   assert.match(logoModalHtml, /Y Coordinate \(px\): 220/);
-  assert.match(logoModalHtml, /background-color:var\\(--color-surface\\)/);
-  assert.match(logoModalHtml, /color:var\\(--color-text\\)/);
+  assert.match(logoModalHtml, /background-color:var\(--color-surface\)/);
+  assert.match(logoModalHtml, /color:var\(--color-text\)/);
 
   const detailsModalHtml = renderToStaticMarkup(
     React.createElement(StoryDetailsModal, {
@@ -424,13 +424,13 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
   assert.match(css, /\.ed-tracks-headers\s*\{[\s\S]*z-index:\s*40;/);
   assert.match(css, /\.ed-playhead-line\s*\{[\s\S]*z-index:\s*25;/);
   assert.match(css, /\.ed-tracks-content\s*\{[\s\S]*flex:\s*0 0 auto;/);
-  assert.match(css, /--ed-timeline-bg:\\s*var\\(--ed-surface\\)/);
-  assert.match(css, /\\.ed-timeline-toolbar\\s*\\{[\\s\\S]*background:\\s*var\\(--ed-timeline-bg\\)/);
-  assert.match(css, /\\.ed-track-header\\s*\\{[\\s\\S]*flex-shrink:\\s*0;/);
-  assert.match(css, /\\.ed-track-row\\s*\\{[\\s\\S]*flex-shrink:\\s*0;/);
-  assert.match(css, /\\.ed-sidebar-section-title\\s*\\{[\\s\\S]*flex:\\s*0 0 auto;/);
+  assert.match(css, /--ed-timeline-bg:\s*var\(--ed-surface\)/);
+  assert.match(css, /\.ed-timeline-toolbar\s*\{[\s\S]*background:\s*var\(--ed-timeline-bg\)/);
+  assert.match(css, /\.ed-track-header\s*\{[\s\S]*flex-shrink:\s*0;/);
+  assert.match(css, /\.ed-track-row\s*\{[\s\S]*flex-shrink:\s*0;/);
+  assert.match(css, /\.ed-sidebar-section-title\s*\{[\s\S]*flex:\s*0 0 auto;/);
 
   const inspectorSource = fs.readFileSync(path.resolve('src/components/editor/PropertiesInspector.tsx'), 'utf8');
-  assert.match(inspectorSource, /await onUpdateBackgroundFit\\(scene\\.sceneId, newFit\\)/);
-  assert.match(inspectorSource, /catch \\(err\\)/);
+  assert.match(inspectorSource, /await onUpdateBackgroundFit\(scene\.sceneId, newFit\)/);
+  assert.match(inspectorSource, /catch \(err\)/);
 });
