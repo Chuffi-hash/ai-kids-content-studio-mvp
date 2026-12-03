@@ -754,7 +754,7 @@ export class AudioGenerationService {
       durationMs = Math.round((words * 400 + 400) / delivery.calibratedSpeed);
     }
 
-    // 4. Derive lip-sync cues via AudioAlignmentProviderRegistry (forced phoneme aligner -> WAV energy envelope -> unaligned)
+    // 4. Derive time-coded mouth cues (Rhubarb speech recognizer -> WAV energy approximation -> unaligned)
     const isNarratorSpeaker =
       speakerType === 'narrator' ||
       (!characterId && !characterInstanceId && characterName?.trim().toLowerCase() === 'narrator');
