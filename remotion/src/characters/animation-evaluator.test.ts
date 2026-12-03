@@ -25,7 +25,14 @@ test('evaluateCharacterPose produces rest mouth state when alignment visemeCues 
       text: 'This line has no audio alignment data yet.',
       startMs: 100,
       durationMs: 2000,
-      visemeCues: [],
+      lipSyncMeta: {
+        mode: 'unaligned',
+        provider: 'draft_estimate',
+        isApproximate: true,
+        isPhonemeAligned: false,
+        timingSource: 'none',
+      },
+      visemeCues: [{ timeMs: 0, shape: 'open', durationMs: 2000 }],
     },
   ];
 
