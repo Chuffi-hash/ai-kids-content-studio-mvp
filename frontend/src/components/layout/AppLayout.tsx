@@ -4,7 +4,8 @@ import Header from "./Header";
 
 export default function AppLayout() {
   const location = useLocation();
-  const isEditorRoute = /^\/stories\/[^/]+$/.test(location.pathname) && !location.pathname.endsWith('/new');
+  const normalizedPath = location.pathname.replace(/\/+$/, '');
+  const isEditorRoute = /^\/stories\/[^/]+$/.test(normalizedPath) && !normalizedPath.endsWith('/new');
 
   if (isEditorRoute) {
     return <Outlet />;

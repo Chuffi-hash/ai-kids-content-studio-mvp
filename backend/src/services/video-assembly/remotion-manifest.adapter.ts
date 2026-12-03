@@ -214,12 +214,13 @@ export interface RemotionScene {
   animationClips?: Array<{
     clipId: string;
     instanceId: string;
-    action: 'idle' | 'walk' | 'wave' | 'jump' | 'point';
+    action: 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
     startMs: number;
     durationMs: number;
     loop: boolean;
     speedMultiplier?: number;
     motionMode?: 'in_place' | 'motion_path';
+    facingDirection?: string;
     motionPath?: {
       startX: number;
       startY: number;

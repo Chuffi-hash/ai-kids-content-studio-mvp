@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTheme, ThemeMode } from '../../context/ThemeContext';
-import { SunIcon, MoonIcon, MonitorIcon } from './Icons';
+import { SunIcon, MoonIcon, MonitorIcon, ChevronDownIcon, CheckIcon } from './Icons';
 
 interface ThemeToggleProps {
   className?: string;
@@ -51,29 +51,35 @@ export interface ThemeSelectorProps {
   fullWidth?: boolean;
 }
 
-export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ className = '', fullWidth = false }) => {
-  const { themeMode, effectiveTheme, setThemeMode } = useTheme();
-
-  const options: Array<{ mode: ThemeMode; label: string; icon: React.ReactNode; tooltip: string }> = [
+function getThemeOptions(themeMode: ThemeMode, effectiveTheme: string, iconSize = 13) {
+  return [
     {
-      mode: 'dark',
+      mode: 'dark' as ThemeMode,
       label: 'Dark',
-      icon: <MoonIcon size={13} color={themeMode === 'dark' ? '#c4b5fd' : 'currentColor'} />,
+      description: 'Dark studio interface',
+      icon: <MoonIcon size={iconSize} color={themeMode === 'dark' ? '#c4b5fd' : 'currentColor'} />,
       tooltip: 'Dark Mode (Night)',
     },
     {
-      mode: 'light',
+      mode: 'light' as ThemeMode,
       label: 'Light',
-      icon: <SunIcon size={13} color={themeMode === 'light' ? '#f59e0b' : 'currentColor'} />,
+      description: 'Light studio interface',
+      icon: <SunIcon size={iconSize} color={themeMode === 'light' ? '#f59e0b' : 'currentColor'} />,
       tooltip: 'Light Mode (Day)',
     },
     {
-      mode: 'system',
+      mode: 'system' as ThemeMode,
       label: 'Auto',
-      icon: <MonitorIcon size={13} color={themeMode === 'system' ? '#38bdf8' : 'currentColor'} />,
+      description: `Follow system (${effectiveTheme === 'dark' ? 'Dark' : 'Light'})`,
+      icon: <MonitorIcon size={iconSize} color={themeMode === 'system' ? '#38bdf8' : 'currentColor'} />,
       tooltip: `System Auto (Currently: ${effectiveTheme})`,
     },
   ];
+}
+
+export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ className = '', fullWidth = false }) => {
+  const { themeMode, effectiveTheme, setThemeMode } = useTheme();
+  const options = getThemeOptions(themeMode, effectiveTheme, 13);
 
   return (
     <div
@@ -98,6 +104,147 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ className = '', fu
           </button>
         );
       })}
+    </div>
+  );
+};
+
+export interface ThemeDropdownProps {
+  className?: string;
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  variant?: 'dropdown' | 'inline';
+}
+
+/**
+ * Compact Appearance selector for dense toolbars.
+ * Reuses ThemeContext without maintaining any duplicate theme state.
+ */
+export const ThemeDropdown: React.FC<ThemeDropdownProps> = ({
+  className = '',
+  isOpen,
+  onOpenChange,
+  variant = 'dropdown',
+}) => {
+  const { themeMode, effectiveTheme, setThemeMode } = useTheme();
+  const [internalOpen, setInternalOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const isControlled = isOpen !== undefined;
+  const open = isControlled ? isOpen : internalOpen;
+
+  const setOpen = (next: boolean) => {
+    if (!isControlled) {
+      setInternalOpen(next);
+    }
+    onOpenChange?.(next);
+  };
+
+  useEffect(() => {
+    if (!open || variant !== 'dropdown' || typeof document === 'undefined') return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, variant]);
+
+  const options = getThemeOptions(themeMode, effectiveTheme, 14);
+  const current = options.find((o) => o.mode === themeMode) || options[0];
+
+  if (variant === 'inline') {
+    return (
+      <div
+        className={`ed-theme-inline-group ${className}`.trim()}
+        role="radiogroup"
+        aria-label="Appearance mode"
+      >
+        {options.map((opt) => {
+          const isActive = themeMode === opt.mode;
+          return (
+            <button
+              key={opt.mode}
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              className={`ed-theme-inline-btn ${isActive ? 'active' : ''}`}
+              onClick={() => setThemeMode(opt.mode)}
+              title={opt.tooltip}
+            >
+              <span className="ed-theme-icon">{opt.icon}</span>
+              <span>{opt.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={containerRef} className={`ed-theme-dropdown ${className}`.trim()}>
+      <button
+        type="button"
+        className={`ed-tb-btn ed-theme-dropdown-trigger ${open ? 'open' : ''}`}
+        onClick={() => setOpen(!open)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Appearance: ${current.label}`}
+        title={`Appearance: ${current.label} (${current.description})`}
+      >
+        <span className="ed-theme-icon">{current.icon}</span>
+        <span className="ed-tb-btn-label">{current.label}</span>
+        <ChevronDownIcon size={12} className="ed-theme-chevron" />
+      </button>
+
+      {open && (
+        <div
+          className="ed-tb-popover ed-theme-dropdown-menu"
+          role="menu"
+          aria-label="Appearance options"
+        >
+          <div className="ed-tb-popover-header">Appearance</div>
+          {options.map((opt) => {
+            const isActive = themeMode === opt.mode;
+            return (
+              <button
+                key={opt.mode}
+                type="button"
+                role="menuitemradio"
+                aria-checked={isActive}
+                className={`ed-tb-menu-item ${isActive ? 'active' : ''}`}
+                onClick={() => {
+                  setThemeMode(opt.mode);
+                  setOpen(false);
+                }}
+              >
+                <span className="ed-tb-menu-item-icon">{opt.icon}</span>
+                <span className="ed-tb-menu-item-body">
+                  <span className="ed-tb-menu-item-label">{opt.label}</span>
+                  <span className="ed-tb-menu-item-sub">{opt.description}</span>
+                </span>
+                {isActive && (
+                  <span className="ed-tb-menu-check" aria-hidden="true">
+                    <CheckIcon size={13} color="var(--ed-accent)" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

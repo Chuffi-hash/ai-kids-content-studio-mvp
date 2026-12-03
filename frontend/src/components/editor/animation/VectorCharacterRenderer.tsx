@@ -83,7 +83,10 @@ export const VectorCharacterRenderer: React.FC<VectorCharacterRendererProps> = (
   };
 
   // Base transform: placement (x, y), scale, flip, rotation
-  const rootTransform = `translate(${pose.x}, ${pose.y}) scale(${pose.scale * (pose.flipX ? -1 : 1)}, ${pose.scale}) rotate(${pose.rotation})`;
+  const horizontalScale = pose.facingDirection && pose.facingDirection !== 'front'
+    ? pose.scale
+    : pose.scale * (pose.flipX ? -1 : 1);
+  const rootTransform = `translate(${pose.x}, ${pose.y}) scale(${horizontalScale}, ${pose.scale}) rotate(${pose.rotation})`;
 
   // Directional rig shapes and occlusion resolution (all 8 directions)
   const directional = resolveDirectionalRig(rig, pose);

@@ -46,12 +46,36 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [logoImgError, setLogoImgError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setConfig({ ...currentBranding });
     setSelectedFormat(activeFormat);
+    setLogoImgError(false);
   }, [currentBranding, activeFormat, isOpen]);
+
+  useEffect(() => {
+    setLogoImgError(false);
+  }, [config.logoUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving && !isUploading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isSaving, isUploading, onClose]);
 
   if (!isOpen) return null;
 
@@ -62,6 +86,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
   const currentWidth = formatPreset.width ?? config.width ?? 140;
   const currentHeight = formatPreset.height ?? config.height ?? 50;
   const currentOpacity = formatPreset.opacity ?? config.opacity ?? 0.9;
+  const currentCustomX = formatPreset.customX ?? config.customX ?? 0;
+  const currentCustomY = formatPreset.customY ?? config.customY ?? 0;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -92,7 +118,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         height: res.height ? Math.min(100, Math.round(res.height / 2)) : prev.height || 50,
       }));
       setSuccessMessage('Logo uploaded successfully!');
-      setTimeout(() => setSuccessMessage(null), 3500);
+      if (successTimerRef.current) clearTimeout(successTimerRef.current);
+      successTimerRef.current = setTimeout(() => setSuccessMessage(null), 3500);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to upload logo image');
     } finally {
@@ -157,17 +184,22 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         justifyContent: 'center',
         padding: '20px',
       }}
-      onClick={onClose}
+      onClick={() => { if (!isSaving && !isUploading) onClose(); }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Channel Identity & Logo Overlay"
         style={{
-          width: '700px',
-          maxWidth: '96vw',
-          maxHeight: '92vh',
-          backgroundColor: '#0f172a',
-          color: '#f8fafc',
+          width: 'min(700px, calc(100vw - 40px))',
+          maxWidth: '100%',
+          maxHeight: 'min(92dvh, calc(100dvh - 40px))',
+          minHeight: 0,
+          boxSizing: 'border-box',
+          backgroundColor: 'var(--color-surface)',
+          color: 'var(--color-text)',
           borderRadius: '14px',
-          border: '1px solid #334155',
+          border: '1px solid var(--color-border-strong)',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.75)',
           display: 'flex',
           flexDirection: 'column',
@@ -177,33 +209,36 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
       >
         {/* Header */}
         <div
+          className="ed-channel-branding-header"
           style={{
             padding: '18px 24px',
-            borderBottom: '1px solid #1e293b',
+            borderBottom: '1px solid var(--color-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'linear-gradient(135deg, rgba(124, 58, 237, 0.22), #0f172a)',
+            background: 'linear-gradient(135deg, var(--color-accent-soft), var(--color-surface))',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span style={{ fontSize: '22px' }}>🏷️</span>
             <div>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#f8fafc', letterSpacing: '-0.01em' }}>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--color-text)', letterSpacing: '-0.01em' }}>
                 Channel Identity & Logo Overlay
               </h3>
-              <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#94a3b8' }}>
+              <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--color-text-muted)' }}>
                 Upload your channel branding and customize overlay placement across all 4 formats.
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => { if (!isSaving && !isUploading) onClose(); }}
+            disabled={isSaving || isUploading}
+            aria-label="Close channel branding modal"
             style={{
               background: 'transparent',
               border: 'none',
-              color: '#94a3b8',
+              color: 'var(--color-text-muted)',
               fontSize: '20px',
               cursor: 'pointer',
               padding: '6px 10px',
@@ -212,11 +247,11 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               transition: 'color 0.15s, background 0.15s',
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.color = '#ffffff';
-              e.currentTarget.style.backgroundColor = '#1e293b';
+              e.currentTarget.style.color = 'var(--color-text)';
+              e.currentTarget.style.backgroundColor = 'var(--color-surface-muted)';
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.color = '#94a3b8';
+              e.currentTarget.style.color = 'var(--color-text-muted)';
               e.currentTarget.style.backgroundColor = 'transparent';
             }}
             title="Close"
@@ -226,15 +261,15 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div style={{ padding: '22px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className="ed-channel-branding-body" style={{ flex: '1 1 auto', minHeight: 0, padding: '22px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {errorMessage && (
             <div
               style={{
                 padding: '12px 16px',
                 borderRadius: '8px',
-                backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid #ef4444',
-                color: '#fca5a5',
+                backgroundColor: 'var(--color-danger-soft)',
+                border: '1px solid var(--color-danger)',
+                color: 'var(--color-danger-text)',
                 fontSize: '12.5px',
                 display: 'flex',
                 alignItems: 'center',
@@ -251,9 +286,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               style={{
                 padding: '12px 16px',
                 borderRadius: '8px',
-                backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid #10b981',
-                color: '#6ee7b7',
+                backgroundColor: 'var(--color-success-soft)',
+                border: '1px solid var(--color-success)',
+                color: 'var(--color-success-text)',
                 fontSize: '12.5px',
                 display: 'flex',
                 alignItems: 'center',
@@ -270,8 +305,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
             style={{
               padding: '16px',
               borderRadius: '10px',
-              backgroundColor: '#1e293b',
-              border: '1px solid #334155',
+              backgroundColor: 'var(--color-surface-muted)',
+              border: '1px solid var(--color-border-strong)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -285,9 +320,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   height: '64px',
                   borderRadius: '8px',
                   backgroundColor: config.showBackgroundContainer
-                    ? (config.containerBgColor || '#0f172a')
-                    : '#0b0f19',
-                  border: '1.5px dashed #475569',
+                    ? (config.containerBgColor || 'var(--color-surface)')
+                    : 'var(--color-bg)',
+                  border: '1.5px dashed var(--color-border-strong)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -296,32 +331,33 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   flexShrink: 0,
                 }}
               >
-                {config.logoUrl ? (
+                {config.logoUrl && !logoImgError ? (
                   <img
                     src={resolveAssetUrl(config.logoUrl)}
                     alt="Channel Logo"
+                    onError={() => setLogoImgError(true)}
                     style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
                   />
                 ) : (
-                  <span style={{ fontSize: '11.5px', color: '#94a3b8', fontWeight: 500, textAlign: 'center' }}>
-                    No Logo
+                  <span style={{ fontSize: '11.5px', color: logoImgError ? 'var(--color-danger-text)' : 'var(--color-text-muted)', fontWeight: 500, textAlign: 'center' }}>
+                    {logoImgError ? 'Failed to load' : 'No Logo'}
                   </span>
                 )}
               </div>
 
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13.5px', fontWeight: 600, color: '#f8fafc' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13.5px', fontWeight: 600, color: 'var(--color-text)' }}>
                     <input
                       type="checkbox"
                       checked={config.enabled}
                       onChange={(e) => setConfig((prev) => ({ ...prev, enabled: e.target.checked }))}
-                      style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                      style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                     />
                     <span>Enable Channel Logo in Video</span>
                   </label>
                 </div>
-                <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
                   {config.logoUrl
                     ? 'Logo configured • Automatically positioned & rendered'
                     : 'Upload transparent PNG, SVG, WebP or JPEG (Max 5MB)'}
@@ -343,7 +379,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   padding: '8px 16px',
                   fontSize: '12.5px',
                   fontWeight: 600,
-                  background: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+                  background: 'linear-gradient(135deg, var(--color-accent), var(--color-accent-strong))',
                   border: 'none',
                   borderRadius: '6px',
                   color: '#ffffff',
@@ -364,9 +400,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     fontSize: '12px',
                     fontWeight: 500,
                     background: 'rgba(239, 68, 68, 0.15)',
-                    border: '1px solid rgba(239, 68, 68, 0.35)',
+                    border: '1px solid var(--color-danger)',
                     borderRadius: '6px',
-                    color: '#fca5a5',
+                    color: 'var(--color-danger-text)',
                     cursor: 'pointer',
                   }}
                   onClick={handleRemoveLogo}
@@ -378,18 +414,18 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
           </div>
 
           {/* Section 2: Channel Info */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+          <div className="ed-channel-branding-info-grid">
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#e2e8f0' }}>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
                   Channel / Creator Name (Optional)
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#94a3b8', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: 'var(--color-text-muted)', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={Boolean(config.showChannelName)}
                     onChange={(e) => setConfig((prev) => ({ ...prev, showChannelName: e.target.checked }))}
-                    style={{ accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                   <span>Show in video</span>
                 </label>
@@ -403,10 +439,10 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   width: '100%',
                   fontSize: '12.5px',
                   padding: '8px 12px',
-                  backgroundColor: '#0b0f19',
-                  border: '1px solid #334155',
+                  backgroundColor: 'var(--color-bg)',
+                  border: '1px solid var(--color-border-strong)',
                   borderRadius: '6px',
-                  color: '#f8fafc',
+                  color: 'var(--color-text)',
                   outline: 'none',
                   boxSizing: 'border-box',
                 }}
@@ -414,15 +450,15 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#e2e8f0' }}>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
                   Social Handle / Watermark Tag (Optional)
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#94a3b8', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: 'var(--color-text-muted)', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={Boolean(config.showSocialHandle)}
                     onChange={(e) => setConfig((prev) => ({ ...prev, showSocialHandle: e.target.checked }))}
-                    style={{ accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                   <span>Show in video</span>
                 </label>
@@ -436,10 +472,10 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   width: '100%',
                   fontSize: '12.5px',
                   padding: '8px 12px',
-                  backgroundColor: '#0b0f19',
-                  border: '1px solid #334155',
+                  backgroundColor: 'var(--color-bg)',
+                  border: '1px solid var(--color-border-strong)',
                   borderRadius: '6px',
-                  color: '#f8fafc',
+                  color: 'var(--color-text)',
                   outline: 'none',
                   boxSizing: 'border-box',
                 }}
@@ -452,20 +488,20 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
             style={{
               padding: '16px',
               borderRadius: '10px',
-              backgroundColor: '#1e293b',
-              border: '1px solid #334155',
+              backgroundColor: 'var(--color-surface-muted)',
+              border: '1px solid var(--color-border-strong)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-              <label style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
+              <label style={{ fontSize: '13px', fontWeight: 700, color: 'var(--color-text)' }}>
                 Format-Specific Positioning & Size
               </label>
-              <span style={{ fontSize: '12px', color: '#94a3b8' }}>
-                Active Target: <strong style={{ color: '#a78bfa' }}>{selectedFormat}</strong>
+              <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                Active Target: <strong style={{ color: 'var(--color-accent)' }}>{selectedFormat}</strong>
               </span>
             </div>
 
-            <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #334155', paddingBottom: '10px', marginBottom: '16px', overflowX: 'auto' }}>
+            <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--color-border-strong)', paddingBottom: '10px', marginBottom: '16px', overflowX: 'auto' }}>
               {FORMAT_TABS.map((f) => {
                 const isActive = selectedFormat === f.id;
                 return (
@@ -478,9 +514,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                       borderRadius: '6px',
                       fontSize: '12px',
                       fontWeight: isActive ? 700 : 500,
-                      backgroundColor: isActive ? '#7c3aed' : '#0f172a',
-                      border: isActive ? '1px solid #a78bfa' : '1px solid #334155',
-                      color: isActive ? '#ffffff' : '#cbd5e1',
+                      backgroundColor: isActive ? 'var(--color-accent-strong)' : 'var(--color-surface)',
+                      border: isActive ? '1px solid var(--color-accent)' : '1px solid var(--color-border-strong)',
+                      color: isActive ? '#ffffff' : 'var(--color-text-secondary)',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -500,10 +536,10 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {/* Position Presets */}
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#e2e8f0', display: 'block', marginBottom: '8px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)', display: 'block', marginBottom: '8px' }}>
                   Overlay Position
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
+                <div className="ed-channel-branding-position-grid">
                   {POSITION_OPTIONS.map((p) => {
                     const isSelected = currentPos === p.id;
                     return (
@@ -519,16 +555,18 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                             normalizedY: undefined,
                           };
                           updateFormatPreset(posUpdates);
-                          setConfig((prev) => ({ ...prev, ...posUpdates }));
+                          if (selectedFormat === '16:9') {
+                            setConfig((prev) => ({ ...prev, ...posUpdates }));
+                          }
                         }}
                         style={{
                           padding: '10px 8px',
                           borderRadius: '8px',
                           fontSize: '11.5px',
                           fontWeight: isSelected ? 700 : 500,
-                          backgroundColor: isSelected ? 'rgba(124, 58, 237, 0.28)' : '#0f172a',
-                          border: isSelected ? '1.5px solid #8b5cf6' : '1px solid #334155',
-                          color: isSelected ? '#ffffff' : '#cbd5e1',
+                          backgroundColor: isSelected ? 'var(--color-accent-soft)' : 'var(--color-surface)',
+                          border: isSelected ? '1.5px solid var(--color-accent)' : '1px solid var(--color-border-strong)',
+                          color: 'var(--color-text)',
                           cursor: 'pointer',
                           display: 'flex',
                           flexDirection: 'column',
@@ -538,7 +576,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                           boxShadow: isSelected ? '0 2px 8px rgba(139, 92, 246, 0.3)' : 'none',
                         }}
                       >
-                        <span style={{ fontSize: '16px', color: isSelected ? '#a78bfa' : '#94a3b8' }}>{p.icon}</span>
+                        <span style={{ fontSize: '16px', color: isSelected ? 'var(--color-accent)' : 'var(--color-text-muted)' }}>{p.icon}</span>
                         <span>{p.label}</span>
                       </button>
                     );
@@ -547,11 +585,11 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               </div>
 
               {/* Sliders: Size, Padding, Opacity */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '16px' }}>
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', marginBottom: '6px' }}>
-                    <span style={{ color: '#e2e8f0', fontWeight: 600 }}>Width</span>
-                    <span style={{ color: '#a78bfa', fontWeight: 600 }}>{currentWidth}px</span>
+                    <span style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>Width</span>
+                    <span style={{ color: 'var(--color-accent)', fontWeight: 600 }}>{currentWidth}px</span>
                   </div>
                   <input
                     type="range"
@@ -562,17 +600,20 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       const ratio = currentHeight / (currentWidth || 1);
-                      updateFormatPreset({ width: val, height: Math.round(val * ratio) });
-                      setConfig((prev) => ({ ...prev, width: val, height: Math.round(val * ratio) }));
+                      const sizeUpdate = { width: val, height: Math.round(val * ratio) };
+                      updateFormatPreset(sizeUpdate);
+                      if (selectedFormat === '16:9') {
+                        setConfig((prev) => ({ ...prev, ...sizeUpdate }));
+                      }
                     }}
-                    style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                 </div>
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', marginBottom: '6px' }}>
-                    <span style={{ color: '#e2e8f0', fontWeight: 600 }}>Edge Padding</span>
-                    <span style={{ color: '#a78bfa', fontWeight: 600 }}>{currentPadding}px</span>
+                    <span style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>Edge Padding</span>
+                    <span style={{ color: 'var(--color-accent)', fontWeight: 600 }}>{currentPadding}px</span>
                   </div>
                   <input
                     type="range"
@@ -583,16 +624,18 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       updateFormatPreset({ padding: val });
-                      setConfig((prev) => ({ ...prev, padding: val }));
+                      if (selectedFormat === '16:9') {
+                        setConfig((prev) => ({ ...prev, padding: val }));
+                      }
                     }}
-                    style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                 </div>
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', marginBottom: '6px' }}>
-                    <span style={{ color: '#e2e8f0', fontWeight: 600 }}>Opacity</span>
-                    <span style={{ color: '#a78bfa', fontWeight: 600 }}>{Math.round(currentOpacity * 100)}%</span>
+                    <span style={{ color: 'var(--color-text-secondary)', fontWeight: 600 }}>Opacity</span>
+                    <span style={{ color: 'var(--color-accent)', fontWeight: 600 }}>{Math.round(currentOpacity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -603,56 +646,70 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       updateFormatPreset({ opacity: val });
-                      setConfig((prev) => ({ ...prev, opacity: val }));
+                      if (selectedFormat === '16:9') {
+                        setConfig((prev) => ({ ...prev, opacity: val }));
+                      }
                     }}
-                    style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                 </div>
               </div>
 
               {/* Custom Coordinates (if custom position chosen) */}
               {currentPos === 'custom' && (
-                <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
-                  <div style={{ fontSize: '12px', color: '#c4b5fd', fontWeight: 600, marginBottom: '8px' }}>
-                    ✥ Drag logo on the video preview canvas, or adjust precise coordinates:
+                <div style={{ padding: '12px 14px', borderRadius: '8px', backgroundColor: 'var(--color-accent-soft)', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--color-accent-strong)', fontWeight: 600, marginBottom: '8px' }}>
+                    ✥ Drag logo on the video preview canvas, or adjust precise coordinates ({selectedFormat}):
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                     <div>
-                      <label style={{ fontSize: '11px', color: '#cbd5e1', display: 'block', marginBottom: '4px' }}>
-                        X Coordinate (px): {config.customX || 0}
+                      <label style={{ fontSize: '11px', color: 'var(--color-text-secondary)', display: 'block', marginBottom: '4px' }}>
+                        X Coordinate (px): {currentCustomX}
                       </label>
                       <input
                         type="number"
-                        value={config.customX || 0}
-                        onChange={(e) => setConfig((prev) => ({ ...prev, customX: Number(e.target.value) }))}
+                        value={currentCustomX}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          updateFormatPreset({ customX: val });
+                          if (selectedFormat === '16:9') {
+                            setConfig((prev) => ({ ...prev, customX: val }));
+                          }
+                        }}
                         style={{
                           width: '100%',
                           fontSize: '12px',
                           padding: '6px 10px',
-                          backgroundColor: '#0b0f19',
-                          border: '1px solid #334155',
+                          backgroundColor: 'var(--color-bg)',
+                          border: '1px solid var(--color-border-strong)',
                           borderRadius: '6px',
-                          color: '#f8fafc',
+                          color: 'var(--color-text)',
                           boxSizing: 'border-box',
                         }}
                       />
                     </div>
                     <div>
-                      <label style={{ fontSize: '11px', color: '#cbd5e1', display: 'block', marginBottom: '4px' }}>
-                        Y Coordinate (px): {config.customY || 0}
+                      <label style={{ fontSize: '11px', color: 'var(--color-text-secondary)', display: 'block', marginBottom: '4px' }}>
+                        Y Coordinate (px): {currentCustomY}
                       </label>
                       <input
                         type="number"
-                        value={config.customY || 0}
-                        onChange={(e) => setConfig((prev) => ({ ...prev, customY: Number(e.target.value) }))}
+                        value={currentCustomY}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          updateFormatPreset({ customY: val });
+                          if (selectedFormat === '16:9') {
+                            setConfig((prev) => ({ ...prev, customY: val }));
+                          }
+                        }}
                         style={{
                           width: '100%',
                           fontSize: '12px',
                           padding: '6px 10px',
-                          backgroundColor: '#0b0f19',
-                          border: '1px solid #334155',
+                          backgroundColor: 'var(--color-bg)',
+                          border: '1px solid var(--color-border-strong)',
                           borderRadius: '6px',
-                          color: '#f8fafc',
+                          color: 'var(--color-text)',
                           boxSizing: 'border-box',
                         }}
                       />
@@ -665,27 +722,28 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
 
           {/* Section 4: Styling Options */}
           <div
+            className="ed-channel-branding-style-grid"
             style={{
               padding: '16px',
               borderRadius: '10px',
-              backgroundColor: '#1e293b',
-              border: '1px solid #334155',
+              backgroundColor: 'var(--color-surface-muted)',
+              border: '1px solid var(--color-border-strong)',
               display: 'grid',
               gridTemplateColumns: '1fr 1fr',
               gap: '16px',
             }}
           >
             <div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: '#f8fafc', cursor: 'pointer', marginBottom: '6px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: 'var(--color-text)', cursor: 'pointer', marginBottom: '6px' }}>
                 <input
                   type="checkbox"
                   checked={config.showBackgroundContainer ?? false}
                   onChange={(e) => setConfig((prev) => ({ ...prev, showBackgroundContainer: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                  style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                 />
                 <span>Background Container Plate</span>
               </label>
-              <div style={{ fontSize: '11.5px', color: '#94a3b8', marginBottom: '8px' }}>
+              <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)', marginBottom: '8px' }}>
                 Adds a solid background behind non-transparent or JPEG logos.
               </div>
               {config.showBackgroundContainer && (
@@ -694,24 +752,24 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     type="color"
                     value={config.containerBgColor?.startsWith('#') ? config.containerBgColor : '#0f172a'}
                     onChange={(e) => setConfig((prev) => ({ ...prev, containerBgColor: e.target.value }))}
-                    style={{ width: '36px', height: '28px', border: '1px solid #334155', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'transparent' }}
+                    style={{ width: '36px', height: '28px', border: '1px solid var(--color-border-strong)', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'transparent' }}
                   />
-                  <span style={{ fontSize: '11.5px', color: '#cbd5e1' }}>Container Color</span>
+                  <span style={{ fontSize: '11.5px', color: 'var(--color-text-secondary)' }}>Container Color</span>
                 </div>
               )}
             </div>
 
             <div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: '#f8fafc', cursor: 'pointer', marginBottom: '6px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: 'var(--color-text)', cursor: 'pointer', marginBottom: '6px' }}>
                 <input
                   type="checkbox"
                   checked={config.showShadow ?? true}
                   onChange={(e) => setConfig((prev) => ({ ...prev, showShadow: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                  style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                 />
                 <span>Soft Drop Shadow</span>
               </label>
-              <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+              <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
                 Adds contrast so the logo stands out over bright or shifting backgrounds.
               </div>
             </div>
@@ -722,23 +780,23 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
             style={{
               padding: '16px',
               borderRadius: '10px',
-              backgroundColor: '#1e293b',
-              border: '1px solid #334155',
+              backgroundColor: 'var(--color-surface-muted)',
+              border: '1px solid var(--color-border-strong)',
             }}
           >
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: '#f8fafc', cursor: 'pointer', marginBottom: '6px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, color: 'var(--color-text)', cursor: 'pointer', marginBottom: '6px' }}>
               <input
                 type="checkbox"
                 checked={config.alwaysVisible ?? true}
                 onChange={(e) => setConfig((prev) => ({ ...prev, alwaysVisible: e.target.checked }))}
-                style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
               />
               <span>Visible for Entire Video (Default)</span>
             </label>
             {!config.alwaysVisible && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginTop: '12px' }}>
                 <div>
-                  <label style={{ fontSize: '11.5px', color: '#cbd5e1', display: 'block', marginBottom: '4px' }}>
+                  <label style={{ fontSize: '11.5px', color: 'var(--color-text-secondary)', display: 'block', marginBottom: '4px' }}>
                     Start Time (ms)
                   </label>
                   <input
@@ -751,16 +809,16 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                       width: '100%',
                       fontSize: '12px',
                       padding: '6px 10px',
-                      backgroundColor: '#0b0f19',
-                      border: '1px solid #334155',
+                      backgroundColor: 'var(--color-bg)',
+                      border: '1px solid var(--color-border-strong)',
                       borderRadius: '6px',
-                      color: '#f8fafc',
+                      color: 'var(--color-text)',
                       boxSizing: 'border-box',
                     }}
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '11.5px', color: '#cbd5e1', display: 'block', marginBottom: '4px' }}>
+                  <label style={{ fontSize: '11.5px', color: 'var(--color-text-secondary)', display: 'block', marginBottom: '4px' }}>
                     End Time (ms)
                   </label>
                   <input
@@ -773,10 +831,10 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                       width: '100%',
                       fontSize: '12px',
                       padding: '6px 10px',
-                      backgroundColor: '#0b0f19',
-                      border: '1px solid #334155',
+                      backgroundColor: 'var(--color-bg)',
+                      border: '1px solid var(--color-border-strong)',
                       borderRadius: '6px',
-                      color: '#f8fafc',
+                      color: 'var(--color-text)',
                       boxSizing: 'border-box',
                     }}
                   />
@@ -788,32 +846,34 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
 
         {/* Footer */}
         <div
+          className="ed-channel-branding-footer"
           style={{
             padding: '16px 24px',
-            borderTop: '1px solid #1e293b',
+            borderTop: '1px solid var(--color-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'flex-end',
             gap: '12px',
-            backgroundColor: '#0b0f19',
+            backgroundColor: 'var(--color-bg)',
           }}
         >
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => { if (!isSaving && !isUploading) onClose(); }}
+            disabled={isSaving || isUploading}
             style={{
               padding: '8px 16px',
               fontSize: '12.5px',
               fontWeight: 500,
-              background: '#1e293b',
-              border: '1px solid #334155',
+              background: 'var(--color-surface-muted)',
+              border: '1px solid var(--color-border-strong)',
               borderRadius: '6px',
-              color: '#cbd5e1',
+              color: 'var(--color-text-secondary)',
               cursor: 'pointer',
               transition: 'background 0.15s',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#334155')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#1e293b')}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface-hover)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface-muted)')}
           >
             Cancel
           </button>
@@ -825,7 +885,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               padding: '8px 22px',
               fontSize: '12.5px',
               fontWeight: 600,
-              background: 'linear-gradient(135deg, #8b5cf6, #7c3aed)',
+              background: 'linear-gradient(135deg, var(--color-accent), var(--color-accent-strong))',
               border: 'none',
               borderRadius: '6px',
               color: '#ffffff',
