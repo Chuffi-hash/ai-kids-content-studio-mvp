@@ -170,7 +170,7 @@ export interface LipSyncMeta {
   provider: string;
   isApproximate: boolean;
   isPhonemeAligned: boolean;
-  timingSource: 'forced_aligner' | 'wav_energy_envelope' | 'none';
+  timingSource: 'forced_aligner' | 'word_aligner' | 'rhubarb_recognizer' | 'wav_energy_envelope' | 'none';
   alignedAt?: string;
   warning?: string;
 }
