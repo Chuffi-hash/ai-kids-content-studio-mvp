@@ -845,7 +845,8 @@ export default function StoryDetailPage() {
 
   // Timeline clips direct batch update (from reordering or resizing)
   const handleUpdateScenes = (updatedScenes: EditorScene[]) => {
-    pushHistorySnapshot(scenes);
+    pushHistorySnapshot(latestScenesRef.current);
+    latestScenesRef.current = updatedScenes;
     setScenes(updatedScenes);
     triggerDebouncedSave(updatedScenes);
   };
@@ -1357,7 +1358,30 @@ export default function StoryDetailPage() {
           volume: dlg.volume !== undefined ? dlg.volume : 1.0,
         });
 
-        if (res.dialogue && targetScene?.animationData) {
+        if (res.dialogueLines?.length && res.scenes?.length) {
+          const serverTimings = new Map(res.scenes.map((item) => [item.sceneId, item]));
+          const updatedLines = res.dialogueLines;
+          const updatedScenes = latestScenesRef.current.map((currentScene) => {
+            const serverScene = serverTimings.get(currentScene.sceneId);
+            const withServerTiming = serverScene
+              ? {
+                  ...currentScene,
+                  startMs: serverScene.startMs,
+                  endMs: serverScene.endMs,
+                  estimatedDurationMs: serverScene.estimatedDurationMs ?? currentScene.estimatedDurationMs,
+                }
+              : currentScene;
+            if (currentScene.sceneId !== sceneId || !currentScene.animationData) return withServerTiming;
+            return {
+              ...withServerTiming,
+              animationData: {
+                ...currentScene.animationData,
+                dialogueLines: updatedLines,
+              },
+            };
+          });
+          handleUpdateScenes(updatedScenes);
+        } else if (res.dialogue && targetScene?.animationData) {
           const updatedLines = (targetScene.animationData.dialogueLines || []).map((d) =>
             d.id === dialogueId ? { ...d, ...res.dialogue } : d
           );
@@ -1370,7 +1394,7 @@ export default function StoryDetailPage() {
         console.error('Failed to regenerate dialogue audio:', err);
       }
     },
-    [scenes, handleUpdateAnimationData]
+    [scenes, handleUpdateAnimationData, handleUpdateScenes]
   );
 
   const handleUpdateInstance = useCallback(
