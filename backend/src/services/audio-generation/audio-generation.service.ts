@@ -963,10 +963,14 @@ export class AudioGenerationService {
       : [];
     const matchIndex = existingLines.findIndex((line) => line.id === dialogue.id);
     if (matchIndex >= 0) {
+      const previousLine = existingLines[matchIndex];
       existingLines[matchIndex] = {
-        ...existingLines[matchIndex],
+        ...previousLine,
         ...dialogue,
-        id: existingLines[matchIndex].id,
+        id: previousLine.id,
+        speakerType: dialogue.speakerType ?? previousLine.speakerType,
+        characterId: dialogue.characterId ?? previousLine.characterId,
+        characterInstanceId: dialogue.characterInstanceId ?? previousLine.characterInstanceId,
       };
     } else {
       existingLines.push(dialogue);
