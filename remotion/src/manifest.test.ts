@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { frames, validateManifest, type VideoManifest } from './manifest.js';
+import { frames, getSceneSequenceLayout, getVideoDurationInFrames, validateManifest, type VideoManifest } from './manifest.js';
 import { evaluateEasing, evaluateCharacterPose } from './characters/animation-evaluator.js';
 import { getHeadShapesForPose } from './characters/face-renderer.js';
 import { getVectorRig } from './characters/rigs.js';
@@ -211,4 +211,43 @@ test('validates timeline manifest multi-format resolutions', () => {
   portrait.height = 1350;
   portrait.format = '4:5';
   assert.doesNotThrow(() => validateManifest(portrait));
+});
+
+test('fade scene transitions overlap adjacent scenes without extending total duration', () => {
+  const scenes = [
+    { id: 'one', durationMs: 3000 },
+    { id: 'two', durationMs: 3000, transition: { type: 'fade' as const, durationMs: 500 } },
+    { id: 'three', durationMs: 3000, transition: { type: 'cut' as const } },
+  ];
+  const layout = getSceneSequenceLayout(scenes, 30);
+
+  assert.equal(layout[0].from, 0);
+  assert.equal(layout[0].transitionOutFrames, 15);
+  assert.equal(layout[1].from, 75);
+  assert.equal(layout[1].transitionInFrames, 15);
+  assert.equal(layout[1].transitionOutFrames, 0);
+  assert.equal(layout[2].from, 165);
+  assert.equal(getVideoDurationInFrames(scenes, 30), 255);
+});
+
+test('scene fade overlap is capped to half of the shorter adjacent scene', () => {
+  const scenes = [
+    { id: 'short', durationMs: 500 },
+    { id: 'long', durationMs: 5000, transition: { type: 'fade' as const, durationMs: 2000 } },
+  ];
+  const layout = getSceneSequenceLayout(scenes, 30);
+
+  assert.equal(layout[0].transitionOutFrames, 7);
+  assert.equal(layout[1].transitionInFrames, 7);
+  assert.equal(layout[1].from, 8);
+  assert.equal(getVideoDurationInFrames(scenes, 30), 158);
+});
+
+test('cut transitions remain contiguous and empty timelines keep one frame', () => {
+  const scenes = [
+    { id: 'one', durationMs: 1000 },
+    { id: 'two', durationMs: 1000, transition: { type: 'cut' as const } },
+  ];
+  assert.deepEqual(getSceneSequenceLayout(scenes, 30).map(({ from }) => from), [0, 30]);
+  assert.equal(getVideoDurationInFrames([], 30), 1);
 });
