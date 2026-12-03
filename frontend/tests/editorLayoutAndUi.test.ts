@@ -441,4 +441,22 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
   const timelineSource = fs.readFileSync(path.resolve('src/components/editor/Timeline.tsx'), 'utf8');
   assert.doesNotMatch(timelineSource, /height:\s*'34px'/);
   assert.match(timelineSource, /className="ed-track-row track-branding"[\s\S]*?top:\s*'50%'[\s\S]*?transform:\s*'translateY\(-50%\)'/);
+
+  assert.match(css, /--ed-range-track:\s*#cbd5e1/);
+  assert.match(css, /\.ed-inspector-slider,[\s\S]*?background:\s*var\(--ed-range-track\)/);
+  assert.match(css, /\.ed-scrubber:focus-visible[\s\S]*?outline:\s*2px solid var\(--ed-accent\)/);
+  assert.match(css, /\.ed-bg-modal-card\s*\{[\s\S]*?max-height:\s*min\(85dvh/);
+  assert.match(css, /\.ed-bg-modal-body\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?overflow-y:\s*auto/);
+  assert.match(css, /\.ed-overlay-popover\s*\{[\s\S]*?width:\s*min\(320px,[\s\S]*?max-width:\s*calc\(100vw - 24px\)/);
+  assert.match(css, /\.ed-details-tabs\s*\{[\s\S]*?overflow-x:\s*auto/);
+  assert.match(css, /\.ed-details-body div\[style\*="grid-template-columns"\][\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) !important/);
+
+  const brandingSource = fs.readFileSync(path.resolve('src/components/editor/ChannelLogoModal.tsx'), 'utf8');
+  assert.match(brandingSource, /width: 'min\(700px, calc\(100vw - 40px\)\)'/);
+  assert.match(brandingSource, /className="ed-channel-branding-info-grid"/);
+  assert.match(brandingSource, /className="ed-channel-branding-position-grid"/);
+  assert.match(brandingSource, /className="ed-channel-branding-body"[\s\S]*?minHeight: 0/);
+  assert.doesNotMatch(brandingSource, /color: isSelected \? '#ffffff' : 'var\(--color-text-secondary\)'/);
+  assert.doesNotMatch(inspectorSource, /className="ed-bg-modal-card"[^>]*style=\{\{/);
+  assert.match(timelineSource, /const popoverWidth = Math.max\(1, Math.min\(320, window.innerWidth - 24\)\)/);
 });
