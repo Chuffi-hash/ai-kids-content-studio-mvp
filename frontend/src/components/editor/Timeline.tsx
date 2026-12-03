@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { EditorScene } from '../../types/editor';
 import { EducationalOverlayType, SceneDialogue } from '../../types/animation';
 import { TimelineContextMenu, TimelineContextMenuTarget } from './TimelineContextMenu';
-import { partitionDialogueLines } from '../../utils/timelineTrackLayout';
+import { getVisibleLaneCount, partitionDialogueLines } from '../../utils/timelineTrackLayout';
 import {
   formatTimeMs,
   formatDurationHuman,
@@ -254,8 +254,9 @@ export const Timeline: React.FC<TimelineProps> = ({
     });
   };
 
-  // Sub-lane expand / collapse state
+  // Sub-lane expand / collapse state keeps dense audio tracks from pushing the soundtrack off-screen.
   const [isDialogueExpanded, setIsDialogueExpanded] = useState<boolean>(false);
+  const [isNarrationExpanded, setIsNarrationExpanded] = useState<boolean>(false);
 
   // Group popover state for overlapping overlays
   const [activeOverlayGroupPopover, setActiveOverlayGroupPopover] = useState<{
@@ -374,11 +375,18 @@ export const Timeline: React.FC<TimelineProps> = ({
 
   // In collapsed mode, keep two character-dialogue lanes visible; users can
   // expand the lane badge to reveal any additional overlapping lines.
-  const visibleDialogueLaneCount = isDialogueExpanded
-    ? packedDialogues.totalLanes
-    : Math.min(2, packedDialogues.totalLanes);
+  const visibleDialogueLaneCount = getVisibleLaneCount(
+    packedDialogues.totalLanes,
+    isDialogueExpanded,
+    2,
+  );
+  const visibleNarrationLaneCount = getVisibleLaneCount(
+    packedNarration.totalLanes,
+    isNarrationExpanded,
+    2,
+  );
   const dialogueTrackHeight = Math.max(46, visibleDialogueLaneCount * 26 + 8);
-  const narrationTrackHeight = Math.max(48, packedNarration.totalLanes * 40 + 8);
+  const narrationTrackHeight = Math.max(48, visibleNarrationLaneCount * 40 + 8);
 
   // Compact non-stacking overlay clustering: groups overlapping effects into a single badge
   const overlayClusters = React.useMemo<OverlayCluster[]>(() => {
@@ -1068,7 +1076,22 @@ export const Timeline: React.FC<TimelineProps> = ({
             }}
           >
             <MicIcon size={13} />
-            <span>Narration</span>
+            <span style={{ flex: 1 }}>Narration</span>
+            {packedNarration.totalLanes > 2 && (
+              <button
+                type="button"
+                className="ed-track-lane-toggle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsNarrationExpanded((expanded) => !expanded);
+                }}
+                aria-expanded={isNarrationExpanded}
+                aria-label={isNarrationExpanded ? 'Collapse narration sub-lanes' : 'Expand narration sub-lanes'}
+                title={isNarrationExpanded ? 'Collapse narration sub-lanes' : 'Expand all narration sub-lanes'}
+              >
+                {isNarrationExpanded ? `▾ ${packedNarration.totalLanes}L` : `▸ ${packedNarration.totalLanes}L`}
+              </button>
+            )}
           </div>
           <div
             className="ed-track-header track-soundtrack"
@@ -1087,7 +1110,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           </div>
           <div
             className="ed-track-header track-branding"
-            style={{ cursor: 'pointer', height: '34px', minHeight: '34px' }}
+            style={{ cursor: 'pointer' }}
             onClick={() => onOpenBrandingModal?.()}
             title="Click to configure Channel Logo and Branding overlay"
           >
@@ -1675,7 +1698,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               handleTrackContextMenu(e, 'track-narration');
             }}
           >
-            {packedNarration.items.map(({ item, scene, startMs, durationMs, lane }) => {
+            {packedNarration.items.filter(({ lane }) => lane < visibleNarrationLaneCount).map(({ item, scene, startMs, durationMs, lane }) => {
               const leftPx = msToPx(startMs);
               const widthPx = msToPx(durationMs);
               const topPx = 4 + lane * 40;
@@ -1844,7 +1867,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Track: Channel Branding Overlay */}
           <div
             className="ed-track-row track-branding"
-            style={{ height: '34px', minHeight: '34px', position: 'relative' }}
+            style={{ position: 'relative' }}
             onClick={handleTrackRowClick}
             onDoubleClick={() => onOpenBrandingModal?.()}
             title="Branding Overlay Track (Click to edit timing, double-click to open settings)"
@@ -1857,7 +1880,8 @@ export const Timeline: React.FC<TimelineProps> = ({
                   left: `${msToPx(branding.startTimeMs || 0)}px`,
                   width: `${Math.max(40, msToPx(branding.alwaysVisible ? totalDurationMs : Math.max(1000, (branding.endTimeMs || totalDurationMs) - (branding.startTimeMs || 0))))}px`,
                   height: '24px',
-                  top: '5px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
                   background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.4), rgba(99, 102, 241, 0.35))',
                   border: '1px solid #8b5cf6',
                   borderRadius: '4px',
@@ -1888,10 +1912,12 @@ export const Timeline: React.FC<TimelineProps> = ({
               </div>
             ) : (
               <div
+                className="ed-branding-empty-state"
                 style={{
                   position: 'absolute',
                   left: '10px',
-                  top: '5px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
                   fontSize: '11px',
                   color: 'var(--ed-text-muted, #94a3b8)',
                   display: 'flex',
