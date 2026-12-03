@@ -25,13 +25,75 @@ import {
 } from './language-resolver.service.js';
 import {
   calculateAuthoritativeSpeechSchedule,
-  extendSceneWindowsForSpeech,
   INITIAL_PAUSE_MS,
   SPEECH_GAP_MS,
   SceneSpeechSchedule,
+  calculateRequiredSceneDurationMs,
+  buildSpeechTimelineUpdates,
 } from './speech-schedule.types.js';
 
 const execFileAsync = promisify(execFile);
+
+type SceneSpeechPersistenceUpdate = {
+  animationData: any;
+  generationStatus?: string;
+  audioUrl?: string | null;
+  actualAudioDurationMs?: number | null;
+};
+
+/**
+ * Persist the updated speech data and extend this scene when measured TTS duration
+ * exceeds its current bounds. Later scenes move by the exact extension so the
+ * story remains contiguous instead of overlapping or silently truncating speech.
+ */
+async function persistSceneSpeechTimeline(
+  scene: any,
+  schedule: SceneSpeechSchedule,
+  update: SceneSpeechPersistenceUpdate,
+  tailBufferMs = 500,
+): Promise<any> {
+  const currentDurationMs = Math.max(0, (scene.endMs || 0) - (scene.startMs || 0));
+  const { durationMs, extensionMs } = calculateRequiredSceneDurationMs(
+    currentDurationMs,
+    schedule,
+    tailBufferMs,
+  );
+
+  if (extensionMs <= 0 || !scene.storyId) {
+    return updateScene(scene.sceneId, {
+      ...update,
+      ...(extensionMs > 0
+        ? { endMs: (scene.startMs || 0) + durationMs, estimatedDurationMs: durationMs }
+        : {}),
+    });
+  }
+
+  const storyScenes = await getScenesByStoryId(scene.storyId);
+  const timeline = buildSpeechTimelineUpdates(
+    storyScenes.map((item: any) => ({
+      sceneId: item.sceneId,
+      order: item.order,
+      startMs: item.startMs,
+      endMs: item.endMs,
+    })),
+    scene.sceneId,
+    durationMs,
+  );
+  if (timeline.extensionMs <= 0) {
+    return updateScene(scene.sceneId, update);
+  }
+
+  const timelineUpdates = timeline.updates.map((item, index) =>
+    index === 0 ? { ...item, ...update } : item,
+  );
+
+  const updatedScenes = await batchUpdateSceneTimelines(scene.storyId, timelineUpdates);
+  const updatedScene = updatedScenes.find((item: any) => item.sceneId === scene.sceneId);
+  if (!updatedScene) {
+    throw new Error(`Scene timeline extension did not return updated scene ${scene.sceneId}`);
+  }
+  return updatedScene;
+}
 
 /**
  * Sanitizes error messages by redacting API keys, secrets, hashes, and bearer tokens.
@@ -892,47 +954,19 @@ export class AudioGenerationService {
     speechSchedule: SceneSpeechSchedule,
     generationStatus: 'completed' | 'failed',
   ): Promise<void> {
-    // A real TTS duration can be longer than the generation-time estimate. Expand
-    // this scene and ripple every later scene before persisting the aligned clips.
-    if (scene.storyId) {
-      const currentScenes = await getScenesByStoryId(scene.storyId);
-      const extendedScenes = extendSceneWindowsForSpeech(
-        currentScenes as any,
-        scene.sceneId,
-        speechSchedule.totalSpeechDurationMs,
-        400,
-      );
-      const changedScenes = extendedScenes.filter((next: any) => {
-        const current = currentScenes.find((candidate: any) => candidate.sceneId === next.sceneId);
-        return Boolean(current) && (
-          current!.startMs !== next.startMs ||
-          current!.endMs !== next.endMs ||
-          current!.estimatedDurationMs !== next.estimatedDurationMs
-        );
-      });
-
-      if (changedScenes.length > 0) {
-        await batchUpdateSceneTimelines(
-          scene.storyId,
-          changedScenes.map((item: any, index: number) => ({
-            sceneId: item.sceneId,
-            order: item.order ?? item.number ?? index + 1,
-            startMs: item.startMs,
-            endMs: item.endMs,
-            estimatedDurationMs: item.estimatedDurationMs,
-          })),
-        );
-      }
-    }
-
-    await updateScene(scene.sceneId, {
-      animationData: {
-        ...animData,
-        dialogueLines: alignedDialogueLines,
-        speechSchedule,
+    await persistSceneSpeechTimeline(
+      scene,
+      speechSchedule,
+      {
+        animationData: {
+          ...animData,
+          dialogueLines: alignedDialogueLines,
+          speechSchedule,
+        },
+        generationStatus,
       },
-      generationStatus,
-    });
+      400,
+    );
   }
 
 
@@ -1511,49 +1545,10 @@ export class AudioGenerationService {
       return dlg;
     });
 
-    // 5. Expand the owning scene for measured narration/dialogue duration and
-    // ripple every later scene so no speech clip is pushed into the next scene.
-    let newEndMs = scene.endMs;
-    if (scene.storyId) {
-      const currentScenes = await getScenesByStoryId(scene.storyId);
-      const extendedScenes = extendSceneWindowsForSpeech(
-        currentScenes as any,
-        scene.sceneId,
-        speechSchedule.totalSpeechDurationMs,
-        500,
-      );
-      const extendedTarget = extendedScenes.find((item: any) => item.sceneId === scene.sceneId);
-      if (extendedTarget) newEndMs = extendedTarget.endMs;
+    // 5. Keep the scene long enough for the complete measured speech schedule.
+    // Any extension shifts later scenes by the same delta to preserve a contiguous story.
 
-      const changedScenes = extendedScenes.filter((next: any) => {
-        const current = currentScenes.find((item: any) => item.sceneId === next.sceneId);
-        return Boolean(current) && (
-          current!.startMs !== next.startMs ||
-          current!.endMs !== next.endMs ||
-          current!.estimatedDurationMs !== next.estimatedDurationMs
-        );
-      });
-      if (changedScenes.length > 0) {
-        await batchUpdateSceneTimelines(
-          scene.storyId,
-          changedScenes.map((item: any, index: number) => ({
-            sceneId: item.sceneId,
-            order: item.order ?? item.number ?? index + 1,
-            startMs: item.startMs,
-            endMs: item.endMs,
-            estimatedDurationMs: item.estimatedDurationMs,
-          })),
-        );
-      }
-    } else {
-      const currentSceneDuration = scene.endMs - scene.startMs;
-      const neededDuration = speechSchedule.totalSpeechDurationMs + 500;
-      if (neededDuration > currentSceneDuration) {
-        newEndMs = scene.startMs + Math.max(neededDuration, 3000);
-      }
-    }
-
-    // 6. Update database record
+    // 6. Update database record and downstream scene positions atomically.
     const updatedAnimData = {
       ...animData,
       dialogueLines: finalDialogues,
@@ -1568,10 +1563,9 @@ export class AudioGenerationService {
       ? narrationDurationMs
       : (forceRegenerate && narrationFailed ? null : scene.actualAudioDurationMs);
 
-    const updatedScene = await updateScene(scene.sceneId, {
+    const updatedScene = await persistSceneSpeechTimeline(scene, speechSchedule, {
       audioUrl: resolvedNarrationAudioUrl,
       actualAudioDurationMs: resolvedNarrationDurationMs,
-      endMs: newEndMs,
       animationData: updatedAnimData,
       generationStatus: partialFailures.length > 0 ? 'failed' : 'completed',
     });

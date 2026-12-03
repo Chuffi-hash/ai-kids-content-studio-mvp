@@ -26,6 +26,40 @@ import {
 
 export type SupportedActionType = 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
 
+const NARRATOR_SPEAKER_ALIASES = new Set([
+  'narrator',
+  'narration',
+  'voiceover',
+  'voice over',
+  'vo',
+  'v o',
+  'सूत्रधार',
+  'कथावाचक',
+  'कथावाचिका',
+  'वाचक',
+  'वॉइसओवर',
+  'वॉयस ओवर',
+  'वाचन',
+]);
+
+function normalizeSpeakerLabel(value: string | undefined): string {
+  return (value || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isNarratorSpeaker(value: string | undefined): boolean {
+  const normalized = normalizeSpeakerLabel(value);
+  const withoutVoiceOverSuffix = normalized
+    .replace(/\s*\(\s*(?:v\.?\s*o\.?|voice\s*over|voiceover)\s*\)\s*$/i, '')
+    .trim();
+  return NARRATOR_SPEAKER_ALIASES.has(normalized) ||
+    NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
+}
+
 export interface PreparedSceneRecord {
   sceneNumber: number;
   order: number;
@@ -57,16 +91,25 @@ export class ScenePreparationService {
       const sceneNumber = sc.sceneNumber ?? index + 1;
       const order = index + 1;
 
-      // 1. Identify characters present in this scene
+      // 1. Identify characters present in this scene (voice-over is never a visual stage rig)
       const sceneCharNames = new Set<string>();
       for (const presentName of (sc.charactersPresent || [])) {
-        if (presentName) sceneCharNames.add(presentName.trim().toLowerCase());
+        if (presentName && !isNarratorSpeaker(presentName)) {
+          sceneCharNames.add(presentName.trim().toLowerCase());
+        }
       }
       for (const d of (sc.dialogue || [])) {
-        if (d.characterName) sceneCharNames.add(d.characterName.trim().toLowerCase());
+        const narratorLine =
+          d.speakerType === 'narrator' ||
+          (d.speakerType !== 'character' && isNarratorSpeaker(d.characterName));
+        if (!narratorLine && d.characterName) {
+          sceneCharNames.add(d.characterName.trim().toLowerCase());
+        }
       }
       for (const a of (sc.characterActions || [])) {
-        if (a.characterName) sceneCharNames.add(a.characterName.trim().toLowerCase());
+        if (a.characterName && !isNarratorSpeaker(a.characterName)) {
+          sceneCharNames.add(a.characterName.trim().toLowerCase());
+        }
       }
 
       // If no characters explicitly mentioned, include the protagonist
@@ -185,10 +228,10 @@ export class ScenePreparationService {
       for (const d of (sc.dialogue || [])) {
         if (!d.text || !d.text.trim()) continue;
 
-        const charNameLower = (d.characterName || '').trim().toLowerCase();
+        const charNameLower = normalizeSpeakerLabel(d.characterName);
         const isExplicitNarrator =
           d.speakerType === 'narrator' ||
-          ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(charNameLower);
+          (d.speakerType !== 'character' && isNarratorSpeaker(d.characterName));
 
         if (!isExplicitNarrator && !charNameLower && !d.characterId) {
           throw new Error(`Scene ${sc.sceneNumber}: Dialogue line "${d.text.slice(0, 40)}" has no explicit speaker.`);

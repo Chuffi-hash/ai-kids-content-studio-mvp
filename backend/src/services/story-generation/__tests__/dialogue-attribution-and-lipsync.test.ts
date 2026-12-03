@@ -26,6 +26,10 @@ import { extendSceneWindowsForSpeech } from '../../audio-generation/speech-sched
 import { RemotionManifestAdapter } from '../../video-assembly/remotion-manifest.adapter.js';
 import { AudioGenerationService } from '../../audio-generation/audio-generation.service.js';
 import { TTSProviderFactory } from '../../audio-generation/tts-provider.factory.js';
+import {
+  calculateRequiredSceneDurationMs,
+  buildSpeechTimelineUpdates,
+} from '../../audio-generation/speech-schedule.types.js';
 import { KokoroTTSProvider } from '../../audio-generation/kokoro-tts.provider.js';
 import {
   createStory,
@@ -33,6 +37,91 @@ import {
   getSceneBySceneId,
   deleteStory,
 } from '../../database/database.service.js';
+
+test('speech schedule expands a scene when measured audio exceeds planned duration', () => {
+  assert.deepEqual(
+    calculateRequiredSceneDurationMs(30_000, { totalSpeechDurationMs: 35_200 }),
+    { durationMs: 35_700, extensionMs: 5_700 },
+  );
+});
+
+test('speech schedule never shortens a scene and respects the configurable tail buffer', () => {
+  assert.deepEqual(
+    calculateRequiredSceneDurationMs(40_000, { totalSpeechDurationMs: 25_000 }),
+    { durationMs: 40_000, extensionMs: 0 },
+  );
+  assert.deepEqual(
+    calculateRequiredSceneDurationMs(10_000, { totalSpeechDurationMs: 9_600 }, 250),
+    { durationMs: 10_000, extensionMs: 0 },
+  );
+});
+
+test('speech-driven scene extension shifts all later scenes without timeline overlap', () => {
+  const timeline = buildSpeechTimelineUpdates(
+    [
+      { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 30_000 },
+      { sceneId: 'scene-2', order: 2, startMs: 30_000, endMs: 55_000 },
+      { sceneId: 'scene-3', order: 3, startMs: 55_000, endMs: 80_000 },
+    ],
+    'scene-1',
+    36_000,
+  );
+
+  assert.equal(timeline.extensionMs, 6_000);
+  assert.deepEqual(timeline.updates, [
+    { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 36_000, estimatedDurationMs: 36_000 },
+    { sceneId: 'scene-2', order: 2, startMs: 36_000, endMs: 61_000 },
+    { sceneId: 'scene-3', order: 3, startMs: 61_000, endMs: 86_000 },
+  ]);
+  assert.equal(timeline.updates[0].endMs, timeline.updates[1].startMs);
+  assert.equal(timeline.updates[1].endMs, timeline.updates[2].startMs);
+});
+
+test('ScenePreparationService recognizes narrator aliases without creating a narrator character target', () => {
+  const dadaji: ResolvedCharacterInfo = {
+    id: 'char-dadaji',
+    name: 'Dadaji',
+    species: 'human',
+    personality: '',
+    visualDescription: '',
+    distinctiveFeatures: '',
+    canonicalAppearance: {},
+    isExisting: true,
+  };
+
+  const prepared = ScenePreparationService.prepareScenes(
+    [{
+      sceneNumber: 1,
+      title: 'Garden',
+      summary: 'Narrator introduction',
+      visualDescription: 'A quiet garden',
+      location: 'Garden',
+      timeOfDay: 'Morning',
+      narration: '',
+      dialogue: [{
+        characterName: 'Narrator (V.O.)',
+        text: 'Once upon a time.',
+      }],
+      characterActions: [],
+      charactersPresent: [],
+      durationSeconds: 8,
+    }],
+    new Map([['dadaji', dadaji]]),
+    [dadaji],
+  );
+
+  const line = prepared[0].animationData.dialogueLines?.[0];
+  assert.equal(line?.speakerType, 'narrator');
+  assert.equal(line?.characterName, 'Narrator');
+  assert.equal(line?.characterId, undefined);
+  assert.equal(line?.characterInstanceId, undefined);
+  assert.deepEqual(
+    prepared[0].animationData.characterInstances.map((instance) => instance.characterId),
+    ['char-dadaji'],
+    'Narrator labels must not create a fake character rig',
+  );
+});
+
 
 function buildSyntheticWavBuffer(params: {
   sampleRate?: number;
