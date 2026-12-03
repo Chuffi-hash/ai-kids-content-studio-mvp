@@ -16,7 +16,7 @@ The setup command downloads the pinned official Rhubarb Lip Sync v1.14.0 release
 
 Supported installer assets:
 - Windows x64
-- macOS x64 / arm64 (official macOS release asset)
+- macOS x64
 - Linux x64
 
 The setup command requires Node.js with built-in `fetch`, plus PowerShell on Windows or `unzip` on macOS/Linux.
