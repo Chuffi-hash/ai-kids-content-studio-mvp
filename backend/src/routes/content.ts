@@ -1762,31 +1762,32 @@ contentRouter.post("/story/director", async (req, res) => {
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
   const effectiveGetScenes = directorServiceOverrides?.getScenesByStoryId || getScenesByStoryId;
 
+  await ensureDirectorJobRecovery();
+
   const idempotencyKey = typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
     ? req.body.idempotencyKey.trim()
     : undefined;
+  const idempotencyKeyHash = idempotencyKey
+    ? createHash('sha256').update(idempotencyKey).digest('hex')
+    : undefined;
 
-  if (idempotencyKey && directorIdempotencyMap.has(idempotencyKey)) {
-    const existingJobId = directorIdempotencyMap.get(idempotencyKey)!;
-    const existingJob = directorJobs.get(existingJobId);
-    if (existingJob) {
-      console.log(`[AIDirector] Returning existing job ${existingJobId} for idempotencyKey: ${idempotencyKey}`);
+  if (idempotencyKeyHash) {
+    const existingRecord = await directorGenerationJobModel.findUnique({
+      where: { idempotencyKey: idempotencyKeyHash },
+    });
+    if (existingRecord) {
+      const existingJob = directorJobFromRecord(existingRecord);
+      directorJobs.set(existingJob.id, existingJob);
       return res.status(200).json({
         success: true,
-        directorJobId: existingJobId,
-        statusUrl: `/api/content/story/director/${existingJobId}`,
+        directorJobId: existingJob.id,
+        status: existingJob.status,
+        statusUrl: `/api/content/story/director/${existingJob.id}`,
       });
     }
   }
 
   const directorJobId = randomUUID();
-  if (idempotencyKey) {
-    directorIdempotencyMap.set(idempotencyKey, directorJobId);
-  }
-
-  const abortController = new AbortController();
-  directorAbortControllers.set(directorJobId, abortController);
-
   const job: DirectorJob = {
     id: directorJobId,
     status: 'QUEUED',
@@ -1796,6 +1797,45 @@ contentRouter.post("/story/director", async (req, res) => {
     createdAt: new Date(),
     updatedAt: new Date(),
   };
+
+  // The GenerationJob table is shared with the other production pipelines.
+  // AI Director uses its own targetType and a unique, hashed idempotency key.
+  try {
+    await directorGenerationJobModel.create({
+      data: {
+        id: directorJobId,
+        provider: 'ai_director',
+        model: 'ai-director-v1',
+        targetType: 'ai_director',
+        prompt: topic.trim(),
+        idempotencyKey: idempotencyKeyHash || null,
+        status: 'QUEUED',
+        progress: 0,
+        metadata: directorJobMetadata(job),
+      },
+    });
+  } catch (error: any) {
+    // Concurrent requests with the same key race at the unique DB constraint.
+    if (error?.code === 'P2002' && idempotencyKeyHash) {
+      const existingRecord = await directorGenerationJobModel.findUnique({
+        where: { idempotencyKey: idempotencyKeyHash },
+      });
+      if (existingRecord) {
+        const existingJob = directorJobFromRecord(existingRecord);
+        directorJobs.set(existingJob.id, existingJob);
+        return res.status(200).json({
+          success: true,
+          directorJobId: existingJob.id,
+          status: existingJob.status,
+          statusUrl: `/api/content/story/director/${existingJob.id}`,
+        });
+      }
+    }
+    throw error;
+  }
+
+  const abortController = new AbortController();
+  directorAbortControllers.set(directorJobId, abortController);
   directorJobs.set(directorJobId, job);
 
   const isTerminated = () =>
@@ -1808,7 +1848,7 @@ contentRouter.post("/story/director", async (req, res) => {
   void (async () => {
     try {
       if (isTerminated()) return;
-      transitionDirectorState(job, 'GENERATING_STORY', {
+      await transitionDirectorState(job, 'GENERATING_STORY', {
         stage: 'Generating structured story...',
         progress: 5,
       });
@@ -1834,7 +1874,7 @@ contentRouter.post("/story/director", async (req, res) => {
       if (isTerminated()) return;
       job.storyId = generated.storyId;
 
-      transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
+      await transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
         stage: 'Generating scene backgrounds...',
         progress: 25,
       });
@@ -1843,7 +1883,7 @@ contentRouter.post("/story/director", async (req, res) => {
       for (let index = 0; index < scenes.length; index += 1) {
         if (isTerminated()) return;
         const scene = scenes[index];
-        transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
+        await transitionDirectorState(job, 'GENERATING_BACKGROUNDS', {
           stage: `Generating background ${index + 1} of ${scenes.length}...`,
           progress: 25 + Math.round((index / Math.max(1, scenes.length)) * 25),
         });
@@ -1895,7 +1935,7 @@ contentRouter.post("/story/director", async (req, res) => {
 
       if (isTerminated()) return;
 
-      transitionDirectorState(job, 'GENERATING_AUDIO', {
+      await transitionDirectorState(job, 'GENERATING_AUDIO', {
         stage: 'Generating scene narration and character dialogues...',
         progress: 55,
       });
@@ -1907,7 +1947,7 @@ contentRouter.post("/story/director", async (req, res) => {
       for (let i = 0; i < currentScenes.length; i++) {
         if (isTerminated()) return;
         const sc = currentScenes[i];
-        transitionDirectorState(job, 'GENERATING_AUDIO', {
+        await transitionDirectorState(job, 'GENERATING_AUDIO', {
           stage: `Generating audio for scene ${i + 1} of ${currentScenes.length}...`,
           progress: 55 + Math.round((i / Math.max(1, currentScenes.length)) * 15),
         });
@@ -1944,7 +1984,7 @@ contentRouter.post("/story/director", async (req, res) => {
 
       if (isTerminated()) return;
 
-      transitionDirectorState(job, 'RENDER_QUEUED', {
+      await transitionDirectorState(job, 'RENDER_QUEUED', {
         stage: 'Queued for Remotion video render...',
         progress: 72,
       });
@@ -1987,7 +2027,7 @@ contentRouter.post("/story/director", async (req, res) => {
           if (exportJob?.id) {
             await effectiveVideoAssembly.cancelExportJob(exportJob.id).catch(() => {});
           }
-          transitionDirectorState(job, 'FAILED', {
+          await transitionDirectorState(job, 'FAILED', {
             stage: 'Render job exceeded maximum timeout',
             error: `Render job timed out after ${Math.round(MAX_EXPORT_WAIT_MS / 1000)}s`,
           });
@@ -2006,7 +2046,7 @@ contentRouter.post("/story/director", async (req, res) => {
 
         const currentExportJob = effectiveVideoAssembly.getJob(exportJob.id);
         if (!currentExportJob) {
-          transitionDirectorState(job, 'FAILED', {
+          await transitionDirectorState(job, 'FAILED', {
             stage: 'Render job lost or terminated unexpectedly',
             error: 'Render job lost or terminated unexpectedly',
           });
@@ -2014,31 +2054,31 @@ contentRouter.post("/story/director", async (req, res) => {
         }
 
         if (currentExportJob.status === 'processing') {
-          transitionDirectorState(job, 'RENDERING', {
+          await transitionDirectorState(job, 'RENDERING', {
             stage: currentExportJob.stage || 'Rendering frames with Remotion...',
             progress: Math.min(99, Math.round(72 + (currentExportJob.progress || 0) * 0.27)),
           });
         } else if (currentExportJob.status === 'queued') {
-          transitionDirectorState(job, 'RENDER_QUEUED', {
+          await transitionDirectorState(job, 'RENDER_QUEUED', {
             stage: currentExportJob.stage || 'Waiting in Remotion render queue...',
             progress: 72,
           });
         } else if (currentExportJob.status === 'completed') {
           if (isTerminated()) break;
-          transitionDirectorState(job, 'COMPLETED', {
+          await transitionDirectorState(job, 'COMPLETED', {
             stage: 'Video export completed successfully!',
             progress: 100,
             downloadUrl: currentExportJob.downloadUrl,
           });
           break;
         } else if (currentExportJob.status === 'cancelled') {
-          transitionDirectorState(job, 'CANCELLED', {
+          await transitionDirectorState(job, 'CANCELLED', {
             stage: 'Render export was cancelled',
           });
           break;
         } else if (currentExportJob.status === 'failed') {
           if (isTerminated()) break;
-          transitionDirectorState(job, 'FAILED', {
+          await transitionDirectorState(job, 'FAILED', {
             stage: 'Remotion video render failed',
             error: currentExportJob.error || 'Remotion video rendering failed',
           });
@@ -2050,7 +2090,7 @@ contentRouter.post("/story/director", async (req, res) => {
         return;
       }
       console.error(`[AIDirector] Job ${directorJobId} failed:`, error);
-      transitionDirectorState(job, 'FAILED', {
+      await transitionDirectorState(job, 'FAILED', {
         stage: 'AI Director failed',
         error: error?.message || 'AI Director pipeline failed',
       });
@@ -2066,18 +2106,34 @@ contentRouter.post("/story/director", async (req, res) => {
   });
 });
 
-contentRouter.get("/story/director/:jobId", (req, res) => {
+contentRouter.get("/story/director/:jobId", async (req, res) => {
+  await ensureDirectorJobRecovery();
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
-  const job = directorJobs.get(req.params.jobId);
-  if (!job) return res.status(404).json({ message: 'AI Director job not found' });
+  let job = directorJobs.get(req.params.jobId);
+  if (!job) {
+    const record = await directorGenerationJobModel.findFirst({
+      where: { id: req.params.jobId, targetType: 'ai_director' },
+    });
+    if (!record) return res.status(404).json({ message: 'AI Director job not found' });
+    job = directorJobFromRecord(record);
+    directorJobs.set(job.id, job);
+  }
   const exportJob = job.exportJobId ? effectiveVideoAssembly.getJob(job.exportJobId) : undefined;
   return res.json({ ...job, exportJob });
 });
 
 contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
+  await ensureDirectorJobRecovery();
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
-  const job = directorJobs.get(req.params.jobId);
-  if (!job) return res.status(404).json({ message: 'AI Director job not found' });
+  let job = directorJobs.get(req.params.jobId);
+  if (!job) {
+    const record = await directorGenerationJobModel.findFirst({
+      where: { id: req.params.jobId, targetType: 'ai_director' },
+    });
+    if (!record) return res.status(404).json({ message: 'AI Director job not found' });
+    job = directorJobFromRecord(record);
+    directorJobs.set(job.id, job);
+  }
   if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
     return res.status(400).json({ message: `Cannot cancel job in terminal state: ${job.status}` });
   }
@@ -2086,7 +2142,7 @@ contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
   if (job.exportJobId) {
     const exportJob = effectiveVideoAssembly.getJob(job.exportJobId);
     if (exportJob && exportJob.status === 'completed') {
-      transitionDirectorState(job, 'COMPLETED', {
+      await transitionDirectorState(job, 'COMPLETED', {
         stage: 'Video export completed successfully!',
         progress: 100,
         downloadUrl: exportJob.downloadUrl,
@@ -2100,7 +2156,7 @@ contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
     abortController.abort();
   }
 
-  transitionDirectorState(job, 'CANCELLED', {
+  await transitionDirectorState(job, 'CANCELLED', {
     stage: 'AI Director job cancelled by user',
   });
 
