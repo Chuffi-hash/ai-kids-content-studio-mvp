@@ -313,11 +313,14 @@ export class KokoroTTSProvider implements TTSProvider {
         finalDurationMs = durationMs;
       }
 
-      const audioBuffer = fs.existsSync(processedFile)
-        ? await fs.promises.readFile(processedFile)
-        : fs.existsSync(rawFile)
-        ? await fs.promises.readFile(rawFile)
-        : Buffer.alloc(48000);
+      let audioBuffer: Buffer;
+      if (fs.existsSync(processedFile)) {
+        audioBuffer = await fs.promises.readFile(processedFile);
+      } else if (fs.existsSync(rawFile)) {
+        audioBuffer = await fs.promises.readFile(rawFile);
+      } else {
+        throw new Error(`Kokoro TTS produced no output audio file for voice "${voice}"`);
+      }
 
       return {
         audioBuffer,

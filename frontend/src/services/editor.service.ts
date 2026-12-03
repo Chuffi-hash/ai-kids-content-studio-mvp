@@ -872,7 +872,13 @@ export async function generateSceneDialogueAudio(
 export async function generateAllSceneDialogueAudios(
   sceneId: string,
   options?: { provider?: string; effect?: string; forceRegenerate?: boolean }
-): Promise<{ success: boolean; sceneId: string; dialogueLines: SceneDialogue[] }> {
+): Promise<{
+  success: boolean;
+  sceneId: string;
+  dialogueLines: SceneDialogue[];
+  failedDialogueIds?: string[];
+  failures?: Array<{ id: string; error: string }>;
+}> {
   const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/dialogue/generate-all`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

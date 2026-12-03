@@ -153,10 +153,15 @@ export interface ProjectBibles {
 
 export interface ParsedDialogueLine {
   id?: string;
+  speakerType?: 'character' | 'narrator';
+  characterId?: string;
+  characterInstanceId?: string;
   characterName: string;
   text: string;
+  lang?: string;
   emotion?: string;
   expression?: string;
+  speakingDirection?: string;
   voice?: string;
   parenthetical?: string;
   extension?: string;

@@ -8,7 +8,11 @@ import ffprobeStatic from '@ffprobe-installer/ffprobe';
 import { updateScene, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
 import { TTSProviderFactory } from './tts-provider.factory.js';
 import { AudioEffectType, SupportedVoice } from './tts-provider.interface.js';
-import { generateVisemeCues } from './viseme-generator.js';
+import {
+  AudioAlignmentProvider,
+  AudioAlignmentProviderRegistry,
+  buildLipSyncMeta,
+} from './audio-alignment.provider.js';
 import { SceneDialogue, SpeakingDirection, FacialExpression } from '../animation/vector-animation.engine.js';
 import { EMOTION_DELIVERY_MAP, SpeakingEmotion, calculateEmotionDelivery, normalizeEmotionIntensity } from './emotion-suggester.service.js';
 import {
@@ -96,6 +100,11 @@ export function sanitizeTextForTTS(rawText: string): string {
 
   return cleaned;
 }
+
+export type DialogueBatchResultList = SceneDialogue[] & {
+  failedDialogueIds: string[];
+  failures: Array<{ id: string; error: string }>;
+};
 
 export class AudioGenerationService {
   private storageDir: string;
@@ -458,7 +467,9 @@ export class AudioGenerationService {
    * Follows strict precedence: Project defaults -> Character defaults -> Scene overrides -> Dialogue-line overrides.
    */
   async generateCharacterDialogueAudio(options: {
+    id?: string;
     sceneId: string;
+    speakerType?: 'character' | 'narrator';
     characterId?: string;
     characterInstanceId?: string;
     characterName: string;
@@ -475,9 +486,12 @@ export class AudioGenerationService {
     provider?: string;
     lang?: string;
     allowSimultaneous?: boolean;
+    alignmentProvider?: AudioAlignmentProvider;
   }): Promise<SceneDialogue> {
     const {
+      id,
       sceneId,
+      speakerType,
       characterId,
       characterInstanceId,
       characterName,
@@ -491,6 +505,7 @@ export class AudioGenerationService {
       volume = 1.0,
       provider,
       allowSimultaneous,
+      alignmentProvider,
     } = options;
 
     if (!text || text.trim().length === 0) {
@@ -563,8 +578,8 @@ export class AudioGenerationService {
         charVoiceId = isHindiContext ? 'hm_omega' : 'am_adam';
         charLang = isHindiContext ? 'hi' : (charLang || 'en');
       } else if (lowerName.includes('robot')) {
-        charVoiceId = 'bm_lewis';
-        charLang = charLang || 'en';
+        charVoiceId = isHindiContext ? 'hm_psi' : 'bm_lewis';
+        charLang = isHindiContext ? 'hi' : (charLang || 'en');
       } else if (lowerName.includes('girl')) {
         charVoiceId = isHindiContext ? 'hf_beta' : 'af_bella';
         charLang = isHindiContext ? 'hi' : (charLang || 'en');
@@ -645,6 +660,7 @@ export class AudioGenerationService {
     let fallbackReason: string | undefined;
     let actualVoice = effectiveVoice;
 
+    const isExplicitProvider = Boolean(effectiveProvider && effectiveProvider.toLowerCase() !== 'auto');
     try {
       ttsResult = await providerInstance.generateSpeech(textToSpeak, {
         voice: effectiveVoice,
@@ -661,6 +677,13 @@ export class AudioGenerationService {
       actualVoice = ttsResult.voice || effectiveVoice;
     } catch (err: any) {
       console.warn(`[AudioGeneration] Dialogue TTS with provider "${providerInstance.name}" failed:`, err);
+      // Do not silently fall back from an explicitly pinned provider (e.g. kokoro/mock) to generic Google voice,
+      // as that masks failures and drops distinct character voices.
+      if (isExplicitProvider && providerInstance.name !== 'fish_audio') {
+        throw new Error(
+          `Dialogue speech generation failed for provider "${providerInstance.name}" (${effectiveLang}): ${sanitizeErrorMessage(err.message || String(err))}`
+        );
+      }
       // For Fish Audio: transparently fall back to Kokoro TTS without leaking keys
       if (providerInstance.name === 'fish_audio') {
         const sanitizedErr = sanitizeErrorMessage(err.message || String(err));
@@ -731,14 +754,37 @@ export class AudioGenerationService {
       durationMs = Math.round((words * 400 + 400) / delivery.calibratedSpeed);
     }
 
-    // 4. Derive deterministic lip-sync viseme cues
-    const visemeCues = generateVisemeCues(textToSpeak, durationMs);
+    // 4. Derive time-coded mouth cues (Rhubarb speech recognizer -> WAV energy approximation -> unaligned)
+    const isNarratorSpeaker =
+      speakerType === 'narrator' ||
+      (!characterId && !characterInstanceId && characterName?.trim().toLowerCase() === 'narrator');
+
+    const alignmentResult = isNarratorSpeaker
+      ? {
+          mode: 'unaligned' as const,
+          provider: 'none',
+          isApproximate: false,
+          isPhonemeAligned: false,
+          timingSource: 'none' as const,
+          visemeCues: [],
+        }
+      : await AudioAlignmentProviderRegistry.alignAudio(
+          {
+            audioPath: filePath,
+            audioBuffer: ttsResult.audioBuffer,
+            text: textToSpeak,
+            lang: effectiveLang,
+            durationMs,
+          },
+          { provider: alignmentProvider },
+        );
 
     const dialogueItem: SceneDialogue = {
-      id: randomUUID(),
-      characterId,
-      characterInstanceId,
-      characterName,
+      id: id || randomUUID(),
+      speakerType: isNarratorSpeaker ? 'narrator' : 'character',
+      characterId: isNarratorSpeaker ? undefined : characterId,
+      characterInstanceId: isNarratorSpeaker ? undefined : characterInstanceId,
+      characterName: isNarratorSpeaker ? 'Narrator' : characterName,
       text: textToSpeak,
       lang: effectiveLang,
       voice: ttsResult.voice || effectiveVoice,
@@ -750,6 +796,7 @@ export class AudioGenerationService {
       effect: delivery.effectiveEffect,
       volume: typeof volume === 'number' && Number.isFinite(volume) ? Math.max(0, Math.min(2.0, volume)) : 1.0,
       audioUrl: `/storage/audio/${filename}`,
+      audioStatus: 'completed',
       provider: ttsResult.provider || effectiveProvider,
       model: (ttsResult.provider || effectiveProvider) === 'fish_audio' ? 's2.1-pro-free' : undefined,
       isFallback,
@@ -771,10 +818,69 @@ export class AudioGenerationService {
       },
       startMs,
       durationMs,
-      visemeCues,
+      visemeCues: alignmentResult.visemeCues,
+      wordTimings: alignmentResult.wordTimings,
+      lipSyncMeta: isNarratorSpeaker ? undefined : buildLipSyncMeta(alignmentResult),
     };
 
     return dialogueItem;
+  }
+
+  private invalidateDialogueAudioOnFailure(
+    line: SceneDialogue,
+    errorMessage: string,
+    provider?: string,
+  ): SceneDialogue {
+    return {
+      ...line,
+      audioUrl: undefined,
+      audioMeta: undefined,
+      visemeCues: [],
+      wordTimings: undefined,
+      audioStatus: 'failed',
+      audioError: errorMessage,
+      lipSyncMeta: {
+        mode: 'unaligned',
+        provider: provider || line.provider || 'none',
+        isApproximate: false,
+        isPhonemeAligned: false,
+        timingSource: 'none',
+        alignedAt: new Date().toISOString(),
+        warning: `TTS generation failed; stale audio invalidated (${errorMessage}).`,
+      },
+    };
+  }
+
+  private alignSceneDialogueSchedule(
+    scene: any,
+    dialogueLines: SceneDialogue[],
+  ): { speechSchedule: SceneSpeechSchedule; alignedDialogueLines: SceneDialogue[] } {
+    const narrationDurationMs = scene.actualAudioDurationMs || 0;
+    const speechSchedule = calculateAuthoritativeSpeechSchedule({
+      narration: scene.narration && (scene.audioUrl || narrationDurationMs > 0)
+        ? { text: scene.narration, durationMs: narrationDurationMs || 3000, startMs: INITIAL_PAUSE_MS }
+        : undefined,
+      dialogues: dialogueLines.map((d) => ({
+        id: d.id,
+        characterId: d.characterId,
+        characterInstanceId: d.characterInstanceId,
+        characterName: d.characterName,
+        text: d.text,
+        audioUrl: d.audioUrl,
+        durationMs: d.durationMs || 3000,
+        startMs: d.startMs,
+        allowSimultaneous: d.allowSimultaneous,
+        isEstimate: !Boolean(d.audioUrl),
+      })),
+      initialPauseMs: INITIAL_PAUSE_MS,
+      speechGapMs: SPEECH_GAP_MS,
+    });
+    const scheduledMap = new Map(speechSchedule.items.map((it) => [it.id, it]));
+    const alignedDialogueLines = dialogueLines.map((dlg) => {
+      const scheduled = scheduledMap.get(dlg.id);
+      return scheduled ? { ...dlg, startMs: scheduled.startMs, durationMs: scheduled.durationMs } : dlg;
+    });
+    return { speechSchedule, alignedDialogueLines };
   }
 
   /**
@@ -788,7 +894,7 @@ export class AudioGenerationService {
       effect?: AudioEffectType;
       forceRegenerate?: boolean;
     } = {}
-  ): Promise<SceneDialogue[]> {
+  ): Promise<DialogueBatchResultList> {
     const scene = await getSceneBySceneId(sceneId);
     if (!scene) {
       throw new Error(`Scene not found: ${sceneId}`);
@@ -799,10 +905,12 @@ export class AudioGenerationService {
 
     const animData = (scene as any).animationData;
     if (!animData || !Array.isArray(animData.dialogueLines) || animData.dialogueLines.length === 0) {
-      return [];
+      return Object.assign([] as SceneDialogue[], { failedDialogueIds: [], failures: [] });
     }
 
     const updatedDialogueLines = [...animData.dialogueLines];
+    const failedDialogueIds: string[] = [];
+    const failures: Array<{ id: string; error: string }> = [];
 
     for (let i = 0; i < updatedDialogueLines.length; i++) {
       const line = updatedDialogueLines[i];
@@ -827,10 +935,10 @@ export class AudioGenerationService {
 
       const effectiveLineProvider = options.provider || line.provider || charCfg?.provider;
 
-      // If audio already exists and we are not forcing regeneration, verify file existence and settings compatibility
-      if (line.audioUrl && !options.forceRegenerate) {
+      // Skip only when audio exists on disk, did not previously fail, and settings match
+      if (line.audioUrl && line.audioStatus !== 'failed' && !options.forceRegenerate) {
         const localRel = line.audioUrl.startsWith('/') ? line.audioUrl.slice(1) : line.audioUrl;
-        const absPath = path.join(process.cwd(), localRel);
+        const absPath = path.join(this.audioDir, path.basename(localRel));
         const meta = (line as any).audioMeta;
         const targetIntensity = normalizeEmotionIntensity(line.emotionIntensity, line.emotion);
         const targetLang = resolveEffectiveLanguage({
@@ -848,12 +956,6 @@ export class AudioGenerationService {
         const targetEffect = line.effect || options.effect || 'normal';
         const targetEmotion = line.emotion || line.speakingDirection || 'neutral';
 
-        // Audio is ONLY compatible if:
-        // 1. Valid metadata exists (audio without metadata cannot be trusted and must be regenerated)
-        // 2. The spoken text matches
-        // 3. The language matches (crucial: avoids English audio serving Hindi lines)
-        // 4. The voice matches (crucial: avoids bm_daniel serving hf_alpha)
-        // 5. Emotion, intensity, speed, audio effect, and provider match
         const isCompatible = Boolean(meta) && (
           meta.text === line.text.trim() &&
           meta.lang === targetLang &&
@@ -872,7 +974,9 @@ export class AudioGenerationService {
 
       try {
         const generated = await this.generateCharacterDialogueAudio({
+          id: line.id,
           sceneId: scene.sceneId,
+          speakerType: line.speakerType,
           characterId: line.characterId,
           characterInstanceId: line.characterInstanceId,
           characterName: line.characterName,
@@ -886,27 +990,37 @@ export class AudioGenerationService {
           speed: line.speed,
           startMs: line.startMs,
           effect: line.effect || options.effect || 'normal',
+          volume: line.volume,
+          allowSimultaneous: line.allowSimultaneous,
           provider: effectiveLineProvider,
         });
 
-        // Preserve original id and startMs
         generated.id = line.id || generated.id;
+        generated.speakerType = line.speakerType || generated.speakerType;
         generated.startMs = typeof line.startMs === 'number' ? line.startMs : generated.startMs;
         updatedDialogueLines[i] = generated;
-      } catch (err) {
-        console.error(`[AudioGeneration] Failed generating dialogue audio for line "${line.text}":`, err);
+      } catch (err: any) {
+        const errMsg = sanitizeErrorMessage(err?.message || String(err));
+        console.error(`[AudioGeneration] Failed generating dialogue audio for line "${line.id || line.text}":`, err);
+        const lineId = line.id || `line-${i}`;
+        failedDialogueIds.push(lineId);
+        failures.push({ id: lineId, error: errMsg });
+        updatedDialogueLines[i] = this.invalidateDialogueAudioOnFailure(line, errMsg, effectiveLineProvider);
       }
     }
 
-    // Save updated dialogue lines to scene
+    const { speechSchedule, alignedDialogueLines } = this.alignSceneDialogueSchedule(scene, updatedDialogueLines);
+
     await updateScene(scene.sceneId, {
       animationData: {
         ...animData,
-        dialogueLines: updatedDialogueLines,
+        dialogueLines: alignedDialogueLines,
+        speechSchedule,
       },
+      generationStatus: failedDialogueIds.length > 0 ? 'failed' : 'completed',
     });
 
-    return updatedDialogueLines;
+    return Object.assign(alignedDialogueLines, { failedDialogueIds, failures });
   }
 
   /**
@@ -916,7 +1030,7 @@ export class AudioGenerationService {
     sceneId: string,
     characterIdOrName: string,
     options: { provider?: string } = {}
-  ): Promise<SceneDialogue[]> {
+  ): Promise<DialogueBatchResultList> {
     const scene = await getSceneBySceneId(sceneId);
     if (!scene) {
       throw new Error(`Scene not found: ${sceneId}`);
@@ -924,7 +1038,7 @@ export class AudioGenerationService {
 
     const animData = (scene as any).animationData;
     if (!animData || !Array.isArray(animData.dialogueLines) || animData.dialogueLines.length === 0) {
-      return [];
+      return Object.assign([] as SceneDialogue[], { failedDialogueIds: [], failures: [] });
     }
 
     let charObj = await getCharacterById(characterIdOrName);
@@ -934,6 +1048,8 @@ export class AudioGenerationService {
     const resolvedVoice = (charObj?.canonicalAppearance as any)?.voiceConfig?.voiceId;
 
     const updatedDialogueLines = [...animData.dialogueLines];
+    const failedDialogueIds: string[] = [];
+    const failures: Array<{ id: string; error: string }> = [];
 
     for (let i = 0; i < updatedDialogueLines.length; i++) {
       const line = updatedDialogueLines[i];
@@ -947,7 +1063,9 @@ export class AudioGenerationService {
 
       try {
         const generated = await this.generateCharacterDialogueAudio({
+          id: line.id,
           sceneId: scene.sceneId,
+          speakerType: line.speakerType,
           characterId: line.characterId || charObj?.id,
           characterInstanceId: line.characterInstanceId,
           characterName: line.characterName || charObj?.name || 'Character',
@@ -961,25 +1079,37 @@ export class AudioGenerationService {
           speed: line.speed,
           startMs: line.startMs,
           effect: line.effect || 'normal',
+          volume: line.volume,
+          allowSimultaneous: line.allowSimultaneous,
           provider: options.provider,
         });
 
         generated.id = line.id || generated.id;
+        generated.speakerType = line.speakerType || generated.speakerType;
         generated.startMs = typeof line.startMs === 'number' ? line.startMs : generated.startMs;
         updatedDialogueLines[i] = generated;
-      } catch (err) {
+      } catch (err: any) {
+        const errMsg = sanitizeErrorMessage(err?.message || String(err));
         console.error(`[AudioGeneration] Failed regenerating dialogue audio for character ${characterIdOrName}:`, err);
+        const lineId = line.id || `line-${i}`;
+        failedDialogueIds.push(lineId);
+        failures.push({ id: lineId, error: errMsg });
+        updatedDialogueLines[i] = this.invalidateDialogueAudioOnFailure(line, errMsg, options.provider);
       }
     }
+
+    const { speechSchedule, alignedDialogueLines } = this.alignSceneDialogueSchedule(scene, updatedDialogueLines);
 
     await updateScene(scene.sceneId, {
       animationData: {
         ...animData,
-        dialogueLines: updatedDialogueLines,
+        dialogueLines: alignedDialogueLines,
+        speechSchedule,
       },
+      generationStatus: failedDialogueIds.length > 0 ? 'failed' : 'completed',
     });
 
-    return updatedDialogueLines;
+    return Object.assign(alignedDialogueLines, { failedDialogueIds, failures });
   }
 
   /**
@@ -992,17 +1122,21 @@ export class AudioGenerationService {
       effect?: AudioEffectType;
       forceRegenerate?: boolean;
     } = {}
-  ): Promise<{ sceneId: string; dialogues: SceneDialogue[] }[]> {
+  ): Promise<{ sceneId: string; dialogues: SceneDialogue[]; failedDialogueIds: string[] }[]> {
     const scenes = await getScenesByStoryId(storyId);
-    const results: { sceneId: string; dialogues: SceneDialogue[] }[] = [];
+    const results: { sceneId: string; dialogues: SceneDialogue[]; failedDialogueIds: string[] }[] = [];
 
     for (const scene of scenes) {
       try {
         const dialogues = await this.generateAllSceneDialogues(scene.sceneId, options);
-        results.push({ sceneId: scene.sceneId, dialogues });
+        results.push({
+          sceneId: scene.sceneId,
+          dialogues,
+          failedDialogueIds: dialogues.failedDialogueIds || [],
+        });
       } catch (err) {
         console.error(`[AudioGeneration] Error generating dialogues for scene ${scene.sceneId}:`, err);
-        results.push({ sceneId: scene.sceneId, dialogues: [] });
+        results.push({ sceneId: scene.sceneId, dialogues: [], failedDialogueIds: [] });
       }
     }
 
@@ -1113,6 +1247,7 @@ export class AudioGenerationService {
     narration: any;
     dialogues: SceneDialogue[];
     speechSchedule: SceneSpeechSchedule;
+    failedDialogueIds: string[];
     partialFailures: Array<{ type: 'narration' | 'dialogue'; id: string; error: string }>;
   }> {
     const scene = await getSceneBySceneId(sceneId);
@@ -1176,10 +1311,12 @@ export class AudioGenerationService {
 
     for (let i = 0; i < rawDialogues.length; i++) {
       const dlg = rawDialogues[i];
-      if (forceRegenerate || !dlg.audioUrl) {
+      if (forceRegenerate || !dlg.audioUrl || dlg.audioStatus === 'failed') {
         try {
           const generatedDlg = await this.generateCharacterDialogueAudio({
+            id: dlg.id,
             sceneId,
+            speakerType: dlg.speakerType,
             characterId: dlg.characterId,
             characterInstanceId: dlg.characterInstanceId,
             characterName: dlg.characterName,
@@ -1201,16 +1338,18 @@ export class AudioGenerationService {
             ...dlg,
             ...generatedDlg,
             id: dlg.id || generatedDlg.id,
+            speakerType: dlg.speakerType || generatedDlg.speakerType,
             allowSimultaneous: dlg.allowSimultaneous,
           });
         } catch (err: any) {
+          const errMsg = sanitizeErrorMessage(err.message || String(err));
           console.error(`[AudioGeneration] Failed to generate dialogue ${dlg.id}:`, err);
           partialFailures.push({
             type: 'dialogue',
             id: dlg.id,
-            error: sanitizeErrorMessage(err.message || String(err)),
+            error: errMsg,
           });
-          updatedDialogues.push(dlg);
+          updatedDialogues.push(this.invalidateDialogueAudioOnFailure(dlg, errMsg, dlg.provider || provider));
         }
       } else {
         updatedDialogues.push(dlg);
@@ -1270,19 +1409,27 @@ export class AudioGenerationService {
       speechSchedule,
     };
 
+    const narrationFailed = partialFailures.some((f) => f.type === 'narration');
+    const resolvedNarrationAudioUrl = narrationResult?.audioUrl
+      ? narrationResult.audioUrl
+      : (forceRegenerate && narrationFailed ? null : scene.audioUrl);
+    const resolvedNarrationDurationMs = narrationDurationMs > 0
+      ? narrationDurationMs
+      : (forceRegenerate && narrationFailed ? null : scene.actualAudioDurationMs);
+
     const updatedScene = await updateScene(scene.sceneId, {
-      audioUrl: narrationResult?.audioUrl || scene.audioUrl,
-      actualAudioDurationMs: narrationDurationMs > 0 ? narrationDurationMs : scene.actualAudioDurationMs,
+      audioUrl: resolvedNarrationAudioUrl,
+      actualAudioDurationMs: resolvedNarrationDurationMs,
       endMs: newEndMs,
       animationData: updatedAnimData,
-      generationStatus: 'completed',
+      generationStatus: partialFailures.length > 0 ? 'failed' : 'completed',
     });
 
     await createSceneVersion({
       id: randomUUID(),
       sceneId: scene.sceneId,
       narration: scene.narration,
-      audioUrl: narrationResult?.audioUrl || scene.audioUrl,
+      audioUrl: resolvedNarrationAudioUrl,
       durationMs: narrationDurationMs,
       prompt: scene.visualPrompt,
       cameraDirection: scene.cameraDirection,
@@ -1290,13 +1437,18 @@ export class AudioGenerationService {
       videoUrl: scene.videoUrl,
     });
 
+    const failedDialogueIds = partialFailures
+      .filter((p) => p.type === 'dialogue')
+      .map((p) => p.id);
+
     return {
-      success: true,
+      success: partialFailures.length === 0,
       sceneId,
       scene: updatedScene,
       narration: narrationResult,
       dialogues: finalDialogues,
       speechSchedule,
+      failedDialogueIds,
       partialFailures,
     };
   }

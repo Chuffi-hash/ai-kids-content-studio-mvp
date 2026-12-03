@@ -131,13 +131,132 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
 
   // Resolve matching character and default voice config
   const selectedCharacter = useMemo(() => {
-    if (!selectedDialogue) return null;
+    if (!selectedDialogue || selectedDialogue.speakerType === 'narrator') return null;
+    if (selectedDialogue.characterId) {
+      return characters.find((c) => c.id === selectedDialogue.characterId) || null;
+    }
     return (
       characters.find(
-        (c) => c.id === selectedDialogue.characterId || c.name === selectedDialogue.characterName
+        (c) => c.name.trim().toLowerCase() === (selectedDialogue.characterName || '').trim().toLowerCase()
       ) || null
     );
   }, [selectedDialogue, characters]);
+
+  const sceneInstances = scene.animationData?.characterInstances || [];
+
+  const speakerOptions = useMemo(() => {
+    const opts: Array<{
+      value: string;
+      label: string;
+      speakerType: 'character' | 'narrator';
+      characterId?: string;
+      characterInstanceId?: string;
+      characterName: string;
+      voiceId?: string;
+      provider?: string;
+    }> = [
+      {
+        value: '__narrator__',
+        label: 'Narrator (Voiceover)',
+        speakerType: 'narrator',
+        characterName: 'Narrator',
+      },
+    ];
+
+    const seenCharIds = new Set<string>();
+    const instanceCountByChar = new Map<string, number>();
+    for (const inst of sceneInstances) {
+      if (inst.characterId) {
+        instanceCountByChar.set(inst.characterId, (instanceCountByChar.get(inst.characterId) || 0) + 1);
+      }
+    }
+
+    for (const inst of sceneInstances) {
+      const char = characters.find((c) => c.id === inst.characterId);
+      const voiceCfg = (inst.appearance as any)?.voiceConfig || (char?.canonicalAppearance as any)?.voiceConfig || (char as any)?.voiceConfig;
+      const baseName = inst.name || char?.name || 'Character';
+      const hasMultiple = inst.characterId ? (instanceCountByChar.get(inst.characterId) || 0) > 1 : false;
+      const label = hasMultiple ? `${baseName} (${inst.instanceId.slice(0, 6)})` : baseName;
+      if (inst.characterId) seenCharIds.add(inst.characterId);
+      opts.push({
+        value: `inst:${inst.instanceId}`,
+        label,
+        speakerType: 'character',
+        characterId: inst.characterId,
+        characterInstanceId: inst.instanceId,
+        characterName: baseName,
+        voiceId: voiceCfg?.voiceId,
+        provider: voiceCfg?.provider,
+      });
+    }
+
+    for (const char of characters) {
+      if (seenCharIds.has(char.id)) continue;
+      const voiceCfg = (char.canonicalAppearance as any)?.voiceConfig || (char as any)?.voiceConfig;
+      opts.push({
+        value: `char:${char.id}`,
+        label: char.name,
+        speakerType: 'character',
+        characterId: char.id,
+        characterInstanceId: undefined,
+        characterName: char.name,
+        voiceId: voiceCfg?.voiceId,
+        provider: voiceCfg?.provider,
+      });
+    }
+
+    return opts;
+  }, [sceneInstances, characters]);
+
+  const currentSpeakerValue = useMemo(() => {
+    if (!selectedDialogue) return '';
+    if (
+      selectedDialogue.speakerType === 'narrator' ||
+      (!selectedDialogue.characterId &&
+        !selectedDialogue.characterInstanceId &&
+        selectedDialogue.characterName?.trim().toLowerCase() === 'narrator')
+    ) {
+      return '__narrator__';
+    }
+    if (selectedDialogue.characterInstanceId) {
+      const instOpt = speakerOptions.find((o) => o.value === `inst:${selectedDialogue.characterInstanceId}`);
+      if (instOpt) return instOpt.value;
+    }
+    if (selectedDialogue.characterId) {
+      const charOpt = speakerOptions.find((o) => o.characterId === selectedDialogue.characterId);
+      if (charOpt) return charOpt.value;
+    }
+    const nameOpt = speakerOptions.find(
+      (o) => o.characterName.trim().toLowerCase() === (selectedDialogue.characterName || '').trim().toLowerCase()
+    );
+    return nameOpt ? nameOpt.value : '';
+  }, [selectedDialogue, speakerOptions]);
+
+  const isSpeakerUnresolved = Boolean(
+    selectedDialogue &&
+    selectedDialogue.speakerType !== 'narrator' &&
+    !currentSpeakerValue
+  );
+
+  const handleChangeSpeaker = (optionValue: string) => {
+    if (!selectedDialogue) return;
+    const target = speakerOptions.find((o) => o.value === optionValue);
+    if (!target) return;
+
+    onUpdateDialogue(selectedDialogue.id, {
+      speakerType: target.speakerType,
+      characterId: target.characterId,
+      characterInstanceId: target.characterInstanceId,
+      characterName: target.characterName,
+      voice: target.voiceId || undefined,
+      provider: target.provider || selectedDialogue.provider,
+      audioUrl: undefined,
+      audioMeta: undefined,
+      visemeCues: undefined,
+    });
+    setErrorMsg(null);
+    setSuccessNotice(`Speaker reassigned to ${target.characterName}. Regenerate audio to update voice and lip-sync.`);
+  };
 
   const characterVoiceConfig = useMemo(() => {
     if (!selectedCharacter) return null;
@@ -629,11 +748,41 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
             : '🧒'}
         </div>
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: '13px', fontWeight: 600, color: '#fbcfe8' }}>
-            {selectedDialogue.characterName}
-          </div>
-          <div style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>
-            Character Audio & Speaking Expression
+          <select
+            aria-label="Dialogue Speaker"
+            value={currentSpeakerValue}
+            onChange={(e) => handleChangeSpeaker(e.target.value)}
+            style={{
+              width: '100%',
+              background: 'rgba(15, 23, 42, 0.75)',
+              color: isSpeakerUnresolved ? '#fca5a5' : '#fbcfe8',
+              border: isSpeakerUnresolved
+                ? '1px solid rgba(239, 68, 68, 0.6)'
+                : '1px solid rgba(236, 72, 153, 0.35)',
+              borderRadius: '6px',
+              padding: '4px 8px',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {isSpeakerUnresolved && (
+              <option value="">
+                Unresolved Speaker: {selectedDialogue.characterName || 'None'}
+              </option>
+            )}
+            {speakerOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <div style={{ fontSize: '10px', color: isSpeakerUnresolved ? '#fca5a5' : 'var(--ed-text-muted)', marginTop: '3px' }}>
+            {isSpeakerUnresolved
+              ? 'Speaker is not linked to a valid character. Select a speaker to fix voice & lip-sync.'
+              : currentSpeakerValue === '__narrator__'
+              ? 'Narrator Voiceover (no character lip-sync)'
+              : 'Character Audio & Speaking Expression'}
           </div>
         </div>
         {/* Audio Status Pill */}

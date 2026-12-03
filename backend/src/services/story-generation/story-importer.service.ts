@@ -69,10 +69,15 @@ export interface StoryImportInput {
 
 export interface DraftDialogueLine {
   id?: string;
+  speakerType?: 'character' | 'narrator';
+  characterId?: string;
+  characterInstanceId?: string;
   characterName: string;
   text: string;
+  lang?: string;
   emotion?: string;
   expression?: string;
+  speakingDirection?: string;
   voice?: string;
 }
 
@@ -327,9 +332,17 @@ export class StoryImporterService {
     const scenes: StructuredScene[] = (parsed.scenes || []).map((s: any, idx: number) => {
       const dialogue: StructuredDialogue[] = Array.isArray(s.dialogue)
         ? s.dialogue.map((d: any) => ({
-            characterName: d.characterName || d.speaker || 'Narrator',
+            id: d.id,
+            speakerType: d.speakerType,
+            characterId: d.characterId,
+            characterInstanceId: d.characterInstanceId,
+            characterName: (d.characterName || d.speaker || '').trim(),
             text: d.text || '',
+            lang: d.lang,
+            voice: d.voice,
             emotion: d.emotion || 'neutral',
+            facialExpression: d.expression || d.facialExpression,
+            speakingDirection: d.speakingDirection,
           }))
         : [];
 
@@ -394,9 +407,17 @@ export class StoryImporterService {
       timeOfDay: 'Day',
       narration: s.narration || '',
       dialogue: s.dialogue.map((d) => ({
+        id: d.id,
+        speakerType: d.speakerType,
+        characterId: d.characterId,
+        characterInstanceId: d.characterInstanceId,
         characterName: d.characterName,
         text: d.text,
+        lang: d.lang,
+        voice: d.voice,
         emotion: d.emotion || 'cheerful',
+        facialExpression: d.expression,
+        speakingDirection: d.speakingDirection,
       })),
       characterActions: s.characterActions || [],
       charactersPresent: s.charactersPresent || [],
@@ -626,6 +647,7 @@ export class StoryImporterService {
         }
       }
       for (const d of sc.dialogue || []) {
+        if ((d as any).speakerType === 'narrator') continue;
         if (d.characterName) {
           const cleaned = cleanSpeakerName(d.characterName);
           if (
@@ -1017,44 +1039,90 @@ export class StoryImporterService {
         for (const d of draft.dialogue || []) {
           if (!d.text || !d.text.trim()) continue;
           const cleanedName = cleanSpeakerName(d.characterName || '');
-          if (isReservedMetadataKey(cleanedName) && cleanedName.toLowerCase() !== 'narrator') continue;
-          const isNarratorOrEmpty = !cleanedName || cleanedName.toLowerCase() === 'narrator';
-          const charNameLower = cleanedName.toLowerCase();
+          const lowerCleaned = cleanedName.toLowerCase();
+          const isExplicitNarrator =
+            (d as any).speakerType === 'narrator' ||
+            ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerCleaned);
+          if (isReservedMetadataKey(cleanedName) && !isExplicitNarrator) continue;
 
-          // Resolve speaker by exact name against scene characters, then globally resolved characters
-          const matchedChar = isNarratorOrEmpty
+          if (!cleanedName && !isExplicitNarrator) {
+            throw new Error(`Scene ${draft.sceneNumber}: Dialogue line "${d.text.slice(0, 40)}" is missing an explicit speaker.`);
+          }
+
+          const explicitCharId = typeof d.characterId === 'string' && d.characterId.trim() ? d.characterId.trim() : undefined;
+          const explicitInstanceId = typeof d.characterInstanceId === 'string' && d.characterInstanceId.trim() ? d.characterInstanceId.trim() : undefined;
+
+          if (isExplicitNarrator && (explicitCharId || explicitInstanceId)) {
+            throw new Error(`Scene ${draft.sceneNumber}: Narrator dialogue cannot target characterId or characterInstanceId.`);
+          }
+
+          // Resolve speaker by exact characterId first (if provided), then exact name against scene/resolved characters
+          const matchedChar = isExplicitNarrator
             ? undefined
-            : (sceneCharRecords.find((c) => c.name.toLowerCase() === charNameLower) || (cleanedName ? resolvedCharsMap.get(charNameLower) : undefined));
-          const matchedInst = isNarratorOrEmpty
-            ? undefined
-            : characterInstances.find(
-                (ci) => ci.name?.toLowerCase() === charNameLower || (matchedChar && ci.characterId === matchedChar.id)
+            : explicitCharId
+              ? (sceneCharRecords.find((c) => c.id === explicitCharId) || allLinkedChars.find((c) => c.id === explicitCharId))
+              : (sceneCharRecords.find((c) => c.name.toLowerCase() === lowerCleaned) || (cleanedName ? resolvedCharsMap.get(lowerCleaned) : undefined));
+
+          if (!isExplicitNarrator && explicitCharId && !matchedChar) {
+            throw new Error(`Scene ${draft.sceneNumber}: Dialogue line references invalid characterId "${explicitCharId}".`);
+          }
+          if (!isExplicitNarrator && !matchedChar) {
+            throw new Error(`Scene ${draft.sceneNumber}: Dialogue speaker "${cleanedName}" could not be resolved to any character in the story.`);
+          }
+
+          let matchedInst: CharacterInstance | undefined = undefined;
+          if (!isExplicitNarrator) {
+            if (explicitInstanceId) {
+              matchedInst = characterInstances.find((ci) => ci.instanceId === explicitInstanceId);
+              if (!matchedInst) {
+                throw new Error(`Scene ${draft.sceneNumber}: Dialogue line references invalid characterInstanceId "${explicitInstanceId}" not present in scene.`);
+              }
+              if (matchedChar && matchedInst.characterId !== matchedChar.id) {
+                throw new Error(`Scene ${draft.sceneNumber}: characterInstanceId "${explicitInstanceId}" belongs to character "${matchedInst.characterId}", not "${matchedChar.id}".`);
+              }
+            } else {
+              matchedInst = characterInstances.find(
+                (ci) => (matchedChar && ci.characterId === matchedChar.id) || ci.name?.toLowerCase() === lowerCleaned
               );
+            }
+          }
 
           let charVoice = d.voice;
           if (!charVoice) {
-            charVoice = resolveDefaultVoiceForCharacter(isNarratorOrEmpty ? 'Narrator' : (cleanedName || matchedChar?.name || 'Narrator'), isHindi);
+            charVoice = resolveDefaultVoiceForCharacter(isExplicitNarrator ? 'Narrator' : matchedChar!.name, isHindi);
           }
 
-          const { speakingDirection, facialExpression } = mapEmotionToDirectionAndExpression(d.emotion || 'cheerful');
+          const { speakingDirection: mappedDirection, facialExpression } = mapEmotionToDirectionAndExpression(d.emotion || 'cheerful');
           const lineDurationMs = Math.max(1500, estimateSpeechDurationMs(d.text));
-          const visemeCues = generateVisemeCues(d.text, lineDurationMs);
-
+          const draftVisemeCues = isExplicitNarrator ? [] : generateVisemeCues(d.text, lineDurationMs);
+          // Draft/imported lines before TTS synthesis carry explicit unaligned metadata so
+          // final rendering refuses to treat draft estimates as aligned lip-sync.
           const dialogueItem: SceneDialogue = {
             id: d.id || randomUUID(),
+            speakerType: isExplicitNarrator ? 'narrator' : 'character',
             characterId: matchedChar?.id,
             characterInstanceId: matchedInst?.instanceId,
-            characterName: isNarratorOrEmpty ? 'Narrator' : (cleanedName || matchedChar?.name || 'Narrator'),
+            characterName: isExplicitNarrator ? 'Narrator' : matchedChar!.name,
             text: d.text,
-            lang: isHindi ? 'hi' : 'en',
+            lang: d.lang || (isHindi ? 'hi' : 'en'),
             voice: charVoice,
-            speakingDirection,
+            speakingDirection: (d.speakingDirection as SpeakingDirection) || mappedDirection,
             emotion: (d.emotion || 'cheerful') as any,
-            facialExpression,
+            facialExpression: (d.expression as FacialExpression) || facialExpression,
             speed: 1.0,
             startMs: curDiagStartMs,
             durationMs: lineDurationMs,
-            visemeCues,
+            visemeCues: draftVisemeCues,
+            lipSyncMeta: isExplicitNarrator
+              ? undefined
+              : {
+                  mode: 'unaligned',
+                  provider: 'draft_estimate',
+                  isApproximate: true,
+                  isPhonemeAligned: false,
+                  timingSource: 'none',
+                  warning: 'Pre-synthesis draft cues only; synthesize dialogue audio for audio-aligned lip-sync.',
+                },
           };
           dialogueLines.push(dialogueItem);
 
