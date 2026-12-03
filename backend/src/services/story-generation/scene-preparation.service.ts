@@ -462,7 +462,7 @@ export class ScenePreparationService {
             loop: true,
           });
         }
-      });;
+      });
 
       // 6. Construct full VectorSceneData
       const animationData: VectorSceneData = {
