@@ -1127,16 +1127,23 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     }
   };
 
-  const handleToggleFit = (newFit: 'cover' | 'contain') => {
+  const handleToggleFit = async (newFit: 'cover' | 'contain') => {
+    if (!scene?.sceneId) return;
+
     setBgError(null);
-    if (onUpdateBackgroundFit) {
-      onUpdateBackgroundFit(scene.sceneId, newFit);
-    } else {
-      updateBackgroundFit(scene.sceneId, newFit)
-        .then((res) => {
-          if (res.scene) onUpdateScene(scene.sceneId, res.scene);
-        })
-        .catch((err) => setBgError(err.message || 'Failed to update fit mode'));
+    try {
+      if (onUpdateBackgroundFit) {
+        await onUpdateBackgroundFit(scene.sceneId, newFit);
+        return;
+      }
+
+      const res = await updateBackgroundFit(scene.sceneId, newFit);
+      if (res?.scene) {
+        onUpdateScene(scene.sceneId, res.scene);
+      }
+    } catch (err) {
+      console.error('Failed to update background fit mode:', err);
+      setBgError(err instanceof Error ? err.message : 'Failed to update fit mode');
     }
   };
 
