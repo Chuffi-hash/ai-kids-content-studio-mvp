@@ -1908,6 +1908,7 @@ contentRouter.post("/story/director", async (req, res) => {
       });
 
       const scenes = generated.scenes || [];
+      const generationFailures: string[] = [];
       for (let index = 0; index < scenes.length; index += 1) {
         if (isTerminated()) return;
         const scene = scenes[index];
@@ -1955,9 +1956,11 @@ contentRouter.post("/story/director", async (req, res) => {
             visualPrompt: prompt,
             generationStatus: 'completed',
           });
-        } catch (imgErr) {
+        } catch (imgErr: any) {
           if (isTerminated()) return;
-          console.warn(`[AIDirector] Background generation notice for scene ${scene.sceneId}:`, imgErr);
+          const message = imgErr?.message || String(imgErr);
+          generationFailures.push(`Scene ${scene.number || index + 1} background failed: ${message}`);
+          console.warn(`[AIDirector] Background generation failed for scene ${scene.sceneId}:`, imgErr);
         }
       }
 
@@ -1968,7 +1971,8 @@ contentRouter.post("/story/director", async (req, res) => {
         progress: 55,
       });
 
-      // Ensure all scenes have narration and dialogue audio generated
+      // Generate narration and dialogue through the authoritative scene speech service
+      // where available so measured durations and all word/viseme metadata are persisted.
       const currentScenes = await effectiveGetScenes(generated.storyId, false);
       if (isTerminated()) return;
 
@@ -1980,37 +1984,104 @@ contentRouter.post("/story/director", async (req, res) => {
           progress: 55 + Math.round((i / Math.max(1, currentScenes.length)) * 15),
         });
 
-        if (sc.narration && !sc.audioUrl) {
+        const dialogueLines = Array.isArray((sc as any).animationData?.dialogueLines)
+          ? (sc as any).animationData.dialogueLines
+          : [];
+        const needsNarration = Boolean(sc.narration && sc.narration.trim() && !sc.audioUrl);
+        const needsDialogue = dialogueLines.some((line: any) =>
+          Boolean(line.text?.trim()) && (!line.audioUrl || line.audioStatus === 'failed')
+        );
+
+        if (typeof effectiveAudioGeneration.generateSceneSpeechAudio === 'function' && (needsNarration || needsDialogue)) {
           try {
-            await effectiveAudioGeneration.generateNarrationAudio({
-              sceneId: sc.sceneId || sc.id,
-              narration: sc.narration,
-              lang: language,
+            const speechResult = await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id, {
+              provider: req.body.ttsProvider,
             });
-          } catch (narrErr) {
-            if (isTerminated()) return;
-            console.warn(`[AIDirector] Narration audio notice for scene ${sc.sceneId}:`, narrErr);
-          }
-        }
-
-        if (isTerminated()) return;
-
-        if (Array.isArray((sc as any).animationData?.dialogueLines)) {
-          const hasUnbuiltDialogue = (sc as any).animationData.dialogueLines.some((d: any) => {
-            return d.text && d.text.trim() && !d.audioUrl;
-          });
-          if (hasUnbuiltDialogue) {
-            try {
-              await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id);
-            } catch (dlgErr) {
-              if (isTerminated()) return;
-              console.warn(`[AIDirector] Dialogue audio notice for scene ${sc.sceneId}:`, dlgErr);
+            for (const failure of speechResult?.partialFailures || []) {
+              generationFailures.push(
+                `Scene ${sc.number || i + 1} ${failure.type} ${failure.id}: ${failure.error}`
+              );
             }
+          } catch (speechErr: any) {
+            if (isTerminated()) return;
+            generationFailures.push(
+              `Scene ${sc.number || i + 1} speech generation failed: ${speechErr?.message || String(speechErr)}`
+            );
+          }
+        } else if (needsNarration || needsDialogue) {
+          // Compatibility fallback for injected service adapters that expose the
+          // two lower-level methods instead of generateSceneSpeechAudio.
+          if (needsNarration && typeof effectiveAudioGeneration.generateNarrationAudio === 'function') {
+            try {
+              await effectiveAudioGeneration.generateNarrationAudio({
+                sceneId: sc.sceneId || sc.id,
+                narration: sc.narration,
+                lang: language,
+              });
+            } catch (narrErr: any) {
+              if (isTerminated()) return;
+              generationFailures.push(
+                `Scene ${sc.number || i + 1} narration failed: ${narrErr?.message || String(narrErr)}`
+              );
+            }
+          }
+          if (needsDialogue && typeof effectiveAudioGeneration.generateSceneSpeechAudio === 'function') {
+            try {
+              const speechResult = await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id);
+              for (const failure of speechResult?.partialFailures || []) {
+                generationFailures.push(`Scene ${sc.number || i + 1} dialogue ${failure.id}: ${failure.error}`);
+              }
+            } catch (dlgErr: any) {
+              if (isTerminated()) return;
+              generationFailures.push(
+                `Scene ${sc.number || i + 1} dialogue generation failed: ${dlgErr?.message || String(dlgErr)}`
+              );
+            }
+          } else if (needsDialogue) {
+            generationFailures.push(`Scene ${sc.number || i + 1} has dialogue but no dialogue-generation service is available.`);
           }
         }
       }
 
       if (isTerminated()) return;
+
+      // Re-read persisted rows: a successful provider call is not enough. Export
+      // only when every expected scene image and speech asset actually exists.
+      const verifiedScenes = await effectiveGetScenes(generated.storyId, false);
+      const missingAssets: string[] = [];
+      if (!verifiedScenes?.length) {
+        missingAssets.push('The generated story has no persisted scenes.');
+      }
+      for (let i = 0; i < (verifiedScenes || []).length; i += 1) {
+        const sc = verifiedScenes[i];
+        const label = `Scene ${sc.number || i + 1}`;
+        const hasVisualAsset = Boolean(
+          sc.imageUrl || sc.videoUrl || (sc.animationData as any)?.background?.imageUrl
+        );
+        if (!hasVisualAsset) missingAssets.push(`${label} is missing its background image or video.`);
+
+        if (sc.narration?.trim() && !sc.audioUrl) {
+          missingAssets.push(`${label} is missing narration audio.`);
+        }
+        const dialogueLines = Array.isArray((sc.animationData as any)?.dialogueLines)
+          ? (sc.animationData as any).dialogueLines
+          : [];
+        for (const line of dialogueLines) {
+          if (line.text?.trim() && (!line.audioUrl || line.audioStatus === 'failed')) {
+            missingAssets.push(`${label} is missing audio for dialogue "${line.characterName || 'Character'}".`);
+          }
+        }
+      }
+
+      if (generationFailures.length > 0 || missingAssets.length > 0) {
+        const summary = [...generationFailures, ...missingAssets].slice(0, 12).join(' | ');
+        await transitionDirectorState(job, 'FAILED', {
+          stage: 'Generation incomplete — fix or retry the missing scene assets',
+          progress: 70,
+          error: summary || 'Required scene assets or speech audio could not be verified.',
+        });
+        return;
+      }
 
       await transitionDirectorState(job, 'RENDER_QUEUED', {
         stage: 'Queued for Remotion video render...',
