@@ -1781,6 +1781,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               </div>
             ) : (
               <div
+                className="ed-branding-empty-state"
                 style={{
                   position: 'absolute',
                   left: '10px',
