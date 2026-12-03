@@ -245,10 +245,10 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.color = '#ffffff';
-              e.currentTarget.style.backgroundColor = '#1e293b';
+              e.currentTarget.style.backgroundColor = 'var(--color-surface-muted)';
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.color = '#94a3b8';
+              e.currentTarget.style.color = 'var(--color-text-muted)';
               e.currentTarget.style.backgroundColor = 'transparent';
             }}
             title="Close"
@@ -317,8 +317,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   height: '64px',
                   borderRadius: '8px',
                   backgroundColor: config.showBackgroundContainer
-                    ? (config.containerBgColor || '#0f172a')
-                    : '#0b0f19',
+                    ? (config.containerBgColor || 'var(--color-surface)')
+                    : 'var(--color-bg)',
                   border: '1.5px dashed var(--color-border-strong)',
                   display: 'flex',
                   alignItems: 'center',
@@ -336,7 +336,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
                   />
                 ) : (
-                  <span style={{ fontSize: '11.5px', color: logoImgError ? '#fca5a5' : '#94a3b8', fontWeight: 500, textAlign: 'center' }}>
+                  <span style={{ fontSize: '11.5px', color: logoImgError ? 'var(--color-danger-text)' : 'var(--color-text-muted)', fontWeight: 500, textAlign: 'center' }}>
                     {logoImgError ? 'Failed to load' : 'No Logo'}
                   </span>
                 )}
@@ -349,7 +349,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                       type="checkbox"
                       checked={config.enabled}
                       onChange={(e) => setConfig((prev) => ({ ...prev, enabled: e.target.checked }))}
-                      style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                      style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                     />
                     <span>Enable Channel Logo in Video</span>
                   </label>
@@ -422,7 +422,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     type="checkbox"
                     checked={Boolean(config.showChannelName)}
                     onChange={(e) => setConfig((prev) => ({ ...prev, showChannelName: e.target.checked }))}
-                    style={{ accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                   <span>Show in video</span>
                 </label>
@@ -455,7 +455,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                     type="checkbox"
                     checked={Boolean(config.showSocialHandle)}
                     onChange={(e) => setConfig((prev) => ({ ...prev, showSocialHandle: e.target.checked }))}
-                    style={{ accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                   <span>Show in video</span>
                 </label>
@@ -511,9 +511,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                       borderRadius: '6px',
                       fontSize: '12px',
                       fontWeight: isActive ? 700 : 500,
-                      backgroundColor: isActive ? '#7c3aed' : '#0f172a',
-                      border: isActive ? '1px solid #a78bfa' : '1px solid #334155',
-                      color: isActive ? '#ffffff' : '#cbd5e1',
+                      backgroundColor: isActive ? 'var(--color-accent-strong)' : 'var(--color-surface)',
+                      border: isActive ? '1px solid var(--color-accent)' : '1px solid var(--color-border-strong)',
+                      color: isActive ? '#ffffff' : 'var(--color-text-secondary)',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -561,9 +561,9 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                           borderRadius: '8px',
                           fontSize: '11.5px',
                           fontWeight: isSelected ? 700 : 500,
-                          backgroundColor: isSelected ? 'rgba(124, 58, 237, 0.28)' : '#0f172a',
-                          border: isSelected ? '1.5px solid #8b5cf6' : '1px solid #334155',
-                          color: isSelected ? '#ffffff' : '#cbd5e1',
+                          backgroundColor: isSelected ? 'var(--color-accent-soft)' : 'var(--color-surface)',
+                          border: isSelected ? '1.5px solid var(--color-accent)' : '1px solid var(--color-border-strong)',
+                          color: isSelected ? '#ffffff' : 'var(--color-text-secondary)',
                           cursor: 'pointer',
                           display: 'flex',
                           flexDirection: 'column',
@@ -573,7 +573,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                           boxShadow: isSelected ? '0 2px 8px rgba(139, 92, 246, 0.3)' : 'none',
                         }}
                       >
-                        <span style={{ fontSize: '16px', color: isSelected ? '#a78bfa' : '#94a3b8' }}>{p.icon}</span>
+                        <span style={{ fontSize: '16px', color: isSelected ? 'var(--color-accent)' : 'var(--color-text-muted)' }}>{p.icon}</span>
                         <span>{p.label}</span>
                       </button>
                     );
@@ -603,7 +603,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                         setConfig((prev) => ({ ...prev, ...sizeUpdate }));
                       }
                     }}
-                    style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                 </div>
 
@@ -625,7 +625,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                         setConfig((prev) => ({ ...prev, padding: val }));
                       }
                     }}
-                    style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                 </div>
 
@@ -647,7 +647,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                         setConfig((prev) => ({ ...prev, opacity: val }));
                       }
                     }}
-                    style={{ width: '100%', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                    style={{ width: '100%', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                   />
                 </div>
               </div>
@@ -735,7 +735,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   type="checkbox"
                   checked={config.showBackgroundContainer ?? false}
                   onChange={(e) => setConfig((prev) => ({ ...prev, showBackgroundContainer: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                  style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                 />
                 <span>Background Container Plate</span>
               </label>
@@ -761,7 +761,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                   type="checkbox"
                   checked={config.showShadow ?? true}
                   onChange={(e) => setConfig((prev) => ({ ...prev, showShadow: e.target.checked }))}
-                  style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                  style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
                 />
                 <span>Soft Drop Shadow</span>
               </label>
@@ -785,7 +785,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                 type="checkbox"
                 checked={config.alwaysVisible ?? true}
                 onChange={(e) => setConfig((prev) => ({ ...prev, alwaysVisible: e.target.checked }))}
-                style={{ width: '16px', height: '16px', accentColor: '#8b5cf6', cursor: 'pointer' }}
+                style={{ width: '16px', height: '16px', accentColor: 'var(--color-accent)', cursor: 'pointer' }}
               />
               <span>Visible for Entire Video (Default)</span>
             </label>
@@ -844,7 +844,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         <div
           style={{
             padding: '16px 24px',
-            borderTop: '1px solid #1e293b',
+            borderTop: '1px solid var(--color-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'flex-end',
@@ -867,8 +867,8 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               cursor: 'pointer',
               transition: 'background 0.15s',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#334155')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#1e293b')}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface-hover)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-surface-muted)')}
           >
             Cancel
           </button>
