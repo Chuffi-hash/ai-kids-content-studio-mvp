@@ -17,15 +17,62 @@ const execFileAsync = promisify(execFile);
 export type AlignmentMode =
   | 'phoneme_aligned'
   | 'word_aligned'
+  | 'speech_recognized_visemes'
   | 'audio_envelope_approx'
   | 'unaligned';
+
+export type AlignmentTimingSource =
+  | 'forced_aligner'
+  | 'word_aligner'
+  | 'rhubarb_recognizer'
+  | 'wav_energy_envelope'
+  | 'none';
+
+export function resolveRhubarbRecognizer(language: string): 'pocketSphinx' | 'phonetic' {
+  const normalized = (language || '').trim().toLowerCase().replace(/_/g, '-');
+  return /^(en|english)(-|$)/.test(normalized) ? 'pocketSphinx' : 'phonetic';
+}
+
+function findBundledRhubarbBinary(): string | undefined {
+  const executableName = process.platform === 'win32' ? 'rhubarb.exe' : 'rhubarb';
+  const roots = [
+    path.resolve(process.cwd(), 'tools', 'rhubarb'),
+    path.resolve(process.cwd(), 'backend', 'tools', 'rhubarb'),
+  ];
+
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    const pending: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      if (current.depth > 5) continue;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(current.dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        const candidate = path.join(current.dir, entry.name);
+        if (entry.isFile() && entry.name.toLowerCase() === executableName.toLowerCase()) {
+          return candidate;
+        }
+        if (entry.isDirectory()) {
+          pending.push({ dir: candidate, depth: current.depth + 1 });
+        }
+      }
+    }
+  }
+
+  return undefined;
+}
 
 export interface LipSyncMeta {
   mode: AlignmentMode;
   provider: string;
   isApproximate: boolean;
   isPhonemeAligned: boolean;
-  timingSource: 'forced_aligner' | 'wav_energy_envelope' | 'none';
+  timingSource: AlignmentTimingSource;
   alignedAt?: string;
   warning?: string;
 }
@@ -43,7 +90,7 @@ export interface AudioAlignmentResult {
   provider: string;
   isApproximate: boolean;
   isPhonemeAligned: boolean;
-  timingSource: 'forced_aligner' | 'wav_energy_envelope' | 'none';
+  timingSource: AlignmentTimingSource;
   visemeCues: VisemeCue[];
   wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
   warning?: string;
@@ -71,18 +118,18 @@ export function mapPrestonBlairMouthCode(code: string): MouthShape {
 export type RhubarbCommandRunner = (args: string[]) => Promise<{ stdout: string; stderr: string }>;
 
 /**
- * Forced phoneme alignment adapter backed by Rhubarb Lip Sync CLI (or an injected runner).
- * Produces true phoneme-derived timestamps (mode: 'phoneme_aligned', isApproximate: false).
+ * Speech-recognition-based mouth-cue adapter backed by Rhubarb Lip Sync CLI.
+ * Rhubarb returns time-coded mouth shapes, not phoneme or word-level alignment records.
  */
 export class RhubarbLipSyncAlignmentProvider implements AudioAlignmentProvider {
   public readonly name = 'rhubarb_lip_sync';
-  public readonly alignmentMode: AlignmentMode = 'phoneme_aligned';
+  public readonly alignmentMode: AlignmentMode = 'speech_recognized_visemes';
   private binPath: string;
   private ffmpegPath: string;
   private runner?: RhubarbCommandRunner;
 
   constructor(options?: { binPath?: string; runner?: RhubarbCommandRunner }) {
-    this.binPath = options?.binPath || process.env.RHUBARB_BIN || 'rhubarb';
+    this.binPath = options?.binPath || process.env.RHUBARB_BIN || findBundledRhubarbBinary() || 'rhubarb';
     this.ffmpegPath = (ffmpegStatic as any)?.path || 'ffmpeg';
     this.runner = options?.runner;
   }
@@ -118,7 +165,13 @@ export class RhubarbLipSyncAlignmentProvider implements AudioAlignmentProvider {
         wavPath = converted;
       }
 
-      const args = ['--exportFormat', 'json'];
+      const args = [
+        '--recognizer',
+        resolveRhubarbRecognizer(input.lang),
+        '--exportFormat',
+        'json',
+        '--quiet',
+      ];
       if (input.text && input.text.trim().length > 0) {
         const dialogPath = path.join(tempDir, 'dialog.txt');
         await fs.promises.writeFile(dialogPath, input.text.trim(), 'utf8');
@@ -147,12 +200,13 @@ export class RhubarbLipSyncAlignmentProvider implements AudioAlignmentProvider {
       });
 
       return {
-        mode: 'phoneme_aligned',
+        mode: 'speech_recognized_visemes',
         provider: this.name,
-        isApproximate: false,
-        isPhonemeAligned: true,
-        timingSource: 'forced_aligner',
+        isApproximate: true,
+        isPhonemeAligned: false,
+        timingSource: 'rhubarb_recognizer',
         visemeCues,
+        warning: 'Rhubarb speech-recognition mouth cues are time-coded visemes, not phoneme/word forced-alignment timestamps.',
       };
     } finally {
       await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
@@ -278,6 +332,11 @@ export class AudioAlignmentProviderRegistry {
       return rhubarb;
     }
 
+    console.warn(
+      '[AudioAlignment] Rhubarb Lip Sync is not installed or RHUBARB_BIN is invalid. ' +
+      'Using approximate WAV energy alignment. Run "npm run setup:rhubarb" from the backend directory ' +
+      'or configure RHUBARB_BIN to enable speech-recognition mouth cues.',
+    );
     return new WavEnergyEnvelopeAlignmentProvider();
   }
 
