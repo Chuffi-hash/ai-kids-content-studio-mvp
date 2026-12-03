@@ -102,7 +102,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   // Poll job status if processing
   useEffect(() => {
-    if (!isOpen || !job || job.status === 'completed' || job.status === 'failed') return;
+    if (!isOpen || !job || job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') return;
 
     const interval = setInterval(async () => {
       try {
@@ -436,16 +436,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         ⬇ Download {variation.format} MP4
                       </a>
                     )}
-                    {variation.status === 'completed' && variation.outputMetadata?.parityCheck && (
+                    {variation.outputMetadata?.parityCheck && (
                       <small style={{ color: variation.outputMetadata.parityCheck.passed ? '#34d399' : '#f87171' }}>
-                        {variation.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Render metadata mismatch'} · {variation.outputMetadata.width}×{variation.outputMetadata.height} · {variation.outputMetadata.fps} fps · {variation.outputMetadata.durationSec.toFixed(1)}s
+                        {variation.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Parity verification failed'} · {variation.outputMetadata.width}×{variation.outputMetadata.height} · {variation.outputMetadata.fps} fps · {variation.outputMetadata.durationSec.toFixed(1)}s
                       </small>
                     )}
                   </div>
                 );
               })}
             </div>
-          ) : (
+          ) : job ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: '13px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
@@ -488,9 +488,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               )}
 
-              {job.status === 'completed' && job.outputMetadata?.parityCheck && (
+              {job.outputMetadata?.parityCheck && (
                 <small style={{ color: job.outputMetadata.parityCheck.passed ? '#34d399' : '#f87171' }}>
-                  {job.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Render metadata mismatch'} · {job.outputMetadata.width}×{job.outputMetadata.height} · {job.outputMetadata.fps} fps · {job.outputMetadata.durationSec.toFixed(1)}s
+                  {job.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Parity verification failed'} · {job.outputMetadata.width}×{job.outputMetadata.height} · {job.outputMetadata.fps} fps · {job.outputMetadata.durationSec.toFixed(1)}s
                 </small>
               )}
               {job.status === 'completed' && fullDownloadUrl && (
@@ -506,7 +506,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               )}
             </div>
-          )}
+          ) : null}
         </div>
 
         <div className="ed-modal-footer">
