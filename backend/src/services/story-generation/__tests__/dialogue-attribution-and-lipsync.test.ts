@@ -26,6 +26,7 @@ import { AudioGenerationService } from '../../audio-generation/audio-generation.
 import { TTSProviderFactory } from '../../audio-generation/tts-provider.factory.js';
 import {
   calculateRequiredSceneDurationMs,
+  buildSpeechTimelineUpdates,
 } from '../../audio-generation/speech-schedule.types.js';
 import { KokoroTTSProvider } from '../../audio-generation/kokoro-tts.provider.js';
 import {
@@ -51,6 +52,27 @@ test('speech schedule never shortens a scene and respects the configurable tail 
     calculateRequiredSceneDurationMs(10_000, { totalSpeechDurationMs: 9_600 }, 250),
     { durationMs: 10_000, extensionMs: 0 },
   );
+});
+
+test('speech-driven scene extension shifts all later scenes without timeline overlap', () => {
+  const timeline = buildSpeechTimelineUpdates(
+    [
+      { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 30_000 },
+      { sceneId: 'scene-2', order: 2, startMs: 30_000, endMs: 55_000 },
+      { sceneId: 'scene-3', order: 3, startMs: 55_000, endMs: 80_000 },
+    ],
+    'scene-1',
+    36_000,
+  );
+
+  assert.equal(timeline.extensionMs, 6_000);
+  assert.deepEqual(timeline.updates, [
+    { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 36_000, estimatedDurationMs: 36_000 },
+    { sceneId: 'scene-2', order: 2, startMs: 36_000, endMs: 61_000 },
+    { sceneId: 'scene-3', order: 3, startMs: 61_000, endMs: 86_000 },
+  ]);
+  assert.equal(timeline.updates[0].endMs, timeline.updates[1].startMs);
+  assert.equal(timeline.updates[1].endMs, timeline.updates[2].startMs);
 });
 
 
