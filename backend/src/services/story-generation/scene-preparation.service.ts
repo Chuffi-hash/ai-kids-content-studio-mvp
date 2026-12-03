@@ -17,7 +17,7 @@ import {
   DEFAULT_APPEARANCE,
 } from '../animation/templates/custom-character-rig.js';
 import { estimateSpeechDurationMs } from '../timing/timing.service.js';
-import { generateVisemeCues } from '../audio-generation/viseme-generator.js';
+
 import {
   resolveEffectiveLanguage,
   resolveEffectiveVoice,
@@ -294,7 +294,8 @@ export class ScenePreparationService {
         }
 
         const lineDurationMs = Math.max(1500, estimateSpeechDurationMs(d.text));
-        const draftVisemeCues = isExplicitNarrator ? [] : generateVisemeCues(d.text, lineDurationMs);
+        // Never generate mouth movement from text-only timing estimates. Alignment is added only after TTS audio exists.
+        const draftVisemeCues = [];
 
         const dialogueItem: SceneDialogue = {
           id: d.id || randomUUID(),
@@ -321,7 +322,7 @@ export class ScenePreparationService {
                 isApproximate: true,
                 isPhonemeAligned: false,
                 timingSource: 'none',
-                warning: 'Pre-synthesis draft cues only; synthesize dialogue audio for audio-aligned lip-sync.',
+                warning: 'No audio has been synthesized/aligned yet; mouth must remain at rest until a speech-recognition alignment result is attached.',
               },
         };
         dialogueLines.push(dialogueItem);
