@@ -730,3 +730,67 @@ export function dimensions(format: AspectRatio = '16:9', resolution: '720p' | '1
 export function frames(ms: number, fps: number): number {
   return Math.max(1, Math.round((ms * fps) / 1000));
 }
+
+export interface SceneSequenceLayout {
+  sceneId: string;
+  from: number;
+  durationInFrames: number;
+  transitionInFrames: number;
+  transitionOutFrames: number;
+}
+
+/**
+ * Builds one deterministic frame layout for both the editor Player and MP4 render.
+ * A fade configured on a scene is the transition INTO that scene. Adjacent scenes
+ * overlap by that amount, so the previous scene remains visible underneath the
+ * incoming scene instead of exposing the composition's black background.
+ */
+export function getSceneSequenceLayout(
+  scenes: Array<Pick<Scene, 'id' | 'durationMs' | 'transition'>>,
+  fps: number,
+): SceneSequenceLayout[] {
+  if (!Number.isInteger(fps) || fps < 1 || fps > 60) {
+    throw new Error('fps must be an integer between 1 and 60');
+  }
+
+  const durations = scenes.map((scene) => frames(scene.durationMs, fps));
+  const incomingOverlaps = scenes.map((scene, index) => {
+    if (index === 0 || scene.transition?.type !== 'fade') return 0;
+    const requestedMs = Math.max(100, Math.min(2000, scene.transition.durationMs || 500));
+    const requestedFrames = frames(requestedMs, fps);
+    return Math.min(
+      requestedFrames,
+      Math.floor(durations[index - 1] / 2),
+      Math.floor(durations[index] / 2),
+    );
+  });
+
+  let timelineEnd = 0;
+  return scenes.map((scene, index) => {
+    const transitionInFrames = incomingOverlaps[index];
+    const transitionOutFrames = incomingOverlaps[index + 1] || 0;
+    const from = Math.max(0, timelineEnd - transitionInFrames);
+    const durationInFrames = durations[index];
+    timelineEnd = from + durationInFrames;
+
+    return {
+      sceneId: scene.id,
+      from,
+      durationInFrames,
+      transitionInFrames,
+      transitionOutFrames,
+    };
+  });
+}
+
+/** Total composition frames after intentional scene-transition overlaps. */
+export function getVideoDurationInFrames(
+  scenes: Array<Pick<Scene, 'id' | 'durationMs' | 'transition'>>,
+  fps: number,
+): number {
+  const layout = getSceneSequenceLayout(scenes, fps);
+  if (layout.length === 0) return 1;
+  const last = layout[layout.length - 1];
+  return Math.max(1, last.from + last.durationInFrames);
+}
+
