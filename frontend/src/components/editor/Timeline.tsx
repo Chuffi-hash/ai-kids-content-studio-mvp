@@ -1128,6 +1128,20 @@ export const Timeline: React.FC<TimelineProps> = ({
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-visuals')}
           >
+            {scenes.length === 0 && (
+              <div
+                style={{
+                  padding: '0 14px',
+                  fontSize: '11px',
+                  color: 'var(--ed-text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <span>Timeline empty — click "+ Add Scene" or "Import Script" to create clips.</span>
+              </div>
+            )}
             {scenes.map((scene) => {
               const isSelected = scene.sceneId === activeSceneId;
               const leftPx = msToPx(scene.startMs);
@@ -1148,6 +1162,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   onDragOver={handleDragOver}
                   onDrop={(e) => handleDrop(e, scene.sceneId)}
                   onClick={(e) => {
+                    e.stopPropagation();
                     onSelectScene(scene.sceneId);
                     if (rulerRef.current) {
                       const rect = rulerRef.current.getBoundingClientRect();
@@ -1168,7 +1183,16 @@ export const Timeline: React.FC<TimelineProps> = ({
                   }}
                   title={`${scene.title} (${formatDurationHuman(scene.endMs - scene.startMs)})`}
                 >
-                  {thumb && <img src={resolveAssetUrl(thumb)} alt="" className="ed-clip-thumb" />}
+                  {thumb && (
+                    <img
+                      src={resolveAssetUrl(thumb)}
+                      alt=""
+                      className="ed-clip-thumb"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  )}
                   <div className="ed-clip-body">
                     <div className="ed-clip-title">
                       <span className={`ed-clip-badge ${hasVideo ? 'video' : 'still'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -1260,6 +1284,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                       zIndex: isSelected ? 5 : 2,
                     }}
                     onClick={(e) => {
+                      e.stopPropagation();
                       onSelectScene(scene.sceneId);
                       if (onSelectInstance) onSelectInstance(inst.instanceId);
                       if (rulerRef.current) {
@@ -1504,6 +1529,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   <div
                     className="ed-dialogue-handle right"
                     onMouseDown={(e) => handleDialogueResizeRightMouseDown(e, scene, dlg.id)}
+                    onClick={(e) => e.stopPropagation()}
                     title="Drag to trim dialogue duration"
                   />
                 </div>
@@ -1663,6 +1689,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   <div
                     className="ed-overlay-handle right"
                     onMouseDown={(e) => handleOverlayResizeRightMouseDown(e, scene, ov.id)}
+                    onClick={(e) => e.stopPropagation()}
                     title="Drag to trim overlay duration"
                   />
                 </div>
@@ -1759,6 +1786,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                     <div
                       className="ed-dialogue-handle right"
                       onMouseDown={(e) => handleDialogueResizeRightMouseDown(e, scene, dlg.id)}
+                      onClick={(e) => e.stopPropagation()}
                       title="Drag to trim narrator audio duration"
                     />
                   </div>
@@ -1810,9 +1838,11 @@ export const Timeline: React.FC<TimelineProps> = ({
                       : `Narration: ${scene.narration?.slice(0, 40)}... (Click or right-click to edit voice & script in Narration Studio)`
                   }
                 >
-                  <MicIcon size={11} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    {isOverflow ? <AlertTriangleIcon size={12} color="#fca5a5" /> : <MicIcon size={11} />}
+                  </span>
                   <span>{scene.title} Voice</span>
-                  <span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                     ({isVerified ? (
                       <>
                         {formatDurationHuman(audioDuration)} <CheckIcon size={10} />
@@ -1855,7 +1885,6 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Track: Channel Branding Overlay */}
           <div
             className="ed-track-row track-branding"
-            style={{ position: 'relative', top: '50%', transform: 'translateY(-50%)' }}
             onClick={handleTrackRowClick}
             onDoubleClick={() => onOpenBrandingModal?.()}
             title="Branding Overlay Track (Click to edit timing, double-click to open settings)"
@@ -1868,7 +1897,8 @@ export const Timeline: React.FC<TimelineProps> = ({
                   left: `${msToPx(branding.startTimeMs || 0)}px`,
                   width: `${Math.max(40, msToPx(branding.alwaysVisible ? totalDurationMs : Math.max(1000, (branding.endTimeMs || totalDurationMs) - (branding.startTimeMs || 0))))}px`,
                   height: '24px',
-                  top: '5px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
                   background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.4), rgba(99, 102, 241, 0.35))',
                   border: '1px solid #8b5cf6',
                   borderRadius: '4px',
@@ -1899,10 +1929,12 @@ export const Timeline: React.FC<TimelineProps> = ({
               </div>
             ) : (
               <div
+                className="ed-branding-empty-state"
                 style={{
                   position: 'absolute',
                   left: '10px',
-                  top: '5px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
                   fontSize: '11px',
                   color: 'var(--ed-text-muted, #94a3b8)',
                   display: 'flex',
@@ -1910,7 +1942,10 @@ export const Timeline: React.FC<TimelineProps> = ({
                   gap: '6px',
                   cursor: 'pointer',
                 }}
-                onClick={() => onOpenBrandingModal?.()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBrandingModal?.();
+                }}
               >
                 <span>🏷️ No Channel Logo Added</span>
                 <span style={{ color: '#a78bfa', textDecoration: 'underline' }}>+ Add Channel Logo</span>
@@ -1923,9 +1958,18 @@ export const Timeline: React.FC<TimelineProps> = ({
       {/* Overlapping Effects Popover */}
       {activeOverlayGroupPopover && (() => {
         const popoverWidth = Math.max(1, Math.min(320, window.innerWidth - 24));
-        const popoverMaxHeight = Math.min(360, Math.max(160, activeOverlayGroupPopover.anchorRect.top - 24));
-        const top = Math.max(12, activeOverlayGroupPopover.anchorRect.top - popoverMaxHeight - 8);
-        const left = Math.max(12, Math.min(window.innerWidth - popoverWidth - 12, activeOverlayGroupPopover.anchorRect.left));
+        const popoverMaxHeight = Math.max(
+          1,
+          Math.min(
+            360,
+            window.innerHeight - 24,
+            Math.max(160, activeOverlayGroupPopover.anchorRect.top - 24)
+          )
+        );
+        const maxTop = Math.max(12, window.innerHeight - popoverMaxHeight - 12);
+        const top = Math.max(12, Math.min(maxTop, activeOverlayGroupPopover.anchorRect.top - popoverMaxHeight - 8));
+        const maxLeft = Math.max(12, window.innerWidth - popoverWidth - 12);
+        const left = Math.max(12, Math.min(maxLeft, activeOverlayGroupPopover.anchorRect.left));
 
         return (
           <div

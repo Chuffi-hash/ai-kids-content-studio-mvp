@@ -4364,3 +4364,71 @@ body.theme-light .ed-bg-picker-caption {
   outline: 2px solid var(--ed-accent);
   outline-offset: 3px;
 }
+
+/* Strict lane isolation: fixed geometry and contained clip painting */
+.ed-tracks-headers > .ed-track-header.track-soundtrack,
+.ed-tracks-headers > .ed-track-header.track-branding,
+.ed-tracks-content > .ed-track-row.track-soundtrack,
+.ed-tracks-content > .ed-track-row.track-branding {
+  flex: 0 0 48px !important;
+  width: auto;
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
+  box-sizing: border-box !important;
+}
+
+.ed-tracks-content > .ed-track-row.track-soundtrack,
+.ed-tracks-content > .ed-track-row.track-branding {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  contain: layout paint;
+}
+
+.ed-track-row.track-soundtrack > .ed-music-block,
+.ed-track-row.track-branding > .ed-branding-clip {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  max-height: calc(100% - 8px);
+}
+
+.ed-track-row.track-soundtrack > .ed-music-block {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.ed-track-row.track-branding > .ed-branding-clip {
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: calc(100% - 16px);
+}
+
+.ed-track-row.track-soundtrack > .ed-music-block > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ed-track-row.track-branding > .ed-branding-clip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ed-track-row.track-branding > .ed-branding-empty-state {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  transform: translateY(-50%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  z-index: 1;
+  box-sizing: border-box;
+}
+

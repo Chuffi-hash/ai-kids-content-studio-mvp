@@ -459,4 +459,10 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
   assert.doesNotMatch(brandingSource, /color: isSelected \? '#ffffff' : 'var\(--color-text-secondary\)'/);
   assert.doesNotMatch(inspectorSource, /className="ed-bg-modal-card"[^>]*style=\{\{/);
   assert.match(timelineSource, /const popoverWidth = Math.max\(1, Math.min\(320, window.innerWidth - 24\)\)/);
+  assert.match(css, /\.ed-tracks-headers > \.ed-track-header\.track-soundtrack,[\s\S]*?flex:\s*0 0 48px !important;/);
+  assert.match(css, /\.ed-tracks-content > \.ed-track-row\.track-soundtrack,[\s\S]*?flex:\s*0 0 48px !important;/);
+  assert.match(css, /\.ed-tracks-content > \.ed-track-row\.track-branding[\s\S]*?flex:\s*0 0 48px !important;/);
+  assert.match(css, /\.ed-track-row\.track-soundtrack,[\s\S]*?isolation:\s*isolate;[\s\S]*?overflow:\s*hidden/);
+  assert.match(css, /\.ed-track-row\.track-branding > \.ed-branding-clip[\s\S]*?top:\s*50%;[\s\S]*?transform:\s*translateY\(-50%\)/);
+  assert.match(timelineSource, /className="ed-branding-empty-state"/);
 });
