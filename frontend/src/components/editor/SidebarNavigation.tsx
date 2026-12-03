@@ -149,10 +149,11 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
     icon: React.ReactNode;
     count?: number;
   }) => {
+    // Keep each navigation destination mutually exclusive. Characters is an
+    // asset drawer; Rig is an inspector tool and must not share active state.
     const isActive =
       activeSection === item.id ||
-      (item.id === 'overview' && activeSection === 'scene_settings') ||
-      (item.id === 'rig' && (activeSection === 'characters' as any));
+      (item.id === 'overview' && activeSection === 'scene_settings');
 
     return (
       <button
@@ -162,7 +163,7 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
         onClick={() => onSelectSection(item.id)}
         title={isCollapsed ? `${item.label}${item.count !== undefined ? ` (${item.count})` : ''}` : undefined}
         aria-label={item.label}
-        aria-selected={isActive}
+        aria-pressed={isActive}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -241,23 +242,37 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
     <aside
       className={`ed-primary-sidebar ${isCollapsed ? 'collapsed' : 'expanded'}`}
       style={{
-        width: isCollapsed ? '54px' : '168px',
+        width: isCollapsed ? '54px' : 'clamp(124px, 11vw, 168px)',
+        minWidth: isCollapsed ? '54px' : 'clamp(124px, 11vw, 168px)',
+        flex: isCollapsed ? '0 0 54px' : '0 0 clamp(124px, 11vw, 168px)',
         background: 'var(--ed-surface)',
         borderRight: '1px solid var(--ed-border)',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between',
         flexShrink: 0,
+        minHeight: 0,
         height: '100%',
         boxSizing: 'border-box',
         transition: 'width 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-        overflowX: 'hidden',
-        overflowY: 'auto',
+        overflow: 'hidden',
         zIndex: 25,
       }}
     >
       {/* Top Group: Primary Story Assets */}
-      <div style={{ display: 'flex', flexDirection: 'column', padding: '8px 0', gap: '2px' }}>
+      <nav
+        aria-label="Editor sections"
+        style={{
+          display: 'flex',
+          flex: '1 1 auto',
+          minHeight: 0,
+          flexDirection: 'column',
+          padding: '8px 0',
+          gap: '2px',
+          overflowX: 'hidden',
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+        }}
+      >
         {!isCollapsed && (
           <div
             style={{
@@ -299,11 +314,12 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
           </div>
         )}
         {toolItems.map(renderNavButton)}
-      </div>
+      </nav>
 
       {/* Bottom Footer: Collapse / Expand Toggle */}
       <div
         style={{
+          flex: '0 0 auto',
           borderTop: '1px solid var(--ed-border)',
           padding: '6px',
           display: 'flex',
