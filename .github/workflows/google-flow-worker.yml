@@ -6,6 +6,7 @@ on:
       - main-stable
       - feat/remotion-renderer-pilot
       - integration/stable-pr-consolidation-2026-12-03
+      - feat/main-stable-ai-media-studio-stabilization-2026-12-04
     paths:
       - "flow-worker/**"
       - "frontend/**"
@@ -17,6 +18,7 @@ on:
       - main-stable
       - feat/remotion-renderer-pilot
       - integration/stable-pr-consolidation-2026-12-03
+      - feat/main-stable-ai-media-studio-stabilization-2026-12-04
     paths:
       - "flow-worker/**"
       - "frontend/**"
