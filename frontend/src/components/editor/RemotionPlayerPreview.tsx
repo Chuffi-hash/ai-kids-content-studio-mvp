@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Player, PlayerRef } from '@remotion/player';
 import { StoryVideo } from '../../../../remotion/src/composition';
-import { dimensions, frames, VideoManifest } from '../../../../remotion/src/manifest';
-import { fetchRemotionPreviewManifest } from '../../services/editor.service';
+import {
+  dimensions,
+  getVideoDurationInFrames,
+  VideoManifest,
+} from '../../../../remotion/src/manifest';
+import {
+  fetchRemotionPreviewManifest,
+  getStoryProductionConfig,
+} from '../../services/editor.service';
 
 interface RemotionPlayerPreviewProps {
   storyId: string;
@@ -14,6 +21,20 @@ interface RemotionPlayerPreviewProps {
   onPlayStateChange?: (playing: boolean) => void;
   onPlayStart?: () => void;
 }
+
+interface PreviewSettings {
+  resolution: '720p' | '1080p';
+  fps: number;
+  templateId: string;
+  subtitleTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+}
+
+const DEFAULT_SETTINGS: PreviewSettings = {
+  resolution: '720p',
+  fps: 30,
+  templateId: 'kids-story',
+  subtitleTheme: 'speech-bubble',
+};
 
 export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
   storyId,
@@ -29,40 +50,71 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [manualRefreshKey, setManualRefreshKey] = useState(0);
+  const [previewSettings, setPreviewSettings] = useState<PreviewSettings>(DEFAULT_SETTINGS);
   const playerRef = useRef<PlayerRef>(null);
   const lastEmittedFrameRef = useRef<number>(-1);
+  const callbacksRef = useRef({ onTimeUpdate, onPlayStateChange, onPlayStart });
+  callbacksRef.current = { onTimeUpdate, onPlayStateChange, onPlayStart };
 
   const handleRefresh = () => {
-    setManualRefreshKey((k) => k + 1);
+    setManualRefreshKey((key) => key + 1);
   };
 
-  // Pause Remotion Player when unmounting or navigating away from Remotion preview
+  // Pause Remotion when the editor preview is removed or the user navigates away.
   useEffect(() => {
     return () => {
       try {
-        if (playerRef.current) {
-          playerRef.current.pause();
-        }
+        playerRef.current?.pause();
       } catch {
-        // Safe unmount handling
+        // The player can already be disposed during route changes.
       }
     };
   }, []);
 
+  // Match the saved production configuration used by the final export. The
+  // currently selected aspect ratio remains a preview viewport override.
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
-    fetchRemotionPreviewManifest(storyId, { format, resolution: '720p', fps: 30 })
-      .then((result) => {
-        if (active) setManifest(result);
-      })
-      .catch((reason) => {
-        if (active) setError(reason?.message || 'Could not load Remotion preview');
-      })
-      .finally(() => {
+
+    const loadPreview = async () => {
+      try {
+        const saved = await getStoryProductionConfig(storyId).catch(() => null);
+        const settings: PreviewSettings = {
+          resolution: saved?.config?.renderSettings?.quality === '1080p' ? '1080p' : '720p',
+          fps: Number.isInteger(saved?.config?.renderSettings?.fps)
+            ? saved!.config.renderSettings.fps
+            : 30,
+          templateId: saved?.config?.renderSettings?.templateId || 'kids-story',
+          subtitleTheme: saved?.config?.renderSettings?.subtitleTheme || 'speech-bubble',
+        };
+
+        if (!active) return;
+        setPreviewSettings(settings);
+
+        const nextManifest = await fetchRemotionPreviewManifest(storyId, {
+          format,
+          resolution: settings.resolution,
+          fps: settings.fps,
+          templateId: settings.templateId,
+          subtitleTheme: settings.subtitleTheme,
+        });
+
+        if (active) {
+          lastEmittedFrameRef.current = -1;
+          setManifest(nextManifest);
+        }
+      } catch (reason: any) {
+        if (active) {
+          setError(reason?.message || 'Could not load Remotion preview');
+        }
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+
+    void loadPreview();
     return () => {
       active = false;
     };
@@ -70,121 +122,111 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
 
   const config = useMemo(() => {
     if (!manifest) return null;
-    const fps = manifest.fps || 30;
+    const fps = manifest.fps || previewSettings.fps || 30;
     const size = dimensions(manifest.format, manifest.resolution);
-    const durationInFrames = manifest.scenes.reduce(
-      (sum, scene) => sum + frames(scene.durationMs, fps),
-      0
-    );
-    const totalDurationSec = (durationInFrames / fps).toFixed(1);
-    return { fps, ...size, durationInFrames: Math.max(1, durationInFrames), totalDurationSec };
-  }, [manifest]);
+    const durationInFrames = getVideoDurationInFrames(manifest.scenes, fps);
+    return {
+      fps,
+      ...size,
+      durationInFrames,
+      totalDurationSec: (durationInFrames / fps).toFixed(1),
+    };
+  }, [manifest, previewSettings.fps]);
 
-  // Synchronize external timeline seeks, clicks, and playhead scrubs into Remotion Player
+  // The editor timeline is the seek source of truth when the user scrubs. Player
+  // frame callbacks are echoed back to the parent, so remember the last emitted
+  // frame to prevent those echoes from seeking the Player again.
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || !config || !Number.isFinite(currentTimeMs)) return;
+
+    const targetFrame = Math.max(
+      0,
+      Math.min(
+        config.durationInFrames - 1,
+        Math.round((Math.max(0, currentTimeMs) / 1000) * config.fps),
+      ),
+    );
+
+    try {
+      const currentFrame = player.getCurrentFrame();
+      if (currentFrame === targetFrame || lastEmittedFrameRef.current === targetFrame) {
+        return;
+      }
+      lastEmittedFrameRef.current = targetFrame;
+      player.seekTo(targetFrame);
+    } catch {
+      // Ignore seeks while the Player is mounting or unmounting.
+    }
+  }, [currentTimeMs, config]);
+
+  // Re-apply the requested transport state whenever the player or manifest is
+  // ready. This covers the case where the timeline was already playing while
+  // the Remotion preview was loading.
   useEffect(() => {
     const player = playerRef.current;
     if (!player || !config) return;
 
-    const targetFrame = Math.max(
-      0,
-      Math.min(config.durationInFrames - 1, Math.round(((currentTimeMs ?? 0) / 1000) * config.fps))
-    );
-
-    let currentFrame = 0;
-    try {
-      currentFrame = player.getCurrentFrame();
-    } catch {
-      return;
-    }
-
-    // Skip if already matching target frame
-    if (currentFrame === targetFrame) return;
-
-    // If player is actively playing and difference is natural playback advance (<= 2 frames), skip seekTo
-    if (player.isPlaying()) {
-      if (Math.abs(currentFrame - targetFrame) > 2) {
-        player.seekTo(targetFrame);
-      }
-    } else {
-      // When paused or stopped, always seek immediately so timeline click/scrub is instantaneous
-      player.seekTo(targetFrame);
-    }
-  }, [currentTimeMs, config]);
-
-  // Synchronize Play/Pause state from toolbar, timeline controls, or keyboard shortcuts
-  useEffect(() => {
-    const player = playerRef.current;
-    if (!player) return;
-
     try {
       if (isPlaying && !player.isPlaying()) {
-        player.play();
+        void player.play().catch(() => {
+          callbacksRef.current.onPlayStateChange?.(false);
+        });
       } else if (!isPlaying && player.isPlaying()) {
         player.pause();
       }
     } catch {
-      // Safe transition handling
+      // Safe transition handling during player initialization.
     }
-  }, [isPlaying]);
+  }, [isPlaying, config]);
 
-  // Listen to Remotion Player events to notify parent (timeline playhead, isPlaying)
+  // Use one frame event for playback (rather than both timeupdate and
+  // frameupdate), plus seeked for explicit external/player seeks.
   useEffect(() => {
     const player = playerRef.current;
     if (!player || !config) return;
 
+    const emitFrame = (frameValue: unknown) => {
+      const frame = Number(frameValue);
+      if (!Number.isFinite(frame)) return;
+      const safeFrame = Math.max(0, Math.min(config.durationInFrames - 1, Math.round(frame)));
+      if (safeFrame === lastEmittedFrameRef.current) return;
+
+      lastEmittedFrameRef.current = safeFrame;
+      callbacksRef.current.onTimeUpdate?.(Math.round((safeFrame / config.fps) * 1000));
+    };
+
     const handlePlay = () => {
-      onPlayStart?.();
-      onPlayStateChange?.(true);
+      callbacksRef.current.onPlayStart?.();
+      callbacksRef.current.onPlayStateChange?.(true);
     };
-
-    const handlePause = () => {
-      onPlayStateChange?.(false);
+    const handlePause = () => callbacksRef.current.onPlayStateChange?.(false);
+    const handleFrameUpdate = (event: { detail?: { frame?: number } }) => {
+      emitFrame(event.detail?.frame);
     };
-
-    const handleTimeOrFrameUpdate = (e: { detail: { frame: number } }) => {
-      const f = e.detail?.frame ?? 0;
-      lastEmittedFrameRef.current = f;
-      const ms = Math.round((f / config.fps) * 1000);
-      onTimeUpdate?.(ms);
+    const handleSeeked = (event: { detail?: { frame?: number } }) => {
+      emitFrame(event.detail?.frame);
     };
-
-    const handleSeeked = (e: { detail: { frame: number } }) => {
-      const f = e.detail?.frame ?? 0;
-      lastEmittedFrameRef.current = f;
-      const ms = Math.round((f / config.fps) * 1000);
-      onTimeUpdate?.(ms);
-    };
-
     const handleEnded = () => {
-      onPlayStateChange?.(false);
-      onTimeUpdate?.(0);
-      try {
-        player.seekTo(0);
-      } catch {
-        // Safe ended handling
-      }
+      callbacksRef.current.onPlayStateChange?.(false);
+      // Keep the final frame visible so a user can inspect the end of the movie.
+      emitFrame(config.durationInFrames - 1);
     };
 
     player.addEventListener('play', handlePlay);
     player.addEventListener('pause', handlePause);
-    player.addEventListener('timeupdate', handleTimeOrFrameUpdate);
-    player.addEventListener('frameupdate', handleTimeOrFrameUpdate);
+    player.addEventListener('frameupdate', handleFrameUpdate);
     player.addEventListener('seeked', handleSeeked);
     player.addEventListener('ended', handleEnded);
 
     return () => {
-      try {
-        player.removeEventListener('play', handlePlay);
-        player.removeEventListener('pause', handlePause);
-        player.removeEventListener('timeupdate', handleTimeOrFrameUpdate);
-        player.removeEventListener('frameupdate', handleTimeOrFrameUpdate);
-        player.removeEventListener('seeked', handleSeeked);
-        player.removeEventListener('ended', handleEnded);
-      } catch {
-        // Safe unmount handling
-      }
+      player.removeEventListener('play', handlePlay);
+      player.removeEventListener('pause', handlePause);
+      player.removeEventListener('frameupdate', handleFrameUpdate);
+      player.removeEventListener('seeked', handleSeeked);
+      player.removeEventListener('ended', handleEnded);
     };
-  }, [onPlayStart, onPlayStateChange, onTimeUpdate, config]);
+  }, [config]);
 
   if (loading) {
     return (
@@ -193,7 +235,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
           Preparing Remotion composition preview…
         </div>
         <p style={{ color: '#64748b', fontSize: 13, margin: 0 }}>
-          Synthesizing vector rigs, expressions, and audio timeline
+          Loading the saved render settings and synchronized scene timeline
         </p>
       </div>
     );
@@ -231,6 +273,14 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
     );
   }
 
+  const playerKey = [
+    storyId,
+    format,
+    String(refreshTrigger ?? ''),
+    String(manualRefreshKey),
+    String(manifest.version ?? ''),
+  ].join(':');
+
   return (
     <div
       style={{
@@ -244,7 +294,6 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         overflow: 'hidden',
       }}
     >
-      {/* Floating Composition Manifest Badge Strip */}
       <div
         style={{
           position: 'absolute',
@@ -269,11 +318,13 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
           <span>{config.totalDurationSec}s</span>
           <span>•</span>
           <span>{config.width}×{config.height}</span>
+          <span>•</span>
+          <span>{config.fps} fps</span>
         </div>
         <button
           type="button"
           onClick={handleRefresh}
-          title="Reload Remotion composition manifest from saved scenes"
+          title="Reload the composition manifest from saved story scenes"
           style={{
             background: 'rgba(56, 189, 248, 0.2)',
             border: '1px solid rgba(56, 189, 248, 0.35)',
@@ -292,8 +343,8 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         </button>
       </div>
 
-      {/* Remotion Player fills 100% of viewport edge-to-edge */}
       <Player
+        key={playerKey}
         ref={playerRef}
         component={StoryVideo}
         inputProps={{ manifest }}
@@ -301,29 +352,21 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         compositionWidth={config.width}
         compositionHeight={config.height}
         fps={config.fps}
-        initialFrame={
-          config
-            ? Math.max(
-                0,
-                Math.min(
-                  config.durationInFrames - 1,
-                  Math.round(((currentTimeMs || 0) / 1000) * config.fps)
-                )
-              )
-            : 0
-        }
+        initialFrame={Math.max(
+          0,
+          Math.min(
+            config.durationInFrames - 1,
+            Math.round((Math.max(0, currentTimeMs) / 1000) * config.fps),
+          ),
+        )}
         controls
         clickToPlay
         doubleClickToFullscreen
         spaceKeyToPlayOrPause={false}
         style={{ width: '100%', height: '100%' }}
-        errorFallback={({ error }: { error: Error }) => {
-          const errorMsg =
-            error?.message ||
-            (error as any)?.name ||
-            (typeof error === 'string' ? error : JSON.stringify(error)) ||
-            'Failed to render Remotion composition';
-          console.error('[RemotionPlayerPreview] Composition error caught:', error);
+        errorFallback={({ error: playerError }: { error: Error }) => {
+          const errorMsg = playerError?.message || playerError?.name || 'Failed to render Remotion composition';
+          console.error('[RemotionPlayerPreview] Composition error caught:', playerError);
           return (
             <div style={{ padding: 24, textAlign: 'center', color: '#f87171', background: '#0f172a', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
               <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8, color: '#fca5a5' }}>
