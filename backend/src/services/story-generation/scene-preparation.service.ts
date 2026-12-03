@@ -295,7 +295,7 @@ export class ScenePreparationService {
 
         const lineDurationMs = Math.max(1500, estimateSpeechDurationMs(d.text));
         // Never generate mouth movement from text-only timing estimates. Alignment is added only after TTS audio exists.
-        const draftVisemeCues = [];
+        const draftVisemeCues: NonNullable<SceneDialogue['visemeCues']> = [];
 
         const dialogueItem: SceneDialogue = {
           id: d.id || randomUUID(),
