@@ -1596,6 +1596,7 @@ export interface DirectorJob {
   exportJobId?: string;
   downloadUrl?: string;
   error?: string;
+  request?: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -1626,6 +1627,7 @@ function directorJobFromRecord(record: any): DirectorJob {
     exportJobId: (metadata.exportJobId || undefined) as string | undefined,
     downloadUrl: (record.resultUrl || metadata.downloadUrl || undefined) as string | undefined,
     error: (record.error || metadata.error || undefined) as string | undefined,
+    request: (metadata.request && typeof metadata.request === 'object' ? metadata.request : undefined) as Record<string, unknown> | undefined,
     createdAt: record.createdAt instanceof Date ? record.createdAt : new Date(record.createdAt || Date.now()),
     updatedAt: record.updatedAt instanceof Date ? record.updatedAt : new Date(record.updatedAt || Date.now()),
   };
@@ -1640,6 +1642,7 @@ function directorJobMetadata(job: DirectorJob) {
     downloadUrl: job.downloadUrl || null,
     ownerInstanceId: directorInstanceId,
     error: job.error || null,
+    request: job.request || null,
   };
 }
 
@@ -1787,6 +1790,30 @@ contentRouter.post("/story/director", async (req, res) => {
     }
   }
 
+  const directorRequest: Record<string, unknown> = {
+    topic: topic.trim(),
+    ageGroup: req.body.ageGroup || req.body.audience || '4-7 years',
+    desiredDurationSeconds: Number(req.body.desiredDurationSeconds || req.body.targetDuration || 60),
+    language,
+    format,
+    resolution,
+    fps,
+    title: req.body.title,
+    genre: req.body.genre || 'Adventure',
+    lesson: req.body.lesson,
+    characterIds: Array.isArray(req.body.characterIds) ? req.body.characterIds : [],
+    newCharacters: Array.isArray(req.body.newCharacters) ? req.body.newCharacters : [],
+    sceneCount: Number.isInteger(req.body.sceneCount) ? req.body.sceneCount : undefined,
+    tone: req.body.tone,
+    contentRestrictions: req.body.contentRestrictions,
+    visualStyle: req.body.visualStyle,
+    audience: req.body.audience,
+    templateId: req.body.templateId || 'kids-story',
+    subtitleTheme: req.body.subtitleTheme || 'speech-bubble',
+    backgroundMusic: req.body.backgroundMusic,
+    musicVolume: req.body.musicVolume,
+  };
+
   const directorJobId = randomUUID();
   const job: DirectorJob = {
     id: directorJobId,
@@ -1794,6 +1821,7 @@ contentRouter.post("/story/director", async (req, res) => {
     lifecycleState: 'QUEUED',
     stage: 'Job queued for AI Director...',
     progress: 0,
+    request: directorRequest,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -1854,20 +1882,20 @@ contentRouter.post("/story/director", async (req, res) => {
       });
 
       const generated = await effectiveStoryGeneration.generateAndPersistStory({
-        topic: topic.trim(),
-        ageGroup: req.body.ageGroup || req.body.audience || '4-7 years',
-        desiredDurationSeconds: Number(req.body.desiredDurationSeconds || req.body.targetDuration || 60),
-        language,
-        title: req.body.title,
-        genre: req.body.genre || 'Adventure',
-        lesson: req.body.lesson,
-        characterIds: Array.isArray(req.body.characterIds) ? req.body.characterIds : [],
-        newCharacters: Array.isArray(req.body.newCharacters) ? req.body.newCharacters : [],
-        sceneCount: Number.isInteger(req.body.sceneCount) ? req.body.sceneCount : undefined,
-        tone: req.body.tone,
-        contentRestrictions: req.body.contentRestrictions,
-        visualStyle: req.body.visualStyle,
-        audience: req.body.audience,
+        topic: String(directorRequest.topic),
+        ageGroup: directorRequest.ageGroup,
+        desiredDurationSeconds: directorRequest.desiredDurationSeconds,
+        language: String(directorRequest.language),
+        title: directorRequest.title,
+        genre: directorRequest.genre,
+        lesson: directorRequest.lesson,
+        characterIds: directorRequest.characterIds,
+        newCharacters: directorRequest.newCharacters,
+        sceneCount: directorRequest.sceneCount,
+        tone: directorRequest.tone,
+        contentRestrictions: directorRequest.contentRestrictions,
+        visualStyle: directorRequest.visualStyle,
+        audience: directorRequest.audience,
         idempotencyKey,
       });
 
