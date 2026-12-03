@@ -193,7 +193,6 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         style={{
           width: 'min(700px, calc(100vw - 40px))',
           maxWidth: '100%',
-          maxHeight: 'min(92vh, calc(100vh - 40px))',
           maxHeight: 'min(92dvh, calc(100dvh - 40px))',
           minHeight: 0,
           boxSizing: 'border-box',
