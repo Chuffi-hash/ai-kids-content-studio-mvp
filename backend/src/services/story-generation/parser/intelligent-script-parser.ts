@@ -30,11 +30,10 @@ import {
   resolveEffectiveLanguage,
   resolveCanonicalVoiceForCharacter,
 } from '../../audio-generation/language-resolver.service.js';
-
-const NARRATOR_SPEAKER_ALIASES = new Set([
-  'narrator', 'narration', 'voiceover', 'voice over', 'vo', 'v.o.', 'v o',
-  'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक', 'वॉइसओवर', 'वॉयस ओवर', 'वाचन',
-]);
+import {
+  normalizeSpeakerLabel,
+  isNarratorSpeakerLabel as isNarratorSpeaker,
+} from '../story-generation.types.js';
 
 const NON_SPEAKER_LABELS = new Set([
   'suggested', 'facial expression', 'facial expressions',
@@ -42,24 +41,6 @@ const NON_SPEAKER_LABELS = new Set([
   'camera direction', 'opening caption', 'closing caption',
   'notes', 'director note',
 ]);
-
-function normalizeSpeakerLabel(value: string): string {
-  return (value || '')
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/[._-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function isNarratorSpeaker(value: string): boolean {
-  const normalized = normalizeSpeakerLabel(value);
-  const withoutVoiceOverSuffix = normalized
-    .replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '')
-    .trim();
-  return NARRATOR_SPEAKER_ALIASES.has(normalized) ||
-    NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
-}
 
 function appendNarrationText(existing: string, value: string): string {
   const cleanText = (value || '').trim();

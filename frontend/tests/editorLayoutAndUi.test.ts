@@ -440,7 +440,20 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
 
   const timelineSource = fs.readFileSync(path.resolve('src/components/editor/Timeline.tsx'), 'utf8');
   assert.doesNotMatch(timelineSource, /height:\s*'34px'/);
-  assert.match(timelineSource, /className="ed-track-row track-branding"[\s\S]*?top:\s*'50%'[\s\S]*?transform:\s*'translateY\(-50%\)'/);
+  assert.doesNotMatch(
+    timelineSource,
+    /className="ed-track-row track-branding"[^>]*style=\{\{[^}]*translateY\(-50%\)/
+  );
+  assert.match(
+    timelineSource,
+    /className="ed-branding-clip"[\s\S]*?top:\s*'50%'[\s\S]*?transform:\s*'translateY\(-50%\)'/
+  );
+  assert.match(
+    timelineSource,
+    /className="ed-branding-empty-state"[\s\S]*?top:\s*'50%'[\s\S]*?transform:\s*'translateY\(-50%\)'/
+  );
+  assert.match(timelineSource, /Timeline empty — click "\+ Add Scene" or "Import Script" to create clips\./);
+  assert.match(timelineSource, /window\.innerHeight - 24/);
 
   assert.match(css, /--ed-range-track:\s*#cbd5e1/);
   assert.match(css, /\.ed-inspector-slider,[\s\S]*?background:\s*var\(--ed-range-track\)/);

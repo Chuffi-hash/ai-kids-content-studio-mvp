@@ -4,13 +4,12 @@ import {
   getCharacterByName,
   createCharacter,
 } from '../database/database.service.js';
-import { StructuredCharacter, StructuredScene } from './story-generation.types.js';
+import {
+  StructuredCharacter,
+  StructuredScene,
+  isNarratorSpeakerLabel as isNarratorVoiceOver,
+} from './story-generation.types.js';
 import { CHARACTER_PRESETS } from '../animation/templates/custom-character-rig.js';
-
-function isNarratorVoiceOver(value: unknown): boolean {
-  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
-}
 
 export interface ResolvedCharacterInfo {
   id: string;

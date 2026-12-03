@@ -1,5 +1,9 @@
 import { randomUUID } from 'crypto';
-import { StructuredScene } from './story-generation.types.js';
+import {
+  StructuredScene,
+  normalizeSpeakerLabel,
+  isNarratorSpeakerLabel as isNarratorSpeaker,
+} from './story-generation.types.js';
 import { ResolvedCharacterInfo, CharacterResolutionService } from './character-resolution.service.js';
 import {
   VectorSceneData,
@@ -25,40 +29,6 @@ import {
 } from '../audio-generation/language-resolver.service.js';
 
 export type SupportedActionType = 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
-
-const NARRATOR_SPEAKER_ALIASES = new Set([
-  'narrator',
-  'narration',
-  'voiceover',
-  'voice over',
-  'vo',
-  'v o',
-  'सूत्रधार',
-  'कथावाचक',
-  'कथावाचिका',
-  'वाचक',
-  'वॉइसओवर',
-  'वॉयस ओवर',
-  'वाचन',
-]);
-
-function normalizeSpeakerLabel(value: string | undefined): string {
-  return (value || '')
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/[._-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function isNarratorSpeaker(value: string | undefined): boolean {
-  const normalized = normalizeSpeakerLabel(value);
-  const withoutVoiceOverSuffix = normalized
-    .replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '')
-    .trim();
-  return NARRATOR_SPEAKER_ALIASES.has(normalized) ||
-    NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
-}
 
 export interface PreparedSceneRecord {
   sceneNumber: number;

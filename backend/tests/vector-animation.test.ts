@@ -369,3 +369,85 @@ test("Vector Animation - Headless Resvg Rasterization to PNG Buffer", () => {
   assert.strictEqual(pngBuffer[2], 0x4e); // N
   assert.strictEqual(pngBuffer[3], 0x47); // G
 });
+
+test("Vector Animation - Directional turnDirection, walkCyclePhase, and no double-mirroring in SVG export", () => {
+  const baseInstance: CharacterInstance = {
+    instanceId: "turn-walk-char",
+    characterId: "pip_the_bear",
+    x: 200,
+    y: 420,
+    scale: 1.0,
+    rotation: 0,
+    flipX: false,
+    zIndex: 1,
+    facingDirection: "right",
+  };
+
+  const clockwisePose = evaluatePose(
+    baseInstance,
+    [{
+      clipId: "turn-cw",
+      instanceId: "turn-walk-char",
+      action: "turn",
+      turnFromDirection: "right",
+      facingDirection: "left",
+      turnDirection: "clockwise",
+      startMs: 0,
+      durationMs: 1000,
+      loop: false,
+    }],
+    500,
+  );
+  assert.strictEqual(clockwisePose.facingDirection, "back");
+
+  const ccwPose = evaluatePose(
+    baseInstance,
+    [{
+      clipId: "turn-ccw",
+      instanceId: "turn-walk-char",
+      action: "turn",
+      turnFromDirection: "right",
+      facingDirection: "left",
+      turnDirection: "counterclockwise",
+      startMs: 0,
+      durationMs: 1000,
+      loop: false,
+    }],
+    500,
+  );
+  assert.strictEqual(ccwPose.facingDirection, "front");
+
+  const walkPose = evaluatePose(
+    baseInstance,
+    [{
+      clipId: "walk-1",
+      instanceId: "turn-walk-char",
+      action: "walk",
+      startMs: 0,
+      durationMs: 2000,
+      loop: false,
+      motionMode: "motion_path",
+      motionPath: { startX: 200, startY: 420, endX: 600, endY: 420, easing: "linear" },
+    }],
+    500,
+  );
+  assert.strictEqual(walkPose.facingDirection, "right");
+  assert.ok((walkPose.walkCyclePhase || 0) > 0);
+
+  const engine = new VectorAnimationEngine();
+  const svgXml = engine.generateSvgFrame({
+    animationData: {
+      version: 1,
+      viewport: { width: 1280, height: 720 },
+      characterInstances: [{
+        ...baseInstance,
+        flipX: true,
+        facingDirection: "left",
+      }],
+      animationClips: [],
+    },
+    timestampSec: 0,
+  });
+  assert.ok(svgXml.includes("scale(1, 1)"), "Non-front directional SVG pose must not negative-mirror on top of left/right geometry");
+  assert.ok(!svgXml.includes("scale(-1, 1)"), "Directional pose must avoid double mirroring even when flipX is true");
+});

@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { evaluateCharacterPose } from './animation-evaluator';
 import { CharacterInstance, DialogueLine } from '../manifest';
+import { VectorCharacter } from './VectorCharacter';
+import { RasterCharacter } from './RasterCharacter';
+import { getVectorRig } from './rigs';
+import { evaluateWalkCyclePhase } from '../../../shared/animation-motion';
 
 test('evaluateCharacterPose produces rest mouth state when alignment visemeCues are missing (no 140ms synthetic cadence)', () => {
   const inst: CharacterInstance = {
@@ -179,4 +185,158 @@ test('evaluateCharacterPose ignores Narrator lines and switches cleanly at adjac
   assert.equal(atBoundary.speaking, true);
   assert.equal(atBoundary.mouthState, 'round');
   assert.equal(atBoundary.expression, 'surprised');
+});
+
+test('evaluateCharacterPose interpolates clockwise, counterclockwise, and shortest turn directions deterministically', () => {
+  const instance: CharacterInstance = {
+    instanceId: 'inst-turn',
+    characterId: 'pip_the_bear',
+    name: 'Pip',
+    characterType: 'vector',
+    x: 400,
+    y: 400,
+    scale: 1,
+    zIndex: 1,
+    facingDirection: 'right',
+  };
+
+  const clockwisePose = evaluateCharacterPose(
+    instance,
+    [{
+      clipId: 'turn-cw',
+      instanceId: 'inst-turn',
+      action: 'turn',
+      turnFromDirection: 'right',
+      facingDirection: 'left',
+      turnDirection: 'clockwise',
+      startMs: 0,
+      durationMs: 1000,
+      loop: false,
+    }],
+    500,
+  );
+  assert.equal(clockwisePose.facingDirection, 'back');
+
+  const counterClockwisePose = evaluateCharacterPose(
+    instance,
+    [{
+      clipId: 'turn-ccw',
+      instanceId: 'inst-turn',
+      action: 'turn',
+      turnFromDirection: 'right',
+      facingDirection: 'left',
+      turnDirection: 'counterclockwise',
+      startMs: 0,
+      durationMs: 1000,
+      loop: false,
+    }],
+    500,
+  );
+  assert.equal(counterClockwisePose.facingDirection, 'front');
+});
+
+test('evaluateCharacterPose uses distance-driven walkCyclePhase and avoids shadowing by overlapping default idle clips', () => {
+  const instance: CharacterInstance = {
+    instanceId: 'inst-walker',
+    characterId: 'pip_the_bear',
+    name: 'Pip',
+    characterType: 'vector',
+    x: 200,
+    y: 420,
+    scale: 1,
+    zIndex: 1,
+    facingDirection: 'front',
+  };
+
+  const clips = [
+    {
+      clipId: 'default-idle-scene-1',
+      instanceId: 'inst-walker',
+      action: 'idle' as const,
+      startMs: 0,
+      durationMs: 3000,
+      loop: true,
+      facingDirection: 'front' as const,
+    },
+    {
+      clipId: 'walk-clip-1',
+      instanceId: 'inst-walker',
+      action: 'walk' as const,
+      startMs: 0,
+      durationMs: 2000,
+      loop: false,
+      motionMode: 'motion_path' as const,
+      motionPath: { startX: 200, startY: 420, endX: 600, endY: 420, easing: 'linear' as const },
+    },
+  ];
+
+  const poseAt500 = evaluateCharacterPose(instance, clips, 500);
+  const poseAt1500 = evaluateCharacterPose(instance, clips, 1500);
+  assert.equal(poseAt500.activeAction, 'walk');
+  assert.equal(poseAt500.facingDirection, 'right');
+  assert.equal(
+    poseAt500.walkCyclePhase,
+    evaluateWalkCyclePhase({
+      elapsedMs: 500,
+      motionPath: { startX: 200, startY: 420, endX: 600, endY: 420 },
+      easedProgress: 0.25,
+      scale: 1,
+    }),
+  );
+  assert.ok((poseAt1500.walkCyclePhase || 0) > (poseAt500.walkCyclePhase || 0));
+});
+
+test('VectorCharacter and RasterCharacter never double-mirror explicit directional views when flipX is true', () => {
+  const rig = getVectorRig('pip_the_bear');
+  const leftPose = evaluateCharacterPose(
+    {
+      instanceId: 'inst-left',
+      characterId: 'pip_the_bear',
+      name: 'Pip',
+      characterType: 'vector',
+      x: 500,
+      y: 400,
+      scale: 1,
+      flipX: true,
+      zIndex: 1,
+      facingDirection: 'left',
+    },
+    [],
+    0,
+  );
+  const vectorLeftMarkup = renderToStaticMarkup(
+    React.createElement('svg', null, React.createElement(VectorCharacter, { rig, pose: leftPose })),
+  );
+  assert.match(vectorLeftMarkup, /scale\(1, 1\)/);
+  assert.doesNotMatch(vectorLeftMarkup, /scale\(-1, 1\)/);
+
+  const rasterDirectionalMarkup = renderToStaticMarkup(
+    React.createElement(
+      'svg',
+      null,
+      React.createElement(RasterCharacter, {
+        instance: {
+          instanceId: 'inst-raster',
+          characterId: 'char-hero',
+          name: 'Hero',
+          characterType: 'raster',
+          imageUrl: '/assets/hero-front.png',
+          directionalViews: {
+            front: '/assets/hero-front.png',
+            left: '/assets/hero-left.png',
+          },
+          x: 500,
+          y: 400,
+          scale: 1,
+          flipX: true,
+          zIndex: 1,
+          facingDirection: 'left',
+        },
+        pose: leftPose,
+      }),
+    ),
+  );
+  assert.match(rasterDirectionalMarkup, /\/assets\/hero-left\.png/);
+  assert.match(rasterDirectionalMarkup, /scale\(1, 1\)/);
+  assert.doesNotMatch(rasterDirectionalMarkup, /scale\(-1, 1\)/);
 });

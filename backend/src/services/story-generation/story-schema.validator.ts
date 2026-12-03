@@ -6,12 +6,8 @@ import {
   StructuredDialogue,
   StructuredCharacterAction,
   StoryGenerationInput,
+  isNarratorSpeakerLabel as isNarratorVoiceOverName,
 } from './story-generation.types.js';
-
-function isNarratorVoiceOverName(value: unknown): boolean {
-  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
-}
 
 export const StructuredDialogueSchema = z.object({
   characterName: z.string().min(1, 'Character name in dialogue is required'),

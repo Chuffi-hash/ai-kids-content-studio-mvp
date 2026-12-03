@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
+const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5001";
 
 /**
  * Resolves asset URLs by prepending the API base URL if the URL is relative.

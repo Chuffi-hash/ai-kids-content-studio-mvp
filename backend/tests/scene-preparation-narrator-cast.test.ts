@@ -73,3 +73,36 @@ test('character dialogue links the matching character instance for lip-sync', ()
   assert.equal(line?.lipSyncMeta?.mode, 'unaligned');
   assert.deepEqual(line?.visemeCues, [], 'Draft scenes must remain unaligned until real audio alignment exists');
 });
+
+test('Hindi/dotted narrator aliases stay on narrator track and undeclared character speakers throw strictly', () => {
+  for (const alias of ['कथावाचिका', 'सूत्रधार', 'Narrator (V.O.)', 'voice_over']) {
+    const [scene] = ScenePreparationService.prepareScenes(
+      [baseScene(alias)],
+      new Map(),
+      [protagonist],
+    );
+    const line = scene.animationData.dialogueLines?.[0];
+    assert.equal(line?.speakerType, 'narrator', `Alias ${alias} should resolve to narrator`);
+    assert.equal(line?.characterId, undefined);
+    assert.equal(line?.characterInstanceId, undefined);
+  }
+
+  assert.throws(
+    () =>
+      ScenePreparationService.prepareScenes(
+        [{
+          ...baseScene('Unknown Stranger'),
+          dialogue: [{
+            speakerType: 'character',
+            characterName: 'Unknown Stranger',
+            text: 'Who am I?',
+            emotion: 'neutral',
+            lang: 'en',
+          }],
+        }],
+        new Map([['maya', protagonist]]),
+        [protagonist],
+      ),
+    /unresolved|undeclared|Unknown Stranger/i,
+  );
+});

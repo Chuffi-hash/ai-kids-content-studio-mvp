@@ -104,3 +104,40 @@ export interface PersistedStoryResult {
   storyId: string;
 }
 
+const NARRATOR_SPEAKER_ALIASES = new Set([
+  'narrator',
+  'narration',
+  'voiceover',
+  'voice over',
+  'vo',
+  'v o',
+  'सूत्रधार',
+  'कथावाचक',
+  'कथावाचिका',
+  'वाचक',
+  'वॉइसओवर',
+  'वॉयस ओवर',
+  'वाचन',
+]);
+
+export function normalizeSpeakerLabel(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isNarratorSpeakerLabel(value: unknown): boolean {
+  const normalized = normalizeSpeakerLabel(value);
+  const withoutVoiceOverSuffix = normalized
+    .replace(/\s*\(\s*(?:v\.?\s*o\.?|voice\s*over|voiceover)\s*\)\s*$/i, '')
+    .trim();
+  return (
+    NARRATOR_SPEAKER_ALIASES.has(normalized) ||
+    NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix)
+  );
+}
+

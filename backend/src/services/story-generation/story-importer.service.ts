@@ -5,6 +5,7 @@ import {
   StructuredDialogue,
   StructuredCharacterAction,
   PersistedStoryResult,
+  isNarratorSpeakerLabel as isNarratorOnlySpeakerName,
 } from './story-generation.types.js';
 import { CharacterResolutionService } from './character-resolution.service.js';
 import { ScenePreparationService } from './scene-preparation.service.js';
@@ -65,11 +66,6 @@ export interface StoryImportInput {
   topic?: string;
   ageGroup?: string;
   format?: AspectRatioType;
-}
-
-function isNarratorOnlySpeakerName(value: unknown): boolean {
-  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
 }
 
 export interface DraftDialogueLine {
