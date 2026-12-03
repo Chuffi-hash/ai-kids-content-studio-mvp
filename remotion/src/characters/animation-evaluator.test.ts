@@ -39,6 +39,28 @@ test('evaluateCharacterPose produces rest mouth state when alignment visemeCues 
   const pose = evaluateCharacterPose(inst, [], 500, [], unalignedDialogues);
   assert.equal(pose.mouthState, 'rest');
   assert.equal(pose.speaking, false);
+
+  const legacyRhubarbDialogues: DialogueLine[] = [{
+    id: 'dlg-legacy-rhubarb',
+    speakerType: 'character',
+    characterId: 'char-dadaji',
+    characterInstanceId: 'inst-unaligned',
+    characterName: 'Dadaji',
+    text: 'Legacy Rhubarb data',
+    startMs: 100,
+    durationMs: 2000,
+    lipSyncMeta: {
+      mode: 'phoneme_aligned',
+      provider: 'rhubarb_lip_sync',
+      isApproximate: false,
+      isPhonemeAligned: true,
+      timingSource: 'forced_aligner',
+    },
+    visemeCues: [{ timeMs: 0, shape: 'open', durationMs: 2000 }],
+  }];
+  const legacyPose = evaluateCharacterPose(inst, [], 500, [], legacyRhubarbDialogues);
+  assert.equal(legacyPose.mouthState, 'rest');
+  assert.equal(legacyPose.speaking, false);
 });
 
 test('evaluateCharacterPose targets only the exact characterInstanceId when multiple instances share characterId and name', () => {
