@@ -8,6 +8,7 @@ import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
 import ffprobeStatic from '@ffprobe-installer/ffprobe';
 import { RemotionManifest, RemotionManifestAdapter } from './remotion-manifest.adapter.js';
 import { RemotionRenderQueue } from './remotion-render-queue.js';
+import { verifyRemotionRenderParity, type RenderParityCheck } from './remotion-render-parity.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -35,6 +36,7 @@ export interface RemotionRenderResult {
   height: number;
   fps: number;
   durationSec: number;
+  parityCheck: RenderParityCheck;
 }
 
 export class RemotionRenderService {
@@ -352,7 +354,7 @@ export class RemotionRenderService {
       const finalToValidate = fs.existsSync(masteredOutputPath) ? masteredOutputPath : tempOutputPath;
       const { stdout: probeStdout } = await execFileAsync(ffprobePath, [
         '-v', 'error',
-        '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height',
+        '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate',
         '-of', 'json',
         finalToValidate,
       ]);
@@ -368,6 +370,29 @@ export class RemotionRenderService {
         throw new Error(
           `Remotion export validation failed: invalid or unplayable MP4 generated (duration: ${outputDurationSec}s, video: ${hasVideoStream}, audio: ${hasAudioStream})`
         );
+      }
+
+      const frameRateParts = String(videoStream.avg_frame_rate || videoStream.r_frame_rate || '').split('/');
+      const frameRateNumerator = Number(frameRateParts[0]);
+      const frameRateDenominator = frameRateParts.length > 1 ? Number(frameRateParts[1]) : 1;
+      const actualFrameRate = Number.isFinite(frameRateNumerator)
+        && Number.isFinite(frameRateDenominator)
+        && frameRateDenominator > 0
+        ? frameRateNumerator / frameRateDenominator
+        : 0;
+      const parityCheck = verifyRemotionRenderParity({
+        format: manifest.format,
+        resolution: manifest.resolution,
+        fps,
+        scenes: manifest.scenes,
+        actualWidth: Number(videoStream.width),
+        actualHeight: Number(videoStream.height),
+        actualFrameRate,
+        actualDurationSec: outputDurationSec,
+      });
+
+      if (!parityCheck.passed) {
+        console.error('[RemotionRender] Export parity check failed:', parityCheck.warnings);
       }
 
       if (this.cancelledJobs.has(jobId)) {
@@ -386,6 +411,7 @@ export class RemotionRenderService {
         height: videoStream.height,
         fps,
         durationSec: outputDurationSec,
+        parityCheck,
       };
     } finally {
       this.activeProcesses.delete(jobId);
