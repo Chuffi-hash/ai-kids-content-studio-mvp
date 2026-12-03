@@ -201,6 +201,9 @@ export interface SceneDialogue {
   audioStatus?: 'pending' | 'completed' | 'failed';
   audioError?: string;
   wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+  wordTimingSource?: 'forced_aligner' | 'estimated' | 'none';
+  wordTimingIsApproximate?: boolean;
+  wordTimingWarning?: string;
 }
 
 export interface CharacterVoiceConfig {
