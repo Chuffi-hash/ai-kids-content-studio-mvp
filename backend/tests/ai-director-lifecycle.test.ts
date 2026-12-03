@@ -57,7 +57,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateAllSceneDialogues: async () => [],
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3' },
+        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3', imageUrl: '/storage/img1.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => {
@@ -136,7 +136,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateAllSceneDialogues: async () => [],
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3' },
+        { sceneId: 'sc-1', narration: 'Hello', audioUrl: '/storage/audio1.mp3', imageUrl: '/storage/img1.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
@@ -342,7 +342,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: () => audioDeferred.promise,
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-aud-1', narration: 'Narration line to generate', audioUrl: null },
+        { sceneId: 'sc-aud-1', narration: 'Narration line to generate', audioUrl: null, imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => {
@@ -414,7 +414,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: async () => ({ audioUrl: '/storage/audio.mp3' }),
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3' },
+        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3', imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
@@ -488,7 +488,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: async () => ({ audioUrl: '/storage/audio.mp3' }),
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3' },
+        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3', imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
@@ -553,7 +553,7 @@ test('AI Director Deterministic Lifecycle & Cancellation Across All Stages Suite
         generateNarrationAudio: async () => ({ audioUrl: '/storage/audio.mp3' }),
       },
       getScenesByStoryId: async () => [
-        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3' },
+        { sceneId: 'sc-1', narration: 'Speech', audioUrl: '/storage/audio.mp3', imageUrl: '/storage/img.jpg' },
       ],
       videoAssemblyService: {
         startExportJob: () => mockExportJob,
