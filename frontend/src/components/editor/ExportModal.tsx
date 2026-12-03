@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { EditorStory, ExportJobStatus } from '../../types/editor';
-import { startExport, pollExportStatus, getStoryProductionConfig } from '../../services/editor.service';
+import { startExport, startExportVariations, pollExportStatus, getStoryProductionConfig } from '../../services/editor.service';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { getApiUrl, resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, AlertTriangleIcon, CheckIcon } from '../common/Icons';
@@ -34,6 +34,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [templateId, setTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>('kids-story');
   const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>('speech-bubble');
   const [format, setFormat] = useState<'16:9' | '9:16' | '1:1' | '4:5'>(normalizedInitial);
+  const [exportMode, setExportMode] = useState<'single' | 'variations'>('single');
+  const [selectedFormats, setSelectedFormats] = useState<Array<'16:9' | '9:16' | '1:1' | '4:5'>>(['16:9', '9:16']);
+  const [variationJobs, setVariationJobs] = useState<ExportJobStatus[]>([]);
   const [sceneScope, setSceneScope] = useState<'all' | 'single'>('all');
   const [selectedSceneId, setSelectedSceneId] = useState<string>(story.scenes[0]?.sceneId || '');
   const [job, setJob] = useState<ExportJobStatus | null>(null);
@@ -46,8 +49,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setJob(null);
+    setVariationJobs([]);
     setError(null);
     setIsStarting(false);
+    setExportMode('single');
     setSceneScope('all');
     setSelectedSceneId((prev) =>
       story.scenes.some((s) => s.sceneId === prev) ? prev : (story.scenes[0]?.sceneId || '')
@@ -115,6 +120,38 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     return () => clearInterval(interval);
   }, [isOpen, job?.id, job?.status]);
 
+  const activeVariationJobIds = variationJobs
+    .filter((item) => item.status === 'queued' || item.status === 'processing')
+    .map((item) => item.id)
+    .join(',');
+
+  useEffect(() => {
+    if (!isOpen || !activeVariationJobIds) return;
+    let cancelled = false;
+    const ids = activeVariationJobIds.split(',');
+    const interval = setInterval(async () => {
+      const updates = await Promise.all(ids.map(async (id) => {
+        try {
+          return await pollExportStatus(id);
+        } catch (pollError: any) {
+          setError(pollError?.message || 'Lost connection while checking a variation export.');
+          return null;
+        }
+      }));
+      if (cancelled) return;
+      const byId = new Map(
+        updates.filter((item): item is ExportJobStatus => Boolean(item)).map((item) => [item.id, item]),
+      );
+      if (byId.size > 0) {
+        setVariationJobs((current) => current.map((item) => byId.get(item.id) || item));
+      }
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isOpen, activeVariationJobIds]);
+
   if (!isOpen) return null;
 
   const handleStartExport = async () => {
@@ -142,7 +179,43 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   };
 
+  const handleStartVariations = async () => {
+    if (isStarting) return;
+    if (selectedFormats.length < 2) {
+      setError('Select at least two aspect ratios to create video variations.');
+      return;
+    }
+    setIsStarting(true);
+    setError(null);
+    try {
+      const result = await startExportVariations(story.storyId, selectedFormats, {
+        resolution,
+        fps,
+        renderer,
+        templateId,
+        subtitleTheme,
+        backgroundMusic: selectedMusic,
+        musicVolume,
+      });
+      setVariationJobs(result.jobs || []);
+    } catch (err: any) {
+      console.error('Failed to start video variations:', err);
+      setError(err?.message || 'Failed to start video variations');
+    } finally {
+      setIsStarting(false);
+    }
+  };
+
+  const toggleVariationFormat = (value: '16:9' | '9:16' | '1:1' | '4:5') => {
+    setSelectedFormats((current) =>
+      current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
+    );
+  };
+
   const fullDownloadUrl = job?.downloadUrl ? resolveAssetUrl(job.downloadUrl) : null;
+  const hasActiveVariationJobs = variationJobs.some(
+    (item) => item.status === 'queued' || item.status === 'processing',
+  );
 
   return (
     <div className="ed-modal-backdrop" onClick={() => { if (!isStarting) onClose(); }}>
@@ -169,8 +242,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
           )}
 
-          {!job ? (
+          {!job && variationJobs.length === 0 ? (
             <>
+              <div className="ed-field-group">
+                <label className="ed-field-label">Export Type</label>
+                <select
+                  className="ed-select"
+                  value={exportMode}
+                  onChange={(e) => setExportMode(e.target.value as 'single' | 'variations')}
+                >
+                  <option value="single">Single MP4 export</option>
+                  <option value="variations">Multi-format video variations</option>
+                </select>
+                <small style={{ color: 'var(--ed-text-muted)' }}>
+                  Variations render the same story, scenes, audio, animation and subtitles in multiple aspect ratios.
+                </small>
+              </div>
+
               <div className="ed-field-group">
                 <label className="ed-field-label">Rendering Engine</label>
                 <select
@@ -188,19 +276,45 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               </div>
 
-              <div className="ed-field-group">
-                <label className="ed-field-label">Format & Aspect Ratio</label>
-                <select
-                  className="ed-select"
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value as any)}
-                >
-                  <option value="16:9">16:9 Landscape (YouTube, Desktop, TV)</option>
-                  <option value="9:16">9:16 Vertical Reel / Short (YouTube Shorts, Instagram Reels, TikTok)</option>
-                  <option value="1:1">1:1 Square (Instagram Feed, Square Post)</option>
-                  <option value="4:5">4:5 Portrait (Instagram & Facebook Feed)</option>
-                </select>
-              </div>
+              {exportMode === 'single' ? (
+                <div className="ed-field-group">
+                  <label className="ed-field-label">Format & Aspect Ratio</label>
+                  <select
+                    className="ed-select"
+                    value={format}
+                    onChange={(e) => setFormat(e.target.value as any)}
+                  >
+                    <option value="16:9">16:9 Landscape (YouTube, Desktop, TV)</option>
+                    <option value="9:16">9:16 Vertical Reel / Short (YouTube Shorts, Instagram Reels, TikTok)</option>
+                    <option value="1:1">1:1 Square (Instagram Feed, Square Post)</option>
+                    <option value="4:5">4:5 Portrait (Instagram & Facebook Feed)</option>
+                  </select>
+                </div>
+              ) : (
+                <div className="ed-field-group">
+                  <label className="ed-field-label">Aspect Ratios to Generate</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
+                    {([
+                      ['16:9', 'Landscape · YouTube'],
+                      ['9:16', 'Vertical · Shorts/Reels'],
+                      ['1:1', 'Square · Feed'],
+                      ['4:5', 'Portrait · Feed'],
+                    ] as const).map(([value, label]) => (
+                      <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--ed-border, rgba(148,163,184,.25))', borderRadius: 8, padding: 10, cursor: 'pointer', fontSize: 12 }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedFormats.includes(value)}
+                          onChange={() => toggleVariationFormat(value)}
+                        />
+                        <span><strong>{value}</strong><br /><small style={{ color: 'var(--ed-text-muted)' }}>{label}</small></span>
+                      </label>
+                    ))}
+                  </div>
+                  <small style={{ color: 'var(--ed-text-muted)' }}>
+                    Select at least two formats. Remotion uses saved scene and character format variants where present.
+                  </small>
+                </div>
+              )}
 
               <div className="ed-field-group">
                 <label className="ed-field-label">Resolution</label>
@@ -234,11 +348,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       <option value="classic">Classic Captions</option>
                       <option value="minimal">Minimal</option>
                     </select>
-                    <small style={{ color: 'var(--ed-text-muted)' }}>Word highlighting uses estimated word timings until provider-level forced alignment is connected.</small>
+                    <small style={{ color: 'var(--ed-text-muted)' }}>Karaoke highlighting uses stored word timestamps when available; estimated timing remains approximate.</small>
                   </div>
                 </>
               )}
 
+              {exportMode === 'single' && (
               <div className="ed-field-group">
                 <label className="ed-field-label">Export Scope</label>
                 <select
@@ -251,7 +366,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </select>
               </div>
 
-              {sceneScope === 'single' && (
+              )}
+              {exportMode === 'single' && sceneScope === 'single' && (
                 <div className="ed-field-group">
                   <label className="ed-field-label">Select Scene to Export</label>
                   <select
@@ -293,6 +409,42 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               </div>
             </>
+          ) : variationJobs.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>
+                {hasActiveVariationJobs ? 'Rendering video variations…' : 'Video variations finished'}
+              </div>
+              {variationJobs.map((variation) => {
+                const variationUrl = variation.downloadUrl ? resolveAssetUrl(variation.downloadUrl) : null;
+                return (
+                  <div key={variation.id} style={{ border: '1px solid var(--ed-border, rgba(148,163,184,.25))', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
+                      <strong>{variation.format || 'Video'} · {variation.status.toUpperCase()}</strong>
+                      <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{variation.progress}%</span>
+                    </div>
+                    <div className="ed-progress-bar-container">
+                      <div className="ed-progress-bar-fill" style={{ width: `${Math.max(0, Math.min(100, variation.progress))}%`, background: variation.status === 'failed' ? '#ef4444' : undefined }} />
+                    </div>
+                    <small style={{ color: 'var(--ed-text-muted)' }}>{variation.stage}</small>
+                    {variation.error && (
+                      <div className="ed-warning-box" style={{ background: 'rgba(239, 68, 68, 0.1)', borderColor: '#ef4444', color: '#fca5a5' }}>
+                        {variation.error}
+                      </div>
+                    )}
+                    {variation.status === 'completed' && variationUrl && (
+                      <a href={variationUrl} download={variation.filename || `story-${variation.format || 'variation'}.mp4`} className="ed-btn-action primary" style={{ textDecoration: 'none', textAlign: 'center' }}>
+                        ⬇ Download {variation.format} MP4
+                      </a>
+                    )}
+                    {variation.status === 'completed' && variation.outputMetadata?.parityCheck && (
+                      <small style={{ color: variation.outputMetadata.parityCheck.passed ? '#34d399' : '#f87171' }}>
+                        {variation.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Render metadata mismatch'} · {variation.outputMetadata.width}×{variation.outputMetadata.height} · {variation.outputMetadata.fps} fps · {variation.outputMetadata.durationSec.toFixed(1)}s
+                      </small>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -336,6 +488,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               )}
 
+              {job.status === 'completed' && job.outputMetadata?.parityCheck && (
+                <small style={{ color: job.outputMetadata.parityCheck.passed ? '#34d399' : '#f87171' }}>
+                  {job.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Render metadata mismatch'} · {job.outputMetadata.width}×{job.outputMetadata.height} · {job.outputMetadata.fps} fps · {job.outputMetadata.durationSec.toFixed(1)}s
+                </small>
+              )}
               {job.status === 'completed' && fullDownloadUrl && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
                   <a
@@ -353,19 +510,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         <div className="ed-modal-footer">
-          {!job ? (
+          {!job && variationJobs.length === 0 ? (
             <>
               <button className="ed-tool-btn" onClick={onClose}>
                 Cancel
               </button>
               <button
                 className="ed-btn-action primary"
-                onClick={handleStartExport}
-                disabled={isStarting || story.scenes.length === 0}
+                onClick={exportMode === 'single' ? handleStartExport : handleStartVariations}
+                disabled={isStarting || story.scenes.length === 0 || (exportMode === 'variations' && selectedFormats.length < 2)}
               >
-                {isStarting ? 'Starting Export...' : 'Render & Export MP4'}
+                {isStarting
+                  ? (exportMode === 'single' ? 'Starting Export...' : 'Starting Variations...')
+                  : (exportMode === 'single' ? 'Render & Export MP4' : `Render ${selectedFormats.length} Variations`)}
               </button>
             </>
+          ) : variationJobs.length > 0 ? (
+            <button className="ed-btn-action" onClick={onClose}>
+              {hasActiveVariationJobs ? 'Close in Background' : 'Done'}
+            </button>
           ) : (
             <button className="ed-btn-action" onClick={onClose}>
               {job.status === 'completed' ? 'Done' : 'Close in Background'}
