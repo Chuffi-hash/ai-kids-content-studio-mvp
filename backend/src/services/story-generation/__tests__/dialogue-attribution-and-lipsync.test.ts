@@ -27,6 +27,13 @@ import { TTSProviderFactory } from '../../audio-generation/tts-provider.factory.
 import {
   calculateRequiredSceneDurationMs,
 } from '../../audio-generation/speech-schedule.types.js';
+import { KokoroTTSProvider } from '../../audio-generation/kokoro-tts.provider.js';
+import {
+  createStory,
+  createScene,
+  getSceneBySceneId,
+  deleteStory,
+} from '../../database/database.service.js';
 
 test('speech schedule expands a scene when measured audio exceeds planned duration', () => {
   assert.deepEqual(
@@ -46,13 +53,6 @@ test('speech schedule never shortens a scene and respects the configurable tail 
   );
 });
 
-import { KokoroTTSProvider } from '../../audio-generation/kokoro-tts.provider.js';
-import {
-  createStory,
-  createScene,
-  getSceneBySceneId,
-  deleteStory,
-} from '../../database/database.service.js';
 
 function buildSyntheticWavBuffer(params: {
   sampleRate?: number;
