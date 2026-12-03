@@ -433,7 +433,15 @@ export async function generateSceneVideo(
 
 export async function fetchRemotionPreviewManifest(
   storyId: string,
-  options: { format?: string; resolution?: string; fps?: number; templateId?: string; subtitleTheme?: string } = {}
+  options: {
+    format?: string;
+    resolution?: string;
+    fps?: number;
+    templateId?: string;
+    subtitleTheme?: string;
+    backgroundMusic?: string;
+    musicVolume?: number;
+  } = {}
 ): Promise<any> {
   const query = new URLSearchParams();
   Object.entries(options).forEach(([key, value]) => {

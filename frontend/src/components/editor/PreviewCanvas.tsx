@@ -571,6 +571,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             isPlaying={isPlaying}
             onTimeUpdate={onTimeUpdate || onSeek}
             onPlayStateChange={onPlayStateChange}
+            backgroundMusic={selectedMusic}
+            musicVolume={musicVolume}
           />
         ) : previewMode === "export" && exportVideoUrl ? (
           <video

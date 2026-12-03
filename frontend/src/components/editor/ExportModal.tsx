@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { EditorStory, ExportJobStatus } from '../../types/editor';
+import { EditorStory, ExportJobStatus, ExportParityCheck } from '../../types/editor';
 import { startExport, startExportVariations, pollExportStatus, cancelExportJob, getStoryProductionConfig } from '../../services/editor.service';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { getApiUrl, resolveAssetUrl } from '../../utils/urlHelper';
@@ -10,6 +10,33 @@ import {
   readStoredVideoVariationJobs,
   writeStoredVideoVariationJobs,
 } from './videoVariations.utils';
+
+const ExportMetadataParity: React.FC<{ parity?: ExportParityCheck }> = ({ parity }) => {
+  if (!parity) return null;
+  const { checks } = parity;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+      <strong style={{ color: parity.passed ? '#34d399' : '#f87171' }}>
+        MP4 metadata parity {parity.passed ? 'passed' : 'failed'}
+      </strong>
+      <span style={{ color: 'var(--ed-text-muted)' }}>
+        Dimensions {checks.dimensions ? '✓' : '✕'} · Frame rate {checks.frameRate ? '✓' : '✕'} · Duration {checks.duration ? '✓' : '✕'}
+      </span>
+      <span style={{ color: 'var(--ed-text-muted)' }}>
+        Expected {parity.expected.width}×{parity.expected.height} at {parity.expected.fps} fps / {parity.expected.durationSec.toFixed(2)}s
+      </span>
+      <span style={{ color: 'var(--ed-text-muted)' }}>
+        Actual {parity.actual.width}×{parity.actual.height} at {parity.actual.fps.toFixed(2)} fps / {parity.actual.durationSec.toFixed(2)}s
+      </span>
+      {parity.warnings?.map((warning, index) => (
+        <span key={index} style={{ color: '#f87171' }}>{warning}</span>
+      ))}
+      <small style={{ color: 'var(--ed-text-muted)' }}>
+        This verifies MP4 dimensions, frame rate and duration; it does not compare every rendered frame or audio sample.
+      </small>
+    </div>
+  );
+};
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -255,7 +282,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const handleRetryVariation = async (variation: ExportJobStatus) => {
     const retryFormat = variation.format;
-    if (!retryFormat || !['16:9', '9:16', '1:1', '4:5'].includes(retryFormat)) return;
+    if (typeof retryFormat !== 'string' || !new Set<string>(['16:9', '9:16', '1:1', '4:5']).has(retryFormat)) return;
     setIsStarting(true);
     setError(null);
     try {
@@ -517,32 +544,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         {isStarting ? 'Retrying…' : `Retry ${variation.format || 'variation'}`}
                       </button>
                     )}
-                    {variation.outputMetadata?.parityCheck && (() => {
-                      const parity = variation.outputMetadata.parityCheck;
-                      const checks = parity.checks;
-                      return (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-                          <strong style={{ color: parity.passed ? '#34d399' : '#f87171' }}>
-                            MP4 metadata parity {parity.passed ? 'passed' : 'failed'}
-                          </strong>
-                          <span style={{ color: 'var(--ed-text-muted)' }}>
-                            Dimensions {checks.dimensions ? '✓' : '✕'} · Frame rate {checks.frameRate ? '✓' : '✕'} · Duration {checks.duration ? '✓' : '✕'}
-                          </span>
-                          <span style={{ color: 'var(--ed-text-muted)' }}>
-                            Expected {parity.expected.width}×{parity.expected.height} at {parity.expected.fps} fps / {parity.expected.durationSec.toFixed(2)}s
-                          </span>
-                          <span style={{ color: 'var(--ed-text-muted)' }}>
-                            Actual {parity.actual.width}×{parity.actual.height} at {parity.actual.fps.toFixed(2)} fps / {parity.actual.durationSec.toFixed(2)}s
-                          </span>
-                          {parity.warnings?.map((warning, index) => (
-                            <span key={index} style={{ color: '#f87171' }}>{warning}</span>
-                          ))}
-                          <small style={{ color: 'var(--ed-text-muted)' }}>
-                            This verifies MP4 dimensions, frame rate and duration; it does not compare every rendered frame or audio sample.
-                          </small>
-                        </div>
-                      );
-                    })()}
+                    <ExportMetadataParity parity={variation.outputMetadata?.parityCheck} />
                     {variation.status === 'completed' && variation.renderer !== 'remotion' && !variation.outputMetadata?.parityCheck && (
                       <small style={{ color: 'var(--ed-text-muted)' }}>
                         Detailed Remotion metadata parity is not reported for this renderer.
@@ -595,10 +597,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               )}
 
-              {job.outputMetadata?.parityCheck && (
-                <small style={{ color: job.outputMetadata.parityCheck.passed ? '#34d399' : '#f87171' }}>
-                  {job.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Parity verification failed'} · {job.outputMetadata.width}×{job.outputMetadata.height} · {job.outputMetadata.fps} fps · {job.outputMetadata.durationSec.toFixed(1)}s
-                </small>
+              <ExportMetadataParity parity={job.outputMetadata?.parityCheck} />
+              {job.status === 'completed' && job.renderer === 'remotion' && !job.outputMetadata?.parityCheck && (
+                <div className="ed-warning-box">
+                  Remotion MP4 metadata parity was not returned. Treat this export as unverified.
+                </div>
               )}
               {job.status === 'completed' && fullDownloadUrl && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>

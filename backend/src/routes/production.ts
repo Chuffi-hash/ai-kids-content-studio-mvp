@@ -331,6 +331,9 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
     const fps = Number(req.query.fps || 30);
     const templateId = String(req.query.templateId || 'kids-story');
     const subtitleTheme = req.query.subtitleTheme ? String(req.query.subtitleTheme) : undefined;
+    const backgroundMusicValue = req.query.backgroundMusic ? String(req.query.backgroundMusic) : undefined;
+    const backgroundMusic = backgroundMusicValue && backgroundMusicValue !== 'none' ? backgroundMusicValue : undefined;
+    const musicVolume = req.query.musicVolume !== undefined ? Number(req.query.musicVolume) : 0.2;
     if (!['16:9', '9:16', '1:1', '4:5'].includes(format)) {
       return res.status(400).json({ message: 'Unsupported preview aspect ratio' });
     }
@@ -343,6 +346,9 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
     if (subtitleTheme && !['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(subtitleTheme)) {
       return res.status(400).json({ message: 'Unsupported subtitle theme' });
     }
+    if (!Number.isFinite(musicVolume) || musicVolume < 0 || musicVolume > 1) {
+      return res.status(400).json({ message: 'musicVolume must be between 0 and 1' });
+    }
 
     const serverOrigin = process.env.BACKEND_URL || `${req.protocol}://${req.get('host') || 'localhost:5001'}`;
     const adapter = new RemotionManifestAdapter({
@@ -354,6 +360,8 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
       fps,
       templateId,
       subtitleTheme: subtitleTheme as any,
+      backgroundMusic,
+      musicVolume,
       embedBase64Images: true,
       excludeSilentAudio: true,
     });

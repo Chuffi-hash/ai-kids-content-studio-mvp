@@ -24,7 +24,8 @@ interface RemotionPlayerPreviewProps {
   isPlaying?: boolean;
   onTimeUpdate?: (timeMs: number) => void;
   onPlayStateChange?: (playing: boolean) => void;
-  onPlayStart?: () => void;
+  backgroundMusic?: string | null;
+  musicVolume?: number;
 }
 
 interface PreviewSettings {
@@ -49,7 +50,8 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
   isPlaying = false,
   onTimeUpdate,
   onPlayStateChange,
-  onPlayStart,
+  backgroundMusic,
+  musicVolume = 0.2,
 }) => {
   const [manifest, setManifest] = useState<VideoManifest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,8 +60,8 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
   const [previewSettings, setPreviewSettings] = useState<PreviewSettings>(DEFAULT_SETTINGS);
   const playerRef = useRef<PlayerRef>(null);
   const lastEmittedFrameRef = useRef<number>(-1);
-  const callbacksRef = useRef({ onTimeUpdate, onPlayStateChange, onPlayStart });
-  callbacksRef.current = { onTimeUpdate, onPlayStateChange, onPlayStart };
+  const callbacksRef = useRef({ onTimeUpdate, onPlayStateChange });
+  callbacksRef.current = { onTimeUpdate, onPlayStateChange };
 
   const handleRefresh = () => {
     setManualRefreshKey((key) => key + 1);
@@ -104,6 +106,8 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
           fps: settings.fps,
           templateId: settings.templateId,
           subtitleTheme: settings.subtitleTheme,
+          backgroundMusic: backgroundMusic && backgroundMusic !== 'none' ? backgroundMusic : undefined,
+          musicVolume,
         });
 
         if (active) {
@@ -123,7 +127,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
     return () => {
       active = false;
     };
-  }, [storyId, format, refreshTrigger, manualRefreshKey]);
+  }, [storyId, format, refreshTrigger, manualRefreshKey, backgroundMusic, musicVolume]);
 
   const config = useMemo(() => {
     if (!manifest) return null;
@@ -193,10 +197,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
       callbacksRef.current.onTimeUpdate?.(remotionFrameToTimeMs(safeFrame, config.fps));
     };
 
-    const handlePlay = () => {
-      callbacksRef.current.onPlayStart?.();
-      callbacksRef.current.onPlayStateChange?.(true);
-    };
+    const handlePlay = () => callbacksRef.current.onPlayStateChange?.(true);
     const handlePause = () => callbacksRef.current.onPlayStateChange?.(false);
     const handleFrameUpdate = (event: { detail?: { frame?: number } }) => {
       emitFrame(event.detail?.frame);
