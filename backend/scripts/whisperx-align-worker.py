@@ -115,7 +115,10 @@ def align_request(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "WhisperX returned no word timings for this transcript. "
             "Check that the language alignment model supports the text."
         )
-    return output
+    return {
+        "words": output,
+        "durationMs": int(round(duration_seconds * 1000)),
+    }
 
 
 def main() -> None:
@@ -128,8 +131,8 @@ def main() -> None:
         try:
             payload = json.loads(line)
             request_id = payload.get("id")
-            words = align_request(payload)
-            response = {"id": request_id, "ok": True, "words": words}
+            aligned = align_request(payload)
+            response = {"id": request_id, "ok": True, **aligned}
         except Exception as error:  # keep the persistent process alive for later requests
             response = {
                 "id": request_id,
