@@ -166,7 +166,7 @@ export interface CharacterPerformanceOverride {
 }
 
 export interface LipSyncMeta {
-  mode: 'phoneme_aligned' | 'word_aligned' | 'audio_envelope_approx' | 'unaligned';
+  mode: 'phoneme_aligned' | 'word_aligned' | 'speech_recognized_visemes' | 'audio_envelope_approx' | 'unaligned';
   provider: string;
   isApproximate: boolean;
   isPhonemeAligned: boolean;
