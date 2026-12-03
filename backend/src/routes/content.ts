@@ -43,6 +43,7 @@ import {
   getBackgroundImageVersions,
   getBackgroundImageVersion,
   restoreBackgroundImageVersion,
+  prisma,
 } from "../services/database/database.service.js";
 import { validateAndExtractFlowProjectId } from "../services/google-flow/google-flow.validator.js";
 import { ImageGenerationService } from "../services/image-generation/image-generation.service.js";
@@ -57,7 +58,7 @@ import { AudioGenerationService } from "../services/audio-generation/audio-gener
 import { VideoAssemblyService } from "../services/video-assembly/video-assembly.service.js";
 import { suggestEmotionForText } from "../services/audio-generation/emotion-suggester.service.js";
 import { estimateSpeechDurationMs, formatTimeMs } from "../services/timing/timing.service.js";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 
 export const contentRouter = Router();
 const audioGenerationService = new AudioGenerationService();
@@ -1600,26 +1601,115 @@ export interface DirectorJob {
 }
 
 const directorJobs = new Map<string, DirectorJob>();
-const directorIdempotencyMap = new Map<string, string>();
 const directorAbortControllers = new Map<string, AbortController>();
+const directorGenerationJobModel = (prisma as any).generationJob;
+const directorInstanceId = randomUUID();
+const terminalDirectorStates = ['COMPLETED', 'FAILED', 'CANCELLED'];
+let directorRecoveryPromise: Promise<void> | null = null;
 
 export function getDirectorJobs() {
   return directorJobs;
 }
 
+function directorJobFromRecord(record: any): DirectorJob {
+  const metadata = record?.metadata && typeof record.metadata === 'object'
+    ? record.metadata as Record<string, unknown>
+    : {};
+  const state = String(metadata.lifecycleState || record?.status || 'FAILED') as DirectorLifecycleState;
+  return {
+    id: String(record.id),
+    status: state,
+    lifecycleState: state,
+    stage: String(metadata.stage || 'Restored AI Director job'),
+    progress: Number.isFinite(Number(record.progress)) ? Number(record.progress) : 0,
+    storyId: (metadata.storyId || record.storyId || undefined) as string | undefined,
+    exportJobId: (metadata.exportJobId || undefined) as string | undefined,
+    downloadUrl: (record.resultUrl || metadata.downloadUrl || undefined) as string | undefined,
+    error: (record.error || metadata.error || undefined) as string | undefined,
+    createdAt: record.createdAt instanceof Date ? record.createdAt : new Date(record.createdAt || Date.now()),
+    updatedAt: record.updatedAt instanceof Date ? record.updatedAt : new Date(record.updatedAt || Date.now()),
+  };
+}
+
+function directorJobMetadata(job: DirectorJob) {
+  return {
+    lifecycleState: job.lifecycleState,
+    stage: job.stage,
+    storyId: job.storyId || null,
+    exportJobId: job.exportJobId || null,
+    downloadUrl: job.downloadUrl || null,
+    ownerInstanceId: directorInstanceId,
+    error: job.error || null,
+  };
+}
+
 /**
- * Centrally manages atomic transitions for AI Director jobs.
- * Enforces terminal state immutability: once COMPLETED, FAILED, or CANCELLED,
- * the state can never be modified or overwritten.
+ * A backend restart cannot resume an in-flight generation/render process.
+ * Mark jobs owned by the previous process as failed, keeping their story/job IDs
+ * so the UI can offer a safe retry instead of polling forever.
+ *
+ * This service currently runs AI Director work inside the API process; it must
+ * be deployed as a single active worker instance until a distributed queue is
+ * introduced. The owner ID prevents this process from recovering its own jobs.
  */
-function transitionDirectorState(
+async function ensureDirectorJobRecovery(): Promise<void> {
+  if (!directorRecoveryPromise) {
+    directorRecoveryPromise = (async () => {
+      const interrupted = await directorGenerationJobModel.findMany({
+        where: {
+          targetType: 'ai_director',
+          status: { notIn: terminalDirectorStates },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      for (const record of interrupted) {
+        const metadata = record.metadata && typeof record.metadata === 'object'
+          ? record.metadata as Record<string, unknown>
+          : {};
+        if (metadata.ownerInstanceId === directorInstanceId) continue;
+
+        const error = 'AI Director was interrupted by a backend restart. Retry this job to continue.';
+        const updatedMetadata = {
+          ...metadata,
+          lifecycleState: 'FAILED',
+          stage: 'Interrupted by backend restart',
+          error,
+          ownerInstanceId: directorInstanceId,
+        };
+        await directorGenerationJobModel.updateMany({
+          where: { id: record.id, status: { notIn: terminalDirectorStates } },
+          data: {
+            status: 'FAILED',
+            error,
+            completedAt: new Date(),
+            metadata: updatedMetadata,
+          },
+        });
+        const recoveredRecord = await directorGenerationJobModel.findUnique({ where: { id: record.id } });
+        if (recoveredRecord) directorJobs.set(record.id, directorJobFromRecord(recoveredRecord));
+      }
+    })().catch((error) => {
+      directorRecoveryPromise = null;
+      throw error;
+    });
+  }
+  await directorRecoveryPromise;
+}
+
+/**
+ * Persist lifecycle transitions with a conditional update so a terminal job
+ * cannot be overwritten by a late worker continuation or cancellation race.
+ */
+async function transitionDirectorState(
   job: DirectorJob,
   newState: DirectorLifecycleState,
   meta?: { stage?: string; progress?: number; downloadUrl?: string; error?: string }
-): boolean {
+): Promise<boolean> {
   if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
     return false;
   }
+
   job.status = newState;
   job.lifecycleState = newState;
   if (meta?.stage !== undefined) job.stage = meta.stage;
@@ -1627,6 +1717,25 @@ function transitionDirectorState(
   if (meta?.downloadUrl !== undefined) job.downloadUrl = meta.downloadUrl;
   if (meta?.error !== undefined) job.error = meta.error;
   job.updatedAt = new Date();
+
+  const result = await directorGenerationJobModel.updateMany({
+    where: { id: job.id, status: { notIn: terminalDirectorStates } },
+    data: {
+      storyId: job.storyId || null,
+      status: newState,
+      progress: job.progress,
+      error: job.error || null,
+      resultUrl: job.downloadUrl || null,
+      metadata: directorJobMetadata(job),
+      ...(terminalDirectorStates.includes(newState) ? { completedAt: new Date() } : {}),
+    },
+  });
+
+  if (result.count === 0) {
+    const persisted = await directorGenerationJobModel.findUnique({ where: { id: job.id } });
+    if (persisted) Object.assign(job, directorJobFromRecord(persisted));
+    return false;
+  }
   return true;
 }
 
