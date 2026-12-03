@@ -249,3 +249,92 @@ test('Intelligent Script Parser - Import Draft Scenes into Database in Replace M
   await (prisma as any).story.deleteMany({ where: { storyId: testStoryId } });
 });
 
+// Speaker-attribution regressions: label filtering must not reject real names,
+// and narrator/unknown lines must not be confused with the previous character.
+test('Speaker attribution preserves names containing voice-over label fragments', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: Devon Voice Test
+Language: English
+
+## Characters
+- Devon (Protagonist): A curious explorer.
+- Maya (Friend): A cheerful friend.
+
+## Scene 1: The Garden
+Devon: My voice belongs to me.
+Maya: I agree, Devon.
+`);
+
+  assert.equal(ir.scenes.length, 1);
+  assert.deepEqual(ir.scenes[0].dialogue.map((line) => line.characterName), ['Devon', 'Maya']);
+  assert.equal(ir.scenes[0].dialogue[0].text, 'My voice belongs to me.');
+  assert.equal(ir.scenes[0].dialogue[1].text, 'I agree, Devon.');
+});
+
+test('Explicit narrator voice-over stays a narrator line and is never assigned to a character', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: Narrator Voice Test
+Language: English
+
+## Characters
+- Devon (Protagonist): A curious explorer.
+
+## Scene 1: The Garden
+NARRATOR (V.O.)
+The garden was quiet before sunrise.
+Devon: Then the birds began to sing.
+`);
+
+  const narratorLine = ir.scenes[0].dialogue.find((line) => line.speakerType === 'narrator');
+  assert.ok(narratorLine);
+  assert.match(narratorLine.text, /The garden was quiet before sunrise/);
+
+  const characterLines = ir.scenes[0].dialogue.filter((line) => line.speakerType === 'character');
+  assert.deepEqual(characterLines.map((line) => line.characterName), ['Devon']);
+  assert.match(characterLines[0].text, /birds began to sing/);
+});
+
+test('Unlabelled quoted dialogue does not inherit the preceding character speaker', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: Unlabelled Speaker Test
+Language: English
+
+## Characters
+- Devon (Protagonist): A curious explorer.
+
+## Scene 1: The Garden
+Devon: I found something interesting.
+"Who is there?"
+`);
+
+  assert.equal(ir.scenes[0].dialogue.length, 1);
+  assert.equal(ir.scenes[0].dialogue[0].characterName, 'Devon');
+  assert.match(ir.scenes[0].narration, /Who is there/);
+  assert.ok(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'));
+});
+
+test('Canonical JSON separates explicit narrator and flags missing speaker metadata', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(JSON.stringify({
+    schemaVersion: '1.0',
+    story: { title: 'Canonical Speaker Test', language: 'English' },
+    characters: [{ characterKey: 'devon', name: 'Devon', description: 'Explorer' }],
+    scenes: [{
+      sceneNumber: 1,
+      title: 'The Garden',
+      charactersPresent: ['devon'],
+      dialogue: [
+        { speakerKey: 'devon', text: 'I found something.' },
+        { speaker: 'Narrator', text: 'The sun began to rise.' },
+        { text: 'An unassigned line must not become Devon.' }
+      ]
+    }]
+  }));
+
+  const characterLines = ir.scenes[0].dialogue.filter((line) => line.speakerType === 'character');
+  const narratorLines = ir.scenes[0].dialogue.filter((line) => line.speakerType === 'narrator');
+  assert.deepEqual(characterLines.map((line) => line.characterName), ['Devon']);
+  assert.ok(narratorLines.some((line) => /The sun began to rise/.test(line.text)));
+  assert.match(ir.scenes[0].narration, /An unassigned line must not become Devon/);
+  assert.ok(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'));
+});

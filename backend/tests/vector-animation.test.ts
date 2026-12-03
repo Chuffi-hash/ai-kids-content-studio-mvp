@@ -6,6 +6,7 @@ import {
   VectorSceneData,
   CharacterInstance,
   AnimationClip,
+  SceneDialogue,
 } from "../src/services/animation/vector-animation.engine.js";
 import { getVectorRig } from "../src/services/animation/templates/default-characters.js";
 // import { databaseService } from '../src/services/database/database.service.js';
@@ -222,6 +223,100 @@ test("Vector Animation - Kinematics: Waving and Jumping", () => {
   assert.strictEqual(apexPose.activeAction, "jump");
   assert.ok(apexPose.y < 450, "Character should be higher at jump apex");
   assert.strictEqual(apexPose.y, 450 - 110); // 110px peak
+});
+
+test("Vector Animation - Legacy renderer targets exact speaker instance and never invents cadence", () => {
+  const first: CharacterInstance = {
+    instanceId: "instance-first",
+    characterId: "char-dadaji",
+    name: "Dadaji",
+    x: 250,
+    y: 420,
+    scale: 1,
+    rotation: 0,
+    flipX: false,
+    zIndex: 1,
+  };
+  const second: CharacterInstance = {
+    ...first,
+    instanceId: "instance-second",
+    x: 650,
+    zIndex: 2,
+  };
+
+  const alignedDialogue: SceneDialogue[] = [{
+    id: "dlg-exact-instance",
+    speakerType: "character",
+    characterId: "char-dadaji",
+    characterInstanceId: "instance-second",
+    characterName: "Dadaji",
+    text: "Hello there",
+    startMs: 100,
+    durationMs: 1000,
+    audioStatus: "completed",
+    lipSyncMeta: {
+      mode: "speech_recognized_visemes",
+      provider: "rhubarb_lip_sync",
+      isApproximate: true,
+      isPhonemeAligned: false,
+      timingSource: "rhubarb_recognizer",
+    },
+    visemeCues: [
+      { timeMs: 0, shape: "open", durationMs: 250 },
+      { timeMs: 250, shape: "rest", durationMs: 750 },
+    ],
+  }];
+
+  const firstPose = evaluatePose(first, [], 200, [], alignedDialogue);
+  const secondPose = evaluatePose(second, [], 200, [], alignedDialogue);
+  assert.equal(firstPose.mouthState, "rest");
+  assert.equal(firstPose.speaking, false);
+  assert.equal(secondPose.mouthState, "open");
+  assert.equal(secondPose.speaking, true);
+
+  const pausePose = evaluatePose(second, [], 500, [], alignedDialogue);
+  assert.equal(pausePose.mouthState, "rest");
+  assert.equal(pausePose.speaking, false);
+
+  const unalignedDialogue: SceneDialogue[] = [{
+    ...alignedDialogue[0],
+    id: "dlg-unaligned",
+    visemeCues: [{ timeMs: 0, shape: "open", durationMs: 1000 }],
+    lipSyncMeta: {
+      mode: "unaligned",
+      provider: "none",
+      isApproximate: false,
+      isPhonemeAligned: false,
+      timingSource: "none",
+    },
+  }];
+  const unalignedPose = evaluatePose(second, [], 200, [], unalignedDialogue);
+  assert.equal(unalignedPose.mouthState, "rest");
+  assert.equal(unalignedPose.speaking, false);
+
+  const failedDialogue: SceneDialogue[] = [{
+    ...alignedDialogue[0],
+    id: "dlg-failed",
+    audioStatus: "failed",
+  }];
+  const failedPose = evaluatePose(second, [], 200, [], failedDialogue);
+  assert.equal(failedPose.mouthState, "rest");
+  assert.equal(failedPose.speaking, false);
+
+  const legacyRhubarbDialogue: SceneDialogue[] = [{
+    ...alignedDialogue[0],
+    id: "dlg-legacy-rhubarb",
+    lipSyncMeta: {
+      mode: "phoneme_aligned",
+      provider: "rhubarb_lip_sync",
+      isApproximate: false,
+      isPhonemeAligned: true,
+      timingSource: "forced_aligner",
+    },
+  }];
+  const legacyPose = evaluatePose(second, [], 200, [], legacyRhubarbDialogue);
+  assert.equal(legacyPose.mouthState, "rest");
+  assert.equal(legacyPose.speaking, false);
 });
 
 test("Vector Animation - Headless Resvg Rasterization to PNG Buffer", () => {

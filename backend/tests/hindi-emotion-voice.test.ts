@@ -346,9 +346,16 @@ test("8. Dialogue-Line Facial Expression & Emotion Precedence", () => {
     facialExpression: "happy", // Takes highest precedence during line playback
     startMs: 1000,
     durationMs: 3000,
+    lipSyncMeta: {
+      mode: "speech_recognized_visemes",
+      provider: "rhubarb_lip_sync",
+      isApproximate: true,
+      isPhonemeAligned: false,
+      timingSource: "rhubarb_recognizer",
+    },
     visemeCues: [
       { timeMs: 0, durationMs: 500, shape: "open" },
-      { timeMs: 500, durationMs: 500, shape: "wide" },
+      { timeMs: 500, durationMs: 2500, shape: "wide" },
     ],
   };
 

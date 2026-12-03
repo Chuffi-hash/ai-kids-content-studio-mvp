@@ -72,6 +72,7 @@ function renderShape(
           strokeWidth={shape.strokeWidth}
           strokeLinecap={shape.strokeLinecap}
           strokeLinejoin={shape.strokeLinejoin}
+          transform={shape.transform}
           opacity={opacity}
         />
       );

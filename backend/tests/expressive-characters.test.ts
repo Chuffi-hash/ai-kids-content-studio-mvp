@@ -392,6 +392,13 @@ test('Expressive Characters, Default Voices, and Lip-Sync Suite', async (t) => {
         text: 'Look over there!',
         startMs: 1000,
         durationMs: 2000,
+        lipSyncMeta: {
+          mode: 'speech_recognized_visemes',
+          provider: 'rhubarb_lip_sync',
+          isApproximate: true,
+          isPhonemeAligned: false,
+          timingSource: 'rhubarb_recognizer',
+        },
         visemeCues: [
           { timeMs: 0, shape: 'open' as MouthShape, durationMs: 400 },
           { timeMs: 400, shape: 'wide' as MouthShape, durationMs: 400 },

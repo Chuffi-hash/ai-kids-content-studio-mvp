@@ -145,62 +145,37 @@ export class CharacterResolutionService {
   }
 
   /**
-   * Finds the best matching character using direct name, substring, or semantic archetype aliases.
+   * Finds the matching character using strict ID match first (when provided),
+   * followed by exact normalized name match. Never falls back to fuzzy matching
+   * when an explicit characterId is provided or when names could collide.
    */
   public static findMatchingCharacter(
     rawName: string,
-    characterSource: Map<string, ResolvedCharacterInfo> | ResolvedCharacterInfo[]
+    characterSource: Map<string, ResolvedCharacterInfo> | ResolvedCharacterInfo[],
+    characterId?: string
   ): ResolvedCharacterInfo | undefined {
-    if (!rawName || !rawName.trim()) return undefined;
-    const nameLower = rawName.trim().toLowerCase();
-
     const charEntries: Array<[string, ResolvedCharacterInfo]> =
       characterSource instanceof Map
         ? Array.from(characterSource.entries())
         : characterSource.map((c) => [c.name.toLowerCase().trim(), c]);
 
-    // 1. Direct exact match
-    for (const [key, char] of charEntries) {
-      if (key === nameLower) return char;
+    if (characterId && characterId.trim()) {
+      const targetId = characterId.trim();
+      for (const [, char] of charEntries) {
+        if (char.id === targetId) return char;
+      }
+      return undefined;
     }
 
-    // 2. Substring or semantic alias match
-    for (const [key, char] of charEntries) {
-      if (key === nameLower) return char;
-      if (key.includes(nameLower) || nameLower.includes(key)) return char;
-      const charNameLower = char.name.toLowerCase();
-      if (charNameLower.includes(nameLower) || nameLower.includes(charNameLower)) return char;
+    if (!rawName || !rawName.trim()) return undefined;
+    const nameLower = rawName
+      .trim()
+      .replace(/\s*\((?:V\.O\.|O\.S\.|CONT'D)\)\s*$/i, '')
+      .toLowerCase();
 
-      // Semantic archetype aliases (e.g. Terra <-> Earth, Pip <-> Bear, Sammy <-> Kid)
-      const speciesLower = (char.species || '').toLowerCase();
-      if (
-        (nameLower.includes('earth') || nameLower.includes('terra') || nameLower.includes('planet')) &&
-        (key.includes('earth') || key.includes('terra') || key.includes('planet') || speciesLower.includes('planet'))
-      ) {
-        return char;
-      }
-      if (
-        (nameLower.includes('pip') || nameLower.includes('bear')) &&
-        (key.includes('pip') || key.includes('bear') || speciesLower.includes('bear'))
-      ) {
-        return char;
-      }
-      if (
-        (nameLower.includes('sammy') || nameLower.includes('kid') || nameLower.includes('boy')) &&
-        (key.includes('sammy') || key.includes('kid') || key.includes('boy') || speciesLower.includes('boy'))
-      ) {
-        return char;
-      }
-      if (
-        (nameLower.includes('maya') || nameLower.includes('girl')) &&
-        (key.includes('maya') || key.includes('girl') || speciesLower.includes('girl'))
-      ) {
-        return char;
-      }
-      if (
-        nameLower.includes('robot') &&
-        (key.includes('robot') || speciesLower.includes('robot'))
-      ) {
+    // 1. Direct exact match on map key or character name
+    for (const [key, char] of charEntries) {
+      if (key === nameLower || char.name.toLowerCase().trim() === nameLower) {
         return char;
       }
     }
@@ -210,19 +185,20 @@ export class CharacterResolutionService {
 
   /**
    * Reconciles scene character actions and dialogue against resolved characters
-   * without discarding speakers or forcefully reassigning distinct speakers.
+   * without discarding speakers, falling back to a default character, or mutating Narrator.
    */
   public static reconcileSceneCharacters(
     scenes: StructuredScene[],
     characterMapByName: Map<string, ResolvedCharacterInfo>,
-    defaultCharacter?: ResolvedCharacterInfo
+    _defaultCharacter?: ResolvedCharacterInfo
   ): void {
-    const fallbackChar = defaultCharacter || characterMapByName.values().next().value;
-
     for (const scene of scenes) {
       for (const d of scene.dialogue) {
         if (!d.characterName || !d.characterName.trim()) {
-          if (fallbackChar) d.characterName = fallbackChar.name;
+          continue;
+        }
+        if (d.characterName.trim().toLowerCase() === 'narrator') {
+          d.characterName = 'Narrator';
           continue;
         }
         const found = this.findMatchingCharacter(d.characterName, characterMapByName);
@@ -233,7 +209,6 @@ export class CharacterResolutionService {
 
       for (const a of scene.characterActions) {
         if (!a.characterName || !a.characterName.trim()) {
-          if (fallbackChar) a.characterName = fallbackChar.name;
           continue;
         }
         const found = this.findMatchingCharacter(a.characterName, characterMapByName);

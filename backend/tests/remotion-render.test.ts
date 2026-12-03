@@ -99,6 +99,13 @@ test('Remotion Video Renderer Integration & Parity Verification', async (t) => {
         startMs: 500,
         durationMs: 1800,
         facialExpression: 'happy',
+        lipSyncMeta: {
+          mode: 'speech_recognized_visemes',
+          provider: 'rhubarb_lip_sync',
+          isApproximate: true,
+          isPhonemeAligned: false,
+          timingSource: 'rhubarb_recognizer',
+        },
         visemeCues: [
           { timeMs: 0, shape: 'open', durationMs: 400 },
           { timeMs: 400, shape: 'wide', durationMs: 400 },

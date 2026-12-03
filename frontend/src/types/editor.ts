@@ -167,11 +167,14 @@ export interface HistorySnapshot {
 
 export interface DraftDialogueLine {
   id: string;
+  speakerType?: 'character' | 'narrator';
   characterName: string;
   characterId?: string;
+  characterInstanceId?: string;
   text: string;
   emotion: string;
   voice: string;
+  lang?: string;
   action?: string;
   expression?: string;
 }

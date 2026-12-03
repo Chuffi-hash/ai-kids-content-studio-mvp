@@ -1,0 +1,88 @@
+name: Dialogue and lip-sync regression
+
+on:
+  push:
+    branches:
+      - fix/dialogue-lipsync-production-paths
+      - integration/stable-pr-consolidation-2026-12-03
+  pull_request:
+    branches:
+      - fix/dialogue-lipsync-reliability
+      - integration/stable-pr-consolidation-2026-12-03
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ai_kids_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ai_kids_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ai_kids_test?schema=public
+      NODE_ENV: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Validate Rhubarb setup script
+        working-directory: backend
+        run: node --check scripts/setup-rhubarb.mjs
+
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate --schema prisma/schema.prisma
+
+      - name: Prepare test database schema
+        working-directory: backend
+        run: npx prisma db push --schema prisma/schema.prisma
+
+      - name: Build backend
+        working-directory: backend
+        run: npm run build
+
+      - name: Run dialogue and lip-sync regression suite
+        working-directory: backend
+        run: npm run test:dialogue
+
+      - name: Install Remotion dependencies
+        working-directory: remotion
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Run frontend dialogue and viseme tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Typecheck Remotion
+        working-directory: remotion
+        run: npm run typecheck
+
+      - name: Run Remotion tests
+        working-directory: remotion
+        run: npm test
