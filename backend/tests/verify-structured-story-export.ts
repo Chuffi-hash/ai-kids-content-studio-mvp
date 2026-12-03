@@ -29,8 +29,8 @@ async function verifyStructuredStoryExport() {
 
   try {
     const result = await StoryGenerationService.generateAndPersistStory({
-      topic: 'Pip the Bear and Sammy discover a lantern that shines brighter whenever someone helps a friend. Together they solve a small forest problem and learn that kindness is a light everyone can share.',
-      title: 'The Lantern of Little Kindness',
+      topic: 'Pip the Bear and Sammy explore an enchanted forest, help a lost friend cross a sparkling stream, and discover that kindness and teamwork make every adventure brighter.',
+      title: 'Pip and Sammy's Enchanted Forest Adventure',
       ageGroup: 'Family',
       audience: 'All ages',
       desiredDurationSeconds: 30,
@@ -46,7 +46,7 @@ async function verifyStructuredStoryExport() {
     }
 
     assert.ok(testStoryId, 'Story generation must return a persisted story ID');
-    assert.equal(result.story.title, 'The Lantern of Little Kindness');
+    assert.equal(result.story.title, 'Pip and Sammy's Enchanted Forest Adventure');
     assert.ok(result.characters.length >= 2, 'The story should resolve both main characters');
     assert.ok(result.scenes.length >= 3, 'The story should contain at least three scenes');
 
@@ -61,6 +61,8 @@ async function verifyStructuredStoryExport() {
       assert.ok(scene.title?.trim(), `Scene ${index + 1} needs a title`);
       assert.ok(scene.visualPrompt?.trim(), `Scene ${index + 1} needs a visual prompt`);
       assert.ok(scene.narration?.trim(), `Scene ${index + 1} needs narration`);
+      const sceneDialogueText = ((scene.animationData as any)?.dialogueLines || []).map((line: any) => line.text).join(' ');
+      assert.notEqual(scene.narration.trim(), sceneDialogueText.trim(), `Scene ${index + 1} narration must remain separate from character dialogue`);
       assert.ok(scene.startMs >= previousEndMs, `Scene ${index + 1} timeline must not overlap the previous scene`);
       if (index > 0) assert.equal(scene.startMs, previousEndMs, 'Scene timeline must be contiguous');
       previousEndMs = scene.endMs;
