@@ -644,6 +644,49 @@ export class AudioAlignmentProviderRegistry {
       wordTimingWarning: baseResult.wordTimingWarning || 'WhisperX is not installed or enabled; word timing will be estimated.',
     };
   }
+
+  /**
+   * Aligns narration/subtitle words without producing character mouth cues.
+   * The caller must keep estimated fallback metadata explicit in persisted scene data.
+   */
+  public static async alignWordTimings(input: AudioAlignmentInput): Promise<{
+    wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+    wordTimingSource: 'forced_aligner' | 'estimated' | 'none';
+    wordTimingIsApproximate: boolean;
+    wordTimingWarning?: string;
+  }> {
+    if (!input.text?.trim()) {
+      return {
+        wordTimingSource: 'none',
+        wordTimingIsApproximate: true,
+        wordTimingWarning: 'No narration text is available for word alignment.',
+      };
+    }
+
+    const aligner = WhisperXForcedAlignmentProvider.getInstance();
+    if (!(await aligner.isAvailable())) {
+      return {
+        wordTimingSource: 'estimated',
+        wordTimingIsApproximate: true,
+        wordTimingWarning: 'WhisperX is not installed or enabled; narration word timing will be estimated.',
+      };
+    }
+
+    try {
+      const result = await aligner.align(input);
+      return {
+        wordTimings: result.wordTimings,
+        wordTimingSource: 'forced_aligner',
+        wordTimingIsApproximate: false,
+      };
+    } catch (error: any) {
+      return {
+        wordTimingSource: 'estimated',
+        wordTimingIsApproximate: true,
+        wordTimingWarning: `WhisperX narration alignment failed; estimated timing will be used. ${error?.message || String(error)}`,
+      };
+    }
+  }
 }
 
 export function buildLipSyncMeta(result: AudioAlignmentResult): LipSyncMeta {
