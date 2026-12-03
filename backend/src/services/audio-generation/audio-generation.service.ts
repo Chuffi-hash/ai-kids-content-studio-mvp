@@ -1078,7 +1078,7 @@ export class AudioGenerationService {
 
     const { speechSchedule, alignedDialogueLines } = this.alignSceneDialogueSchedule(scene, updatedDialogueLines);
 
-    await updateScene(scene.sceneId, {
+    await persistSceneSpeechTimeline(scene, speechSchedule, {
       animationData: {
         ...animData,
         dialogueLines: alignedDialogueLines,
@@ -1167,7 +1167,7 @@ export class AudioGenerationService {
 
     const { speechSchedule, alignedDialogueLines } = this.alignSceneDialogueSchedule(scene, updatedDialogueLines);
 
-    await updateScene(scene.sceneId, {
+    await persistSceneSpeechTimeline(scene, speechSchedule, {
       animationData: {
         ...animData,
         dialogueLines: alignedDialogueLines,
@@ -1463,13 +1463,10 @@ export class AudioGenerationService {
       return dlg;
     });
 
-    // 5. Expand scene duration if speech exceeds current duration
-    const currentSceneDuration = scene.endMs - scene.startMs;
-    const neededDuration = speechSchedule.totalSpeechDurationMs + 500; // 500ms scene tail buffer
-    const shouldExpand = neededDuration > currentSceneDuration;
-    const newEndMs = shouldExpand ? scene.startMs + Math.max(neededDuration, 3000) : scene.endMs;
+    // 5. Keep the scene long enough for the complete measured speech schedule.
+    // Any extension shifts later scenes by the same delta to preserve a contiguous story.
 
-    // 6. Update database record
+    // 6. Update database record and downstream scene positions atomically.
     const updatedAnimData = {
       ...animData,
       dialogueLines: finalDialogues,
@@ -1484,10 +1481,9 @@ export class AudioGenerationService {
       ? narrationDurationMs
       : (forceRegenerate && narrationFailed ? null : scene.actualAudioDurationMs);
 
-    const updatedScene = await updateScene(scene.sceneId, {
+    const updatedScene = await persistSceneSpeechTimeline(scene, speechSchedule, {
       audioUrl: resolvedNarrationAudioUrl,
       actualAudioDurationMs: resolvedNarrationDurationMs,
-      endMs: newEndMs,
       animationData: updatedAnimData,
       generationStatus: partialFailures.length > 0 ? 'failed' : 'completed',
     });
