@@ -378,7 +378,7 @@ export class ScenePreparationService {
             charAction.description,
           ].filter(Boolean).join(' ').toLowerCase();
 
-          if (/\\b(walk|walking|walks)\\b/.test(actionText)) {
+          if (/\b(walk|walking|walks)\b/.test(actionText)) {
             actionType = 'walk';
             motionMode = 'motion_path';
             motionPath = {
@@ -388,11 +388,11 @@ export class ScenePreparationService {
               endY: inst.y,
               easing: 'easeInOut',
             };
-          } else if (/\\b(wave|waving|waves)\\b/.test(actionText)) {
+          } else if (/\b(wave|waving|waves)\b/.test(actionText)) {
             actionType = 'wave';
-          } else if (/\\b(jump|jumping|jumps)\\b/.test(actionText)) {
+          } else if (/\b(jump|jumping|jumps)\b/.test(actionText)) {
             actionType = 'jump';
-          } else if (/\\b(point|pointing|points)\\b/.test(actionText)) {
+          } else if (/\b(point|pointing|points)\b/.test(actionText)) {
             actionType = 'point';
           } else {
             actionType = 'idle';
