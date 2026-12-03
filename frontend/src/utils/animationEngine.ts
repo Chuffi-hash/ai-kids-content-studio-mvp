@@ -295,6 +295,16 @@ export function evaluateCharacterPose(
       sceneRelativeMs < d.startMs + d.durationMs
   );
 
+  const hasTrustedLipSyncMetadata = (dialogue: SceneDialogue): boolean => {
+    const meta = dialogue.lipSyncMeta;
+    if (!meta || meta.mode === 'unaligned' || meta.timingSource === 'none') return false;
+    // Old persisted Rhubarb records incorrectly claimed phoneme alignment.
+    if (meta.provider === 'rhubarb_lip_sync') {
+      return meta.mode === 'speech_recognized_visemes' && meta.timingSource === 'rhubarb_recognizer';
+    }
+    return true;
+  };
+
   return {
     x: Math.round(currentX * 10) / 10,
     y: Math.round(currentY * 10) / 10,
@@ -356,8 +366,11 @@ export function evaluateCharacterPose(
       return 'neutral';
     })(),
     mouthState: (() => {
-      if (!activeDialogue) return 'rest';
-      if (activeDialogue.audioStatus === 'failed') return 'rest';
+      if (
+        !activeDialogue ||
+        activeDialogue.audioStatus === 'failed' ||
+        !hasTrustedLipSyncMetadata(activeDialogue)
+      ) return 'rest';
 
       const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
       if (activeDialogue.visemeCues && activeDialogue.visemeCues.length > 0) {
@@ -375,6 +388,7 @@ export function evaluateCharacterPose(
     speaking: Boolean(
       activeDialogue &&
       activeDialogue.audioStatus !== 'failed' &&
+      hasTrustedLipSyncMetadata(activeDialogue) &&
       Array.isArray(activeDialogue.visemeCues) &&
       activeDialogue.visemeCues.length > 0
     ),
