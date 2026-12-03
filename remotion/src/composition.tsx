@@ -1288,7 +1288,7 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
   const dims = dimensions(format, manifest?.resolution || '720p');
 
   const sequenceLayout = getSceneSequenceLayout(manifest.scenes || [], fps);
-  const layoutBySceneId = new Map(sequenceLayout.map((entry) => [entry.sceneId, entry]));
+  const layoutBySceneId = new Map(sequenceLayout.map((entry) => [entry.sceneId, entry] as const));
 
   return (
     <AbsoluteFill>
