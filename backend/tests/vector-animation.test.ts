@@ -302,6 +302,21 @@ test("Vector Animation - Legacy renderer targets exact speaker instance and neve
   const failedPose = evaluatePose(second, [], 200, [], failedDialogue);
   assert.equal(failedPose.mouthState, "rest");
   assert.equal(failedPose.speaking, false);
+
+  const legacyRhubarbDialogue: SceneDialogue[] = [{
+    ...alignedDialogue[0],
+    id: "dlg-legacy-rhubarb",
+    lipSyncMeta: {
+      mode: "phoneme_aligned",
+      provider: "rhubarb_lip_sync",
+      isApproximate: false,
+      isPhonemeAligned: true,
+      timingSource: "forced_aligner",
+    },
+  }];
+  const legacyPose = evaluatePose(second, [], 200, [], legacyRhubarbDialogue);
+  assert.equal(legacyPose.mouthState, "rest");
+  assert.equal(legacyPose.speaking, false);
 });
 
 test("Vector Animation - Headless Resvg Rasterization to PNG Buffer", () => {
