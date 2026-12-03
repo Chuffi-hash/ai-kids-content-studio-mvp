@@ -765,13 +765,16 @@ export function getSceneSequenceLayout(
     );
   });
 
-  let timelineEnd = 0;
+  // Keep the logical scene/audio durations serial. Only the visual sequence
+  // start is moved earlier for a crossfade; its container is extended by the
+  // incoming overlap so audio can start at the original sequential boundary.
+  let sequentialStart = 0;
   return scenes.map((scene, index) => {
     const transitionInFrames = incomingOverlaps[index];
     const transitionOutFrames = incomingOverlaps[index + 1] || 0;
-    const from = Math.max(0, timelineEnd - transitionInFrames);
-    const durationInFrames = durations[index];
-    timelineEnd = from + durationInFrames;
+    const from = Math.max(0, sequentialStart - transitionInFrames);
+    const durationInFrames = durations[index] + transitionInFrames;
+    sequentialStart += durations[index];
 
     return {
       sceneId: scene.id,
