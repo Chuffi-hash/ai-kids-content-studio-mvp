@@ -5746,76 +5746,111 @@ export class FlowBrowserWorker {
         references: uploadedRefs,
       });
 
-      // Flow creates the upload input lazily from the prompt box's Add
-      // ingredients (+) menu. Search once for an already-mounted input, then
-      // open that menu before declaring the input missing.
-      const fileInputSelectors = [
-        'input[type="file"][accept*="image" i]',
-        'flow-character-prompt-box input[type="file"]',
-        'flow-rich-text-editor input[type="file"]',
-        '.character-controls input[type="file"]',
-        'input[type="file"]',
+      // Validate the source bytes locally first. Browsers may expose an empty
+      // File.type for otherwise valid files, so MIME metadata alone is not
+      // authoritative. PNG/JPEG/WebP signatures are checked before upload.
+      const expectedFiles = await Promise.all(
+        uploadedRefs.map(async (filePath) => {
+          const buffer = await fs.readFile(filePath);
+          const imageType = detectImageType(buffer);
+          if (!imageType || !buffer.length) {
+            const error = new Error(
+              "FLOW_CHARACTER_REFERENCE_FILE_INVALID: The canonical reference is not a supported PNG, JPEG or WebP image.",
+            );
+            error.code = "FLOW_CHARACTER_REFERENCE_FILE_INVALID";
+            throw error;
+          }
+          return {
+            name: path.basename(filePath),
+            size: buffer.length,
+            mimeType: imageType.mimeType,
+          };
+        }),
+      );
+
+      const allFileInputs = 'input[type="file"]';
+      const baselineFileInputCount =
+        typeof page.locator === "function"
+          ? await page.locator(allFileInputs).count().catch(() => 0)
+          : 0;
+
+      // Always enter through the prompt's Add ingredients control. An unrelated
+      // avatar/project input elsewhere on the page must never receive the master.
+      const addIngredientsSelectors = [
+        'button[aria-label="Add ingredients to the prompt box"]',
+        'button[aria-label*="Add ingredients" i]',
+        'flow-character-prompt-box button.add-menu-trigger',
       ];
-      const findFileInput = async () => {
-        if (typeof page.locator !== "function") return null;
-        for (const selector of fileInputSelectors) {
-          const locator = page.locator(selector);
-          const count = await locator.count().catch(() => 0);
-          for (let index = 0; index < count; index += 1) {
-            const candidate =
-              typeof locator.nth === "function" ? locator.nth(index) : locator.first();
-            if (candidate && typeof candidate.setInputFiles === "function") {
-              return candidate;
-            }
+      let addIngredientsButton = null;
+      for (const selector of addIngredientsSelectors) {
+        if (typeof page.locator !== "function") break;
+        const locator = page.locator(selector);
+        const count = await locator.count().catch(() => 0);
+        for (let index = 0; index < count; index += 1) {
+          const candidate =
+            typeof locator.nth === "function" ? locator.nth(index) : locator.first();
+          if (candidate && await candidate.isVisible().catch(() => false)) {
+            addIngredientsButton = candidate;
+            break;
           }
         }
-        return null;
-      };
+        if (addIngredientsButton) break;
+      }
 
-      let fileInput = await findFileInput();
-      let fileChooserUsed = false;
-
-      if (!fileInput) {
-        const addIngredientsSelectors = [
-          'button[aria-label="Add ingredients to the prompt box"]',
-          'button[aria-label*="Add ingredients" i]',
-          'flow-character-prompt-box button.add-menu-trigger',
-        ];
-        let addIngredientsButton = null;
-        for (const selector of addIngredientsSelectors) {
-          const locator = page.locator(selector);
-          const count = await locator.count().catch(() => 0);
-          for (let index = 0; index < count; index += 1) {
-            const candidate =
-              typeof locator.nth === "function" ? locator.nth(index) : locator.first();
-            if (await candidate.isVisible().catch(() => false)) {
-              addIngredientsButton = candidate;
-              break;
-            }
-          }
-          if (addIngredientsButton) break;
-        }
-
-        if (!addIngredientsButton) {
-          const error = new Error(
-            "FLOW_CHARACTER_REFERENCE_ADD_MENU_NOT_FOUND: Google Flow did not expose the Character prompt's Add ingredients control. The canonical master was not attached and generation was stopped.",
-          );
-          error.code = "FLOW_CHARACTER_REFERENCE_ADD_MENU_NOT_FOUND";
-          throw error;
-        }
-
+      if (addIngredientsButton) {
         await addIngredientsButton.click({ timeout: 5000 });
         this.emitLifecycleLog("CHARACTER_REFERENCE_ADD_MENU_OPENED", job, {
           success: true,
           selector: 'button[aria-label="Add ingredients to the prompt box"]',
         });
         await new Promise((resolve) => setTimeout(resolve, 300));
-        fileInput = await findFileInput();
       }
 
-      // Some Flow builds show an Upload action inside the ingredients menu;
-      // selecting it opens the native chooser rather than leaving a DOM input.
-      if (!fileInput) {
+      // Prefer prompt/menu-scoped inputs. If Flow mounts the hidden input outside
+      // its custom element, accept only the newest input added after opening the
+      // menu; never blindly choose the first file input on the entire document.
+      const scopedFileInputSelectors = [
+        'flow-character-prompt-box input[type="file"][accept*="image" i]',
+        'flow-character-prompt-box input[type="file"]',
+        '[role="menu"] input[type="file"][accept*="image" i]',
+        '[role="dialog"] input[type="file"][accept*="image" i]',
+        '[data-state="open"] input[type="file"][accept*="image" i]',
+      ];
+      const findFileInput = async () => {
+        if (typeof page.locator !== "function") return null;
+        for (const selector of scopedFileInputSelectors) {
+          const locator = page.locator(selector);
+          const count = await locator.count().catch(() => 0);
+          for (let index = 0; index < count; index += 1) {
+            const candidate =
+              typeof locator.nth === "function" ? locator.nth(index) : locator.first();
+            if (candidate && typeof candidate.setInputFiles === "function") {
+              return { locator: candidate, selector };
+            }
+          }
+        }
+
+        const allInputs = page.locator(allFileInputs);
+        const count = await allInputs.count().catch(() => 0);
+        if (count > baselineFileInputCount) {
+          const candidate =
+            typeof allInputs.nth === "function"
+              ? allInputs.nth(count - 1)
+              : allInputs.last();
+          if (candidate && typeof candidate.setInputFiles === "function") {
+            return { locator: candidate, selector: allFileInputs, newlyMounted: true };
+          }
+        }
+        return null;
+      };
+
+      let fileInputMatch = await findFileInput();
+      let fileChooserUsed = false;
+      let fileChooserElement = null;
+
+      // Some Flow builds expose an Upload action that opens Playwright's native
+      // chooser instead of leaving a prompt-scoped input in the DOM.
+      if (!fileInputMatch) {
         const uploadActionSelectors = [
           '[role="menuitem"]:has-text("Upload")',
           '[role="option"]:has-text("Upload")',
@@ -5830,12 +5865,13 @@ export class FlowBrowserWorker {
         ];
         let uploadAction = null;
         for (const selector of uploadActionSelectors) {
+          if (typeof page.locator !== "function") break;
           const locator = page.locator(selector);
           const count = await locator.count().catch(() => 0);
           for (let index = 0; index < count; index += 1) {
             const candidate =
               typeof locator.nth === "function" ? locator.nth(index) : locator.first();
-            if (await candidate.isVisible().catch(() => false)) {
+            if (candidate && await candidate.isVisible().catch(() => false)) {
               uploadAction = candidate;
               break;
             }
@@ -5846,89 +5882,113 @@ export class FlowBrowserWorker {
         if (uploadAction) {
           const chooserPromise =
             typeof page.waitForEvent === "function"
-              ? page.waitForEvent("filechooser", { timeout: 5000 }).catch(() => null)
+              ? page.waitForEvent("filechooser", { timeout: 7000 }).catch(() => null)
               : Promise.resolve(null);
           await uploadAction.click({ timeout: 5000 });
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          fileInput = await findFileInput();
-
-          if (!fileInput) {
-            const chooser = await chooserPromise;
-            if (chooser && typeof chooser.setFiles === "function") {
-              await chooser.setFiles(uploadedRefs);
-              fileChooserUsed = true;
-            }
+          const chooser = await chooserPromise;
+          if (chooser && typeof chooser.setFiles === "function") {
+            await chooser.setFiles(uploadedRefs);
+            fileChooserUsed = true;
+            fileChooserElement =
+              typeof chooser.element === "function"
+                ? await chooser.element().catch(() => null)
+                : null;
+          } else {
+            // A few Flow builds mount the real prompt input only after the
+            // Upload menu item is clicked and do not dispatch a filechooser event.
+            fileInputMatch = await findFileInput();
           }
         }
       }
 
-      if (!fileInput && !fileChooserUsed) {
+      if (!fileInputMatch && !fileChooserUsed) {
         const error = new Error(
-          "FLOW_CHARACTER_REFERENCE_INPUT_NOT_FOUND: Opened Google Flow's Add ingredients menu, but no image upload input or file chooser became available. The canonical master image was NOT attached; generation was stopped to prevent identity drift.",
+          "FLOW_CHARACTER_REFERENCE_INPUT_NOT_FOUND: Opened Google Flow's Add ingredients menu, but no prompt-box image input or Upload file chooser became available. The canonical master was not attached; generation was stopped.",
         );
         error.code = "FLOW_CHARACTER_REFERENCE_INPUT_NOT_FOUND";
         throw error;
       }
 
-      let selectedFiles = null;
-      if (fileInput) {
-        if (typeof fileInput.setInputFiles !== "function") {
-          const error = new Error(
-            "FLOW_CHARACTER_REFERENCE_UPLOAD_UNAVAILABLE: The Flow image input does not support file selection.",
-          );
-          error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNAVAILABLE";
-          throw error;
-        }
-
+      let inputState = null;
+      if (fileInputMatch) {
+        const fileInput = fileInputMatch.locator;
         await fileInput.setInputFiles(uploadedRefs).catch((err) => {
           const error = new Error("FLOW_CHARACTER_REFERENCE_UPLOAD_FAILED: " + err.message);
           error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_FAILED";
           throw error;
         });
-
         if (typeof fileInput.evaluate !== "function") {
           const error = new Error(
-            "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: The worker cannot verify that the canonical master file was selected.",
+            "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: The selected Flow file input does not support read-back verification.",
           );
           error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
           throw error;
         }
-
-        selectedFiles = await fileInput.evaluate((input) =>
-          Array.from(input.files || []).map((file) => ({
+        inputState = await fileInput.evaluate((input) => ({
+          connected: input.isConnected,
+          accept: input.accept || "",
+          selectedFiles: Array.from(input.files || []).map((file) => ({
             name: file.name,
             size: file.size,
-            type: file.type,
+            type: file.type || "",
           })),
-        ).catch(() => null);
+        })).catch(() => null);
       } else if (fileChooserUsed) {
-        selectedFiles = await Promise.all(
-          uploadedRefs.map(async (filePath) => {
-            const buffer = await fs.readFile(filePath);
-            const extension = path.extname(filePath).toLowerCase();
-            const typeByExtension = {
-              ".png": "image/png",
-              ".jpg": "image/jpeg",
-              ".jpeg": "image/jpeg",
-              ".webp": "image/webp",
-              ".gif": "image/gif",
-            };
-            return {
-              name: path.basename(filePath),
-              size: buffer.length,
-              type: typeByExtension[extension] || "",
-            };
-          }),
-        );
+        if (!fileChooserElement || typeof fileChooserElement.evaluate !== "function") {
+          const error = new Error(
+            "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: Flow opened the file chooser, but the worker could not inspect the selected input.",
+          );
+          error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
+          throw error;
+        }
+        inputState = await fileChooserElement.evaluate((input) => ({
+          connected: input.isConnected,
+          accept: input.accept || "",
+          selectedFiles: Array.from(input.files || []).map((file) => ({
+            name: file.name,
+            size: file.size,
+            type: file.type || "",
+          })),
+        })).catch(() => null);
       }
 
-      if (
-        !Array.isArray(selectedFiles) ||
-        selectedFiles.length !== uploadedRefs.length ||
-        selectedFiles.some((file) => !file.size || !file.type?.startsWith("image/"))
-      ) {
+      // Flow can replace input elements during UI updates. Verify the actual
+      // selected files by name and exact byte-size against the source bytes.
+      // Do not gate on File.type: Windows/Chromium may report an empty or
+      // generic MIME even for a valid image, which is already signature-checked
+      // from the exact local path supplied to setInputFiles().
+      const selectedFiles = Array.isArray(inputState)
+        ? inputState
+        : inputState?.selectedFiles;
+      const selectedFilesMatch =
+        Array.isArray(selectedFiles) &&
+        selectedFiles.length === expectedFiles.length &&
+        expectedFiles.every((expected) =>
+          selectedFiles.some((selected) =>
+            String(selected.name || "").toLowerCase() === expected.name.toLowerCase() &&
+            Number(selected.size) === expected.size,
+          ),
+        );
+
+      const fileSelectionDiagnostic = {
+        expectedCount: expectedFiles.length,
+        selectedCount: Array.isArray(selectedFiles) ? selectedFiles.length : null,
+        expectedFiles: expectedFiles.map(({ name, size, mimeType }) => ({ name, size, mimeType })),
+        selectedFiles: Array.isArray(selectedFiles) ? selectedFiles : null,
+        inputConnected: inputState?.connected ?? null,
+        inputAccept: inputState?.accept || "",
+        selector: fileInputMatch?.selector || "native-file-chooser",
+        fileChooserUsed,
+      };
+      this.emitLifecycleLog("CHARACTER_REFERENCE_FILE_SELECTION_CHECKED", job, {
+        ...fileSelectionDiagnostic,
+        success: Boolean(selectedFilesMatch),
+      });
+
+      if (!selectedFilesMatch) {
         const error = new Error(
-          "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: Google Flow did not confirm every selected reference as a valid image file.",
+          "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED: Google Flow did not confirm the expected reference files in its image input. " +
+            JSON.stringify(fileSelectionDiagnostic),
         );
         error.code = "FLOW_CHARACTER_REFERENCE_UPLOAD_UNVERIFIED";
         throw error;
