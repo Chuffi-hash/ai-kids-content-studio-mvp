@@ -399,7 +399,8 @@ export function interpolateFacingDirection(
   const toIndex = FACING_DIRECTION_RING.indexOf(to);
   if (fromIndex < 0 || toIndex < 0) return to;
   const normalized = Math.max(0, Math.min(1, progress));
-  const delta = ((toIndex - fromIndex + 4 + 8) % 8) - 4;
+  const clockwiseSteps = (toIndex - fromIndex + 8) % 8;
+  const delta = clockwiseSteps > 4 ? clockwiseSteps - 8 : clockwiseSteps;
   const index = (Math.round(fromIndex + delta * normalized) % 8 + 8) % 8;
   return FACING_DIRECTION_RING[index];
 }
@@ -1017,7 +1018,10 @@ export class VectorAnimationEngine {
         const parts = rig.parts;
         const directional = resolveDirectionalRig(rig, pose);
 
-        const rootTransform = `translate(${pose.x}, ${pose.y}) scale(${pose.scale * (pose.flipX ? -1 : 1)}, ${pose.scale}) rotate(${pose.rotation})`;
+        const horizontalScale = pose.facingDirection && pose.facingDirection !== 'front'
+          ? pose.scale
+          : pose.scale * (pose.flipX ? -1 : 1);
+        const rootTransform = `translate(${pose.x}, ${pose.y}) scale(${horizontalScale}, ${pose.scale}) rotate(${pose.rotation})`;
         const leftLegTransform = `rotate(${pose.leftLegAngle}, ${parts.leftLeg.pivot.x}, ${parts.leftLeg.pivot.y})`;
         const rightLegTransform = `rotate(${pose.rightLegAngle}, ${parts.rightLeg.pivot.x}, ${parts.rightLeg.pivot.y})`;
         const torsoTransform = `translate(0, ${pose.torsoBobY}) rotate(${pose.torsoAngle}, ${parts.torso.pivot.x}, ${parts.torso.pivot.y}) scale(1, ${pose.chestScaleY})`;
