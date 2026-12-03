@@ -21,6 +21,7 @@ import {
   mapPrestonBlairMouthCode,
 } from '../../audio-generation/audio-alignment.provider.js';
 import { resolveCanonicalVoiceForCharacter } from '../../audio-generation/language-resolver.service.js';
+import { extendSceneWindowsForSpeech } from '../../audio-generation/speech-schedule.types.js';
 import { RemotionManifestAdapter } from '../../video-assembly/remotion-manifest.adapter.js';
 import { AudioGenerationService } from '../../audio-generation/audio-generation.service.js';
 import { TTSProviderFactory } from '../../audio-generation/tts-provider.factory.js';
@@ -750,4 +751,30 @@ test('Partial TTS forced regeneration failure clears stale audio, reports failed
     kokoro.setMockAvailability(prevAvailable ? undefined : false);
     await deleteStory(storyId).catch(() => {});
   }
+});
+
+test('actual dialogue duration extends its scene and ripples every following scene', () => {
+  const original = [
+    { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 5000, estimatedDurationMs: 5000 },
+    { sceneId: 'scene-2', order: 2, startMs: 5000, endMs: 10000, estimatedDurationMs: 5000 },
+    { sceneId: 'scene-3', order: 3, startMs: 10000, endMs: 15000, estimatedDurationMs: 5000 },
+  ];
+  const updated = extendSceneWindowsForSpeech(original, 'scene-1', 7200, 400);
+  assert.equal(updated[0].startMs, 0);
+  assert.equal(updated[0].endMs, 7600);
+  assert.equal(updated[0].estimatedDurationMs, 7600);
+  assert.equal(updated[1].startMs, 7600);
+  assert.equal(updated[1].endMs, 12600);
+  assert.equal(updated[2].startMs, 12600);
+  assert.equal(updated[2].endMs, 17600);
+  assert.equal(original[1].startMs, 5000, 'Input scene data must not be mutated');
+});
+
+test('speech timeline expansion never shrinks an already long enough scene', () => {
+  const original = [
+    { sceneId: 'scene-1', order: 1, startMs: 0, endMs: 10000, estimatedDurationMs: 10000 },
+    { sceneId: 'scene-2', order: 2, startMs: 10000, endMs: 15000, estimatedDurationMs: 5000 },
+  ];
+  const updated = extendSceneWindowsForSpeech(original, 'scene-1', 4000, 400);
+  assert.deepEqual(updated, original);
 });
