@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main-stable
+      - ai_media_studio
       - fix/dialogue-lipsync-production-paths
       - integration/stable-pr-consolidation-2026-12-03
       - feat/main-stable-ai-media-studio-stabilization-2026-12-04
@@ -11,6 +12,7 @@ on:
   pull_request:
     branches:
       - main-stable
+      - ai_media_studio
       - fix/dialogue-lipsync-reliability
       - integration/stable-pr-consolidation-2026-12-03
       - feat/main-stable-ai-media-studio-stabilization-2026-12-04
