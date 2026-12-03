@@ -172,6 +172,7 @@ test('Remotion Narration Data Contract & Validation Suite', async (t) => {
         audioUrl: '/storage/audio/forced-narration.wav',
         actualAudioDurationMs: 2000,
         animationData: {
+          narrationSourceText: 'नमस्ते बच्चों। [production note removed before TTS]',
           narrationSpokenText: spokenText,
           narrationWordTimings: timings,
           narrationWordTimingSource: 'forced_aligner',
@@ -204,6 +205,8 @@ test('Remotion Narration Data Contract & Validation Suite', async (t) => {
         audioUrl: '/storage/audio/estimated-narration.wav',
         actualAudioDurationMs: 2400,
         animationData: {
+          narrationSourceText: 'This narration has no forced alignment.',
+          narrationSpokenText: 'This narration has no forced alignment.',
           narrationWordTimingSource: 'estimated',
           narrationWordTimingIsApproximate: true,
           narrationWordTimingWarning: 'WhisperX is disabled for this test.',
@@ -219,5 +222,34 @@ test('Remotion Narration Data Contract & Validation Suite', async (t) => {
     assert.ok(
       (manifest.validationWarnings || []).some((warning: any) => warning.code === 'APPROXIMATE_WORD_TIMING')
     );
+  });
+
+  await t.test('10. Stale narration timestamps are discarded after the narration script changes', async () => {
+    const manifest = await adapter.buildManifest(
+      mockStory as any,
+      [{
+        sceneId: 'scene-stale-narration',
+        number: 1,
+        title: 'Stale Alignment Scene',
+        narration: 'Updated narration that does not match the old voice audio.',
+        audioUrl: '/storage/audio/old-narration.wav',
+        actualAudioDurationMs: 2400,
+        animationData: {
+          narrationSourceText: 'Old narration that produced the stored voice audio.',
+          narrationSpokenText: 'Old narration that produced the stored voice audio.',
+          narrationWordTimings: [{ text: 'Old', startMs: 0, endMs: 300 }],
+          narrationWordTimingSource: 'forced_aligner',
+          narrationWordTimingIsApproximate: false,
+        },
+      }] as any,
+      { format: '16:9', resolution: '720p' }
+    );
+
+    const scene = manifest.scenes[0];
+    assert.equal(scene.narration?.wordTimingSource, 'estimated');
+    assert.equal(scene.narration?.wordTimingIsApproximate, true);
+    assert.ok(scene.narration?.wordTimingWarning?.includes('text changed'));
+    assert.equal(scene.narration?.text, 'Updated narration that does not match the old voice audio.');
+    assert.ok(scene.narration?.wordTimings?.length);
   });
 });
