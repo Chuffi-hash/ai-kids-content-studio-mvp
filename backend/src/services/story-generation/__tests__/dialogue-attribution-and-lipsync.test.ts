@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { evaluatePose } from '../../animation/vector-animation.engine.js';
 import { IntelligentScriptParser } from '../parser/intelligent-script-parser.js';
 import { CharacterResolutionService, ResolvedCharacterInfo } from '../character-resolution.service.js';
 import { ScenePreparationService } from '../scene-preparation.service.js';
@@ -777,4 +778,65 @@ test('speech timeline expansion never shrinks an already long enough scene', () 
   ];
   const updated = extendSceneWindowsForSpeech(original, 'scene-1', 4000, 400);
   assert.deepEqual(updated, original);
+});
+
+test('directional turn clips rotate from front through side to back and persist the final facing', () => {
+  const instance: any = {
+    instanceId: 'turner-1',
+    characterId: 'bear',
+    name: 'Bear',
+    x: 640,
+    y: 520,
+    scale: 1,
+    rotation: 0,
+    flipX: false,
+    facingDirection: 'front',
+    appearance: { species: 'bear' },
+  };
+  const turn: any = {
+    clipId: 'turn-1',
+    instanceId: instance.instanceId,
+    action: 'turn',
+    startMs: 0,
+    durationMs: 1600,
+    loop: false,
+    facingDirection: 'back',
+  };
+
+  assert.equal(evaluatePose(instance, [turn], 0).facingDirection, 'front');
+  assert.equal(evaluatePose(instance, [turn], 800).facingDirection, 'right');
+  assert.equal(evaluatePose(instance, [turn], 1600).facingDirection, 'back');
+  assert.equal(evaluatePose(instance, [turn], 1900).facingDirection, 'back');
+});
+
+test('walk clips face the travel direction and produce an alternating limb gait', () => {
+  const instance: any = {
+    instanceId: 'walker-1',
+    characterId: 'bear',
+    name: 'Bear',
+    x: 640,
+    y: 520,
+    scale: 1,
+    rotation: 0,
+    flipX: false,
+    facingDirection: 'front',
+    appearance: { species: 'bear' },
+  };
+  const walk: any = {
+    clipId: 'walk-1',
+    instanceId: instance.instanceId,
+    action: 'walk',
+    startMs: 0,
+    durationMs: 3000,
+    loop: false,
+    motionMode: 'motion_path',
+    motionPath: { startX: 760, startY: 520, endX: 640, endY: 520, easing: 'linear' },
+  };
+
+  const pose = evaluatePose(instance, [walk], 350);
+  assert.equal(pose.facingDirection, 'left');
+  assert.equal(pose.flipX, true);
+  assert.ok(Math.abs(pose.leftLegAngle) > 5);
+  assert.ok(Math.abs(pose.rightLegAngle) > 5);
+  assert.ok(Math.sign(pose.leftLegAngle) !== Math.sign(pose.rightLegAngle));
 });
