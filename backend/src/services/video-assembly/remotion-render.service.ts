@@ -354,7 +354,7 @@ export class RemotionRenderService {
       const finalToValidate = fs.existsSync(masteredOutputPath) ? masteredOutputPath : tempOutputPath;
       const { stdout: probeStdout } = await execFileAsync(ffprobePath, [
         '-v', 'error',
-        '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate',
+        '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,duration,avg_frame_rate,r_frame_rate',
         '-of', 'json',
         finalToValidate,
       ]);
@@ -364,7 +364,10 @@ export class RemotionRenderService {
       const audioStream = probe.streams?.find((s: any) => s.codec_type === 'audio');
       const hasVideoStream = Boolean(videoStream && (videoStream.codec_name === 'h264' || videoStream.codec_name === 'avc1'));
       const hasAudioStream = Boolean(audioStream && audioStream.codec_name === 'aac');
-      const outputDurationSec = Number.parseFloat(probe.format?.duration || '0');
+      const videoStreamDurationSec = Number.parseFloat(String(videoStream?.duration || ''));
+      const outputDurationSec = Number.isFinite(videoStreamDurationSec) && videoStreamDurationSec > 0
+        ? videoStreamDurationSec
+        : Number.parseFloat(probe.format?.duration || '0');
 
       if (!hasVideoStream || !hasAudioStream || !Number.isFinite(outputDurationSec) || outputDurationSec <= 0) {
         throw new Error(
