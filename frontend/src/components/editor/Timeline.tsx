@@ -1086,7 +1086,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           </div>
           <div
             className="ed-track-header track-branding"
-            style={{ cursor: 'pointer', height: '34px', minHeight: '34px' }}
+            style={{ cursor: 'pointer' }}
             onClick={() => onOpenBrandingModal?.()}
             title="Click to configure Channel Logo and Branding overlay"
           >
