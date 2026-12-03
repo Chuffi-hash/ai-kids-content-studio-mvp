@@ -17,10 +17,10 @@ const NARRATOR_ALIASES = new Set([
 function normalizeSpeakerName(value: string | undefined): string {
   return (value || '')
     .normalize('NFC')
-    .toLocaleLowerCase()
-    .replace(/\\s+/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
     .trim()
-    .replace(/\\s*\\((?:v\\.?\\s*o\\.?|voice\\s*over|voiceover)\\)\\s*$/i, '')
+    .replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '')
     .trim();
 }
 
