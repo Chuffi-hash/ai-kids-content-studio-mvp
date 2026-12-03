@@ -7,6 +7,7 @@ on:
       - feat/remotion-renderer-pilot
       - integration/stable-pr-consolidation-2026-12-03
       - feat/main-stable-ai-media-studio-stabilization-2026-12-04
+      - feat/ai-director-subtitles-ui-2026-12-04
     paths:
       - "flow-worker/**"
       - "frontend/**"
@@ -19,6 +20,7 @@ on:
       - feat/remotion-renderer-pilot
       - integration/stable-pr-consolidation-2026-12-03
       - feat/main-stable-ai-media-studio-stabilization-2026-12-04
+      - feat/ai-director-subtitles-ui-2026-12-04
     paths:
       - "flow-worker/**"
       - "frontend/**"
