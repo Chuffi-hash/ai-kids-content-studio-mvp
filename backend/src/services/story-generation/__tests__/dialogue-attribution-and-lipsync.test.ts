@@ -382,6 +382,53 @@ test('Remotion manifest rejects unknown legacy visemes and corrects old Rhubarb 
   );
 });
 
+test('ScenePreparationService creates a one-shot eased walk for walking action variants', () => {
+  const walker: ResolvedCharacterInfo = {
+    id: 'char-walker',
+    name: 'Chutki',
+    species: 'human',
+    personality: '',
+    visualDescription: '',
+    distinctiveFeatures: '',
+    canonicalAppearance: {},
+    isExisting: true,
+  };
+
+  const prepared = ScenePreparationService.prepareScenes(
+    [{
+      sceneNumber: 1,
+      title: 'Forest path',
+      summary: 'Chutki walks along the forest path',
+      visualDescription: 'A sunny forest path',
+      location: 'Forest',
+      timeOfDay: 'Day',
+      narration: '',
+      dialogue: [],
+      characterActions: [{
+        characterName: 'Chutki',
+        action: 'walking',
+        description: 'Chutki is walking toward the right side of the path',
+      }],
+      charactersPresent: ['Chutki'],
+      durationSeconds: 12,
+    }],
+    new Map([['chutki', walker]]),
+    [walker]
+  );
+
+  const clip = prepared[0].animationData.animationClips.find(
+    (candidate) => candidate.instanceId === prepared[0].animationData.characterInstances[0].instanceId
+  );
+  assert.ok(clip, 'A character action must produce an animation clip');
+  assert.equal(clip.action, 'walk', 'Inflected walking action labels must not fall back to idle');
+  assert.equal(clip.motionMode, 'motion_path');
+  assert.equal(clip.loop, false, 'A path walk must not loop back to its starting position');
+  assert.equal(clip.durationMs, 3000, 'A path walk should finish before the full scene ends');
+  assert.equal(clip.motionPath?.startX, prepared[0].animationData.characterInstances[0].x - 120);
+  assert.equal(clip.motionPath?.endX, prepared[0].animationData.characterInstances[0].x);
+  assert.equal(clip.motionPath?.easing, 'easeInOut');
+});
+
 test('ScenePreparationService strictly rejects unresolved speaker names, invalid characterIds, and invalid characterInstanceIds', () => {
   const roster: ResolvedCharacterInfo[] = [
     { id: 'c-dadaji', name: 'Dadaji', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },

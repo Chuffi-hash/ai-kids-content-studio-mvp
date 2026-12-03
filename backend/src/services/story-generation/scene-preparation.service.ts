@@ -369,8 +369,16 @@ export class ScenePreparationService {
         let motionPath: MotionPath | undefined = undefined;
 
         if (charAction) {
-          const rawAct = charAction.action.toLowerCase();
-          if (rawAct === 'walk') {
+          // Providers and script parsers commonly return inflected action labels
+          // ("walking", "walks") or put the verb in the description. Normalize
+          // the complete action intent instead of silently turning it into idle.
+          const actionText = [
+            charAction.action,
+            charAction.pose,
+            charAction.description,
+          ].filter(Boolean).join(' ').toLowerCase();
+
+          if (/\\b(walk|walking|walks)\\b/.test(actionText)) {
             actionType = 'walk';
             motionMode = 'motion_path';
             motionPath = {
@@ -378,25 +386,34 @@ export class ScenePreparationService {
               startY: inst.y,
               endX: inst.x,
               endY: inst.y,
+              easing: 'easeInOut',
             };
-          } else if (rawAct === 'wave') {
+          } else if (/\\b(wave|waving|waves)\\b/.test(actionText)) {
             actionType = 'wave';
-          } else if (rawAct === 'jump') {
+          } else if (/\\b(jump|jumping|jumps)\\b/.test(actionText)) {
             actionType = 'jump';
-          } else if (rawAct === 'point') {
+          } else if (/\\b(point|pointing|points)\\b/.test(actionText)) {
             actionType = 'point';
           } else {
             actionType = 'idle';
           }
         }
 
+        // A motion-path walk is a one-shot traversal. Looping the path makes the
+        // character snap back to its start every cycle, which looks like sliding
+        // or moonwalking. Keep the walk short, then hold the destination in idle.
+        const isPathWalk = actionType === 'walk' && motionMode === 'motion_path' && !!motionPath;
+        const clipDurationMs = isPathWalk
+          ? Math.min(finalDurationMs, 3000)
+          : finalDurationMs;
+
         const clip: AnimationClip = {
           clipId: `clip-${inst.instanceId}`,
           instanceId: inst.instanceId,
           action: actionType,
           startMs: 0,
-          durationMs: finalDurationMs,
-          loop: true,
+          durationMs: clipDurationMs,
+          loop: !isPathWalk,
           motionMode,
           motionPath,
         };
