@@ -1793,6 +1793,11 @@ contentRouter.post("/story/director", async (req, res) => {
   if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
     return res.status(400).json({ message: 'Invalid resolution or FPS' });
   }
+  const rawDuration = req.body?.desiredDurationSeconds ?? req.body?.targetDuration ?? 60;
+  const desiredDurationSeconds = Number(rawDuration);
+  if (!Number.isFinite(desiredDurationSeconds) || desiredDurationSeconds < 0) {
+    return res.status(400).json({ message: 'desiredDurationSeconds must be zero (adaptive) or a positive number' });
+  }
 
   const effectiveStoryGeneration = directorServiceOverrides?.storyGenerationService || StoryGenerationService;
   const effectiveImageGeneration = directorServiceOverrides?.imageGenerationService || imageGenerationService;
@@ -1828,7 +1833,7 @@ contentRouter.post("/story/director", async (req, res) => {
   const directorRequest: Record<string, unknown> = {
     topic: topic.trim(),
     ageGroup: req.body.ageGroup || req.body.audience || '4-7 years',
-    desiredDurationSeconds: Number(req.body.desiredDurationSeconds || req.body.targetDuration || 60),
+    desiredDurationSeconds,
     language,
     format,
     resolution,
@@ -1847,6 +1852,7 @@ contentRouter.post("/story/director", async (req, res) => {
     subtitleTheme: req.body.subtitleTheme || 'speech-bubble',
     backgroundMusic: req.body.backgroundMusic,
     musicVolume: req.body.musicVolume,
+    ttsProvider: req.body.ttsProvider,
   };
 
   const directorJobId = randomUUID();
@@ -2030,7 +2036,7 @@ contentRouter.post("/story/director", async (req, res) => {
         if (typeof effectiveAudioGeneration.generateSceneSpeechAudio === 'function' && (needsNarration || needsDialogue)) {
           try {
             const speechResult = await effectiveAudioGeneration.generateSceneSpeechAudio(sc.sceneId || sc.id, {
-              provider: req.body.ttsProvider,
+              provider: directorRequest.ttsProvider,
             });
             for (const failure of speechResult?.partialFailures || []) {
               generationFailures.push(
