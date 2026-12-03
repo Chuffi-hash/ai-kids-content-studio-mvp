@@ -57,7 +57,7 @@ def get_alignment_model(language: str):
     return _ALIGN_MODELS[language]
 
 
-def align_request(payload: dict[str, Any]) -> list[dict[str, Any]]:
+def align_request(payload: dict[str, Any]) -> dict[str, Any]:
     import whisperx
 
     audio_path = str(payload.get("audioPath") or "").strip()
