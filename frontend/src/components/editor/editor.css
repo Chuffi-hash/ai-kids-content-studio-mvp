@@ -2071,6 +2071,7 @@ body.theme-light .ed-tb-popover {
   min-width: 0;
   min-height: 0;
   display: flex;
+  align-items: flex-start;
   overflow-x: auto;
   overflow-y: auto;
   position: relative;
@@ -2089,6 +2090,8 @@ body.theme-light .ed-tb-popover {
 
 .ed-tracks-headers {
   width: 140px;
+  align-self: flex-start;
+  height: max-content;
   background: var(--ed-timeline-bg);
   border-right: 1px solid var(--ed-border);
   flex-shrink: 0;
@@ -2100,11 +2103,14 @@ body.theme-light .ed-tb-popover {
 }
 
 .ed-track-header {
+  flex: 0 0 auto;
+  min-width: 0;
   border-bottom: 1px solid var(--ed-border);
   padding: 0 12px;
   display: flex;
   flex-shrink: 0;
   align-items: center;
+  line-height: 1.2;
   gap: 6px;
   font-size: 11px;
   line-height: 1.2;
@@ -2126,6 +2132,7 @@ body.theme-light .ed-tb-popover {
 
 .ed-tracks-content {
   flex: 0 0 auto;
+  align-self: flex-start;
   min-width: 100%;
   position: relative;
   display: flex;
@@ -2136,6 +2143,7 @@ body.theme-light .ed-tb-popover {
 
 /* Time Ruler */
 .ed-time-ruler {
+  flex: 0 0 28px;
   height: 28px !important;
   min-height: 28px !important;
   max-height: 28px !important;
@@ -2237,20 +2245,28 @@ body.theme-light .ed-tb-popover {
 }
 
 .track-narration {
-  /* Height is supplied by Timeline when narrator speech needs extra sub-lanes. */
+  /* Height is supplied by Timeline when visible narrator speech needs sub-lanes. */
   min-height: 48px !important;
+  overflow: hidden;
+}
+
+.ed-track-header.track-narration {
+  align-items: flex-start;
+  padding-top: 16px;
 }
 
 .track-soundtrack {
   height: 48px !important;
   min-height: 48px !important;
   max-height: 48px !important;
+  overflow: hidden;
 }
 
 .track-branding {
   height: 48px !important;
   min-height: 48px !important;
   max-height: 48px !important;
+  overflow: hidden;
 }
 
 .ed-overlay-block {

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isNarratorDialogue, partitionDialogueLines } from '../src/utils/timelineTrackLayout.js';
+import {
+  getVisibleLaneCount,
+  isNarratorDialogue,
+  partitionDialogueLines,
+} from '../src/utils/timelineTrackLayout.js';
 import { evaluateCharacterPose, interpolateFacingDirection } from '../src/utils/animationEngine.js';
 
 test('explicit narrator speaker type is assigned to the narration track', () => {
@@ -85,4 +89,18 @@ test('editor walking evaluator keeps the facing direction and opposing leg swing
   assert.ok(Math.abs(pose.leftLegAngle) > 5);
   assert.ok(Math.abs(pose.rightLegAngle) > 5);
   assert.ok(Math.sign(pose.leftLegAngle) !== Math.sign(pose.rightLegAngle));
+});
+
+test('narration tracks show at most two lanes by default and expand to reveal all lanes', () => {
+  assert.equal(getVisibleLaneCount(7, false), 2);
+  assert.equal(getVisibleLaneCount(2, false), 2);
+  assert.equal(getVisibleLaneCount(1, false), 1);
+  assert.equal(getVisibleLaneCount(7, true), 7);
+});
+
+test('visible lane count safely handles empty, invalid, and custom collapsed limits', () => {
+  assert.equal(getVisibleLaneCount(0, false), 1);
+  assert.equal(getVisibleLaneCount(Number.NaN, false), 1);
+  assert.equal(getVisibleLaneCount(8, false, 3), 3);
+  assert.equal(getVisibleLaneCount(8, true, 3), 8);
 });
