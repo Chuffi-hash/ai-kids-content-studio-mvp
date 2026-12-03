@@ -158,8 +158,10 @@ export interface ParsedDialogueLine {
   characterInstanceId?: string;
   characterName: string;
   text: string;
+  lang?: string;
   emotion?: string;
   expression?: string;
+  speakingDirection?: string;
   voice?: string;
   parenthetical?: string;
   extension?: string;

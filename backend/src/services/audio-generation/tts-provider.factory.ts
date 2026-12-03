@@ -22,7 +22,7 @@ export class TTSProviderFactory {
       preferred ||
       process.env.TTS_PROVIDER ||
       process.env.DEFAULT_TTS_PROVIDER ||
-      'kokoro'
+      'auto'
     ).toLowerCase();
 
     // The synthetic provider is intentionally unavailable in production.
@@ -42,7 +42,11 @@ export class TTSProviderFactory {
       return this.googleProvider;
     }
 
-    // Default to Kokoro (including when pref === 'kokoro'), with automatic availability check & fallback
+    if (pref === 'kokoro') {
+      return this.kokoroProvider;
+    }
+
+    // Auto mode: use Kokoro when available, otherwise fall back to Google TTS
     const kokoroOk = await this.kokoroProvider.isAvailable();
     if (kokoroOk) {
       return this.kokoroProvider;
@@ -130,6 +134,10 @@ export class TTSProviderFactory {
       effects,
       providers,
     };
+  }
+
+  static getKokoroProvider(): KokoroTTSProvider {
+    return this.kokoroProvider;
   }
 
   static getFishAudioProvider(): FishAudioProvider {

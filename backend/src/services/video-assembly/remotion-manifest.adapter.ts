@@ -11,9 +11,9 @@ import {
   SPEECH_GAP_MS,
 } from '../audio-generation/speech-schedule.types.js';
 import {
-  generateVisemeCues,
   rescaleVisemeCues,
 } from '../audio-generation/viseme-generator.js';
+import type { LipSyncMeta } from '../audio-generation/audio-alignment.provider.js';
 import {
   outputFormatToAspectRatio,
   resolveVideoProductionConfig,
@@ -99,6 +99,14 @@ export interface RemotionManifestAdapterOptions {
   excludeSilentAudio?: boolean;
 }
 
+export interface ManifestValidationWarning {
+  code: 'MISSING_LIPSYNC_ALIGNMENT' | 'APPROXIMATE_LIPSYNC' | 'FAILED_DIALOGUE_AUDIO' | string;
+  severity: 'info' | 'warning' | 'error';
+  sceneId?: string;
+  dialogueId?: string;
+  message: string;
+}
+
 export interface RemotionManifest {
   version: string | number;
   storyId: string;
@@ -112,6 +120,7 @@ export interface RemotionManifest {
   templateId?: string;
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
   branding?: ChannelBrandingConfig;
+  validationWarnings?: ManifestValidationWarning[];
   scenes: RemotionScene[];
 }
 
@@ -158,6 +167,7 @@ export interface RemotionScene {
   };
   dialogues?: Array<{
     id: string;
+    speakerType?: 'character' | 'narrator';
     characterName: string;
     characterInstanceId?: string;
     characterId?: string;
@@ -175,6 +185,9 @@ export interface RemotionScene {
       shape: 'rest' | 'open' | 'wide' | 'round' | 'closed';
       durationMs: number;
     }>;
+    lipSyncMeta?: LipSyncMeta;
+    audioStatus?: 'pending' | 'completed' | 'failed';
+    audioError?: string;
     wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
     allowSimultaneous?: boolean;
   }>;
@@ -608,6 +621,7 @@ export class RemotionManifestAdapter {
     }
 
     const adaptedScenes: RemotionScene[] = [];
+    const validationWarnings: ManifestValidationWarning[] = [];
 
     for (let i = 0; i < scenes.length; i++) {
       const scene = scenes[i];
@@ -877,7 +891,22 @@ export class RemotionManifestAdapter {
 
       for (let dIdx = 0; dIdx < rawDialogues.length; dIdx++) {
         const line = rawDialogues[dIdx];
+        const sceneIdentifier = scene.sceneId || scene.id || `scene-${sceneNum}`;
         const lineId = line.id || `dlg-${sceneNum}-${dIdx + 1}`;
+        const adaptedSpeakerType: 'character' | 'narrator' =
+          line.speakerType === 'narrator' ||
+          (!line.characterId &&
+            !line.characterInstanceId &&
+            line.characterName?.trim().toLowerCase() === 'narrator')
+            ? 'narrator'
+            : 'character';
+
+        if (line.audioStatus === 'failed') {
+          throw new Error(
+            `Cannot export Remotion manifest: dialogue "${lineId}" in scene "${sceneIdentifier}" has failed TTS status (${line.audioError || 'synthesis failed'}). Regenerate dialogue audio before exporting.`,
+          );
+        }
+
         const rawAudio = line.audioUrl || line.url;
         const resolvedAudio = rawAudio
           ? (embedBase64Audio ? this.convertLocalAudioToDataUri(rawAudio) : this.resolveAssetUrl(rawAudio))
@@ -890,11 +919,65 @@ export class RemotionManifestAdapter {
         const lineStartMs = scheduledItem?.startMs ?? (typeof line.startMs === 'number' ? line.startMs : 0);
         const lineEndMs = lineStartMs + lineDurationMs;
 
+        const rawCues = Array.isArray(line.visemeCues) ? line.visemeCues : [];
+        const isExplicitlyUnalignedDraft =
+          line.lipSyncMeta?.mode === 'unaligned' ||
+          line.lipSyncMeta?.timingSource === 'none';
+        let normalizedVisemes = isExplicitlyUnalignedDraft ? [] : rawCues;
+        let resolvedLipSyncMeta: LipSyncMeta | undefined = line.lipSyncMeta;
+
+        if (adaptedSpeakerType !== 'narrator' && (line.text || '').trim().length > 0) {
+          if (rawCues.length === 0 || isExplicitlyUnalignedDraft) {
+            normalizedVisemes = [];
+            resolvedLipSyncMeta = {
+              mode: 'unaligned',
+              provider: line.lipSyncMeta?.provider || 'none',
+              isApproximate: false,
+              isPhonemeAligned: false,
+              timingSource: 'none',
+              warning: 'Missing audio alignment data; mouth forced to rest state.',
+            };
+            validationWarnings.push({
+              code: 'MISSING_LIPSYNC_ALIGNMENT',
+              severity: 'warning',
+              sceneId: sceneIdentifier,
+              dialogueId: lineId,
+              message: `Dialogue "${lineId}" in scene ${sceneNum} has no audio-aligned lip-sync (draft or missing); mouth will stay at rest state until dialogue audio is synthesized and aligned.`,
+            });
+          } else {
+            const lastCue = rawCues[rawCues.length - 1];
+            const cueSpanMs = lastCue.timeMs + (lastCue.durationMs || 0);
+            if (Math.abs(cueSpanMs - lineDurationMs) > 80) {
+              normalizedVisemes = rescaleVisemeCues(rawCues, lineDurationMs);
+            }
+            if (!resolvedLipSyncMeta) {
+              resolvedLipSyncMeta = {
+                mode: 'audio_envelope_approx',
+                provider: 'unverified_or_legacy',
+                isApproximate: true,
+                isPhonemeAligned: false,
+                timingSource: 'wav_energy_envelope',
+                warning: 'Alignment source metadata missing; treating mouth movement as approximate.',
+              };
+            }
+            if (!resolvedLipSyncMeta.isPhonemeAligned || resolvedLipSyncMeta.isApproximate) {
+              validationWarnings.push({
+                code: 'APPROXIMATE_LIPSYNC',
+                severity: 'info',
+                sceneId: sceneIdentifier,
+                dialogueId: lineId,
+                message: `Dialogue "${lineId}" in scene ${sceneNum} uses approximate mouth movement (${resolvedLipSyncMeta.provider}, mode=${resolvedLipSyncMeta.mode}) rather than phoneme forced alignment.`,
+              });
+            }
+          }
+        }
+
         const adaptedLine = {
           id: lineId,
-          characterName: line.characterName || 'Character',
-          characterInstanceId: line.characterInstanceId,
-          characterId: line.characterId,
+          speakerType: adaptedSpeakerType,
+          characterName: adaptedSpeakerType === 'narrator' ? 'Narrator' : (line.characterName || 'Character'),
+          characterInstanceId: adaptedSpeakerType === 'narrator' ? undefined : line.characterInstanceId,
+          characterId: adaptedSpeakerType === 'narrator' ? undefined : line.characterId,
           text: line.text || '',
           url: resolvedAudio,
           audioUrl: resolvedAudio,
@@ -904,18 +987,10 @@ export class RemotionManifestAdapter {
           facialExpression: line.facialExpression,
           emotion: line.emotion,
           speakingDirection: line.speakingDirection,
-          visemeCues: (() => {
-            const rawCues = Array.isArray(line.visemeCues) ? line.visemeCues : [];
-            if (rawCues.length === 0) {
-              return generateVisemeCues(line.text || '', lineDurationMs);
-            }
-            const lastCue = rawCues[rawCues.length - 1];
-            const cueSpanMs = lastCue.timeMs + (lastCue.durationMs || 0);
-            if (Math.abs(cueSpanMs - lineDurationMs) > 80) {
-              return rescaleVisemeCues(rawCues, lineDurationMs);
-            }
-            return rawCues;
-          })(),
+          visemeCues: normalizedVisemes,
+          lipSyncMeta: resolvedLipSyncMeta,
+          audioStatus: line.audioStatus,
+          audioError: line.audioError,
           wordTimings: Array.isArray(line.wordTimings) && line.wordTimings.length > 0
             ? line.wordTimings
             : estimateWordTimings(line.text || '', lineDurationMs),
@@ -927,7 +1002,7 @@ export class RemotionManifestAdapter {
         if (resolvedAudio) {
           audioSchedule.push({
             speakerId: adaptedLine.characterId || adaptedLine.characterInstanceId || adaptedLine.characterName,
-            speakerType: 'character',
+            speakerType: adaptedSpeakerType,
             text: adaptedLine.text,
             audioSrc: resolvedAudio,
             startMs: lineStartMs,
@@ -1187,6 +1262,7 @@ export class RemotionManifestAdapter {
       templateId,
       subtitleTheme,
       branding: resolvedBranding,
+      validationWarnings: validationWarnings.length > 0 ? validationWarnings : undefined,
       scenes: adaptedScenes,
     };
   }

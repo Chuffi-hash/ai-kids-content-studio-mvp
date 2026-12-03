@@ -37,6 +37,7 @@ export interface StructuredDialogue {
   emotion?: string;
   emotionIntensity?: number;
   facialExpression?: string;
+  speakingDirection?: string;
   voice?: string;
   lang?: string;
 }

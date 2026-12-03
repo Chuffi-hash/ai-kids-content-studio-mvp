@@ -363,6 +363,31 @@ test('7. Cache Invalidation When Language, Voice, or Intensity Changes', () => {
 });
 
 test('8. ScenePreparationService - Consistent Hindi Default & Earth Mascot hf_alpha', () => {
+  const earthChar = {
+    id: 'char-earth-hindi-test',
+    name: 'Earth',
+    species: 'earth',
+    personality: 'Kind living planet',
+    visualDescription: 'Smiling planet Earth',
+    distinctiveFeatures: 'Green and blue continents',
+    isExisting: true,
+    canonicalAppearance: {},
+  };
+  const pipChar = {
+    id: 'char-pip-hindi-test',
+    name: 'Pip',
+    species: 'bear',
+    personality: 'Curious bear cub',
+    visualDescription: 'Friendly brown bear cub',
+    distinctiveFeatures: 'Fuzzy ears',
+    isExisting: true,
+    canonicalAppearance: {},
+  };
+  const charMap = new Map([
+    ['earth', earthChar],
+    ['pip', pipChar],
+  ]);
+
   const prepared = ScenePreparationService.prepareScenes([
     {
       sceneNumber: 1,
@@ -392,7 +417,7 @@ test('8. ScenePreparationService - Consistent Hindi Default & Earth Mascot hf_al
         },
       ],
     },
-  ]);
+  ], charMap, [earthChar, pipChar]);
 
   assert.strictEqual(prepared.length, 2);
 

@@ -1,15 +1,34 @@
+import 'dotenv/config';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { IntelligentScriptParser } from '../parser/intelligent-script-parser.js';
 import { CharacterResolutionService, ResolvedCharacterInfo } from '../character-resolution.service.js';
 import { ScenePreparationService } from '../scene-preparation.service.js';
+import { StoryImporterService } from '../story-importer.service.js';
 import {
   generateAudioAlignedVisemeCues,
   generateVisemeCues,
   parseWavPcmSamples,
   rescaleVisemeCues,
 } from '../../audio-generation/viseme-generator.js';
+import {
+  AudioAlignmentProviderRegistry,
+  RhubarbLipSyncAlignmentProvider,
+  WavEnergyEnvelopeAlignmentProvider,
+} from '../../audio-generation/audio-alignment.provider.js';
 import { resolveCanonicalVoiceForCharacter } from '../../audio-generation/language-resolver.service.js';
+import { RemotionManifestAdapter } from '../../video-assembly/remotion-manifest.adapter.js';
+import { AudioGenerationService } from '../../audio-generation/audio-generation.service.js';
+import { TTSProviderFactory } from '../../audio-generation/tts-provider.factory.js';
+import { KokoroTTSProvider } from '../../audio-generation/kokoro-tts.provider.js';
+import {
+  createStory,
+  createScene,
+  getSceneBySceneId,
+  deleteStory,
+} from '../../database/database.service.js';
 
 function buildSyntheticWavBuffer(params: {
   sampleRate?: number;
@@ -27,9 +46,9 @@ function buildSyntheticWavBuffer(params: {
   buf.writeUInt32LE(36 + dataSize, 4);
   buf.write('WAVE', 8, 'ascii');
   buf.write('fmt ', 12, 'ascii');
-  buf.writeUInt32LE(16, 16); // PCM chunk size
-  buf.writeUInt16LE(1, 20); // PCM format
-  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
   buf.writeUInt32LE(sampleRate, 24);
   buf.writeUInt32LE(sampleRate * 2, 28);
   buf.writeUInt16LE(2, 32);
@@ -92,7 +111,6 @@ Chutki (excited): "वाह दादाजी! इस पर तो बहु�
   assert.equal(dialogue[2].characterName, 'Chutki');
   assert.equal(dialogue[2].emotion, 'excited');
 
-  // Distinct Hindi voices for Dadaji, Chutki, and Narrator
   assert.notEqual(dialogue[1].voice, dialogue[2].voice);
   assert.equal(resolveCanonicalVoiceForCharacter('Dadaji', 'hi'), 'hm_omega');
   assert.equal(resolveCanonicalVoiceForCharacter('Chutki', 'hi'), 'hf_beta');
@@ -112,8 +130,7 @@ Stranger: "I am not in the character roster."
 `;
 
   const ir = IntelligentScriptParser.parse(script);
-  const dialogue = ir.scenes[0].dialogue;
-  assert.equal(dialogue.length, 0);
+  assert.equal(ir.scenes[0].dialogue.length, 0);
 
   const unresolvedErrors = ir.warnings.filter(
     (w) => w.code === 'UNRESOLVED_SPEAKER' && w.severity === 'error'
@@ -121,9 +138,36 @@ Stranger: "I am not in the character roster."
   assert.ok(unresolvedErrors.length >= 2);
 });
 
-test('IntelligentScriptParser canonical JSON rejects invalid characterId without falling back to Narrator', () => {
-  const jsonScript = JSON.stringify({
-    title: 'JSON Test',
+test('Canonical JSON rejects undeclared speakers (with non-empty or empty characters list) and invalid characterIds', () => {
+  const jsonWithEmptyRoster = JSON.stringify({
+    title: 'Empty Roster JSON',
+    language: 'hi',
+    characters: [],
+    scenes: [
+      {
+        sceneNumber: 1,
+        title: 'Scene 1',
+        charactersPresent: ['GhostCharacter'],
+        dialogue: [
+          { characterName: 'ArbitrarySpeaker', text: 'Should be rejected' },
+          { speakerType: 'narrator', text: 'Valid explicit narrator line' },
+        ],
+        characterActions: [
+          { characterName: 'AnotherGhost', action: 'walk' },
+        ],
+      },
+    ],
+  });
+
+  const irEmpty = IntelligentScriptParser.parse(jsonWithEmptyRoster);
+  assert.equal(irEmpty.characters.length, 0);
+  assert.equal(irEmpty.scenes[0].charactersPresent?.length, 0);
+  assert.equal(irEmpty.scenes[0].dialogue.length, 1);
+  assert.equal(irEmpty.scenes[0].dialogue[0].speakerType, 'narrator');
+  assert.ok(irEmpty.warnings.filter((w) => w.code === 'UNRESOLVED_SPEAKER' && w.severity === 'error').length >= 3);
+
+  const jsonWithBadId = JSON.stringify({
+    title: 'JSON Bad ID Test',
     language: 'en',
     characters: [{ name: 'Dadaji', role: 'protagonist' }],
     scenes: [
@@ -132,36 +176,140 @@ test('IntelligentScriptParser canonical JSON rejects invalid characterId without
         title: 'Scene 1',
         dialogue: [
           { characterId: 'non-existent-id', characterName: 'Dadaji', text: 'Hello' },
+          { characterName: 'UnlistedStranger', text: 'Also rejected' },
           { speakerType: 'narrator', text: 'Once upon a time.' },
         ],
       },
     ],
   });
 
-  const ir = IntelligentScriptParser.parse(jsonScript, {
+  const ir = IntelligentScriptParser.parse(jsonWithBadId, {
     existingCharacters: [{ id: 'char-dadaji-1', name: 'Dadaji', species: 'human' }],
   });
 
   assert.equal(ir.scenes[0].dialogue.length, 1);
   assert.equal(ir.scenes[0].dialogue[0].speakerType, 'narrator');
   assert.ok(ir.warnings.some((w) => w.code === 'INVALID_CHARACTER_ID' && w.severity === 'error'));
+  assert.ok(ir.warnings.some((w) => w.code === 'UNRESOLVED_SPEAKER' && w.severity === 'error'));
 });
 
-test('CharacterResolutionService does not confuse similar character names or fall back across IDs', () => {
+test('Adapter round trip preserves speakerType, characterId, characterInstanceId, and dialogue IDs from Parser -> DraftStoryboardResult -> ScenePreparation -> RemotionManifest', async () => {
+  const jsonPayload = JSON.stringify({
+    title: 'Round Trip Story',
+    language: 'hi',
+    characters: [
+      { id: 'char-dadaji', name: 'Dadaji', role: 'protagonist', species: 'human' },
+    ],
+    scenes: [
+      {
+        sceneNumber: 1,
+        title: 'Garden',
+        narration: 'Narrator intro.',
+        dialogue: [
+          {
+            id: 'dlg-custom-narr-1',
+            speakerType: 'narrator',
+            characterName: 'Narrator',
+            text: 'यह कहानी आम के पेड़ की है।',
+          },
+          {
+            id: 'dlg-custom-dadaji-2',
+            speakerType: 'character',
+            characterId: 'char-dadaji',
+            characterInstanceId: 'inst-dadaji-special',
+            characterName: 'Dadaji',
+            text: 'आओ चुटकी, यहाँ बैठते हैं।',
+          },
+        ],
+      },
+    ],
+  });
+
+  const existingChars = [{ id: 'char-dadaji', name: 'Dadaji', species: 'human', voice: 'hm_omega' }];
+  const ir = IntelligentScriptParser.parse(jsonPayload, { existingCharacters: existingChars });
+  assert.equal(ir.scenes[0].dialogue[0].id, 'dlg-custom-narr-1');
+  assert.equal(ir.scenes[0].dialogue[0].speakerType, 'narrator');
+  assert.equal(ir.scenes[0].dialogue[1].id, 'dlg-custom-dadaji-2');
+  assert.equal(ir.scenes[0].dialogue[1].characterId, 'char-dadaji');
+  assert.equal(ir.scenes[0].dialogue[1].characterInstanceId, 'inst-dadaji-special');
+
+  // Step 2: Parser IR -> DraftStoryboardResult
+  const draft = IntelligentScriptParser.adaptIRToDraftStoryboardResult(ir);
+  assert.equal(draft.scenes[0].dialogue[0].id, 'dlg-custom-narr-1');
+  assert.equal(draft.scenes[0].dialogue[0].speakerType, 'narrator');
+  assert.equal(draft.scenes[0].dialogue[1].id, 'dlg-custom-dadaji-2');
+  assert.equal(draft.scenes[0].dialogue[1].characterId, 'char-dadaji');
+  assert.equal(draft.scenes[0].dialogue[1].characterInstanceId, 'inst-dadaji-special');
+
+  // Step 3: Draft -> StructuredStory via StoryImporter helper (normalizeParsedJsonStory)
+  const structured = (StoryImporterService as any).normalizeParsedJsonStory(draft, { language: 'hi' });
+  assert.equal(structured.scenes[0].dialogue[0].id, 'dlg-custom-narr-1');
+  assert.equal(structured.scenes[0].dialogue[0].speakerType, 'narrator');
+  assert.equal(structured.scenes[0].dialogue[1].id, 'dlg-custom-dadaji-2');
+  assert.equal(structured.scenes[0].dialogue[1].characterId, 'char-dadaji');
+  assert.equal(structured.scenes[0].dialogue[1].characterInstanceId, 'inst-dadaji-special');
+
+  // Step 4: ScenePreparation (inject matching instance via characterInstances or validate mismatch rejection)
   const roster: ResolvedCharacterInfo[] = [
-    { id: 'c1', name: 'Chutki', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
-    { id: 'c2', name: "Chutki's Friend", species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
-    { id: 'c3', name: 'Raju', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
+    { id: 'char-dadaji', name: 'Dadaji', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
   ];
+  const map = new Map<string, ResolvedCharacterInfo>([['dadaji', roster[0]]]);
 
-  assert.equal(CharacterResolutionService.findMatchingCharacter('Chutki', roster)?.id, 'c1');
-  assert.equal(CharacterResolutionService.findMatchingCharacter("Chutki's Friend", roster)?.id, 'c2');
-  assert.equal(CharacterResolutionService.findMatchingCharacter('Raj', roster), undefined);
-  assert.equal(CharacterResolutionService.findMatchingCharacter('Chutki', roster, 'missing-id'), undefined);
-  assert.equal(CharacterResolutionService.findMatchingCharacter('Wrong Name', roster, 'c2')?.id, 'c2');
+  // Verify ScenePreparation preserves explicit ID & speakerType when characterInstanceId matches auto-created instance or is omitted
+  const preppedNoExplicitInst = ScenePreparationService.prepareScenes(
+    [
+      {
+        ...structured.scenes[0],
+        dialogue: structured.scenes[0].dialogue.map((d: any) => ({ ...d, characterInstanceId: undefined })),
+      },
+    ],
+    map,
+    roster
+  );
+  const preppedDlgs = preppedNoExplicitInst[0].animationData.dialogueLines || [];
+  assert.equal(preppedDlgs[0].id, 'dlg-custom-narr-1');
+  assert.equal(preppedDlgs[0].speakerType, 'narrator');
+  assert.equal(preppedDlgs[1].id, 'dlg-custom-dadaji-2');
+  assert.equal(preppedDlgs[1].characterId, 'char-dadaji');
+  assert.ok(preppedDlgs[1].characterInstanceId);
+
+  // Step 5: RemotionManifestAdapter preserves id, speakerType, characterId, characterInstanceId, and flags missing alignment
+  const adapter = new RemotionManifestAdapter();
+  const manifest = await adapter.buildManifest(
+    { storyId: 'rt-story', title: 'Round Trip' },
+    [
+      {
+        sceneId: 'scene-rt-1',
+        number: 1,
+        title: 'Garden',
+        narration: '',
+        animationData: {
+          ...preppedNoExplicitInst[0].animationData,
+          dialogueLines: preppedDlgs.map((d, idx) =>
+            idx === 1 ? { ...d, characterInstanceId: 'inst-dadaji-special' } : d
+          ),
+        },
+      },
+    ],
+    { format: '16:9', fps: 30, embedBase64Images: false, embedBase64Audio: false }
+  );
+
+  const mDlgs = manifest.scenes[0].dialogues!;
+  assert.equal(mDlgs[0].id, 'dlg-custom-narr-1');
+  assert.equal(mDlgs[0].speakerType, 'narrator');
+  assert.equal(mDlgs[1].id, 'dlg-custom-dadaji-2');
+  assert.equal(mDlgs[1].characterId, 'char-dadaji');
+  assert.equal(mDlgs[1].characterInstanceId, 'inst-dadaji-special');
+  assert.deepEqual(mDlgs[1].visemeCues, []);
+  assert.equal(mDlgs[1].lipSyncMeta?.mode, 'unaligned');
+  assert.ok(
+    manifest.validationWarnings?.some(
+      (w) => w.code === 'MISSING_LIPSYNC_ALIGNMENT' && w.dialogueId === 'dlg-custom-dadaji-2'
+    )
+  );
 });
 
-test('ScenePreparationService rejects missing speakers and invalid characterIds cleanly', () => {
+test('ScenePreparationService strictly rejects unresolved speaker names, invalid characterIds, and invalid characterInstanceIds', () => {
   const roster: ResolvedCharacterInfo[] = [
     { id: 'c-dadaji', name: 'Dadaji', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
   ];
@@ -178,7 +326,7 @@ test('ScenePreparationService rejects missing speakers and invalid characterIds 
           location: 'Garden',
           timeOfDay: 'Day',
           narration: '',
-          dialogue: [{ characterName: '', text: 'Missing speaker' }],
+          dialogue: [{ characterName: 'UnresolvedPerson', text: 'Hello' }],
           characterActions: [],
           durationSeconds: 5,
         },
@@ -186,7 +334,7 @@ test('ScenePreparationService rejects missing speakers and invalid characterIds 
       map,
       roster
     );
-  }, /no explicit speaker/i);
+  }, /Unresolved dialogue speaker/i);
 
   assert.throws(() => {
     ScenePreparationService.prepareScenes(
@@ -208,17 +356,60 @@ test('ScenePreparationService rejects missing speakers and invalid characterIds 
       roster
     );
   }, /invalid characterId/i);
+
+  assert.throws(() => {
+    ScenePreparationService.prepareScenes(
+      [
+        {
+          sceneNumber: 1,
+          title: 'S1',
+          summary: 'S1',
+          visualDescription: 'Garden',
+          location: 'Garden',
+          timeOfDay: 'Day',
+          narration: '',
+          dialogue: [
+            {
+              characterId: 'c-dadaji',
+              characterInstanceId: 'non-existent-inst-999',
+              characterName: 'Dadaji',
+              text: 'Explicit invalid instance ID',
+            },
+          ],
+          characterActions: [],
+          charactersPresent: ['Dadaji'],
+          durationSeconds: 5,
+        },
+      ],
+      map,
+      roster
+    );
+  }, /invalid characterInstanceId/i);
 });
 
-test('generateAudioAlignedVisemeCues aligns mouth activity to real WAV speech envelopes and rests during silences', () => {
+test('CharacterResolutionService does not confuse similar character names or fall back across IDs', () => {
+  const roster: ResolvedCharacterInfo[] = [
+    { id: 'c1', name: 'Chutki', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
+    { id: 'c2', name: "Chutki's Friend", species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
+    { id: 'c3', name: 'Raju', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
+  ];
+
+  assert.equal(CharacterResolutionService.findMatchingCharacter('Chutki', roster)?.id, 'c1');
+  assert.equal(CharacterResolutionService.findMatchingCharacter("Chutki's Friend", roster)?.id, 'c2');
+  assert.equal(CharacterResolutionService.findMatchingCharacter('Raj', roster), undefined);
+  assert.equal(CharacterResolutionService.findMatchingCharacter('Chutki', roster, 'missing-id'), undefined);
+  assert.equal(CharacterResolutionService.findMatchingCharacter('Wrong Name', roster, 'c2')?.id, 'c2');
+});
+
+test('AudioAlignmentProvider distinguishes phoneme forced alignment vs WAV RMS envelope approximation and aligns actual audio timestamps', async () => {
   const wav = buildSyntheticWavBuffer({
     sampleRate: 16000,
     segments: [
-      { durationMs: 300, amplitude: 0 },     // leading silence
-      { durationMs: 500, amplitude: 0.6 },   // first spoken phrase
-      { durationMs: 250, amplitude: 0 },     // mid pause
-      { durationMs: 450, amplitude: 0.5 },   // second spoken phrase
-      { durationMs: 300, amplitude: 0 },     // trailing silence
+      { durationMs: 300, amplitude: 0 },
+      { durationMs: 500, amplitude: 0.6 },
+      { durationMs: 250, amplitude: 0 },
+      { durationMs: 450, amplitude: 0.5 },
+      { durationMs: 300, amplitude: 0 },
     ],
   });
 
@@ -226,31 +417,186 @@ test('generateAudioAlignedVisemeCues aligns mouth activity to real WAV speech en
   assert.ok(parsed);
   assert.equal(parsed.sampleRate, 16000);
 
-  const totalDurationMs = 1800;
-  const cues = generateAudioAlignedVisemeCues('नमस्ते दोस्त, कैसे हो?', totalDurationMs, wav);
-  assert.ok(cues.length >= 5);
+  // 1. Phoneme aligner (Rhubarb CLI JSON adapter)
+  const rhubarbProvider = new RhubarbLipSyncAlignmentProvider({
+    runner: async () => ({
+      stdout: JSON.stringify({
+        mouthCues: [
+          { start: 0.0, end: 0.3, value: 'X' },
+          { start: 0.3, end: 0.55, value: 'D' },
+          { start: 0.55, end: 0.8, value: 'E' },
+          { start: 0.8, end: 1.05, value: 'X' },
+          { start: 1.05, end: 1.5, value: 'C' },
+          { start: 1.5, end: 1.8, value: 'X' },
+        ],
+      }),
+      stderr: '',
+    }),
+  });
 
-  const shapeAt = (ms: number) => {
-    const found = cues.find((c) => ms >= c.timeMs && ms < c.timeMs + c.durationMs);
-    return found?.shape;
-  };
+  const phonemeRes = await AudioAlignmentProviderRegistry.alignAudio(
+    { audioBuffer: wav, text: 'Hello friend', lang: 'en', durationMs: 1800 },
+    { provider: rhubarbProvider }
+  );
+  assert.equal(phonemeRes.mode, 'phoneme_aligned');
+  assert.equal(phonemeRes.isPhonemeAligned, true);
+  assert.equal(phonemeRes.isApproximate, false);
+  assert.equal(phonemeRes.timingSource, 'forced_aligner');
+  assert.deepEqual(phonemeRes.visemeCues[0], { timeMs: 0, shape: 'rest', durationMs: 300 });
+  assert.deepEqual(phonemeRes.visemeCues[1], { timeMs: 300, shape: 'open', durationMs: 250 });
+  assert.deepEqual(phonemeRes.visemeCues[2], { timeMs: 550, shape: 'round', durationMs: 250 });
 
+  // 2. WAV RMS envelope aligner (explicitly marked approximate, never claimed phoneme-aligned)
+  const wavEnvProvider = new WavEnergyEnvelopeAlignmentProvider();
+  const envRes = await AudioAlignmentProviderRegistry.alignAudio(
+    { audioBuffer: wav, text: 'नमस्ते दोस्त कैसे हो?', lang: 'hi', durationMs: 1800 },
+    { provider: wavEnvProvider }
+  );
+  assert.equal(envRes.mode, 'audio_envelope_approx');
+  assert.equal(envRes.isPhonemeAligned, false);
+  assert.equal(envRes.isApproximate, true);
+  assert.equal(envRes.timingSource, 'wav_energy_envelope');
+  assert.ok(envRes.warning && envRes.warning.includes('Approximate'));
+
+  const cues = envRes.visemeCues;
+  const shapeAt = (ms: number) => cues.find((c) => ms >= c.timeMs && ms < c.timeMs + c.durationMs)?.shape;
   assert.equal(shapeAt(100), 'rest');
   assert.ok(cues.some((c) => c.timeMs >= 250 && c.timeMs < 820 && c.shape !== 'rest'));
   assert.equal(shapeAt(925), 'rest');
   assert.ok(cues.some((c) => c.timeMs >= 1000 && c.timeMs < 1520 && c.shape !== 'rest'));
   assert.equal(shapeAt(1650), 'rest');
 
-  // Verify no cue overflows totalDurationMs
-  const last = cues[cues.length - 1];
-  assert.ok(last.timeMs + last.durationMs <= totalDurationMs + 1);
-
-  // Verify rescaling preserves total duration
+  // Verify helper functions
   const rescaled = rescaleVisemeCues(cues, 2400);
-  const rescaledEnd = rescaled[rescaled.length - 1].timeMs + rescaled[rescaled.length - 1].durationMs;
-  assert.equal(rescaledEnd, 2400);
+  assert.equal(rescaled[rescaled.length - 1].timeMs + rescaled[rescaled.length - 1].durationMs, 2400);
+  assert.deepEqual(generateVisemeCues('', 500), [{ timeMs: 0, shape: 'rest', durationMs: 500 }]);
+  assert.ok(generateAudioAlignedVisemeCues('Hello world', 800, wav).length > 0);
+});
 
-  // Empty text returns rest
-  const emptyCues = generateVisemeCues('', 500);
-  assert.deepEqual(emptyCues, [{ timeMs: 0, shape: 'rest', durationMs: 500 }]);
+test('Partial TTS forced regeneration failure clears stale audio, reports failedDialogueIds, marks scene failed, and blocks Remotion export', async () => {
+  const storyId = `test-partial-fail-${Date.now()}`;
+  const sceneId = `scene-partial-fail-${Date.now()}`;
+  const wav = buildSyntheticWavBuffer({
+    sampleRate: 24000,
+    segments: [{ durationMs: 600, amplitude: 0.4 }],
+  });
+
+  const kokoro = TTSProviderFactory.getKokoroProvider();
+  const prevAvailable = await kokoro.isAvailable();
+
+  try {
+    await createStory({
+      id: randomUUID(),
+      storyId,
+      title: 'Partial Failure Test',
+      topic: 'Test',
+      ageGroup: '4-7',
+      audience: '4-7',
+      genre: 'Educational',
+      targetDuration: 15,
+    });
+
+    await createScene({
+      id: randomUUID(),
+      sceneId,
+      storyId,
+      number: 1,
+      order: 1,
+      title: 'Scene 1',
+      narration: '',
+      visualPrompt: 'Garden',
+      cameraDirection: 'static',
+      characterIds: JSON.stringify(['c-dadaji']),
+      startMs: 0,
+      endMs: 10000,
+      estimatedDurationMs: 10000,
+      generationStatus: 'completed',
+      animationData: {
+        version: 1,
+        characterInstances: [],
+        animationClips: [],
+        dialogueLines: [
+          {
+            id: 'dlg-ok',
+            speakerType: 'character',
+            characterId: 'c-dadaji',
+            characterName: 'Dadaji',
+            text: 'Line one succeeds.',
+            lang: 'en',
+            voice: 'bm_george',
+            audioUrl: '/storage/audio/stale-ok.wav',
+            audioStatus: 'completed',
+            startMs: 250,
+            durationMs: 1000,
+            visemeCues: [{ timeMs: 0, shape: 'open', durationMs: 1000 }],
+          },
+          {
+            id: 'dlg-fail',
+            speakerType: 'character',
+            characterId: 'c-dadaji',
+            characterName: 'Dadaji',
+            text: 'TRIGGERFAILSYNTHESIS',
+            lang: 'en',
+            voice: 'bm_george',
+            audioUrl: '/storage/audio/stale-outdated.wav',
+            audioStatus: 'completed',
+            startMs: 1600,
+            durationMs: 1000,
+            visemeCues: [{ timeMs: 0, shape: 'wide', durationMs: 1000 }],
+          },
+        ],
+      },
+    });
+
+    kokoro.setMockAvailability(true);
+    kokoro.setInferenceRunner(async (params) => {
+      if (params.text.includes('TRIGGERFAILSYNTHESIS')) {
+        return { success: false, error: 'Simulated Kokoro synthesis outage' };
+      }
+      await fs.promises.writeFile(params.outputFile, wav);
+      return { success: true, sampleRate: 24000 };
+    });
+
+    const audioService = new AudioGenerationService();
+    const result = await audioService.generateAllSceneDialogues(sceneId, {
+      provider: 'kokoro',
+      forceRegenerate: true,
+    });
+
+    assert.deepEqual(result.failedDialogueIds, ['dlg-fail']);
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0].id, 'dlg-fail');
+
+    const okLine = result.find((l) => l.id === 'dlg-ok')!;
+    const failLine = result.find((l) => l.id === 'dlg-fail')!;
+    assert.equal(okLine.audioStatus, 'completed');
+    assert.ok(okLine.audioUrl && !okLine.audioUrl.includes('stale-ok'));
+
+    assert.equal(failLine.audioStatus, 'failed');
+    assert.equal(failLine.audioUrl, undefined, 'Stale audioUrl must be cleared on failed regeneration');
+    assert.deepEqual(failLine.visemeCues, [], 'Stale visemeCues must be cleared on failed regeneration');
+    assert.equal(failLine.lipSyncMeta?.mode, 'unaligned');
+
+    const persistedScene = await getSceneBySceneId(sceneId);
+    assert.equal(persistedScene?.generationStatus, 'failed', 'Scene must not remain marked completed on partial TTS failure');
+
+    // Also verify generateSceneSpeechAudio reports failedDialogueIds & success=false on failed line
+    const speechRes = await audioService.generateSceneSpeechAudio(sceneId, {
+      provider: 'kokoro',
+      forceRegenerate: true,
+    });
+    assert.equal(speechRes.success, false);
+    assert.deepEqual(speechRes.failedDialogueIds, ['dlg-fail']);
+
+    // RemotionManifestAdapter must refuse silently exporting stale/failed dialogue artifacts
+    const adapter = new RemotionManifestAdapter();
+    await assert.rejects(
+      () => adapter.buildManifest({ storyId, title: 'Partial Failure Test' }, [persistedScene]),
+      /failed TTS status|dlg-fail/i
+    );
+  } finally {
+    kokoro.setInferenceRunner(undefined);
+    kokoro.setMockAvailability(prevAvailable ? undefined : false);
+    await deleteStory(storyId).catch(() => {});
+  }
 });

@@ -357,6 +357,7 @@ export function evaluateCharacterPose(
     })(),
     mouthState: (() => {
       if (!activeDialogue) return 'rest';
+      if (activeDialogue.audioStatus === 'failed') return 'rest';
 
       const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
       if (activeDialogue.visemeCues && activeDialogue.visemeCues.length > 0) {
@@ -368,13 +369,15 @@ export function evaluateCharacterPose(
         return activeViseme ? activeViseme.shape : 'rest';
       }
 
-      // Default rhythmic syllable cadence
-      const cycleMs = 140;
-      const step = Math.floor((dialogueOffsetMs % (cycleMs * 4)) / cycleMs);
-      const cadenceShapes: MouthShape[] = ['open', 'wide', 'round', 'closed'];
-      return cadenceShapes[step] || 'open';
+      // Missing alignment data produces rest mouth state (no synthetic cadence fallback)
+      return 'rest';
     })(),
-    speaking: Boolean(activeDialogue),
+    speaking: Boolean(
+      activeDialogue &&
+      activeDialogue.audioStatus !== 'failed' &&
+      Array.isArray(activeDialogue.visemeCues) &&
+      activeDialogue.visemeCues.length > 0
+    ),
   };
 }
 

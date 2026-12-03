@@ -578,14 +578,16 @@ export class FountainParser {
 
       const lowerSpeaker = rawSpeaker.toLowerCase().trim();
       let cleanSpeaker = rawSpeaker;
-      const genericModifiers = ['closing', 'opening', 'final', 'intro', 'outro', 'अंतिम', 'प्रारंभिक', 'dialogue', 'speech', 'संवाद', 'लाइन', 'unspecified', 'unknown'];
-      const isGenericUnspecified = genericModifiers.includes(lowerSpeaker);
+      const continuationModifiers = ['closing', 'opening', 'final', 'अंतिम', 'प्रारंभिक'];
+      const genericUnspecified = [...continuationModifiers, 'dialogue', 'speech', 'संवाद', 'लाइन', 'unspecified', 'unknown'];
+      const isContinuationLabel = continuationModifiers.includes(lowerSpeaker);
+      const isGenericUnspecified = genericUnspecified.includes(lowerSpeaker);
       if (isGenericUnspecified) {
         cleanSpeaker = '';
       }
 
       if (speech.length > 0) {
-        if (!cleanSpeaker) {
+        if (!cleanSpeaker && !isContinuationLabel) {
           this.warnings.push({
             code: 'UNRESOLVED_SPEAKER',
             message: `Line ${lineNum}: Dialogue line uses generic label "${rawSpeaker}" without specifying an explicit character or Narrator.`,
@@ -603,7 +605,14 @@ export class FountainParser {
           raw: rawLine,
           range,
           actor: cleanSpeaker || undefined,
-          metadata: { speaker: cleanSpeaker, rawSpeaker, unresolvedSpeaker: !cleanSpeaker, emotion, speech },
+          metadata: {
+            speaker: cleanSpeaker,
+            rawSpeaker,
+            unresolvedSpeaker: !cleanSpeaker && !isContinuationLabel,
+            isContinuationLabel,
+            emotion,
+            speech,
+          },
         };
       } else if (cleanSpeaker.length > 0) {
         // Block-style dialogue header: treat as a character cue so following line(s) become dialogue

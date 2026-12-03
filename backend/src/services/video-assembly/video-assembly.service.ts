@@ -497,20 +497,30 @@ export class VideoAssemblyService {
 
         // Auto-generate missing dialogue audio files on the fly if needed
         if ((scene.id || scene.sceneId) && Array.isArray((scene as any).animationData?.dialogueLines)) {
+          const existingFailed = (scene as any).animationData.dialogueLines
+            .filter((d: any) => d.audioStatus === 'failed')
+            .map((d: any) => d.id || d.characterName);
+          if (existingFailed.length > 0) {
+            throw new Error(
+              `Cannot export scene ${scene.number || i + 1}: dialogue lines have failed TTS status (${existingFailed.join(', ')}). Regenerate audio before exporting.`,
+            );
+          }
+
           const hasUnbuiltDialogue = (scene as any).animationData.dialogueLines.some((d: any) => {
             if (!d.text || !d.text.trim()) return false;
             if (!d.audioUrl) return true;
             return !fs.existsSync(this.resolveLocalPath(d.audioUrl));
           });
           if (hasUnbuiltDialogue) {
-            try {
-              console.log(`[VideoAssembly] Auto-generating missing dialogue audio for scene ${scene.number || i + 1}...`);
-              const genLines = await this.audioGenerationService.generateAllSceneDialogues(scene.sceneId || scene.id);
-              if (genLines && genLines.length > 0) {
-                (scene as any).animationData.dialogueLines = genLines;
-              }
-            } catch (err) {
-              console.warn(`[VideoAssembly] Auto-generation of dialogue audio for scene ${scene.number || i + 1} notice:`, err);
+            console.log(`[VideoAssembly] Auto-generating missing dialogue audio for scene ${scene.number || i + 1}...`);
+            const genLines = await this.audioGenerationService.generateAllSceneDialogues(scene.sceneId || scene.id);
+            if (genLines.failedDialogueIds?.length > 0) {
+              throw new Error(
+                `Cannot export scene ${scene.number || i + 1}: dialogue audio generation failed for IDs [${genLines.failedDialogueIds.join(', ')}].`,
+              );
+            }
+            if (genLines && genLines.length > 0) {
+              (scene as any).animationData.dialogueLines = genLines;
             }
           }
         }
@@ -887,20 +897,30 @@ export class VideoAssemblyService {
         if ((job.status as string) === 'cancelled') return;
 
         if ((scene.id || scene.sceneId) && Array.isArray((scene as any).animationData?.dialogueLines)) {
+          const existingFailed = (scene as any).animationData.dialogueLines
+            .filter((d: any) => d.audioStatus === 'failed')
+            .map((d: any) => d.id || d.characterName);
+          if (existingFailed.length > 0) {
+            throw new Error(
+              `Cannot export scene ${scene.number || i + 1}: dialogue lines have failed TTS status (${existingFailed.join(', ')}). Regenerate audio before exporting.`,
+            );
+          }
+
           const hasUnbuiltDialogue = (scene as any).animationData.dialogueLines.some((d: any) => {
             if (!d.text || !d.text.trim()) return false;
             if (!d.audioUrl) return true;
             return !fs.existsSync(this.resolveLocalPath(d.audioUrl));
           });
           if (hasUnbuiltDialogue) {
-            try {
-              console.log(`[VideoAssembly:Remotion] Auto-generating missing dialogue audio for scene ${scene.number || i + 1}...`);
-              const genLines = await this.audioGenerationService.generateAllSceneDialogues(scene.sceneId || scene.id);
-              if (genLines && genLines.length > 0) {
-                (scene as any).animationData.dialogueLines = genLines;
-              }
-            } catch (err) {
-              console.warn(`[VideoAssembly:Remotion] Dialogue audio notice:`, err);
+            console.log(`[VideoAssembly:Remotion] Auto-generating missing dialogue audio for scene ${scene.number || i + 1}...`);
+            const genLines = await this.audioGenerationService.generateAllSceneDialogues(scene.sceneId || scene.id);
+            if (genLines.failedDialogueIds?.length > 0) {
+              throw new Error(
+                `Cannot export scene ${scene.number || i + 1}: dialogue audio generation failed for IDs [${genLines.failedDialogueIds.join(', ')}].`,
+              );
+            }
+            if (genLines && genLines.length > 0) {
+              (scene as any).animationData.dialogueLines = genLines;
             }
           }
         }

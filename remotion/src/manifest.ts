@@ -156,6 +156,30 @@ export interface VisemeCue {
   durationMs: number;
 }
 
+export type AlignmentMode =
+  | 'phoneme_aligned'
+  | 'word_aligned'
+  | 'audio_envelope_approx'
+  | 'unaligned';
+
+export interface LipSyncMeta {
+  mode: AlignmentMode;
+  provider: string;
+  isApproximate: boolean;
+  isPhonemeAligned: boolean;
+  timingSource: 'forced_aligner' | 'wav_energy_envelope' | 'none';
+  alignedAt?: string;
+  warning?: string;
+}
+
+export interface ManifestValidationWarning {
+  code: string;
+  severity: 'info' | 'warning' | 'error';
+  sceneId?: string;
+  dialogueId?: string;
+  message: string;
+}
+
 export interface WordTiming {
   text: string;
   startMs: number;
@@ -164,6 +188,7 @@ export interface WordTiming {
 
 export interface DialogueLine {
   id: string;
+  speakerType?: 'character' | 'narrator';
   characterName: string;
   characterInstanceId?: string;
   characterId?: string;
@@ -177,6 +202,9 @@ export interface DialogueLine {
   emotion?: string;
   speakingDirection?: string;
   visemeCues?: VisemeCue[];
+  lipSyncMeta?: LipSyncMeta;
+  audioStatus?: 'pending' | 'completed' | 'failed';
+  audioError?: string;
   /** Estimated from speech duration unless provider word alignment is available. */
   wordTimings?: WordTiming[];
 }
@@ -529,6 +557,7 @@ export interface VideoManifest {
   templateId?: string;
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
   branding?: ChannelBrandingConfig;
+  validationWarnings?: ManifestValidationWarning[];
   scenes: Scene[];
 }
 

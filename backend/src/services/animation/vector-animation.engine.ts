@@ -188,6 +188,18 @@ export interface SceneDialogue {
   startMs: number;
   durationMs: number;
   visemeCues?: VisemeCue[];
+  lipSyncMeta?: {
+    mode: 'phoneme_aligned' | 'word_aligned' | 'audio_envelope_approx' | 'unaligned';
+    provider: string;
+    isApproximate: boolean;
+    isPhonemeAligned: boolean;
+    timingSource: 'forced_aligner' | 'wav_energy_envelope' | 'none';
+    alignedAt?: string;
+    warning?: string;
+  };
+  audioStatus?: 'pending' | 'completed' | 'failed';
+  audioError?: string;
+  wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
 }
 
 export interface CharacterVoiceConfig {

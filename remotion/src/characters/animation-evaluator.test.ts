@@ -3,6 +3,37 @@ import assert from 'node:assert/strict';
 import { evaluateCharacterPose } from './animation-evaluator';
 import { CharacterInstance, DialogueLine } from '../manifest';
 
+test('evaluateCharacterPose produces rest mouth state when alignment visemeCues are missing (no 140ms synthetic cadence)', () => {
+  const inst: CharacterInstance = {
+    instanceId: 'inst-unaligned',
+    characterId: 'char-dadaji',
+    name: 'Dadaji',
+    characterType: 'vector',
+    x: 400,
+    y: 400,
+    scale: 1,
+    zIndex: 1,
+  };
+
+  const unalignedDialogues: DialogueLine[] = [
+    {
+      id: 'dlg-unaligned',
+      speakerType: 'character',
+      characterId: 'char-dadaji',
+      characterInstanceId: 'inst-unaligned',
+      characterName: 'Dadaji',
+      text: 'This line has no audio alignment data yet.',
+      startMs: 100,
+      durationMs: 2000,
+      visemeCues: [],
+    },
+  ];
+
+  const pose = evaluateCharacterPose(inst, [], 500, [], unalignedDialogues);
+  assert.equal(pose.mouthState, 'rest');
+  assert.equal(pose.speaking, false);
+});
+
 test('evaluateCharacterPose targets only the exact characterInstanceId when multiple instances share characterId and name', () => {
   const inst1: CharacterInstance = {
     instanceId: 'inst-dadaji-1',
@@ -12,6 +43,7 @@ test('evaluateCharacterPose targets only the exact characterInstanceId when mult
     x: 300,
     y: 400,
     scale: 1,
+    zIndex: 1,
     isSpeaker: true, // stale static flag must not keep mouth/speaker active outside dialogue
   };
 
@@ -23,6 +55,7 @@ test('evaluateCharacterPose targets only the exact characterInstanceId when mult
     x: 700,
     y: 400,
     scale: 1,
+    zIndex: 2,
   };
 
   const dialogues: DialogueLine[] = [
@@ -71,6 +104,7 @@ test('evaluateCharacterPose ignores Narrator lines and switches cleanly at adjac
     x: 400,
     y: 400,
     scale: 1,
+    zIndex: 1,
   };
 
   const dialogues: DialogueLine[] = [

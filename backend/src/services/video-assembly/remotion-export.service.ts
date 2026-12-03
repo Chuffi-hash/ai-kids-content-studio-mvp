@@ -152,28 +152,32 @@ export class RemotionExportService {
       }
 
       if (Array.isArray(animationData.dialogueLines)) {
+        const existingFailed = animationData.dialogueLines
+          .filter((line: any) => line.audioStatus === 'failed')
+          .map((line: any) => line.id || line.characterName);
+        if (existingFailed.length > 0) {
+          throw new Error(
+            `Cannot export scene ${index + 1}: dialogue lines have failed TTS generation (${existingFailed.join(', ')}). Regenerate audio before exporting.`,
+          );
+        }
+
         const hasMissingDialogue = animationData.dialogueLines.some(
           (line: any) =>
             Boolean(line.text?.trim()) &&
             (!line.audioUrl || !fs.existsSync(resolveLocalPath(line.audioUrl))),
         );
         if (hasMissingDialogue) {
-          try {
-            onProgress?.(
-              Math.round(5 + (index / scenes.length) * 35),
-              `Preparing dialogue for scene ${index + 1}...`,
+          const generatedLines =
+            await this.audioGenerationService.generateAllSceneDialogues(
+              scene.sceneId || scene.id,
             );
-            const generatedLines =
-              await this.audioGenerationService.generateAllSceneDialogues(
-                scene.sceneId || scene.id,
-              );
-            if (generatedLines?.length)
-              animationData.dialogueLines = generatedLines;
-          } catch (error) {
-            console.warn(
-              `[RemotionExport] Dialogue generation skipped for scene ${index + 1}:`,
-              error,
+          if (generatedLines.failedDialogueIds?.length > 0) {
+            throw new Error(
+              `Cannot export scene ${index + 1}: dialogue audio synthesis failed for IDs [${generatedLines.failedDialogueIds.join(', ')}].`,
             );
+          }
+          if (generatedLines?.length) {
+            animationData.dialogueLines = generatedLines;
           }
         }
       }

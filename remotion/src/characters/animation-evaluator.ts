@@ -388,9 +388,10 @@ export function evaluateCharacterPose(
     return 'neutral';
   })();
 
-  // Mouth State (Lip-Sync Visemes or Syllable Cadence) — always 'rest' outside dialogue intervals
+  // Mouth State (Alignment-backed Lip-Sync Visemes) — strictly 'rest' when unaligned or outside dialogue intervals
   const mouthState = (() => {
     if (!activeDialogue) return 'rest';
+    if (activeDialogue.audioStatus === 'failed') return 'rest';
 
     const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
     if (activeDialogue.visemeCues && activeDialogue.visemeCues.length > 0) {
@@ -402,14 +403,16 @@ export function evaluateCharacterPose(
       return activeViseme ? activeViseme.shape : 'rest';
     }
 
-    // Syllable cadence fallback
-    const cycleMs = 140;
-    const step = Math.floor((dialogueOffsetMs % (cycleMs * 4)) / cycleMs);
-    const cadenceShapes: MouthShape[] = ['open', 'wide', 'round', 'closed'];
-    return cadenceShapes[step] || 'open';
+    // Missing alignment data must produce a rest mouth state (no synthetic cadence fallback)
+    return 'rest';
   })();
 
-  const speaking = Boolean(activeDialogue);
+  const speaking = Boolean(
+    activeDialogue &&
+    activeDialogue.audioStatus !== 'failed' &&
+    Array.isArray(activeDialogue.visemeCues) &&
+    activeDialogue.visemeCues.length > 0
+  );
 
   const effectiveFacing: CharacterFacingDirection =
     activeClip?.facingDirection ||

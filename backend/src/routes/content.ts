@@ -1266,6 +1266,7 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
     const {
       characterId,
       characterInstanceId,
+      speakerType,
       characterName,
       text,
       voice,
@@ -1292,7 +1293,9 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
     }
 
     const dialogue = await audioGenerationService.generateCharacterDialogueAudio({
+      id: req.body.id || req.body.dialogueId,
       sceneId,
+      speakerType,
       characterId,
       characterInstanceId,
       characterName: characterName || "Character",
@@ -1368,9 +1371,11 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate-all", async (req, res) =>
     });
 
     return res.json({
-      success: true,
+      success: (dialogueLines.failedDialogueIds || []).length === 0,
       sceneId,
       dialogueLines,
+      failedDialogueIds: dialogueLines.failedDialogueIds || [],
+      failures: dialogueLines.failures || [],
     });
   } catch (error: any) {
     console.error(`[Content] Failed to batch generate dialogue audio for scene ${req.params.sceneId}:`, error);
@@ -1418,10 +1423,12 @@ contentRouter.post("/scenes/:sceneId/characters/:characterId/regenerate-dialogue
     );
 
     return res.json({
-      success: true,
+      success: (dialogueLines.failedDialogueIds || []).length === 0,
       sceneId,
       characterId,
       dialogueLines,
+      failedDialogueIds: dialogueLines.failedDialogueIds || [],
+      failures: dialogueLines.failures || [],
     });
   } catch (error: any) {
     console.error(`[Content] Failed to regenerate dialogue audio for character ${req.params.characterId} in scene ${req.params.sceneId}:`, error);

@@ -3,7 +3,27 @@ import assert from 'node:assert';
 import 'dotenv/config';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+// @ts-ignore
+import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
+
+const execFileAsync = promisify(execFile);
+
+async function createValidTestMp3Buffer(): Promise<Buffer> {
+  const ffmpegPath = (ffmpegStatic as any)?.path || 'ffmpeg';
+  const outMp3 = path.join(os.tmpdir(), `fish-test-${randomUUID()}.mp3`);
+  try {
+    await execFileAsync(ffmpegPath, [
+      '-y', '-f', 'lavfi', '-i', 'sine=frequency=320:duration=0.6', '-ar', '24000', '-ac', '1', outMp3,
+    ]);
+    return await fs.promises.readFile(outMp3);
+  } finally {
+    await fs.promises.unlink(outMp3).catch(() => {});
+  }
+}
 import {
   createCharacter,
   getCharacterById,
@@ -186,12 +206,11 @@ test('Dialogue Line - Audio Generation Precedence with Fish Audio', async () => 
     if (url.toString().includes('/v1/tts')) {
       capturedPayload = JSON.parse(init.body);
       capturedHeaders = init.headers;
-      // Return a valid dummy MP3 buffer (1 second silence frame)
-      const fakeMp3 = Buffer.alloc(1024, 0xff);
+      const validMp3 = await createValidTestMp3Buffer();
       return {
         ok: true,
         status: 200,
-        arrayBuffer: async () => fakeMp3.buffer,
+        arrayBuffer: async () => validMp3.buffer.slice(validMp3.byteOffset, validMp3.byteOffset + validMp3.byteLength),
       } as any;
     }
     return originalFetch(url, init);

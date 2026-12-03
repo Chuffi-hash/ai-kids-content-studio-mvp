@@ -165,6 +165,16 @@ export interface CharacterPerformanceOverride {
   facialExpression?: FacialExpression;
 }
 
+export interface LipSyncMeta {
+  mode: 'phoneme_aligned' | 'word_aligned' | 'audio_envelope_approx' | 'unaligned';
+  provider: string;
+  isApproximate: boolean;
+  isPhonemeAligned: boolean;
+  timingSource: 'forced_aligner' | 'wav_energy_envelope' | 'none';
+  alignedAt?: string;
+  warning?: string;
+}
+
 export interface SceneDialogue {
   id: string;
   speakerType?: 'character' | 'narrator';
@@ -204,6 +214,9 @@ export interface SceneDialogue {
   startMs: number;
   durationMs: number;
   visemeCues?: VisemeCue[];
+  lipSyncMeta?: LipSyncMeta;
+  audioStatus?: 'pending' | 'completed' | 'failed';
+  audioError?: string;
 }
 
 export interface CharacterVoiceConfig {
