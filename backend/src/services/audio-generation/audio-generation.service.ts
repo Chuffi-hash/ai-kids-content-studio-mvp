@@ -286,6 +286,10 @@ export class AudioGenerationService {
     effect: AudioEffectType;
     emotion: SpeakingEmotion;
     emotionIntensity: number;
+    wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+    wordTimingSource: 'forced_aligner' | 'estimated' | 'none';
+    wordTimingIsApproximate: boolean;
+    wordTimingWarning?: string;
   }> {
     const { sceneId, narration, provider, voice, speed = 1.0, effect = 'normal', lang, emotion = 'neutral', emotionIntensity } = options;
 
@@ -418,13 +422,28 @@ export class AudioGenerationService {
     }
 
     const audioUrl = `/storage/audio/${filename}`;
+    const wordAlignment = await AudioAlignmentProviderRegistry.alignWordTimings({
+      audioPath: filePath,
+      audioBuffer: ttsResult.audioBuffer,
+      text: textToSpeak,
+      lang: effectiveLang,
+      durationMs,
+    });
 
-    // Update scene in database
+    // Update scene and persist narrator word-timing provenance with the same audio asset.
     const existingScene = await getSceneBySceneId(sceneId);
     if (existingScene) {
+      const existingAnimationData = (existingScene.animationData as any) || {};
       await updateScene(existingScene.sceneId, {
         audioUrl,
         actualAudioDurationMs: durationMs,
+        animationData: {
+          ...existingAnimationData,
+          narrationWordTimings: wordAlignment.wordTimings || [],
+          narrationWordTimingSource: wordAlignment.wordTimingSource,
+          narrationWordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
+          narrationWordTimingWarning: wordAlignment.wordTimingWarning,
+        },
         generationStatus: 'completed',
       });
 
@@ -455,6 +474,10 @@ export class AudioGenerationService {
       effect: ttsResult.effect,
       emotion,
       emotionIntensity: delivery.intensity,
+      wordTimings: wordAlignment.wordTimings,
+      wordTimingSource: wordAlignment.wordTimingSource,
+      wordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
+      wordTimingWarning: wordAlignment.wordTimingWarning,
     };
   }
 
