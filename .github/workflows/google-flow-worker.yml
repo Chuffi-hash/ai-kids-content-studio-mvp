@@ -141,3 +141,13 @@ jobs:
           IMAGE_PROVIDER: mock
           TTS_PROVIDER: mock
           STORY_PROVIDER: deterministic
+
+      - name: Generate a Family story, validate character dialogue, and export MP4
+        run: npm run test:e2e:story-export
+        env:
+          NODE_ENV: test
+          STORAGE_DIR: ./storage
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test_db?schema=public
+          IMAGE_PROVIDER: mock
+          TTS_PROVIDER: mock
+          STORY_PROVIDER: deterministic

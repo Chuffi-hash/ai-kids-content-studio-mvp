@@ -14,7 +14,8 @@
     "test:kokoro": "tsx --test tests/kokoro-integration.test.ts",
     "test:audition": "tsx tests/run-audition-samples.ts",
     "test:remotion": "tsx --test tests/remotion-asset-resolution.test.ts tests/remotion-render.test.ts tests/remotion-visual-parity.test.ts tests/remotion-quality-and-audio-sync.test.ts tests/remotion-e2e-branding-and-transform-render.test.ts tests/all-resolutions-export.test.ts tests/director-and-variations.test.ts",
-    "prestart": "npm run build"
+    "prestart": "npm run build",
+    "test:e2e:story-export": "tsx tests/verify-structured-story-export.ts"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
