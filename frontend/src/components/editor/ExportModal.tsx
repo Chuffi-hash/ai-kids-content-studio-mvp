@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { EditorStory, ExportJobStatus } from '../../types/editor';
 import { startExport, pollExportStatus, getStoryProductionConfig } from '../../services/editor.service';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
@@ -39,13 +39,35 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [job, setJob] = useState<ExportJobStatus | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const onExportSuccessRef = useRef(onExportSuccess);
+  onExportSuccessRef.current = onExportSuccess;
 
-  // Sync format with initialFormat whenever modal opens
+  // Reset modal export session & sync format whenever modal opens
   useEffect(() => {
-    if (isOpen && initialFormat && initialFormat !== 'custom') {
+    if (!isOpen) return;
+    setJob(null);
+    setError(null);
+    setIsStarting(false);
+    setSceneScope('all');
+    setSelectedSceneId((prev) =>
+      story.scenes.some((s) => s.sceneId === prev) ? prev : (story.scenes[0]?.sceneId || '')
+    );
+    if (initialFormat && initialFormat !== 'custom') {
       setFormat(initialFormat);
     }
-  }, [isOpen, initialFormat]);
+  }, [isOpen, initialFormat, story.scenes]);
+
+  // Escape closes export modal unless starting a job
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isStarting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isStarting, onClose]);
 
   // Load the saved story production settings. Preview viewport changes are
   // intentionally not treated as export settings; the persisted production
@@ -75,26 +97,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   // Poll job status if processing
   useEffect(() => {
-    if (!job || job.status === 'completed' || job.status === 'failed') return;
+    if (!isOpen || !job || job.status === 'completed' || job.status === 'failed') return;
 
     const interval = setInterval(async () => {
       try {
         const updated = await pollExportStatus(job.id);
         setJob(updated);
         if (updated.status === 'completed' && updated.downloadUrl) {
-          onExportSuccess(resolveAssetUrl(updated.downloadUrl));
+          onExportSuccessRef.current(resolveAssetUrl(updated.downloadUrl));
         }
       } catch (err: any) {
         console.error('Failed to poll export status:', err);
+        setError(err?.message || 'Lost connection while checking export progress.');
       }
     }, 1500);
 
     return () => clearInterval(interval);
-  }, [job?.id, job?.status, onExportSuccess]);
+  }, [isOpen, job?.id, job?.status]);
 
   if (!isOpen) return null;
 
   const handleStartExport = async () => {
+    if (isStarting) return;
     setIsStarting(true);
     setError(null);
     try {
@@ -121,11 +145,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const fullDownloadUrl = job?.downloadUrl ? resolveAssetUrl(job.downloadUrl) : null;
 
   return (
-    <div className="ed-modal-backdrop" onClick={onClose}>
-      <div className="ed-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="ed-modal-backdrop" onClick={() => { if (!isStarting) onClose(); }}>
+      <div className="ed-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Export Video — ${story.title}`}>
         <div className="ed-modal-header">
           <h2>Export Video — {story.title}</h2>
-          <button type="button" className="ed-icon-btn" onClick={onClose} style={{ border: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          <button
+            type="button"
+            className="ed-icon-btn"
+            onClick={() => { if (!isStarting) onClose(); }}
+            disabled={isStarting}
+            aria-label="Close export modal"
+            style={{ border: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+          >
             <CloseIcon size={16} />
           </button>
         </div>

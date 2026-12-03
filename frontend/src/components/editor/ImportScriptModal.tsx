@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   DraftStoryboardResult,
   DraftStoryboardScene,
@@ -271,9 +271,30 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
 
+  // Clear stale session state whenever modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep('input');
+    setParseError(null);
+    setImportError(null);
+    setCopiedPrompt(false);
+  }, [isOpen]);
+
+  // Escape closes modal unless parsing or importing
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isParsing && !isImporting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isParsing, isImporting, onClose]);
+
   if (!isOpen) return null;
 
-  const handleCopyAiPrompt = () => {
+  const handleCopyAiPrompt = async () => {
     const promptText = `You are an expert children's content writer and storyboard artist.
 Write an engaging, educational children's story script following this exact JSON specification:
 Language: ${selectedLanguage}
@@ -325,9 +346,13 @@ Output strictly valid JSON with no markdown wrapping or additional text:
   }
 }`;
 
-    navigator.clipboard.writeText(promptText);
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 2500);
+    try {
+      await navigator.clipboard?.writeText?.(promptText);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2500);
+    } catch (clipErr) {
+      console.warn('Clipboard copy unavailable:', clipErr);
+    }
   };
 
   const handleDownloadTemplate = () => {
@@ -450,8 +475,6 @@ Output strictly valid JSON with no markdown wrapping or additional text:
     });
   };
 
-  if (!isOpen) return null;
-
   const handleParse = async () => {
     if (!rawText.trim()) {
       setParseError('Please paste your script text first.');
@@ -523,7 +546,7 @@ Output strictly valid JSON with no markdown wrapping or additional text:
   const handleDeleteScene = (idx: number) => {
     if (!draftResult) return;
     if (draftResult.scenes.length <= 1) {
-      alert('You must have at least one scene.');
+      setImportError('You must have at least one scene.');
       return;
     }
     const newScenes = draftResult.scenes.filter((_, i) => i !== idx);
@@ -664,10 +687,13 @@ Output strictly valid JSON with no markdown wrapping or additional text:
   );
 
   return (
-    <div className="ed-modal-backdrop" onClick={onClose}>
+    <div className="ed-modal-backdrop" onClick={() => { if (!isParsing && !isImporting) onClose(); }}>
       <div
-        className="ed-modal-card ed-import-modal"
+        className="ed-modal ed-import-modal"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={step === 'input' ? 'Import Script to Storyboard' : 'Review & Customize Storyboard'}
         style={{ maxWidth: step === 'review' ? '980px' : '780px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
       >
         {/* Header */}
@@ -688,7 +714,9 @@ Output strictly valid JSON with no markdown wrapping or additional text:
           <button
             type="button"
             className="ed-icon-btn"
-            onClick={onClose}
+            onClick={() => { if (!isParsing && !isImporting) onClose(); }}
+            disabled={isParsing || isImporting}
+            aria-label="Close import modal"
             style={{ width: '28px', height: '28px', fontSize: '14px', display: 'grid', placeItems: 'center' }}
           >
             ✕

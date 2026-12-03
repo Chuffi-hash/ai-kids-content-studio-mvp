@@ -485,20 +485,21 @@ export const Timeline: React.FC<TimelineProps> = ({
     return clusters;
   }, [scenes]);
 
-  // Synchronize activeOverlayGroupPopover when overlayClusters changes (e.g., overlay deleted or added)
+  // Keep the active overlay-group popover synchronized without using stale render state.
   useEffect(() => {
-    if (!activeOverlayGroupPopover) return;
-    const matching = overlayClusters.find(
-      (c) =>
-        c.id === activeOverlayGroupPopover.cluster.id ||
-        (c.scene.sceneId === activeOverlayGroupPopover.cluster.scene.sceneId && c.isGroup)
-    );
-    if (!matching || matching.items.length <= 1) {
-      setActiveOverlayGroupPopover(null);
-    } else {
-      setActiveOverlayGroupPopover((prev) => (prev ? { ...prev, cluster: matching } : null));
-    }
+    setActiveOverlayGroupPopover((prev) => {
+      if (!prev) return null;
+      const matching = overlayClusters.find(
+        (cluster) =>
+          cluster.id === prev.cluster.id ||
+          (cluster.scene.sceneId === prev.cluster.scene.sceneId && cluster.isGroup),
+      );
+      return !matching || matching.items.length <= 1
+        ? null
+        : { ...prev, cluster: matching };
+    });
   }, [overlayClusters]);
+
 
   const overlayTrackHeight = 44;
 
