@@ -424,8 +424,14 @@ export function evaluateCharacterPose(
     activeDialogue &&
     activeDialogue.audioStatus !== 'failed' &&
     hasTrustedLipSyncMetadata(activeDialogue) &&
-    Array.isArray(activeDialogue.visemeCues) &&
-    activeDialogue.visemeCues.length > 0
+    (activeDialogue.visemeCues || []).some((viseme) => {
+      const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
+      return (
+        viseme.shape !== 'rest' &&
+        dialogueOffsetMs >= viseme.timeMs &&
+        dialogueOffsetMs < viseme.timeMs + viseme.durationMs
+      );
+    })
   );
 
   const effectiveFacing: CharacterFacingDirection =
