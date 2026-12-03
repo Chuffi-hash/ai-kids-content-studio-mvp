@@ -109,7 +109,8 @@ export interface AudioAlignmentProvider {
 export function mapPrestonBlairMouthCode(code: string): MouthShape {
   const c = (code || '').trim().toUpperCase();
   if (c === 'X') return 'rest';
-  if (c === 'A' || c === 'B' || c === 'G') return 'closed';
+  if (c === 'A') return 'closed';
+  if (c === 'B' || c === 'G') return 'wide';
   if (c === 'E' || c === 'F') return 'round';
   if (c === 'C' || c === 'D' || c === 'H') return 'open';
   return 'rest';
