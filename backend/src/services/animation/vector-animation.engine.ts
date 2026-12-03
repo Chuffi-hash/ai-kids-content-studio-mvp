@@ -605,6 +605,43 @@ export function evaluatePose(
     }
   }
 
+  // Explicit instance identity is authoritative. A dialogue with an instance ID must
+  // never target sibling instances merely because they share a character ID or name.
+  const doesDialogueTargetInstance = (dialogue: SceneDialogue): boolean => {
+    if (dialogue.speakerType === 'narrator') return false;
+    if (
+      !dialogue.characterInstanceId &&
+      !dialogue.characterId &&
+      dialogue.characterName?.trim().toLowerCase() === 'narrator'
+    ) {
+      return false;
+    }
+    if (dialogue.characterInstanceId) {
+      return dialogue.characterInstanceId === instance.instanceId;
+    }
+    if (dialogue.characterId) {
+      return dialogue.characterId === instance.characterId;
+    }
+    if (dialogue.characterName && instance.name) {
+      return dialogue.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase();
+    }
+    return false;
+  };
+
+  const activeDialogue = dialogueLines.find(
+    (dialogue) =>
+      doesDialogueTargetInstance(dialogue) &&
+      sceneRelativeMs >= dialogue.startMs &&
+      sceneRelativeMs < dialogue.startMs + dialogue.durationMs
+  );
+
+  const doesExpressionCueTargetInstance = (cue: ExpressionCue): boolean => {
+    const explicitInstanceId = cue.instanceId || cue.characterInstanceId;
+    if (explicitInstanceId) return explicitInstanceId === instance.instanceId;
+    if (cue.characterId) return cue.characterId === instance.characterId;
+    return false;
+  };
+
   return {
     x: Math.round(currentX * 10) / 10,
     y: Math.round(currentY * 10) / 10,
@@ -623,25 +660,14 @@ export function evaluatePose(
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
     expression: (() => {
-      // 1. Check if active dialogue line has an explicit facialExpression override
-      const activeDialogue = dialogueLines.find((d) => {
-        const isSpeaker =
-          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
-          (d.characterId && d.characterId === instance.characterId) ||
-          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
-        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
-      });
+      // 1. Check the active dialogue selected by the strict instance matcher.
       if (activeDialogue?.facialExpression) {
         return activeDialogue.facialExpression;
       }
 
       // 2. Check timeline active expression cue
       const activeExpCue = (expressionCues || []).find((c) => {
-        const matchesChar =
-          c.instanceId === instance.instanceId ||
-          c.characterInstanceId === instance.instanceId ||
-          (c.characterId && c.characterId === instance.characterId);
-        if (!matchesChar) return false;
+        if (!doesExpressionCueTargetInstance(c)) return false;
         const start = c.startMs ?? 0;
         const dur = c.durationMs ?? 999999;
         return sceneRelativeMs >= start && sceneRelativeMs <= start + dur;
@@ -677,49 +703,32 @@ export function evaluatePose(
       }
 
       // 5. Fallback to any expression cue set on this character in the scene
-      const charCue = (expressionCues || []).find(
-        (c) =>
-          c.instanceId === instance.instanceId ||
-          c.characterInstanceId === instance.instanceId ||
-          (c.characterId && c.characterId === instance.characterId)
-      );
+      const charCue = (expressionCues || []).find(doesExpressionCueTargetInstance);
       if (charCue) return charCue.expression;
 
       return 'neutral';
     })(),
     mouthState: (() => {
-      const activeDialogue = dialogueLines.find((d) => {
-        const isSpeaker =
-          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
-          (d.characterId && d.characterId === instance.characterId) ||
-          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
-        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
-      });
-      if (!activeDialogue) return 'rest';
+      if (!activeDialogue || activeDialogue.audioStatus === 'failed') return 'rest';
 
       const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
-      if (activeDialogue.visemeCues && activeDialogue.visemeCues.length > 0) {
-        const activeViseme = activeDialogue.visemeCues.find(
-          (v) =>
-            dialogueOffsetMs >= v.timeMs &&
-            dialogueOffsetMs <= v.timeMs + v.durationMs
-        );
-        return activeViseme ? activeViseme.shape : 'open';
-      }
-
-      // Default rhythmic syllable cadence
-      const cycleMs = 140;
-      const step = Math.floor((dialogueOffsetMs % (cycleMs * 4)) / cycleMs);
-      const cadenceShapes: MouthShape[] = ['open', 'wide', 'round', 'closed'];
-      return cadenceShapes[step] || 'open';
+      const activeViseme = (activeDialogue.visemeCues || []).find(
+        (viseme) =>
+          dialogueOffsetMs >= viseme.timeMs &&
+          dialogueOffsetMs < viseme.timeMs + viseme.durationMs
+      );
+      return activeViseme?.shape || 'rest';
     })(),
     speaking: Boolean(
-      dialogueLines.find((d) => {
-        const isSpeaker =
-          (d.characterInstanceId && d.characterInstanceId === instance.instanceId) ||
-          (d.characterId && d.characterId === instance.characterId) ||
-          (d.characterName && instance.name && d.characterName.trim().toLowerCase() === instance.name.trim().toLowerCase());
-        return isSpeaker && sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs;
+      activeDialogue &&
+      activeDialogue.audioStatus !== 'failed' &&
+      (activeDialogue.visemeCues || []).some((viseme) => {
+        const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
+        return (
+          viseme.shape !== 'rest' &&
+          dialogueOffsetMs >= viseme.timeMs &&
+          dialogueOffsetMs < viseme.timeMs + viseme.durationMs
+        );
       })
     ),
   };
