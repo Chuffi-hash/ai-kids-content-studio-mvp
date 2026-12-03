@@ -2243,15 +2243,22 @@ contentRouter.post("/story/director", async (req, res) => {
 contentRouter.get("/story/director/:jobId", async (req, res) => {
   await ensureDirectorJobRecovery();
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
+  const record = await directorGenerationJobModel.findFirst({
+    where: { id: req.params.jobId, targetType: 'ai_director' },
+  });
+  if (!record) return res.status(404).json({ message: 'AI Director job not found' });
+
+  // Refresh the cache from durable state without replacing an object still held
+  // by the in-process worker that is advancing this job.
+  const persistedJob = directorJobFromRecord(record);
   let job = directorJobs.get(req.params.jobId);
-  if (!job) {
-    const record = await directorGenerationJobModel.findFirst({
-      where: { id: req.params.jobId, targetType: 'ai_director' },
-    });
-    if (!record) return res.status(404).json({ message: 'AI Director job not found' });
-    job = directorJobFromRecord(record);
+  if (job) {
+    Object.assign(job, persistedJob);
+  } else {
+    job = persistedJob;
     directorJobs.set(job.id, job);
   }
+
   const exportJob = job.exportJobId ? effectiveVideoAssembly.getJob(job.exportJobId) : undefined;
   return res.json({ ...job, exportJob });
 });
@@ -2259,13 +2266,17 @@ contentRouter.get("/story/director/:jobId", async (req, res) => {
 contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
   await ensureDirectorJobRecovery();
   const effectiveVideoAssembly = directorServiceOverrides?.videoAssemblyService || videoAssemblyService;
+  const record = await directorGenerationJobModel.findFirst({
+    where: { id: req.params.jobId, targetType: 'ai_director' },
+  });
+  if (!record) return res.status(404).json({ message: 'AI Director job not found' });
+
+  const persistedJob = directorJobFromRecord(record);
   let job = directorJobs.get(req.params.jobId);
-  if (!job) {
-    const record = await directorGenerationJobModel.findFirst({
-      where: { id: req.params.jobId, targetType: 'ai_director' },
-    });
-    if (!record) return res.status(404).json({ message: 'AI Director job not found' });
-    job = directorJobFromRecord(record);
+  if (job) {
+    Object.assign(job, persistedJob);
+  } else {
+    job = persistedJob;
     directorJobs.set(job.id, job);
   }
   if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
