@@ -273,6 +273,8 @@ test('Adapter round trip preserves speakerType, characterId, characterInstanceId
   assert.equal(preppedDlgs[1].id, 'dlg-custom-dadaji-2');
   assert.equal(preppedDlgs[1].characterId, 'char-dadaji');
   assert.ok(preppedDlgs[1].characterInstanceId);
+  assert.deepEqual(preppedDlgs[1].visemeCues, [], 'Draft preparation must not fabricate text-timed mouth shapes');
+  assert.equal(preppedDlgs[1].lipSyncMeta?.mode, 'unaligned');
 
   // Step 5: RemotionManifestAdapter preserves id, speakerType, characterId, characterInstanceId, and flags missing alignment
   const adapter = new RemotionManifestAdapter();
