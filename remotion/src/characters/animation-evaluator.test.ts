@@ -131,6 +131,13 @@ test('evaluateCharacterPose ignores Narrator lines and switches cleanly at adjac
       startMs: 1000,
       durationMs: 1000,
       emotion: 'excited',
+      lipSyncMeta: {
+        mode: 'speech_recognized_visemes',
+        provider: 'rhubarb_lip_sync',
+        isApproximate: true,
+        isPhonemeAligned: false,
+        timingSource: 'rhubarb_recognizer',
+      },
       visemeCues: [{ timeMs: 0, shape: 'round', durationMs: 1000 }],
     },
   ];
