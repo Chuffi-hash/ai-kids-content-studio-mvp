@@ -206,8 +206,11 @@ export interface DialogueLine {
   lipSyncMeta?: LipSyncMeta;
   audioStatus?: 'pending' | 'completed' | 'failed';
   audioError?: string;
-  /** Estimated from speech duration unless provider word alignment is available. */
+  /** Word timestamps produced by the forced aligner or estimated fallback. */
   wordTimings?: WordTiming[];
+  wordTimingSource?: 'forced_aligner' | 'estimated' | 'none';
+  wordTimingIsApproximate?: boolean;
+  wordTimingWarning?: string;
 }
 
 export type EducationalOverlayType =
