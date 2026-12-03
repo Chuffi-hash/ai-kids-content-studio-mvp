@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { EditorScene } from '../../types/editor';
 import { EducationalOverlayType, SceneDialogue } from '../../types/animation';
 import { TimelineContextMenu, TimelineContextMenuTarget } from './TimelineContextMenu';
+import { partitionDialogueLines } from '../../utils/timelineTrackLayout';
 import {
   formatTimeMs,
   formatDurationHuman,
@@ -301,21 +302,36 @@ export const Timeline: React.FC<TimelineProps> = ({
     };
   }, [activeOverlayGroupPopover]);
 
-  // Sub-lane packing for dialogues
-  const packedDialogues = React.useMemo(() => {
-    const raw: Array<{
-      item: any;
+  // Split narrator speech from character dialogue before packing timeline clips.
+  // Narrator speech shares the green Narration lane with the scene-level narration audio.
+  type NarrationTimelineItem =
+    | { kind: 'scene' }
+    | { kind: 'dialogue'; dialogue: SceneDialogue };
+
+  const { packedDialogues, packedNarration } = React.useMemo(() => {
+    const dialogueRaw: Array<{
+      item: SceneDialogue;
       scene: EditorScene;
       startMs: number;
       durationMs: number;
       endMs: number;
     }> = [];
+    const narrationRaw: Array<{
+      item: NarrationTimelineItem;
+      scene: EditorScene;
+      startMs: number;
+      durationMs: number;
+      endMs: number;
+    }> = [];
+
     for (const scene of scenes) {
-      const dlgs = scene.animationData?.dialogueLines || [];
-      for (const dlg of dlgs) {
+      const dialogueLines = scene.animationData?.dialogueLines || [];
+      const { characterLines, narratorLines } = partitionDialogueLines(dialogueLines);
+
+      for (const dlg of characterLines) {
         const startMs = scene.startMs + (dlg.startMs || 0);
         const durationMs = dlg.durationMs || 3000;
-        raw.push({
+        dialogueRaw.push({
           item: dlg,
           scene,
           startMs,
@@ -323,13 +339,46 @@ export const Timeline: React.FC<TimelineProps> = ({
           endMs: startMs + durationMs,
         });
       }
+
+      // Keep legacy/scene-level narration visible. Its interval participates in
+      // lane packing so it cannot visually cover a narrator dialogue clip.
+      if (scene.narration || scene.audioUrl) {
+        const durationMs = scene.actualAudioDurationMs || scene.estimatedDurationMs || 4000;
+        narrationRaw.push({
+          item: { kind: 'scene' },
+          scene,
+          startMs: scene.startMs,
+          durationMs,
+          endMs: scene.startMs + durationMs,
+        });
+      }
+
+      for (const dlg of narratorLines) {
+        const startMs = scene.startMs + (dlg.startMs || 0);
+        const durationMs = dlg.durationMs || 3000;
+        narrationRaw.push({
+          item: { kind: 'dialogue', dialogue: dlg },
+          scene,
+          startMs,
+          durationMs,
+          endMs: startMs + durationMs,
+        });
+      }
     }
-    return packClipsIntoSubLanes(raw);
+
+    return {
+      packedDialogues: packClipsIntoSubLanes(dialogueRaw),
+      packedNarration: packClipsIntoSubLanes(narrationRaw),
+    };
   }, [scenes]);
 
-  const dialogueTrackHeight = isDialogueExpanded
-    ? Math.max(46, packedDialogues.totalLanes * 26 + 8)
-    : (packedDialogues.totalLanes > 1 ? 58 : 46);
+  // In collapsed mode, keep two character-dialogue lanes visible; users can
+  // expand the lane badge to reveal any additional overlapping lines.
+  const visibleDialogueLaneCount = isDialogueExpanded
+    ? packedDialogues.totalLanes
+    : Math.min(2, packedDialogues.totalLanes);
+  const dialogueTrackHeight = Math.max(46, visibleDialogueLaneCount * 26 + 8);
+  const narrationTrackHeight = Math.max(48, packedNarration.totalLanes * 40 + 8);
 
   // Compact non-stacking overlay clustering: groups overlapping effects into a single badge
   const overlayClusters = React.useMemo<OverlayCluster[]>(() => {
@@ -1004,7 +1053,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           </div>
           <div
             className="ed-track-header track-narration"
-            style={{ cursor: 'pointer' }}
+            style={{ height: `${narrationTrackHeight}px`, minHeight: `${narrationTrackHeight}px`, cursor: 'pointer' }}
             onClick={() => {
               if (activeSceneId && onSelectNarration) onSelectNarration(activeSceneId);
               else onSelectTrack?.('narration');
@@ -1288,7 +1337,7 @@ export const Timeline: React.FC<TimelineProps> = ({
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-dialogue')}
           >
-            {packedDialogues.items.map(({ item: dlg, scene, startMs, durationMs, lane }) => {
+            {packedDialogues.items.filter(({ lane }) => lane < visibleDialogueLaneCount).map(({ item: dlg, scene, startMs, durationMs, lane }) => {
               const leftPx = msToPx(startMs);
               const widthPx = msToPx(durationMs);
               const isSelected = dlg.id === selectedDialogueId;
@@ -1616,22 +1665,101 @@ export const Timeline: React.FC<TimelineProps> = ({
             })}
           </div>
 
-          {/* Track 4: Narration Voice */}
+          {/* Track: Narrator speech and scene narration audio */}
           <div
             className="ed-track-row track-narration"
+            style={{ height: `${narrationTrackHeight}px`, minHeight: `${narrationTrackHeight}px`, position: 'relative' }}
             onClick={handleTrackRowClick}
             onContextMenu={(e) => {
               if (activeSceneId && onSelectNarration) onSelectNarration(activeSceneId);
               handleTrackContextMenu(e, 'track-narration');
             }}
           >
-            {scenes.map((scene) => {
-              if (!scene.narration && !scene.audioUrl) return null;
+            {packedNarration.items.map(({ item, scene, startMs, durationMs, lane }) => {
+              const leftPx = msToPx(startMs);
+              const widthPx = msToPx(durationMs);
+              const topPx = 4 + lane * 40;
+
+              if (item.kind === 'dialogue') {
+                const dlg = item.dialogue;
+                const isSelected = dlg.id === selectedDialogueId;
+                const sceneDuration = scene.endMs - scene.startMs;
+                const isOverflow = (dlg.startMs || 0) + durationMs > sceneDuration;
+                const isColliding = Boolean(
+                  scene.animationData?.speechSchedule?.overlaps?.some(
+                    (overlap: any) =>
+                      !overlap.isIntentional &&
+                      (overlap.item1Id === dlg.id || overlap.item2Id === dlg.id),
+                  ),
+                );
+                const hasAudio = Boolean(dlg.audioUrl);
+
+                return (
+                  <div
+                    key={`narrator-clip-${dlg.id}`}
+                    className={`ed-audio-block ${isSelected ? 'selected' : ''} ${isOverflow || isColliding ? 'overflow' : ''}`}
+                    style={{
+                      left: `${leftPx}px`,
+                      width: `${Math.max(28, widthPx)}px`,
+                      top: `${topPx}px`,
+                      height: '34px',
+                      padding: '0 6px',
+                      gap: '5px',
+                      fontSize: '10px',
+                      boxSizing: 'border-box',
+                    }}
+                    onMouseDown={(e) => handleDialogueMouseDown(e, scene, dlg.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectScene(scene.sceneId);
+                      onSelectDialogue?.(dlg.id);
+                      if (rulerRef.current) {
+                        const rect = rulerRef.current.getBoundingClientRect();
+                        const clickPx = e.clientX - rect.left;
+                        onSeek(Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx))));
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectScene(scene.sceneId);
+                      onSelectDialogue?.(dlg.id);
+                      setContextMenu({
+                        x: e.clientX,
+                        y: e.clientY,
+                        target: { type: 'dialogue', scene, dialogue: dlg },
+                      });
+                    }}
+                    title={`Narrator: "${dlg.text}" • Start +${formatDurationHuman(dlg.startMs || 0)} • Duration ${formatDurationHuman(durationMs)}${isOverflow ? ' • EXCEEDS SCENE DURATION' : ''}${isColliding ? ' • UNINTENDED SPEECH OVERLAP' : ''}`}
+                  >
+                    <MicIcon size={11} />
+                    <span style={{ fontWeight: 700, flexShrink: 0 }}>Narrator:</span>
+                    {widthPx >= 110 && (
+                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontStyle: 'italic', flex: 1 }}>
+                        "{dlg.text}"
+                      </span>
+                    )}
+                    {hasAudio ? (
+                      <span title="Narrator audio generated" style={{ color: '#34d399', flexShrink: 0 }}>🔊</span>
+                    ) : (
+                      <span title="Narrator audio not generated" style={{ color: '#94a3b8', flexShrink: 0 }}>🔇</span>
+                    )}
+                    {(isOverflow || isColliding) && <AlertTriangleIcon size={12} color="#ef4444" />}
+                    <div
+                      className="ed-dialogue-handle right"
+                      onMouseDown={(e) => handleDialogueResizeRightMouseDown(e, scene, dlg.id)}
+                      title="Drag to trim narrator audio duration"
+                    />
+                  </div>
+                );
+              }
+
               const isSelected = scene.sceneId === activeSceneId;
-              const leftPx = msToPx(scene.startMs);
-              const audioDuration = scene.actualAudioDurationMs || scene.estimatedDurationMs || 4000;
-              const widthPx = msToPx(audioDuration);
-              const isOverflow = scene.actualAudioDurationMs && scene.actualAudioDurationMs > (scene.endMs - scene.startMs);
+              const audioDuration = durationMs;
+              const isOverflow = Boolean(
+                scene.actualAudioDurationMs &&
+                scene.actualAudioDurationMs > (scene.endMs - scene.startMs),
+              );
               const isVerified = Boolean(scene.actualAudioDurationMs);
 
               return (
@@ -1641,23 +1769,24 @@ export const Timeline: React.FC<TimelineProps> = ({
                   style={{
                     left: `${leftPx}px`,
                     width: `${Math.max(20, widthPx)}px`,
+                    top: `${topPx}px`,
+                    height: '34px',
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectScene(scene.sceneId);
-                    if (onSelectNarration) onSelectNarration(scene.sceneId);
+                    onSelectNarration?.(scene.sceneId);
                     if (rulerRef.current) {
                       const rect = rulerRef.current.getBoundingClientRect();
                       const clickPx = e.clientX - rect.left;
-                      const targetMs = Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx)));
-                      onSeek(targetMs);
+                      onSeek(Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx))));
                     }
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     onSelectScene(scene.sceneId);
-                    if (onSelectNarration) onSelectNarration(scene.sceneId);
+                    onSelectNarration?.(scene.sceneId);
                     setContextMenu({
                       x: e.clientX,
                       y: e.clientY,
@@ -1670,11 +1799,9 @@ export const Timeline: React.FC<TimelineProps> = ({
                       : `Narration: ${scene.narration?.slice(0, 40)}... (Click or right-click to edit voice & script in Narration Studio)`
                   }
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                    {isOverflow ? <AlertTriangleIcon size={12} color="#fca5a5" /> : <MicIcon size={11} />}
-                  </span>
+                  <MicIcon size={11} />
                   <span>{scene.title} Voice</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                  <span>
                     ({isVerified ? (
                       <>
                         {formatDurationHuman(audioDuration)} <CheckIcon size={10} />
