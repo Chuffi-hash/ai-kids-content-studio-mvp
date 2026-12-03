@@ -409,16 +409,17 @@ export class ScenePreparationService {
 
         if (isTurn) {
           let targetDirection: CharacterFacingDirection = 'back';
-          if (/\\b(camera|front|toward(?:s)? me|toward(?:s)? the viewer)\\b/.test(actionText)) {
+          const turnIndex = actionText.indexOf('turn');
+          const turnContext = turnIndex >= 0 ? actionText.slice(turnIndex) : actionText;
+          if (['camera', 'front', 'toward me', 'towards me', 'toward the viewer', 'towards the viewer'].some((term) => turnContext.includes(term))) {
             targetDirection = 'front';
-          } else if (/\\b(left|leftward)\\b/.test(actionText)) {
+          } else if (turnContext.includes('left')) {
             targetDirection = 'left';
-          } else if (/\\b(right|rightward)\\b/.test(actionText)) {
+          } else if (turnContext.includes('right')) {
             targetDirection = 'right';
-          } else if (/\\b(back|away|around|behind)\\b/.test(actionText)) {
+          } else if (['back', 'away', 'around', 'behind'].some((term) => turnContext.includes(term))) {
             targetDirection = 'back';
           }
-
           const turnDurationMs = 1600;
           animationClips.push({
             clipId: `clip-${inst.instanceId}-turn`,
