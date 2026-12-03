@@ -11,6 +11,7 @@ import { getStoryByStoryId, getScenesByStoryId, getImagesBySceneId } from '../da
 import { VectorAnimationEngine } from '../animation/vector-animation.engine.js';
 import { AudioGenerationService } from '../audio-generation/audio-generation.service.js';
 import { RemotionRenderService } from './remotion-render.service.js';
+import type { RenderParityCheck } from './remotion-render-parity.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -25,6 +26,13 @@ export interface ExportJob {
   error?: string;
   renderer?: 'ffmpeg' | 'remotion';
   format?: string;
+  outputMetadata?: {
+    width: number;
+    height: number;
+    fps: number;
+    durationSec: number;
+    parityCheck: RenderParityCheck;
+  };
   idempotencyKey?: string;
   createdAt: Date;
   completedAt?: Date;
@@ -937,7 +945,8 @@ export class VideoAssemblyService {
       const finalFilename = `${cleanTitle}-${formatTag}-remotion-${timestamp}.mp4`;
       finalOutputPath = path.join(this.exportsDir, finalFilename);
 
-      await this.remotionRenderService.renderStoryExport({
+      job.stage = 'Rendering and validating the final MP4...';
+      const renderResult = await this.remotionRenderService.renderStoryExport({
         jobId,
         story,
         scenes,
@@ -963,10 +972,25 @@ export class VideoAssemblyService {
         }
         return;
       }
+
+      job.outputMetadata = {
+        width: renderResult.width,
+        height: renderResult.height,
+        fps: renderResult.fps,
+        durationSec: renderResult.durationSec,
+        parityCheck: renderResult.parityCheck,
+      };
+      if (!renderResult.parityCheck.passed) {
+        if (fs.existsSync(finalOutputPath)) {
+          await fs.promises.unlink(finalOutputPath).catch(() => {});
+        }
+        throw new Error(`Export parity verification failed: ${renderResult.parityCheck.warnings.join('; ')}`);
+      }
+
       const downloadUrl = `/storage/exports/${finalFilename}`;
       job.status = 'completed';
       job.progress = 100;
-      job.stage = 'Remotion export completed successfully!';
+      job.stage = 'Remotion export completed and MP4 parity verified.';
       job.downloadUrl = downloadUrl;
       job.filename = finalFilename;
       job.completedAt = new Date();
