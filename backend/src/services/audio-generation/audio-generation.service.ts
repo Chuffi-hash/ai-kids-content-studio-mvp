@@ -784,23 +784,29 @@ export class AudioGenerationService {
       speakerType === 'narrator' ||
       (!characterId && !characterInstanceId && characterName?.trim().toLowerCase() === 'narrator');
 
+    const alignmentInput = {
+      audioPath: filePath,
+      audioBuffer: ttsResult.audioBuffer,
+      text: textToSpeak,
+      lang: effectiveLang,
+      durationMs,
+    };
     const alignmentResult = isNarratorSpeaker
-      ? {
-          mode: 'unaligned' as const,
-          provider: 'none',
-          isApproximate: false,
-          isPhonemeAligned: false,
-          timingSource: 'none' as const,
-          visemeCues: [],
-        }
+      ? (() => AudioAlignmentProviderRegistry.alignWordTimings(alignmentInput))()
+          .then((wordAlignment) => ({
+            mode: 'unaligned' as const,
+            provider: 'none',
+            isApproximate: false,
+            isPhonemeAligned: false,
+            timingSource: 'none' as const,
+            visemeCues: [],
+            wordTimings: wordAlignment.wordTimings,
+            wordTimingSource: wordAlignment.wordTimingSource,
+            wordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
+            wordTimingWarning: wordAlignment.wordTimingWarning,
+          }))
       : await AudioAlignmentProviderRegistry.alignAudio(
-          {
-            audioPath: filePath,
-            audioBuffer: ttsResult.audioBuffer,
-            text: textToSpeak,
-            lang: effectiveLang,
-            durationMs,
-          },
+          alignmentInput,
           { provider: alignmentProvider },
         );
 
