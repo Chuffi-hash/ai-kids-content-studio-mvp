@@ -355,7 +355,7 @@ test("8. Dialogue-Line Facial Expression & Emotion Precedence", () => {
     },
     visemeCues: [
       { timeMs: 0, durationMs: 500, shape: "open" },
-      { timeMs: 500, durationMs: 500, shape: "wide" },
+      { timeMs: 500, durationMs: 2500, shape: "wide" },
     ],
   };
 
