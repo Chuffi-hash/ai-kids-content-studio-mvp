@@ -487,7 +487,15 @@ export async function pollAIDirector(directorJobId: string): Promise<any> {
 export async function startExportVariations(
   storyId: string,
   formats: Array<'16:9' | '9:16' | '1:1' | '4:5'>,
-  options: { resolution?: '720p' | '1080p'; fps?: number; renderer?: 'ffmpeg' | 'remotion'; templateId?: string; subtitleTheme?: string } = {}
+  options: {
+    resolution?: '720p' | '1080p';
+    fps?: number;
+    renderer?: 'ffmpeg' | 'remotion';
+    templateId?: string;
+    subtitleTheme?: string;
+    backgroundMusic?: string | null;
+    musicVolume?: number;
+  } = {}
 ): Promise<{ jobs: ExportJobStatus[] }> {
   const response = await fetch(`${API_URL}/api/production/story/${storyId}/export-variations`, {
     method: 'POST',
