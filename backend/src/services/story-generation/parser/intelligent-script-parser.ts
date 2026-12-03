@@ -32,8 +32,8 @@ import {
 } from '../../audio-generation/language-resolver.service.js';
 
 const NARRATOR_SPEAKER_ALIASES = new Set([
-  'narrator', 'narration', 'voiceover', 'voice over', 'vo', 'v.o.',
-  'सूत्रधार', 'कथावाचक', 'वॉइसओवर', 'वॉयस ओवर', 'वाचन',
+  'narrator', 'narration', 'voiceover', 'voice over', 'vo', 'v.o.', 'v o',
+  'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक', 'वॉइसओवर', 'वॉयस ओवर', 'वाचन',
 ]);
 
 const NON_SPEAKER_LABELS = new Set([
@@ -44,7 +44,12 @@ const NON_SPEAKER_LABELS = new Set([
 ]);
 
 function normalizeSpeakerLabel(value: string): string {
-  return (value || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+  return (value || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function isNarratorSpeaker(value: string): boolean {
@@ -176,6 +181,85 @@ export interface ParseScriptOptions {
   genre?: string;
   look?: Partial<ProjectLookDNA>;
   existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string }>;
+}
+
+function isNarratorSpeakerName(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return [
+    'narrator',
+    'voice over',
+    'voiceover',
+    'vo',
+    'v o',
+    'सूत्रधार',
+    'कथावाचक',
+    'कथावाचिका',
+    'वाचक',
+  ].includes(normalized);
+}
+
+function isGenericDialogueSpeaker(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  return !normalized || [
+    'speaker',
+    'dialogue',
+    'dialogue speaker',
+    'character',
+    'character 1',
+    'character 2',
+    'unknown',
+    'unspecified',
+    'tbd',
+    'n a',
+    'n/a',
+  ].includes(normalized);
+}
+
+/**
+ * Only infer an unlabelled dialogue speaker when the current scene or the entire
+ * script identifies exactly one possible character. Never silently turn an
+ * explicitly labelled narrator/voice-over line into character dialogue.
+ */
+function resolveUnlabelledDialogueSpeaker(options: {
+  rawSpeaker?: unknown;
+  sceneCharacterNames: Iterable<string>;
+  declaredCharacters: Array<{ name: string }>;
+  existingCharacters?: Array<{ name: string }>;
+  previousSpeaker?: string;
+}): { name: string; inferred: boolean } {
+  const raw = typeof options.rawSpeaker === 'string' ? options.rawSpeaker.trim() : '';
+  if (raw && isNarratorSpeakerName(raw)) return { name: 'Narrator', inferred: false };
+  if (raw && !isGenericDialogueSpeaker(raw)) {
+    return { name: cleanSpeakerName(raw) || raw, inferred: false };
+  }
+
+  if (options.previousSpeaker && !isNarratorSpeakerName(options.previousSpeaker)) {
+    return { name: options.previousSpeaker, inferred: true };
+  }
+
+  const sceneCandidates = new Map<string, string>();
+  for (const name of options.sceneCharacterNames) {
+    const clean = cleanSpeakerName(name);
+    if (clean && !isNarratorSpeakerName(clean) && !isReservedMetadataKey(clean)) {
+      sceneCandidates.set(clean.toLowerCase(), clean);
+    }
+  }
+  if (sceneCandidates.size === 1) {
+    return { name: Array.from(sceneCandidates.values())[0], inferred: true };
+  }
+
+  const rosterCandidates = new Map<string, string>();
+  for (const character of [...options.declaredCharacters, ...(options.existingCharacters || [])]) {
+    const clean = cleanSpeakerName(character?.name || '');
+    if (clean && !isNarratorSpeakerName(clean) && !isReservedMetadataKey(clean)) {
+      rosterCandidates.set(clean.toLowerCase(), clean);
+    }
+  }
+  if (rosterCandidates.size === 1) {
+    return { name: Array.from(rosterCandidates.values())[0], inferred: true };
+  }
+
+  return { name: 'Narrator', inferred: false };
 }
 
 export class IntelligentScriptParser {
@@ -404,6 +488,38 @@ export class IntelligentScriptParser {
       let pendingEmotion: string | undefined;
       let pendingExpression: string | undefined;
 
+      // Pre-scan scene cast metadata before parsing dialogue so speaker inference does
+      // not depend on whether "Characters Present" appears before or after dialogue.
+      for (const castNode of group.nodes) {
+        if (castNode.type !== 'production_instruction') continue;
+        const castInstruction = castNode as any;
+        if (castInstruction.key === 'characters_present') {
+          const tokens = String(castInstruction.value || '').split(/[,;\u0964]+/).map((value: string) => value.trim()).filter(Boolean);
+          for (const token of tokens) {
+            const cleaned = token.replace(/^[-*•]\s*/, '').trim();
+            if (cleaned && !isReservedMetadataKey(cleaned) && !isNarratorSpeakerName(cleaned)) {
+              sceneCharacterNames.add(cleaned);
+              storyCharacterNames.add(cleaned);
+            }
+          }
+        } else if (castInstruction.key === 'character_action') {
+          let actor = String(castInstruction.actor || castInstruction.metadata?.characterName || castInstruction.metadata?.actor || '').trim();
+          if (!actor) {
+            const actionText = String(castInstruction.value || '').trim().toLowerCase();
+            const knownNames = [
+              ...declaredCharacters.map((character) => character.name),
+              ...Array.from(storyCharacterNames),
+              ...Array.from(sceneCharacterNames),
+            ];
+            actor = knownNames.find((name) => actionText.startsWith(`${name.toLowerCase()} `)) || '';
+          }
+          if (actor && !isReservedMetadataKey(actor) && !isNarratorSpeakerName(actor) && !isGenericDialogueSpeaker(actor)) {
+            sceneCharacterNames.add(actor);
+            storyCharacterNames.add(actor);
+          }
+        }
+      }
+
       // Process nodes in this scene
       for (const node of group.nodes) {
         if (node.type === 'production_instruction') {
@@ -425,7 +541,7 @@ export class IntelligentScriptParser {
             const tokens = pi.value.split(/[,;\u0964]+/).map((s: string) => s.trim()).filter(Boolean);
             for (const t of tokens) {
               const cleaned = t.replace(/^[-*•]\s*/, '').trim();
-              if (cleaned && !isReservedMetadataKey(cleaned) && cleaned.toLowerCase() !== 'narrator' && cleaned !== 'सूत्रधार' && cleaned !== 'कथावाचक') {
+              if (cleaned && !isReservedMetadataKey(cleaned) && !isNarratorSpeakerName(cleaned)) {
                 sceneCharacterNames.add(cleaned);
                 storyCharacterNames.add(cleaned);
               }
@@ -782,19 +898,25 @@ export class IntelligentScriptParser {
         keyToCharMap.set(ch.name.toLowerCase().trim(), mapped);
         if (charEntry.id) {
           idToCharMap.set(charEntry.id, mapped);
+          keyToCharMap.set(charEntry.id.toLowerCase().trim(), mapped);
         }
       }
     }
 
     const resolveDeclaredCharacter = (
-      keyOrName: string
+      keyOrName: unknown
     ): { id?: string; name: string; voice: string; speakerType?: 'character' | 'narrator'; unresolved?: boolean; rawName?: string } => {
-      const cleaned = (keyOrName || '').replace(/^[-*•\d.)\s]+/, '').trim();
+      const rawValue = typeof keyOrName === 'string'
+        ? keyOrName
+        : (keyOrName as any)?.characterName || (keyOrName as any)?.name ||
+          (keyOrName as any)?.characterKey || (keyOrName as any)?.key ||
+          (keyOrName as any)?.characterId || (keyOrName as any)?.id || '';
+      const cleaned = String(rawValue).replace(/^[-*•\d.)\s]+/, '').trim();
       const lower = cleaned.toLowerCase();
       if (!cleaned) {
         return { name: '', voice: '', unresolved: true, rawName: '' };
       }
-      if (['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lower)) {
+      if (isNarratorSpeaker(cleaned)) {
         return { name: 'Narrator', voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language), speakerType: 'narrator' };
       }
       const found = keyToCharMap.get(lower);
@@ -882,7 +1004,15 @@ export class IntelligentScriptParser {
           const explicitInstanceId = typeof dlg.characterInstanceId === 'string' && dlg.characterInstanceId.trim()
             ? dlg.characterInstanceId.trim()
             : undefined;
-          const speakerRaw = (dlg.speakerKey || dlg.characterName || dlg.speaker || '').trim();
+          const speakerValue =
+            dlg.speakerKey ?? dlg.characterKey ?? dlg.characterName ?? dlg.speakerName ??
+            dlg.speaker ?? dlg.character ?? dlg.actor ?? '';
+          const speakerRaw = (
+            typeof speakerValue === 'string'
+              ? speakerValue
+              : speakerValue?.characterName || speakerValue?.name || speakerValue?.characterKey ||
+                speakerValue?.key || speakerValue?.characterId || speakerValue?.id || ''
+          ).trim();
           const isExplicitNarrator =
             dlg.speakerType === 'narrator' ||
             isNarratorSpeaker(speakerRaw);

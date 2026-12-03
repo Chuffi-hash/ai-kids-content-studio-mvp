@@ -220,7 +220,9 @@ export interface RemotionScene {
     loop: boolean;
     speedMultiplier?: number;
     motionMode?: 'in_place' | 'motion_path';
+    turnFromDirection?: string;
     facingDirection?: string;
+    turnDirection?: 'shortest' | 'clockwise' | 'counterclockwise';
     motionPath?: {
       startX: number;
       startY: number;
@@ -1148,7 +1150,9 @@ export class RemotionManifestAdapter {
         clipId: clip.clipId,
         instanceId: clip.instanceId,
         action: clip.action || 'idle',
+        turnFromDirection: clip.turnFromDirection,
         facingDirection: clip.facingDirection,
+        turnDirection: clip.turnDirection,
         startMs: clip.startMs || 0,
         durationMs: clip.durationMs || durationMs,
         loop: clip.loop ?? true,

@@ -289,6 +289,50 @@ Maya: What a lovely day for a walk!
     assert.strictEqual(ir.endScreen?.text, 'अगले अंतरिक्ष रोमांच के लिए सब्सक्राइब करें!');
   });
 
+  test('4. Canonical JSON resolves structured object speakers and rejects omitted or generic speakers', () => {
+    const ir = IntelligentScriptParser.parseCanonicalJson({
+      schemaVersion: '1.0',
+      story: { title: 'Canonical Object Speaker Test', language: 'Hindi' },
+      characters: [
+        { characterKey: 'maya', name: 'Maya', role: 'protagonist', species: 'human' },
+        { characterKey: 'rohan', name: 'Rohan', role: 'supporting', species: 'human' },
+      ],
+      scenes: [
+        {
+          sceneNumber: 1,
+          title: 'Two Friends',
+          charactersPresent: ['maya', 'rohan'],
+          dialogue: [{ speaker: { name: 'rohan' }, text: 'चलो आगे चलते हैं।' }],
+        },
+        {
+          sceneNumber: 2,
+          title: 'Voice Over',
+          charactersPresent: ['maya'],
+          dialogue: [{ speaker: 'Narrator', text: 'The sun begins to set.' }],
+        },
+        {
+          sceneNumber: 3,
+          title: 'Omitted And Generic Speakers',
+          charactersPresent: ['maya'],
+          dialogue: [
+            { text: 'Missing speaker must be rejected.' },
+            { speaker: 'speaker', text: 'Generic placeholder must be rejected.' },
+          ],
+        },
+      ],
+    });
+
+    assert.equal(ir.scenes[0].dialogue[0].characterName, 'Rohan');
+    assert.equal(ir.scenes[0].dialogue[0].speakerType, 'character');
+    assert.equal(ir.scenes[1].dialogue[0].characterName, 'Narrator', 'Explicit narrator voice-over must remain narrator');
+    assert.equal(ir.scenes[1].dialogue[0].speakerType, 'narrator');
+    assert.equal(ir.scenes[2].dialogue.length, 0, 'Omitted or generic speakers must not be guessed in strict canonical JSON');
+    assert.ok(
+      ir.warnings.filter((warning) => warning.code === 'UNRESOLVED_SPEAKER' && warning.severity === 'error').length >= 2,
+      'Missing or generic speakers should emit UNRESOLVED_SPEAKER errors',
+    );
+  });
+
   test('4. Database import: StoryImporterService creates exact scenes without false characters or leaking cast', async () => {
     const rawScript = `
 # Title: DB Persistence Regression Story

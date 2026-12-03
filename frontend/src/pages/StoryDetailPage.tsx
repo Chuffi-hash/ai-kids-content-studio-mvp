@@ -922,6 +922,40 @@ export default function StoryDetailPage() {
     [pushHistorySnapshot, triggerDebouncedSave]
   );
 
+  const handleUpdateDialogue = useCallback(
+    (dialogueId: string, updates: Partial<SceneDialogue>) => {
+      if (!activeSceneId) return;
+
+      // Use the latest scene snapshot so assigning a speaker immediately after placing
+      // the character cannot overwrite the just-created CharacterInstance.
+      const currentScenes = latestScenesRef.current;
+      const targetScene = currentScenes.find((scene) => scene.sceneId === activeSceneId);
+      if (!targetScene) return;
+
+      const currentAnimationData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+      const dialogueLines = (currentAnimationData.dialogueLines || []).map((line) =>
+        line.id === dialogueId ? { ...line, ...updates } : line
+      );
+      const nextAnimationData = { ...currentAnimationData, dialogueLines };
+      const updatedScenes = currentScenes.map((scene) =>
+        scene.sceneId === activeSceneId
+          ? { ...scene, animationData: nextAnimationData }
+          : scene
+      );
+
+      pushHistorySnapshot(currentScenes);
+      latestScenesRef.current = updatedScenes;
+      setScenes(updatedScenes);
+      triggerDebouncedSave(updatedScenes);
+    },
+    [activeSceneId, pushHistorySnapshot, triggerDebouncedSave]
+  );
+
   const handleSelectInstance = useCallback((instanceId: string | null) => {
     setSelectedInstanceId(instanceId);
     if (instanceId) {
@@ -1339,6 +1373,37 @@ export default function StoryDetailPage() {
     []
   );
 
+  const applyAlignedDialogueScenes = useCallback(
+    (
+      sceneId: string,
+      serverScenes: Array<{ sceneId: string; startMs: number; endMs: number; estimatedDurationMs?: number }> = [],
+      updatedLines: SceneDialogue[] = [],
+    ) => {
+      const serverTimings = new Map(serverScenes.map((item) => [item.sceneId, item]));
+      const updatedScenes = latestScenesRef.current.map((currentScene) => {
+        const serverScene = serverTimings.get(currentScene.sceneId);
+        const withServerTiming = serverScene
+          ? {
+              ...currentScene,
+              startMs: serverScene.startMs,
+              endMs: serverScene.endMs,
+              estimatedDurationMs: serverScene.estimatedDurationMs ?? currentScene.estimatedDurationMs,
+            }
+          : currentScene;
+        if (currentScene.sceneId !== sceneId || !currentScene.animationData) return withServerTiming;
+        return {
+          ...withServerTiming,
+          animationData: {
+            ...currentScene.animationData,
+            dialogueLines: updatedLines,
+          },
+        };
+      });
+      handleUpdateScenes(updatedScenes);
+    },
+    [handleUpdateScenes]
+  );
+
   const handleRegenerateDialogue = useCallback(
     async (sceneId: string, dialogueId: string) => {
       const targetScene = scenes.find((s) => s.sceneId === sceneId);
@@ -1348,6 +1413,9 @@ export default function StoryDetailPage() {
       try {
         const res = await editorService.generateSceneDialogueAudio(sceneId, {
           dialogueId,
+          speakerType: dlg.speakerType,
+          characterId: dlg.characterId,
+          characterInstanceId: dlg.characterInstanceId,
           characterName: dlg.characterName || 'Character',
           text: dlg.text,
           voice: dlg.voice || 'hf_alpha',
@@ -1359,28 +1427,7 @@ export default function StoryDetailPage() {
         });
 
         if (res.dialogueLines?.length && res.scenes?.length) {
-          const serverTimings = new Map(res.scenes.map((item) => [item.sceneId, item]));
-          const updatedLines = res.dialogueLines;
-          const updatedScenes = latestScenesRef.current.map((currentScene) => {
-            const serverScene = serverTimings.get(currentScene.sceneId);
-            const withServerTiming = serverScene
-              ? {
-                  ...currentScene,
-                  startMs: serverScene.startMs,
-                  endMs: serverScene.endMs,
-                  estimatedDurationMs: serverScene.estimatedDurationMs ?? currentScene.estimatedDurationMs,
-                }
-              : currentScene;
-            if (currentScene.sceneId !== sceneId || !currentScene.animationData) return withServerTiming;
-            return {
-              ...withServerTiming,
-              animationData: {
-                ...currentScene.animationData,
-                dialogueLines: updatedLines,
-              },
-            };
-          });
-          handleUpdateScenes(updatedScenes);
+          applyAlignedDialogueScenes(sceneId, res.scenes, res.dialogueLines);
         } else if (res.dialogue && targetScene?.animationData) {
           const updatedLines = (targetScene.animationData.dialogueLines || []).map((d) =>
             d.id === dialogueId ? { ...d, ...res.dialogue } : d
@@ -1394,7 +1441,7 @@ export default function StoryDetailPage() {
         console.error('Failed to regenerate dialogue audio:', err);
       }
     },
-    [scenes, handleUpdateAnimationData, handleUpdateScenes]
+    [scenes, handleUpdateAnimationData, applyAlignedDialogueScenes]
   );
 
   const handleUpdateInstance = useCallback(
@@ -1519,7 +1566,7 @@ export default function StoryDetailPage() {
         directionalViews?: Record<string, string>;
         animationSequences?: CharacterInstance['animationSequences'];
       }
-    ) => {
+    ): string | undefined => {
       // Use the latest ref so bulk placement can add several characters in
       // one interaction without each call overwriting the previous instance.
       const currentScenes = latestScenesRef.current;
@@ -1542,7 +1589,7 @@ export default function StoryDetailPage() {
         setActiveSidebarSection('rig');
         setActiveInspectorTab('animation');
         setIsInspectorOpen(true);
-        return;
+        return existingInstance.instanceId;
       }
 
       const newInstanceId = `char-${characterId}-${Date.now().toString(36)}`;
@@ -1612,6 +1659,7 @@ export default function StoryDetailPage() {
       setActiveSidebarSection('rig');
       setActiveInspectorTab('animation');
       setIsInspectorOpen(true);
+      return newInstanceId;
     },
     [pushHistorySnapshot, triggerDebouncedSave]
   );
@@ -2464,7 +2512,9 @@ export default function StoryDetailPage() {
           selectedDialogueId={selectedDialogueId}
           onSelectDialogue={handleSelectDialogue}
           onUpdateAnimationData={handleUpdateAnimationData}
+          onUpdateDialogue={handleUpdateDialogue}
           onSaveCharacterDefault={handleSaveCharacterDefault}
+          onApplyAlignedScenes={applyAlignedDialogueScenes}
           onAddCharacterToScene={handleAddCharacterToScene}
           onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
           onOpenFlowWorkspace={(characterId) => {

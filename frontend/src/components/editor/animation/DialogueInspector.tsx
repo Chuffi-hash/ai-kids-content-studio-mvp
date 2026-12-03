@@ -36,6 +36,18 @@ interface DialogueInspectorProps {
   onUpdateDialogue: (dialogueId: string, updates: Partial<SceneDialogue>) => void;
   onDeleteDialogue: (dialogueId: string) => Promise<void>;
   onAddDialogue: (dialogue: SceneDialogue) => void;
+  onAddCharacterToScene?: (
+    sceneId: string,
+    characterId: string,
+    customData?: {
+      name: string;
+      appearance?: any;
+      rig?: any;
+      imageUrl?: string;
+      directionalViews?: Record<string, string>;
+      animationSequences?: any;
+    }
+  ) => string | void;
   onSaveCharacterDefault?: (characterId: string, settings: {
     provider?: string;
     model?: string;
@@ -44,6 +56,11 @@ interface DialogueInspectorProps {
     emotion?: SpeakingEmotion;
     emotionIntensity?: number;
   }) => Promise<void>;
+  onApplyAlignedScenes?: (
+    sceneId: string,
+    scenes?: Array<{ sceneId: string; startMs: number; endMs: number; estimatedDurationMs?: number }>,
+    dialogueLines?: SceneDialogue[]
+  ) => void;
 }
 
 export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
@@ -54,10 +71,104 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
   onUpdateDialogue,
   onDeleteDialogue,
   onAddDialogue,
+  onAddCharacterToScene,
   onSaveCharacterDefault,
+  onApplyAlignedScenes,
 }) => {
   const dialogues = scene.animationData?.dialogueLines || [];
   const selectedDialogue = dialogues.find((d) => d.id === selectedDialogueId) || null;
+  const sceneCharacterInstances = scene.animationData?.characterInstances || [];
+  const isNarratorSpeaker = (name?: string) =>
+    ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक']
+      .includes((name || '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim());
+  const allDialogueLinesAreNarrator = dialogues.length > 0 &&
+    dialogues.every((line) => line.speakerType === 'narrator' || isNarratorSpeaker(line.characterName));
+
+  const handleAssignDialogueSpeaker = (selection: string) => {
+    if (!selectedDialogue || !selection) return;
+
+    if (selection === 'unassigned') {
+      onUpdateDialogue(selectedDialogue.id, {
+        speakerType: undefined,
+        characterName: '',
+        characterId: undefined,
+        characterInstanceId: undefined,
+        audioUrl: undefined,
+        audioMeta: undefined,
+      });
+      return;
+    }
+
+    if (selection === 'voiceover') {
+      onUpdateDialogue(selectedDialogue.id, {
+        speakerType: 'narrator',
+        characterName: 'Narrator',
+        characterId: undefined,
+        characterInstanceId: undefined,
+        audioUrl: undefined,
+        audioMeta: undefined,
+      });
+      return;
+    }
+
+    if (selection.startsWith('instance:')) {
+      const instanceId = selection.slice('instance:'.length);
+      const instance = sceneCharacterInstances.find((item) => item.instanceId === instanceId);
+      if (!instance) return;
+      onUpdateDialogue(selectedDialogue.id, {
+        speakerType: 'character',
+        characterName: instance.name || 'Character',
+        characterId: instance.characterId,
+        characterInstanceId: instance.instanceId,
+        audioUrl: undefined,
+        audioMeta: undefined,
+      });
+      return;
+    }
+
+    if (selection.startsWith('character:')) {
+      const characterId = selection.slice('character:'.length);
+      const character = characters.find((item) => item.id === characterId);
+      if (!character) return;
+
+      let instanceId = sceneCharacterInstances.find((item) => item.characterId === characterId)?.instanceId;
+      if (!instanceId && onAddCharacterToScene) {
+        const appearance = character.canonicalAppearance;
+        const references = appearance?.references || {};
+        const masterImageUrl = character.referenceImageUrl || references.mainUrl || undefined;
+        const directionalViews: Record<string, string> = {};
+        if (masterImageUrl) directionalViews.front = masterImageUrl;
+        for (const [direction, value] of Object.entries(references.directionalViews || {})) {
+          const url = typeof value === 'string' ? value : (value as any)?.url;
+          if (url) directionalViews[direction] = String(url);
+        }
+
+        instanceId = onAddCharacterToScene(scene.sceneId, character.id, {
+          name: character.name,
+          appearance,
+          imageUrl: masterImageUrl,
+          directionalViews,
+          animationSequences: references.animationSequences,
+        }) || undefined;
+      }
+
+      const voiceConfig = character.canonicalAppearance?.voiceConfig || {};
+      onUpdateDialogue(selectedDialogue.id, {
+        speakerType: 'character',
+        characterName: character.name,
+        characterId: character.id,
+        characterInstanceId: instanceId,
+        voice: voiceConfig.voiceId || selectedDialogue.voice,
+        provider: voiceConfig.provider || selectedDialogue.provider,
+        model: voiceConfig.model || selectedDialogue.model,
+        lang: voiceConfig.lang || selectedDialogue.lang,
+        // Existing narration audio belongs to the previous speaker/voice. Require it to
+        // be regenerated after reassignment instead of silently reusing the wrong voice.
+        audioUrl: undefined,
+        audioMeta: undefined,
+      });
+    }
+  };
 
   // TTS Voices
   const [ttsVoices, setTtsVoices] = useState<SupportedVoice[]>([]);
@@ -501,6 +612,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
 
       const res = await generateSceneDialogueAudio(scene.sceneId, {
         dialogueId: selectedDialogue.id,
+        speakerType: selectedDialogue.speakerType,
         characterId: selectedDialogue.characterId,
         characterInstanceId: selectedDialogue.characterInstanceId,
         characterName: selectedDialogue.characterName,
@@ -518,15 +630,21 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
       });
 
       if (res.success && res.dialogue) {
-        onUpdateDialogue(selectedDialogue.id, {
-          provider: res.dialogue.provider || currentProvider,
-          model: res.dialogue.model || (currentProvider === 'fish_audio' ? 's2.1-pro-free' : undefined),
-          voice: res.dialogue.voice || voice,
-          audioUrl: res.dialogue.audioUrl,
-          durationMs: res.dialogue.durationMs,
-          visemeCues: res.dialogue.visemeCues,
-          audioMeta: res.dialogue.audioMeta,
-        });
+        if (res.dialogueLines?.length && res.scenes?.length && onApplyAlignedScenes) {
+          onApplyAlignedScenes(scene.sceneId, res.scenes, res.dialogueLines);
+        } else {
+          onUpdateDialogue(selectedDialogue.id, {
+            speakerType: res.dialogue.speakerType ?? selectedDialogue.speakerType,
+            provider: res.dialogue.provider || currentProvider,
+            model: res.dialogue.model || (currentProvider === 'fish_audio' ? 's2.1-pro-free' : undefined),
+            voice: res.dialogue.voice || voice,
+            audioUrl: res.dialogue.audioUrl,
+            startMs: typeof res.dialogue.startMs === 'number' ? res.dialogue.startMs : selectedDialogue.startMs,
+            durationMs: res.dialogue.durationMs,
+            visemeCues: res.dialogue.visemeCues,
+            audioMeta: res.dialogue.audioMeta,
+          });
+        }
 
         // If scope is char_default, also save as default
         if (editScope === 'char_default' && selectedDialogue.characterId && onSaveCharacterDefault) {
@@ -563,6 +681,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
 
     const newDlg: SceneDialogue = {
       id: `dlg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      speakerType: 'character',
       characterId: charId,
       characterInstanceId: firstInst?.instanceId,
       characterName: charName,
@@ -604,6 +723,23 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
             + Add Dialogue
           </button>
         </div>
+
+        {allDialogueLinesAreNarrator && (
+          <div
+            role="status"
+            style={{
+              padding: '10px 12px',
+              borderRadius: '7px',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              background: 'rgba(245, 158, 11, 0.08)',
+              color: 'var(--ed-text)',
+              fontSize: '11px',
+              lineHeight: 1.45,
+            }}
+          >
+            All dialogue lines are currently assigned to Narrator / voice-over. Open a line and choose its character under <strong>Speaker / Lip-sync Target</strong>. A character not yet on this scene will be placed on stage automatically.
+          </div>
+        )}
 
         {dialogues.length === 0 ? (
           <div
@@ -763,6 +899,80 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
             <span>{isDeletingDialogue ? 'Deleting...' : 'Delete'}</span>
           </button>
         </div>
+      </div>
+
+      {/* Resolve a legacy dialogue line that has a characterId but no visual instance yet. */}
+      {selectedDialogue.characterId &&
+        !sceneCharacterInstances.some((item) => item.instanceId === selectedDialogue.characterInstanceId || item.characterId === selectedDialogue.characterId) &&
+        (() => {
+          const linkedCharacter = characters.find((item) => item.id === selectedDialogue.characterId);
+          return linkedCharacter ? (
+            <button
+              type="button"
+              className="ed-tool-btn"
+              style={{ width: '100%', justifyContent: 'center', borderColor: 'var(--ed-accent)', color: 'var(--ed-accent)' }}
+              onClick={() => handleAssignDialogueSpeaker(`character:${linkedCharacter.id}`)}
+            >
+              + Place {linkedCharacter.name} on scene and link lip-sync
+            </button>
+          ) : null;
+        })()}
+
+      {/* Assign the real scene speaker so editor and Remotion can match dialogue to a character instance. */}
+      <div
+        style={{
+          padding: '10px 12px',
+          borderRadius: '8px',
+          background: 'var(--ed-surface-elevated)',
+          border: '1px solid var(--ed-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
+        }}
+      >
+        <label htmlFor="dialogue-speaker-target" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ed-text-muted)' }}>
+          Speaker / Lip-sync Target
+        </label>
+        <select
+          id="dialogue-speaker-target"
+          className="ed-select"
+          value={(() => {
+            const linkedInstance = sceneCharacterInstances.find(
+              (item) =>
+                item.instanceId === selectedDialogue.characterInstanceId ||
+                (!selectedDialogue.characterInstanceId && item.characterId === selectedDialogue.characterId),
+            );
+            if (linkedInstance) return `instance:${linkedInstance.instanceId}`;
+            if (selectedDialogue.characterId) return `character:${selectedDialogue.characterId}`;
+            return isNarratorSpeaker(selectedDialogue.characterName) ? 'voiceover' : 'unassigned';
+          })()}
+          onChange={(event) => handleAssignDialogueSpeaker(event.target.value)}
+          style={{ width: '100%', fontSize: '11px' }}
+        >
+          <option value="unassigned">Unassigned speaker</option>
+          <option value="voiceover">Narrator / Voice-over (no character lip-sync)</option>
+          {sceneCharacterInstances.length > 0 && (
+            <optgroup label="Characters already on this scene">
+              {sceneCharacterInstances.map((instance) => (
+                <option key={instance.instanceId} value={`instance:${instance.instanceId}`}>
+                  {instance.name || instance.characterId}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {characters.length > 0 && (
+            <optgroup label="Story characters (place on stage)">
+              {characters.map((character) => (
+                <option key={character.id} value={`character:${character.id}`}>
+                  {character.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <p style={{ margin: 0, fontSize: '10px', color: 'var(--ed-text-muted)', lineHeight: 1.4 }}>
+          Assigning a character links this line to that scene instance and clears old narrator audio so the correct character voice can be regenerated.
+        </p>
       </div>
 
       {/* Speaker Identity Badge */}

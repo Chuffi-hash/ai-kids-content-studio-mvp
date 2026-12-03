@@ -27,43 +27,38 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
   const isDirectMatch = Boolean(activeSrc);
 
   // Real raster walk cycle: switch complete, reference-conditioned pose frames.
-  // A turn-around uses the saved eight approved directional views in sequence.
+  // During a turn, the shared evaluator updates pose.facingDirection at each timeline sample;
+  // resolve the current authored directional view directly rather than running a fixed front-first loop.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
   if ((pose as any).activeAction === 'walk') {
     const walkSequence = (instance as any).animationSequences?.walk?.[facing];
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
     if (frames.length >= 4 && walkSequence?.validationStatus === 'validated') {
       const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
-      const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
-      const frameIndex = walkSequence.loop === false
-        ? Math.min(rawFrame, frames.length - 1)
-        : rawFrame % frames.length;
+      const cycleProgress = typeof pose.walkCyclePhase === 'number' && Number.isFinite(pose.walkCyclePhase)
+        ? pose.walkCyclePhase / (Math.PI * 2)
+        : actionElapsedMs / (frameDurationMs * frames.length);
+      // A walk clip owns the stop time; its approved gait frames loop until the character stops.
+      const rawFrame = Math.floor(Math.max(0, cycleProgress) * frames.length);
+      const frameIndex = rawFrame % frames.length;
       activeSrc = frames[frameIndex] || activeSrc;
-    }
-  } else if ((pose as any).activeAction === 'turn') {
-    const turnaroundOrder: CharacterFacingDirection[] = ['front', 'front-right', 'right', 'back-right', 'back', 'back-left', 'left', 'front-left', 'front'];
-    const completeTurn = turnaroundOrder
-      .map((direction) => views[direction])
-      .filter((source): source is string => Boolean(source));
-    if (completeTurn.length === turnaroundOrder.length) {
-      const frameDurationMs = 180;
-      const frameIndex = Math.min(
-        Math.floor(actionElapsedMs / frameDurationMs),
-        completeTurn.length - 1,
-      );
-      activeSrc = completeTurn[frameIndex] || activeSrc;
     }
   }
 
+  let usedDirectionalAsset = facing !== 'front' && Boolean(activeSrc);
   if (!activeSrc) {
     if (facing.includes('left') && views['left']) {
       activeSrc = views['left'];
+      usedDirectionalAsset = true;
     } else if (facing.includes('right') && views['right']) {
       activeSrc = views['right'];
+      usedDirectionalAsset = true;
     } else if (facing.includes('back') && views['back']) {
       activeSrc = views['back'];
+      usedDirectionalAsset = true;
     } else {
       activeSrc = views['front'] || (instance as any).imageUrl;
+      usedDirectionalAsset = false;
     }
   }
 
@@ -77,7 +72,7 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
   const charWidth = 280;
   const charHeight = 360;
 
-  const flipX = pose.flipX;
+  const flipX = Boolean(pose.flipX) && !usedDirectionalAsset;
   const scale = pose.scale ?? 1.0;
   const rotation = pose.rotation ?? 0;
   const opacity = (instance as any).opacity ?? 1.0;

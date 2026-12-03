@@ -63,7 +63,11 @@ export interface AnimationClip {
   clipId: string;
   instanceId: string;
   action: AnimationActionType;
+  /** Direction before the turn; defaults to the last evaluated facing direction. */
+  turnFromDirection?: CharacterFacingDirection;
+  /** Target direction for a turn; turn clips persist this direction after completion. */
   facingDirection?: CharacterFacingDirection;
+  turnDirection?: 'shortest' | 'clockwise' | 'counterclockwise';
   startMs: number;
   durationMs: number;
   loop: boolean;
@@ -384,6 +388,8 @@ export interface EvaluatedCharacterPose {
   activeAction: AnimationActionType;
   /** Milliseconds elapsed within the current action; used by raster frame sequences. */
   actionElapsedMs: number;
+  /** Cumulative gait phase in radians; path walks are distance-driven. */
+  walkCyclePhase?: number;
   expression?: FacialExpression;
   mouthState?: MouthShape;
   speaking?: boolean;

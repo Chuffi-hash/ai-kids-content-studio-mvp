@@ -85,8 +85,11 @@ export const VectorCharacter: React.FC<VectorCharacterProps> = ({
 }) => {
   const { parts } = rig;
 
-  // Root transform: placement (x, y), scale (with flipX), rotation
-  const rootTransform = `translate(${pose.x}, ${pose.y}) scale(${pose.scale * (pose.flipX ? -1 : 1)}, ${pose.scale}) rotate(${pose.rotation})`;
+  // Base transform: directional non-front rigs already encode orientation so avoid double-mirroring
+  const horizontalScale = pose.facingDirection && pose.facingDirection !== "front"
+    ? pose.scale
+    : pose.scale * (pose.flipX ? -1 : 1);
+  const rootTransform = `translate(${pose.x}, ${pose.y}) scale(${horizontalScale}, ${pose.scale}) rotate(${pose.rotation})`;
 
   // Directional rig resolution across all 8 orientations
   const directional = resolveDirectionalRig(rig, pose);

@@ -834,6 +834,7 @@ export async function generateSceneDialogueAudio(
   sceneId: string,
   payload: {
     dialogueId?: string;
+    speakerType?: 'character' | 'narrator';
     characterId?: string;
     characterInstanceId?: string;
     characterName: string;

@@ -32,6 +32,7 @@ import {
   updateCharacterVoice,
   getCharacterVoice,
 } from '../../../services/character.service';
+import { resolveFacingDirectionFromVector } from '../../../../../shared/animation-motion';
 import {
   EMOTION_OPTIONS,
   EMOTION_TO_FACIAL_EXPRESSION,
@@ -51,6 +52,11 @@ export interface CharacterAnimationInspectorProps {
   onUpdateAnimationData: (newData: VectorSceneData) => void;
   onRemoveInstance: (instanceId: string) => void;
   onOpenFlowWorkspace?: (characterId: string) => void;
+  onApplyAlignedScenes?: (
+    sceneId: string,
+    scenes?: Array<{ sceneId: string; startMs: number; endMs: number; estimatedDurationMs?: number }>,
+    dialogueLines?: SceneDialogue[]
+  ) => void;
 }
 
 const FACIAL_EXPRESSIONS: Array<{ id: FacialExpression; label: string; emoji: string; desc: string }> = [
@@ -74,6 +80,21 @@ export const FACING_DIRECTIONS: Array<{ id: CharacterFacingDirection; label: str
   { id: 'back-right', label: 'Back-R', icon: '↗', desc: 'Three-quarter back facing right' },
   { id: 'back', label: 'Back', icon: '⬆', desc: 'Facing away from camera' },
 ];
+
+const OPPOSITE_FACING_DIRECTION: Record<CharacterFacingDirection, CharacterFacingDirection> = {
+  front: 'back',
+  'front-left': 'back-right',
+  'front-right': 'back-left',
+  left: 'right',
+  right: 'left',
+  'back-left': 'front-right',
+  'back-right': 'front-left',
+  back: 'front',
+};
+
+function getOppositeFacingDirection(direction: CharacterFacingDirection): CharacterFacingDirection {
+  return OPPOSITE_FACING_DIRECTION[direction] || 'back';
+}
 
 export const KOKORO_VOICES = [
   {
@@ -173,11 +194,25 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   onUpdateAnimationData,
   onRemoveInstance,
   onOpenFlowWorkspace,
+  onApplyAlignedScenes,
 }) => {
   const rig = getVectorRig(instance.characterId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
   const linkedDirectionalViewCount = Object.keys(instance.directionalViews || {}).length;
-  const walkFacingDirection = instance.facingDirection || 'front';
+  const clips = animationData.animationClips || [];
+  const latestWalkClip = clips
+    .filter((candidate) => candidate.instanceId === instance.instanceId && candidate.action === 'walk')
+    .sort((a, b) => b.startMs - a.startMs)[0];
+  const walkFacingDirection =
+    latestWalkClip?.facingDirection ||
+    (latestWalkClip?.motionMode === 'motion_path' && latestWalkClip.motionPath
+      ? resolveFacingDirectionFromVector(
+          latestWalkClip.motionPath.endX - latestWalkClip.motionPath.startX,
+          latestWalkClip.motionPath.endY - latestWalkClip.motionPath.startY,
+        )
+      : undefined) ||
+    instance.facingDirection ||
+    'front';
   const savedWalkSequence = instance.animationSequences?.walk?.[walkFacingDirection];
   const hasApprovedWalkCycle = Boolean(
     savedWalkSequence?.validationStatus === 'validated' &&
@@ -189,8 +224,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   );
   const availableAnimationActions: AnimationActionType[] = isRasterCharacter
     ? ['idle', ...(hasApprovedWalkCycle ? ['walk' as const] : []), ...(hasCompleteTurnaround ? ['turn' as const] : [])]
-    : ['idle', 'walk', 'wave', 'jump', 'point'];
-  const clips = animationData.animationClips || [];
+    : ['idle', 'walk', 'turn', 'wave', 'jump', 'point'];
 
   // Collapsible accordion state for character inspector sections
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -221,7 +255,9 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   // -------------------------------------------------------------
   // Animation Clip Management
   // -------------------------------------------------------------
-  let clip = clips.find((c) => c.instanceId === instance.instanceId);
+  let clip = clips
+    .filter((c) => c.instanceId === instance.instanceId)
+    .sort((a, b) => b.startMs - a.startMs)[0];
   if (!clip) {
     clip = {
       clipId: `clip-${Date.now()}`,
@@ -235,7 +271,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   }
 
   const handleUpdateClip = (clipUpdates: Partial<AnimationClip>) => {
-    const existingIndex = clips.findIndex((c) => c.instanceId === instance.instanceId);
+    const existingIndex = clips.findIndex((c) => c.clipId === clip?.clipId);
     const effectiveUpdates: Partial<AnimationClip> =
       isRasterCharacter && clipUpdates.action === 'walk'
         ? {
@@ -253,12 +289,17 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
               easing: 'easeInOut',
             },
           }
-        : isRasterCharacter && clipUpdates.action === 'turn'
+        : clipUpdates.action === 'turn'
           ? {
               ...clipUpdates,
               motionMode: 'in_place',
               loop: false,
-              durationMs: 9 * 180,
+              durationMs: clipUpdates.durationMs || 1000,
+              // Start from the last evaluated walk direction when one exists, not only the
+              // character's original instance orientation.
+              turnFromDirection: clipUpdates.turnFromDirection || clip?.turnFromDirection || walkFacingDirection,
+              facingDirection: clipUpdates.facingDirection || getOppositeFacingDirection(walkFacingDirection),
+              turnDirection: clipUpdates.turnDirection || 'shortest',
               motionPath: undefined,
             }
           : clipUpdates;
@@ -684,6 +725,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
 
     try {
       const res = await generateSceneDialogueAudio(sceneId, {
+        speakerType: 'character',
         characterId: instance.characterId,
         characterInstanceId: instance.instanceId,
         characterName: instance.name,
@@ -699,11 +741,15 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       });
 
       if (res.success && res.dialogue) {
-        const existingDialogues = animationData.dialogueLines || [];
-        onUpdateAnimationData({
-          ...animationData,
-          dialogueLines: [...existingDialogues, res.dialogue],
-        });
+        if (res.dialogueLines?.length && res.scenes?.length && onApplyAlignedScenes) {
+          onApplyAlignedScenes(sceneId, res.scenes, res.dialogueLines);
+        } else {
+          const existingDialogues = animationData.dialogueLines || [];
+          onUpdateAnimationData({
+            ...animationData,
+            dialogueLines: [...existingDialogues, res.dialogue],
+          });
+        }
         setNewDialogueText('');
         // Suggest start time after this dialogue
         const nextStartSec = (res.dialogue.startMs + res.dialogue.durationMs + 300) / 1000;
@@ -2014,7 +2060,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       <CollapsibleSection
         id="char-actions"
         title="Animation Action"
-        subtitle={isRasterCharacter ? "Reviewed pose cycles, directional turns and scene movement" : "Idle, walk, wave, jump or point"}
+        subtitle={isRasterCharacter ? "Reviewed pose cycles, directional turns and scene movement" : "Idle, walk, turn, wave, jump or point"}
         badge={
           <span style={{ fontSize: '10px', color: '#c4b5fd', fontWeight: 600, textTransform: 'capitalize' }}>
             {clip?.action || 'idle'}
@@ -2078,6 +2124,58 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             </button>
           ))}
         </div>
+
+        {clip?.action === 'turn' && (
+          <div
+            style={{
+              padding: '10px',
+              backgroundColor: 'var(--ed-surface-elevated)',
+              borderRadius: '6px',
+              border: '1px solid var(--ed-border)',
+              marginBottom: '12px',
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '8px',
+            }}
+          >
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', color: 'var(--ed-text-muted)', marginBottom: '4px' }}>
+                Turn To
+              </label>
+              <select
+                className="ed-input"
+                value={clip.facingDirection || getOppositeFacingDirection(clip.turnFromDirection || walkFacingDirection)}
+                onChange={(e) => handleUpdateClip({
+                  turnFromDirection: clip.turnFromDirection || walkFacingDirection,
+                  facingDirection: e.target.value as CharacterFacingDirection,
+                })}
+              >
+                {FACING_DIRECTIONS.map((direction) => (
+                  <option key={direction.id} value={direction.id}>{direction.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '11px', color: 'var(--ed-text-muted)', marginBottom: '4px' }}>
+                Turn Direction
+              </label>
+              <select
+                className="ed-input"
+                value={clip.turnDirection || 'shortest'}
+                onChange={(e) => handleUpdateClip({
+                  turnDirection: e.target.value as NonNullable<AnimationClip['turnDirection']>,
+                })}
+              >
+                <option value="shortest">Shortest</option>
+                <option value="clockwise">Clockwise</option>
+                <option value="counterclockwise">Counter-clockwise</option>
+              </select>
+            </div>
+            <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: '10px', lineHeight: 1.45, color: 'var(--ed-text-muted)' }}>
+              The character changes through its approved directional poses and keeps the selected orientation after the turn finishes.
+            </p>
+          </div>
+        )}
 
         {/* Dual Walking Modes if action is walk */}
         {clip?.action === 'walk' && (

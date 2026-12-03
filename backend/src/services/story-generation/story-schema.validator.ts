@@ -8,6 +8,11 @@ import {
   StoryGenerationInput,
 } from './story-generation.types.js';
 
+function isNarratorVoiceOverName(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
+}
+
 export const StructuredDialogueSchema = z.object({
   characterName: z.string().min(1, 'Character name in dialogue is required'),
   text: z.string().min(1, 'Dialogue line text is required'),
@@ -37,6 +42,8 @@ export const StructuredSceneSchema = z.object({
   location: z.string().default('Outdoors'),
   timeOfDay: z.string().default('Daytime'),
   narration: z.string().min(1, 'Scene narration is required'),
+  /** Visual cast for this scene; narrator/voice-over is never a character instance. */
+  charactersPresent: z.array(z.string()).optional().default([]),
   dialogue: z.array(StructuredDialogueSchema).default([]),
   characterActions: z.array(StructuredCharacterActionSchema).default([]),
   durationSeconds: z.coerce.number().positive('Duration must be positive').default(15),
@@ -154,9 +161,11 @@ export function validateAndNormalizeStory(
 
     // Check dialogue character names
     const repairedDialogue: StructuredDialogue[] = sc.dialogue.map((d) => {
-      const dName = d.characterName.trim();
-      if (!declaredCharacterNames.has(dName.toLowerCase())) {
-        // Character was not declared; add them or map to main character
+      // Narrator is a voice track, not an animated character. Keep explicit voice-over
+      // lines in the dialogue timeline without polluting the story character roster.
+      const dName = isNarratorVoiceOverName(d.characterName) ? 'Narrator' : d.characterName.trim();
+      if (!isNarratorVoiceOverName(dName) && !declaredCharacterNames.has(dName.toLowerCase())) {
+        // A genuinely named, undeclared speaker is a new supporting character.
         normalizedCharacters.push({
           name: dName,
           role: 'supporting',
@@ -173,8 +182,33 @@ export function validateAndNormalizeStory(
       };
     });
 
-    // Check character actions
-    const repairedActions: StructuredCharacterAction[] = sc.characterActions.map((a) => {
+    // Preserve the visual cast from the model output. Do not allow voice-over labels
+    // to become scene character instances.
+    const repairedCharactersPresent: string[] = [];
+    for (const rawName of sc.charactersPresent || []) {
+      const name = String(rawName || '').trim();
+      if (!name || isNarratorVoiceOverName(name)) continue;
+      const existing = normalizedCharacters.find((character) => character.name.toLowerCase() === name.toLowerCase());
+      if (!existing) {
+        normalizedCharacters.push({
+          name,
+          role: 'supporting',
+          species: 'human',
+          description: `${name} appears in scene ${sceneNumber}.`,
+          personality: ['friendly'],
+        });
+        declaredCharacterNames.add(name.toLowerCase());
+      }
+      const canonicalName = normalizedCharacters.find((character) => character.name.toLowerCase() === name.toLowerCase())?.name || name;
+      if (!repairedCharactersPresent.some((value) => value.toLowerCase() === canonicalName.toLowerCase())) {
+        repairedCharactersPresent.push(canonicalName);
+      }
+    }
+
+    // Narrator is not an animation actor; ignore any erroneous narrator action.
+    const repairedActions: StructuredCharacterAction[] = sc.characterActions
+      .filter((action) => !isNarratorVoiceOverName(action.characterName))
+      .map((a) => {
       const aName = a.characterName.trim();
       if (!declaredCharacterNames.has(aName.toLowerCase())) {
         normalizedCharacters.push({
@@ -220,6 +254,7 @@ export function validateAndNormalizeStory(
       location: sc.location || 'Story Setting',
       timeOfDay: sc.timeOfDay || 'Daytime',
       narration: sc.narration,
+      charactersPresent: repairedCharactersPresent,
       dialogue: repairedDialogue,
       characterActions: repairedActions,
       durationSeconds,

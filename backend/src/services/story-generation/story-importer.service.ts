@@ -67,6 +67,11 @@ export interface StoryImportInput {
   format?: AspectRatioType;
 }
 
+function isNarratorOnlySpeakerName(value: unknown): boolean {
+  const normalized = String(value ?? '').normalize('NFC').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return ['narrator', 'voice over', 'voiceover', 'vo', 'v o', 'सूत्रधार', 'कथावाचक', 'कथावाचिका', 'वाचक'].includes(normalized);
+}
+
 export interface DraftDialogueLine {
   id?: string;
   speakerType?: 'character' | 'narrator';
@@ -920,9 +925,7 @@ export class StoryImporterService {
             if (
               cl &&
               !isReservedMetadataKey(cl) &&
-              cl.toLowerCase() !== 'narrator' &&
-              cl !== 'सूत्रधार' &&
-              cl !== 'कथावाचक'
+              !isNarratorOnlySpeakerName(cl)
             ) {
               sceneCharNames.add(cl.toLowerCase());
             }
@@ -934,9 +937,7 @@ export class StoryImporterService {
             if (
               cl &&
               !isReservedMetadataKey(cl) &&
-              cl.toLowerCase() !== 'narrator' &&
-              cl !== 'सूत्रधार' &&
-              cl !== 'कथावाचक'
+              !isNarratorOnlySpeakerName(cl)
             ) {
               sceneCharNames.add(cl.toLowerCase());
             }
@@ -948,13 +949,17 @@ export class StoryImporterService {
             if (
               cl &&
               !isReservedMetadataKey(cl) &&
-              cl.toLowerCase() !== 'narrator' &&
-              cl !== 'सूत्रधार' &&
-              cl !== 'कथावाचक'
+              !isNarratorOnlySpeakerName(cl)
             ) {
               sceneCharNames.add(cl.toLowerCase());
             }
           }
+        }
+
+        // Pure narration/voice-over must not consume the visual character slot.
+        // Keep the first linked story character visible when the scene has no named performer.
+        if (sceneCharNames.size === 0 && allLinkedChars.length > 0) {
+          sceneCharNames.add(String(allLinkedChars[0].name || '').toLowerCase());
         }
 
         for (const cName of sceneCharNames) {

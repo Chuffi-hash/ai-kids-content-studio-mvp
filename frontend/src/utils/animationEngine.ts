@@ -10,26 +10,21 @@ import {
   MouthShape,
   CharacterFacingDirection,
 } from '../types/animation';
+import {
+  evaluateMotionEasing,
+  evaluateTurnFacingDirection,
+  evaluateWalkCyclePhase,
+  resolveFacingDirectionFromVector,
+} from '../../../shared/animation-motion';
 
-
-const FACING_DIRECTION_RING: CharacterFacingDirection[] = [
-  'front', 'front-right', 'right', 'back-right',
-  'back', 'back-left', 'left', 'front-left',
-];
 
 export function interpolateFacingDirection(
   from: CharacterFacingDirection,
   to: CharacterFacingDirection,
   progress: number,
+  turnDirection: NonNullable<AnimationClip['turnDirection']> = 'shortest',
 ): CharacterFacingDirection {
-  const fromIndex = FACING_DIRECTION_RING.indexOf(from);
-  const toIndex = FACING_DIRECTION_RING.indexOf(to);
-  if (fromIndex < 0 || toIndex < 0) return to;
-  const normalized = Math.max(0, Math.min(1, progress));
-  const clockwiseSteps = (toIndex - fromIndex + 8) % 8;
-  const delta = clockwiseSteps > 4 ? clockwiseSteps - 8 : clockwiseSteps;
-  const index = (Math.round(fromIndex + delta * normalized) % 8 + 8) % 8;
-  return FACING_DIRECTION_RING[index];
+  return evaluateTurnFacingDirection(from, to, progress, turnDirection);
 }
 
 /**
@@ -46,7 +41,23 @@ export function evaluateCharacterPose(
   // Find clips assigned to this character instance
   const instanceClips = clips.filter((c) => c.instanceId === instance.instanceId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
-  const rasterWalkSequence = instance.animationSequences?.walk?.[instance.facingDirection || 'front'] || instance.animationSequences?.walk?.front;
+  // Validate the walk cycle for the direction the latest started walk actually travels in.
+  // A front-facing sprite cycle must not be reused for a side/back path.
+  const latestWalkClip = instanceClips
+    .filter((clip) => clip.action === 'walk' && clip.startMs <= sceneRelativeMs)
+    .sort((a, b) => b.startMs - a.startMs)[0];
+  const latestWalkPath = latestWalkClip?.motionMode === 'motion_path' ? latestWalkClip.motionPath : undefined;
+  const rasterWalkFacingDirection =
+    latestWalkClip?.facingDirection ||
+    (latestWalkPath
+      ? resolveFacingDirectionFromVector(
+          latestWalkPath.endX - latestWalkPath.startX,
+          latestWalkPath.endY - latestWalkPath.startY,
+        )
+      : undefined) ||
+    instance.facingDirection ||
+    'front';
+  const rasterWalkSequence = instance.animationSequences?.walk?.[rasterWalkFacingDirection];
   const hasApprovedRasterWalkCycle = Boolean(
     !isRasterCharacter ||
     (
@@ -70,16 +81,29 @@ export function evaluateCharacterPose(
     )
     .sort((a, b) => (b.startMs + b.durationMs) - (a.startMs + a.durationMs))[0];
 
-  // Find active clip at current timestamp
-  let activeClip: AnimationClip | null = null;
-  for (const clip of instanceClips) {
-    const endMs = clip.startMs + clip.durationMs;
-    if (sceneRelativeMs >= clip.startMs && sceneRelativeMs <= endMs) {
-      if (clip.action === 'walk' && !hasApprovedRasterWalkCycle) continue;
-      activeClip = clip;
-      break;
-    }
-  }
+  // A completed directional/turn clip establishes the facing for subsequent actions.
+  const completedDirectionalClip = instanceClips
+    .filter((clip) => {
+      const completed = sceneRelativeMs > clip.startMs + clip.durationMs;
+      const clipId = clip.clipId || (clip as any).id || '';
+      const isGeneratedIdle = clip.action === 'idle' && /^(default|auto)-/.test(clipId);
+      return completed && !isGeneratedIdle && (
+        Boolean(clip.facingDirection) ||
+        (clip.action === 'walk' && clip.motionMode === 'motion_path' && Boolean(clip.motionPath))
+      );
+    })
+    .sort((a, b) => (b.startMs + b.durationMs) - (a.startMs + a.durationMs))[0];
+
+  // Prefer the most recently-started active clip so a later authored action is not masked
+  // by a full-scene default idle clip.
+  const activeClip: AnimationClip | null = instanceClips
+    .map((clip, index) => ({ clip, index }))
+    .filter(({ clip }) => {
+      const active = sceneRelativeMs >= clip.startMs && sceneRelativeMs <= clip.startMs + clip.durationMs;
+      return active && !(clip.action === 'walk' && !hasApprovedRasterWalkCycle);
+    })
+    // For equal start times, the later timeline entry is the user's newer edit.
+    .sort((a, b) => b.clip.startMs - a.clip.startMs || b.index - a.index)[0]?.clip ?? null;
 
   // Base transform default values
   let currentX = completedMotionPathClip?.motionPath?.endX ?? instance.x;
@@ -93,21 +117,16 @@ export function evaluateCharacterPose(
         ? false
         : instance.flipX || false
     : instance.flipX || false;
-
-  const completedFacingTransitions = instanceClips
-    .filter((clip) =>
-      sceneRelativeMs > clip.startMs + clip.durationMs &&
-      ((clip.action === 'turn' && clip.facingDirection) ||
-        (clip.action === 'walk' && clip.motionMode === 'motion_path' && clip.motionPath)),
-    )
-    .sort((a, b) => (a.startMs + a.durationMs) - (b.startMs + b.durationMs));
-  let currentFacingDirection: CharacterFacingDirection = instance.facingDirection || 'front';
-  const lastFacingTransition = completedFacingTransitions[completedFacingTransitions.length - 1];
-  if (lastFacingTransition?.action === 'turn' && lastFacingTransition.facingDirection) {
-    currentFacingDirection = lastFacingTransition.facingDirection;
-  } else if (lastFacingTransition?.action === 'walk' && lastFacingTransition.motionPath) {
-    currentFacingDirection = lastFacingTransition.motionPath.endX < lastFacingTransition.motionPath.startX ? 'left' : 'right';
-  }
+  let currentFacingDirection: CharacterFacingDirection =
+    completedDirectionalClip?.facingDirection ||
+    (completedDirectionalClip?.motionPath
+      ? resolveFacingDirectionFromVector(
+          completedDirectionalClip.motionPath.endX - completedDirectionalClip.motionPath.startX,
+          completedDirectionalClip.motionPath.endY - completedDirectionalClip.motionPath.startY,
+        )
+      : undefined) ||
+    instance.facingDirection ||
+    'front';
 
   let torsoBobY = 0;
   let torsoAngle = 0;
@@ -119,6 +138,7 @@ export function evaluateCharacterPose(
   let leftLegAngle = 0;
   let rightLegAngle = 0;
   let chestScaleY = 1.0;
+  let walkCyclePhase = 0;
   let activeAction: AnimationActionType = 'idle';
 
   const isPlanet =
@@ -153,73 +173,85 @@ export function evaluateCharacterPose(
     // Normalized progress in clip [0, 1]
     const uRaw = clipOffsetMs / durationMs;
     const u = activeClip.loop ? uRaw % 1.0 : Math.min(1.0, Math.max(0.0, uRaw));
+    const activeClipId = activeClip.clipId || '';
+    const isGeneratedIdleClip = activeClip.action === 'idle' && /^(default|auto)-/.test(activeClipId);
+    if (activeClip.action !== 'turn' && activeClip.facingDirection && !isGeneratedIdleClip) {
+      currentFacingDirection = activeClip.facingDirection;
+    }
 
     switch (activeClip.action) {
       case 'walk': {
         const path = activeClip.motionMode === 'motion_path' ? activeClip.motionPath : undefined;
-        const pathLength = path
-          ? Math.hypot(path.endX - path.startX, path.endY - path.startY)
-          : 0;
-        // Match gait cycles to distance travelled instead of using an unrelated fixed sine rate.
-        const cyclesPerClip = pathLength > 0
-          ? Math.max(1, pathLength / 56)
-          : Math.max(1, durationMs / 850);
-        const gaitProgress = activeClip.loop ? (uRaw % 1) : u;
-        const phase = 2 * Math.PI * cyclesPerClip * gaitProgress;
+        let pathProgress = u;
+
+        if (path) {
+          pathProgress = evaluateMotionEasing(path.easing, u);
+          currentX = path.startX + (path.endX - path.startX) * pathProgress;
+          currentY = path.startY + (path.endY - path.startY) * pathProgress;
+
+          if (path.endX < path.startX) {
+            currentFlipX = true;
+          } else if (path.endX > path.startX) {
+            currentFlipX = false;
+          }
+
+          if (!activeClip.facingDirection) {
+            currentFacingDirection =
+              resolveFacingDirectionFromVector(path.endX - path.startX, path.endY - path.startY) ||
+              currentFacingDirection;
+          }
+        } else if (activeClip.facingDirection) {
+          currentFacingDirection = activeClip.facingDirection;
+        }
+
+        const rasterFrameCount = rasterWalkSequence?.frames?.length || 0;
+        const rasterFrameDurationMs = Math.max(60, Math.min(500, Number(rasterWalkSequence?.frameDurationMs) || 125));
+        const rasterCyclesPerSecond = rasterFrameCount > 0
+          ? 1000 / (rasterFrameCount * rasterFrameDurationMs)
+          : 1.6;
+        const phase = evaluateWalkCyclePhase({
+          elapsedMs: clipOffsetMs,
+          speedMultiplier: speed * (rasterCyclesPerSecond / 1.6),
+          motionPath: path,
+          easedProgress: pathProgress,
+          characterHeight: instance.customRig?.baseHeight,
+          scale: currentScale,
+        });
+        walkCyclePhase = phase;
+
         if (isPlanet) {
-          torsoBobY = -8 * Math.sin(phase);
-          torsoAngle = 2.5 * Math.sin(phase * 0.7);
-          headAngle = 2 * Math.sin(phase);
+          torsoBobY = -8 * Math.pow(Math.sin(phase), 2);
+          torsoAngle = 2.5 * Math.sin(phase * 0.5);
+          headAngle = 1.5 * Math.sin(phase);
           leftArmAngle = 5 + 3 * Math.sin(phase);
           rightArmAngle = -5 - 3 * Math.sin(phase);
         } else {
           const stride = Math.sin(phase);
-          leftLegAngle = 23 * stride;
-          rightLegAngle = -23 * stride;
-          leftArmAngle = -14 * stride;
-          rightArmAngle = 14 * stride;
-          // Two small weight shifts per stride; less vertical bouncing than the old gait.
-          torsoBobY = -1.8 - 1.4 * (1 - Math.cos(phase * 2));
-          torsoAngle = 1.6 * stride;
-          headAngle = -1.1 * stride;
-          leftForearmAngle = 2 * Math.sin(phase + 0.35);
-          rightForearmAngle = -2 * Math.sin(phase + 0.35);
-        }
-
-        if (path) {
-          let progress = u;
-          if (path.easing === 'easeInOut') {
-            progress = progress < 0.5
-              ? 2 * progress * progress
-              : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-          } else if (path.easing === 'easeIn') {
-            progress *= progress;
-          } else if (path.easing === 'easeOut') {
-            progress = 1 - (1 - progress) * (1 - progress);
-          }
-          currentX = path.startX + (path.endX - path.startX) * progress;
-          currentY = path.startY + (path.endY - path.startY) * progress;
-          if (path.endX < path.startX) {
-            currentFlipX = true;
-            currentFacingDirection = 'left';
-          } else if (path.endX > path.startX) {
-            currentFlipX = false;
-            currentFacingDirection = 'right';
-          }
+          leftLegAngle = 24 * stride;
+          rightLegAngle = -24 * stride;
+          leftArmAngle = -16 * stride;
+          rightArmAngle = 16 * stride;
+          // Smooth weight transfer through double-support & passing phases without bounce spikes
+          torsoBobY = -5.0 * Math.pow(Math.sin(phase), 2);
+          torsoAngle = 1.8 * stride;
+          headAngle = -1.2 * stride;
+          leftForearmAngle = 2.5 * Math.sin(phase + 0.35);
+          rightForearmAngle = -2.5 * Math.sin(phase + 0.35);
         }
         break;
       }
 
       case 'turn': {
-        const target = activeClip.facingDirection || 'back';
-        currentFacingDirection = interpolateFacingDirection(
-          currentFacingDirection,
-          target,
+        const fromDirection = activeClip.turnFromDirection || currentFacingDirection;
+        const toDirection = activeClip.facingDirection || fromDirection;
+        currentFacingDirection = evaluateTurnFacingDirection(
+          fromDirection,
+          toDirection,
           u,
+          activeClip.turnDirection || 'shortest',
         );
-        // A restrained anticipation/recovery keeps the turn readable without spinning the whole rig.
         const turnEase = Math.sin(Math.PI * u);
-        torsoAngle = (target === 'left' || target === 'front-left' || target === 'back-left' ? -1 : 1) * 4 * turnEase;
+        torsoAngle = (toDirection === 'left' || toDirection === 'front-left' || toDirection === 'back-left' ? -1 : 1) * 4 * turnEase;
         headAngle = -2 * turnEase;
         leftArmAngle = -5 + 4 * turnEase;
         rightArmAngle = 5 - 4 * turnEase;
@@ -383,6 +415,7 @@ export function evaluateCharacterPose(
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
     actionElapsedMs: Math.max(0, sceneRelativeMs - (activeClip?.startMs ?? 0)),
+    walkCyclePhase,
     expression: (() => {
       if (activeDialogue?.facialExpression) {
         return activeDialogue.facialExpression;

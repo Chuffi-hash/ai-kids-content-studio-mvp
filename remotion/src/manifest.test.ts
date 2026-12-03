@@ -4,6 +4,7 @@ import { frames, validateManifest, type VideoManifest } from './manifest.js';
 import { evaluateEasing, evaluateCharacterPose } from './characters/animation-evaluator.js';
 import { getHeadShapesForPose } from './characters/face-renderer.js';
 import { getVectorRig } from './characters/rigs.js';
+import { evaluateWalkCyclePhase } from '../../shared/animation-motion';
 
 const validManifest = (): VideoManifest => ({
   version: 1,
@@ -132,6 +133,224 @@ test('character pose evaluator preserves and clips facing direction', () => {
     500
   );
   assert.equal(clipPose.facingDirection, 'right');
+});
+
+test('turn clips step through directional poses and retain their final facing', () => {
+  const instance = {
+    instanceId: 'turning-character',
+    characterId: 'char-bear',
+    name: 'Pip',
+    x: 640,
+    y: 360,
+    scale: 1,
+    zIndex: 1,
+    facingDirection: 'front' as const,
+  };
+  const clips = [{
+    clipId: 'turn-around',
+    instanceId: 'turning-character',
+    action: 'turn' as const,
+    turnFromDirection: 'front' as const,
+    facingDirection: 'back' as const,
+    turnDirection: 'shortest' as const,
+    startMs: 0,
+    durationMs: 1000,
+    loop: false,
+  }];
+
+  assert.equal(evaluateCharacterPose(instance, clips, 0).facingDirection, 'front');
+  assert.equal(evaluateCharacterPose(instance, clips, 500).facingDirection, 'right');
+  assert.equal(evaluateCharacterPose(instance, clips, 1000).facingDirection, 'back');
+  assert.equal(evaluateCharacterPose(instance, clips, 1300).facingDirection, 'back');
+});
+
+test('a turn action edited on an auto-generated timeline clip is rendered as authored', () => {
+  const pose = evaluateCharacterPose(
+    {
+      instanceId: 'auto-clip-character',
+      characterId: 'char-bear',
+      name: 'Pip',
+      x: 640,
+      y: 360,
+      scale: 1,
+      zIndex: 1,
+      facingDirection: 'front',
+      action: 'idle',
+    },
+    [
+      {
+        clipId: 'auto-default-character-clip',
+        instanceId: 'auto-clip-character',
+        action: 'idle',
+        facingDirection: 'front',
+        startMs: 0,
+        durationMs: 3000,
+        loop: true,
+      },
+      {
+        clipId: 'auto-authored-turn',
+        instanceId: 'auto-clip-character',
+        action: 'turn',
+        turnFromDirection: 'front',
+        facingDirection: 'back',
+        startMs: 0,
+        durationMs: 1000,
+        loop: false,
+      },
+    ],
+    500,
+  );
+
+  assert.equal(pose.activeAction, 'turn');
+  assert.equal(pose.facingDirection, 'right');
+
+  const afterTurn = evaluateCharacterPose(
+    {
+      instanceId: 'auto-clip-character',
+      characterId: 'char-bear',
+      name: 'Pip',
+      x: 640,
+      y: 360,
+      scale: 1,
+      zIndex: 1,
+      facingDirection: 'front',
+      action: 'idle',
+    },
+    [
+      {
+        clipId: 'auto-default-character-clip',
+        instanceId: 'auto-clip-character',
+        action: 'idle',
+        facingDirection: 'front',
+        startMs: 0,
+        durationMs: 3000,
+        loop: true,
+      },
+      {
+        clipId: 'auto-authored-turn',
+        instanceId: 'auto-clip-character',
+        action: 'turn',
+        turnFromDirection: 'front',
+        facingDirection: 'back',
+        startMs: 0,
+        durationMs: 1000,
+        loop: false,
+      },
+    ],
+    1500,
+  );
+
+  assert.equal(afterTurn.activeAction, 'idle');
+  assert.equal(afterTurn.facingDirection, 'back');
+});
+
+test('motion-path gait phase follows distance instead of an unrelated wall clock', () => {
+  const common = {
+    elapsedMs: 500,
+    easedProgress: 0.5,
+    characterHeight: 360,
+    scale: 1,
+  };
+  const shortPathPhase = evaluateWalkCyclePhase({
+    ...common,
+    motionPath: { startX: 0, startY: 0, endX: 100, endY: 0 },
+  });
+  const longPathPhase = evaluateWalkCyclePhase({
+    ...common,
+    motionPath: { startX: 0, startY: 0, endX: 200, endY: 0 },
+  });
+  assert.ok(longPathPhase > shortPathPhase);
+  assert.ok(Math.abs(longPathPhase - shortPathPhase * 2) < 1e-9);
+});
+
+test('raster motion-path walking requires the approved cycle for its travel direction', () => {
+  const instance = {
+    instanceId: 'raster-walker',
+    characterId: 'generated-girl',
+    characterType: 'raster' as const,
+    imageUrl: 'assets/girl/front.png',
+    x: 100,
+    y: 100,
+    scale: 1,
+    zIndex: 1,
+    facingDirection: 'front' as const,
+    animationSequences: {
+      walk: {
+        right: {
+          frames: ['right-1.png', 'right-2.png', 'right-3.png', 'right-4.png'],
+          frameDurationMs: 125,
+          validationStatus: 'validated' as const,
+        },
+      },
+    },
+  };
+  const clip = {
+    clipId: 'walk-right-raster',
+    instanceId: 'raster-walker',
+    action: 'walk' as const,
+    startMs: 0,
+    durationMs: 1000,
+    loop: false,
+    motionMode: 'motion_path' as const,
+    motionPath: { startX: 100, startY: 100, endX: 900, endY: 100, easing: 'linear' as const },
+  };
+
+  const pose = evaluateCharacterPose(instance, [clip], 500);
+  assert.equal(pose.activeAction, 'walk');
+  assert.equal(pose.facingDirection, 'right');
+  assert.equal(
+    pose.walkCyclePhase,
+    evaluateWalkCyclePhase({
+      elapsedMs: 500,
+      motionPath: { startX: 100, startY: 100, endX: 900, endY: 100 },
+      easedProgress: 0.5,
+      characterHeight: 360,
+      scale: 1,
+    }),
+  );
+
+  const wrongDirectionOnly = {
+    ...instance,
+    animationSequences: {
+      walk: {
+        front: {
+          frames: ['front-1.png', 'front-2.png', 'front-3.png', 'front-4.png'],
+          frameDurationMs: 125,
+          validationStatus: 'validated' as const,
+        },
+      },
+    },
+  };
+  const rejectedPose = evaluateCharacterPose(wrongDirectionOnly, [clip], 500);
+  assert.equal(rejectedPose.activeAction, 'idle');
+});
+
+test('motion-path walking faces the travel direction in the render pose', () => {
+  const pose = evaluateCharacterPose(
+    {
+      instanceId: 'walker',
+      characterId: 'char-bear',
+      name: 'Pip',
+      x: 100,
+      y: 100,
+      scale: 1,
+      zIndex: 1,
+      facingDirection: 'front',
+    },
+    [{
+      clipId: 'walk-right',
+      instanceId: 'walker',
+      action: 'walk',
+      startMs: 0,
+      durationMs: 1000,
+      loop: false,
+      motionMode: 'motion_path',
+      motionPath: { startX: 100, startY: 100, endX: 900, endY: 100, easing: 'linear' },
+    }],
+    500,
+  );
+  assert.equal(pose.x, 500);
+  assert.equal(pose.facingDirection, 'right');
 });
 
 test('back-facing characters NEVER render eyes, eyebrows, or mouth', () => {

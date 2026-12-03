@@ -145,7 +145,7 @@ interface PropertiesInspectorProps {
       directionalViews?: Record<string, string>;
       animationSequences?: CharacterInstance['animationSequences'];
     }
-  ) => void;
+  ) => string | void;
   onRemoveCharacterFromScene?: (sceneId: string, instanceId: string) => void;
   onOpenFlowWorkspace?: (characterId: string) => void;
   isRippleOn?: boolean;
@@ -165,6 +165,11 @@ interface PropertiesInspectorProps {
   onDeleteDialogue?: (dialogueId: string) => Promise<void>;
   onAddDialogue?: (dialogue: SceneDialogue) => void;
   onSaveCharacterDefault?: (characterId: string, settings: { provider?: string; model?: string; voice?: string; lang?: string; emotion?: SpeakingEmotion; emotionIntensity?: number }) => Promise<void>;
+  onApplyAlignedScenes?: (
+    sceneId: string,
+    scenes?: Array<{ sceneId: string; startMs: number; endMs: number; estimatedDurationMs?: number }>,
+    dialogueLines?: SceneDialogue[]
+  ) => void;
   activeInspectorTab?: string;
   onTabChange?: (tab: string) => void;
   isOpen?: boolean;
@@ -257,6 +262,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   onUpdateDialogue,
   onDeleteDialogue,
   onAddDialogue,
+  onApplyAlignedScenes,
   onSaveCharacterDefault,
   activeInspectorTab: activeInspectorTabProp,
   onTabChange,
@@ -1583,10 +1589,10 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   }, [activeInspectorTabProp]);
 
   useEffect(() => {
-    if (selectedInstanceId) {
-      setInternalSection('characters');
+    if (selectedInstanceId && !selectedDialogueId) {
+      handleSectionChange('characters');
     }
-  }, [selectedInstanceId]);
+  }, [selectedInstanceId, selectedDialogueId]);
 
   useEffect(() => {
     if (selectedDialogueId) {
@@ -4351,6 +4357,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                     onUpdateAnimationData={(newData) => onUpdateAnimationData && onUpdateAnimationData(scene.sceneId, newData)}
                     onRemoveInstance={(id) => onRemoveCharacterFromScene && onRemoveCharacterFromScene(scene.sceneId, id)}
                     onOpenFlowWorkspace={onOpenFlowWorkspace}
+                    onApplyAlignedScenes={onApplyAlignedScenes}
                   />
                 );
               })()}
@@ -4539,6 +4546,13 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
             onDeleteDialogue={handleDeleteDialogueLine}
             onAddDialogue={handleAddDialogueLine}
             onSaveCharacterDefault={onSaveCharacterDefault}
+            onApplyAlignedScenes={onApplyAlignedScenes}
+            onAddCharacterToScene={(sceneId, characterId, customData) => {
+              const instanceId = onAddCharacterToScene?.(sceneId, characterId, customData);
+              // Keep the user in Dialogue after the helper places a missing speaker on stage.
+              handleSectionChange('dialogue');
+              return instanceId;
+            }}
           />
             </div>
           )}

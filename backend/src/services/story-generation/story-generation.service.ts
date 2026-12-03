@@ -320,7 +320,16 @@ ${valResult.errors?.map((e) => `- ${e}`).join('\n')}
 Original user request:
 ${input.topic}
 
-Please output a strictly valid JSON object matching this schema exactly:
+Please output a strictly valid JSON object matching this schema exactly.
+
+CRITICAL DIALOGUE SPEAKER RULES:
+- The "narration" field is the narrator/voice-over track. Put voice-over text there, not in the "dialogue" array.
+- Every object in "dialogue" is a spoken line delivered by a visible character. Its "characterName" MUST exactly match one of the names in the top-level "characters" array.
+- Never set a character's dialogue speaker to "Narrator", "Voice-over", "VO", or an unnamed placeholder. Do not invent a Narrator character.
+- Include every dialogue speaker in that scene's "charactersPresent" array and include all characters visibly present in the shot.
+- If a scene contains only narration and no character speaks, use an empty "dialogue" array.
+- Keep separate dialogue lines for different speakers; never combine all character dialogue into narration.
+
 {
   "title": "string",
   "logline": "string",
@@ -339,8 +348,9 @@ Please output a strictly valid JSON object matching this schema exactly:
       "visualDescription": "string",
       "location": "string",
       "timeOfDay": "string",
-      "narration": "string",
-      "dialogue": [{ "characterName": "string", "text": "string", "emotion": "happy" }],
+      "narration": "Voice-over text only",
+      "charactersPresent": ["Exact Character Name"],
+      "dialogue": [{ "characterName": "Exact Character Name from characters array", "text": "Spoken character line", "emotion": "happy" }],
       "characterActions": [{ "characterName": "string", "action": "walk", "pose": "curious", "description": "string" }],
       "durationSeconds": 15
     }
@@ -402,6 +412,8 @@ Story Quality Requirements:
 4. Actions: Use standard animation actions for characters: 'walk', 'wave', 'jump', or 'idle'.
 5. Narration: Clear, expressive lines appropriate for children's voiceover.
 6. Dialogue: Short, meaningful character exchanges with emotions ('happy', 'curious', 'excited', 'calm').
+7. Speaker attribution is mandatory: every dialogue.characterName must exactly match a name in the top-level characters roster. Never use "Narrator" as a character dialogue speaker or create a Narrator character.
+8. For each scene, populate charactersPresent with the exact names of every visible character and every character who speaks. Use an empty dialogue array when only voice-over narration is needed.
 
 You MUST output ONLY a valid JSON object conforming to this exact schema (NO Markdown fences, NO commentary):
 {
@@ -428,11 +440,12 @@ You MUST output ONLY a valid JSON object conforming to this exact schema (NO Mar
       "visualDescription": "Detailed visual background, lighting, and stage setting.",
       "location": "e.g. Sunny Meadow",
       "timeOfDay": "e.g. Morning",
-      "narration": "Voiceover narration spoken for this scene.",
+      "narration": "Voiceover narration spoken for this scene; do not put character dialogue here.",
+      "charactersPresent": ["Hero Name"],
       "dialogue": [
         {
           "characterName": "Hero Name",
-          "text": "Spoken dialogue line.",
+          "text": "Spoken dialogue line attributed to the visible hero.",
           "emotion": "excited"
         }
       ],

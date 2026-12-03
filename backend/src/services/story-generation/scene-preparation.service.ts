@@ -112,7 +112,8 @@ export class ScenePreparationService {
         }
       }
 
-      // If no characters explicitly mentioned, include the protagonist
+      // Voice-over is not a visual cast member. If the scene has narration but no
+      // explicit character performer, keep the story's protagonist visible on stage.
       if (sceneCharNames.size === 0 && allResolvedCharacters.length > 0) {
         sceneCharNames.add(allResolvedCharacters[0].name.toLowerCase());
       }
