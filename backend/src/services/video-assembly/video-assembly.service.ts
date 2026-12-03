@@ -139,13 +139,26 @@ export class VideoAssemblyService {
       idempotencyKey,
     } = options;
 
-    // Prevent duplicate active export jobs
-    const existingActive = Array.from(jobs.values()).find((j) => {
-      const isRunning = j.status === 'queued' || j.status === 'processing';
-      if (!isRunning) return false;
-      if (idempotencyKey && j.idempotencyKey === idempotencyKey) return true;
-      return j.storyId === storyId && j.renderer === renderer && j.format === format;
-    });
+    // Idempotency keys identify one logical export permanently, including after
+    // completion. This makes retries safe when the client lost the first response.
+    const existingByIdempotencyKey = idempotencyKey
+      ? Array.from(jobs.values()).find((j) => j.idempotencyKey === idempotencyKey)
+      : undefined;
+    if (existingByIdempotencyKey) {
+      console.log(`[VideoAssembly] Returning idempotent export job ${existingByIdempotencyKey.id} for story ${storyId} (${format})`);
+      return existingByIdempotencyKey;
+    }
+
+    // Keep the older active-job guard for callers that do not provide an
+    // idempotency key. A new, explicitly keyed variation batch is intentional.
+    const existingActive = idempotencyKey
+      ? undefined
+      : Array.from(jobs.values()).find((j) =>
+          (j.status === 'queued' || j.status === 'processing')
+          && j.storyId === storyId
+          && j.renderer === renderer
+          && j.format === format
+        );
 
     if (existingActive) {
       console.log(`[VideoAssembly] Returning existing active job ${existingActive.id} for story ${storyId} (${format})`);

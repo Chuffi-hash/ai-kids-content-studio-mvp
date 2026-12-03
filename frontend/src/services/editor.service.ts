@@ -495,6 +495,7 @@ export async function startExportVariations(
     subtitleTheme?: string;
     backgroundMusic?: string | null;
     musicVolume?: number;
+    idempotencyKey?: string;
   } = {}
 ): Promise<{ jobs: ExportJobStatus[] }> {
   const response = await fetch(`${API_URL}/api/production/story/${storyId}/export-variations`, {
@@ -560,8 +561,22 @@ export async function importStory(data: {
 
 export async function pollExportStatus(jobId: string): Promise<ExportJobStatus> {
   const res = await fetch(`${API_URL}/api/production/export/${jobId}`);
-  if (!res.ok) throw new Error('Failed to get export job status');
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw new Error(error.message || 'Failed to get export job status');
+  }
   return res.json();
+}
+
+export async function cancelExportJob(jobId: string): Promise<ExportJobStatus> {
+  const response = await fetch(`${API_URL}/api/production/export/${jobId}/cancel`, {
+    method: 'POST',
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.message || 'Failed to cancel export job');
+  }
+  return data.job || data;
 }
 
 export async function getSceneVersions(sceneId: string): Promise<SceneVersionItem[]> {

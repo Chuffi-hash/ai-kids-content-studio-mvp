@@ -462,10 +462,20 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
 productionRouter.post('/story/:storyId/export-variations', async (req, res) => {
   try {
     const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: 'Story not found' });
+    const scenes = await getScenesByStoryId(storyId, false);
+    if (!scenes?.length) return res.status(400).json({ message: 'This story has no scenes to export' });
+
     const formats: string[] = Array.isArray(req.body.formats) ? Array.from(new Set<string>(req.body.formats.map((f: unknown) => String(f)))) : [];
     if (!formats.length || formats.some((format: string) => !['16:9', '9:16', '1:1', '4:5'].includes(format))) {
       return res.status(400).json({ message: 'formats must contain one or more of 16:9, 9:16, 1:1, 4:5' });
     }
+    const rawIdempotencyKey = req.body.idempotencyKey;
+    if (rawIdempotencyKey !== undefined && (typeof rawIdempotencyKey !== 'string' || rawIdempotencyKey.trim().length < 8 || rawIdempotencyKey.length > 120)) {
+      return res.status(400).json({ message: 'idempotencyKey must be a string between 8 and 120 characters' });
+    }
+    const idempotencyKey = typeof rawIdempotencyKey === 'string' ? rawIdempotencyKey.trim() : undefined;
     const resolution = req.body.resolution || '720p';
     const fps = req.body.fps || 30;
     if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
@@ -486,6 +496,7 @@ productionRouter.post('/story/:storyId/export-variations', async (req, res) => {
         musicVolume: req.body.musicVolume,
         templateId: req.body.templateId || 'kids-story',
         subtitleTheme: req.body.subtitleTheme || 'speech-bubble',
+        idempotencyKey: idempotencyKey ? `${idempotencyKey}:${format}` : undefined,
       })
     );
     return res.status(202).json({ success: true, jobs });

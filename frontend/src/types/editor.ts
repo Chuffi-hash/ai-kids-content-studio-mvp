@@ -153,6 +153,7 @@ export interface ExportParityCheck {
     frameRate: boolean;
     duration: boolean;
   };
+  warnings?: string[];
 }
 
 export interface ExportOutputMetadata {

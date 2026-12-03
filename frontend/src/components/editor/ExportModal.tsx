@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { EditorStory, ExportJobStatus } from '../../types/editor';
-import { startExport, startExportVariations, pollExportStatus, getStoryProductionConfig } from '../../services/editor.service';
+import { startExport, startExportVariations, pollExportStatus, cancelExportJob, getStoryProductionConfig } from '../../services/editor.service';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { getApiUrl, resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, AlertTriangleIcon, CheckIcon } from '../common/Icons';
 import { AspectRatioType } from '../../types/animation';
+import {
+  createVideoVariationBatchKey,
+  readStoredVideoVariationJobs,
+  writeStoredVideoVariationJobs,
+} from './videoVariations.utils';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -37,6 +42,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [exportMode, setExportMode] = useState<'single' | 'variations'>('single');
   const [selectedFormats, setSelectedFormats] = useState<Array<'16:9' | '9:16' | '1:1' | '4:5'>>(['16:9', '9:16']);
   const [variationJobs, setVariationJobs] = useState<ExportJobStatus[]>([]);
+  const [hydratedVariationStoryId, setHydratedVariationStoryId] = useState<string | null>(null);
   const [sceneScope, setSceneScope] = useState<'all' | 'single'>('all');
   const [selectedSceneId, setSelectedSceneId] = useState<string>(story.scenes[0]?.sceneId || '');
   const [job, setJob] = useState<ExportJobStatus | null>(null);
@@ -49,7 +55,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setJob(null);
-    setVariationJobs([]);
     setError(null);
     setIsStarting(false);
     setExportMode('single');
@@ -61,6 +66,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setFormat(initialFormat);
     }
   }, [isOpen, initialFormat, story.scenes]);
+
+  // Restore the most recent variation jobs when this dialog opens or the story changes.
+  // The stored values are export job statuses only; no credentials or API secrets are saved.
+  useEffect(() => {
+    if (!isOpen) return;
+    setVariationJobs(readStoredVideoVariationJobs(story.storyId));
+    setHydratedVariationStoryId(story.storyId);
+  }, [isOpen, story.storyId]);
+
+  useEffect(() => {
+    if (hydratedVariationStoryId !== story.storyId) return;
+    writeStoredVideoVariationJobs(story.storyId, variationJobs);
+  }, [story.storyId, hydratedVariationStoryId, variationJobs]);
 
   // Escape closes export modal unless starting a job
   useEffect(() => {
@@ -121,15 +139,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }, [isOpen, job?.id, job?.status]);
 
   const activeVariationJobIds = variationJobs
-    .filter((item) => item.status === 'queued' || item.status === 'processing')
+    .filter((item) => item.storyId === story.storyId && (item.status === 'queued' || item.status === 'processing'))
     .map((item) => item.id)
     .join(',');
 
   useEffect(() => {
     if (!isOpen || !activeVariationJobIds) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const ids = activeVariationJobIds.split(',');
-    const interval = setInterval(async () => {
+
+    // Schedule the next poll only after the previous request set has settled.
+    // This prevents slow network calls from stacking interval requests.
+    const poll = async () => {
       const updates = await Promise.all(ids.map(async (id) => {
         try {
           return await pollExportStatus(id);
@@ -145,10 +167,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       if (byId.size > 0) {
         setVariationJobs((current) => current.map((item) => byId.get(item.id) || item));
       }
-    }, 1500);
+      timer = setTimeout(poll, 1500);
+    };
+
+    timer = setTimeout(poll, 0);
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      if (timer) clearTimeout(timer);
     };
   }, [isOpen, activeVariationJobIds]);
 
@@ -196,6 +221,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         subtitleTheme,
         backgroundMusic: selectedMusic,
         musicVolume,
+        idempotencyKey: createVideoVariationBatchKey(),
       });
       setVariationJobs(result.jobs || []);
     } catch (err: any) {
@@ -210,6 +236,51 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setSelectedFormats((current) =>
       current.includes(value) ? current.filter((item) => item !== value) : [...current, value],
     );
+  };
+
+  const handleCancelVariation = async (variation: ExportJobStatus) => {
+    try {
+      const updated = await cancelExportJob(variation.id);
+      setVariationJobs((current) => current.map((item) => item.id === updated.id ? updated : item));
+    } catch (cancelError: any) {
+      setError(cancelError?.message || `Could not cancel the ${variation.format || ''} export.`);
+      try {
+        const latest = await pollExportStatus(variation.id);
+        setVariationJobs((current) => current.map((item) => item.id === latest.id ? latest : item));
+      } catch {
+        // Keep the last known job state visible; the next regular poll may recover it.
+      }
+    }
+  };
+
+  const handleRetryVariation = async (variation: ExportJobStatus) => {
+    const retryFormat = variation.format;
+    if (!retryFormat || !['16:9', '9:16', '1:1', '4:5'].includes(retryFormat)) return;
+    setIsStarting(true);
+    setError(null);
+    try {
+      const result = await startExportVariations(story.storyId, [retryFormat as '16:9' | '9:16' | '1:1' | '4:5'], {
+        resolution,
+        fps,
+        renderer,
+        templateId,
+        subtitleTheme,
+        backgroundMusic: selectedMusic,
+        musicVolume,
+        idempotencyKey: createVideoVariationBatchKey(),
+      });
+      setVariationJobs((current) => [...current, ...(result.jobs || [])]);
+    } catch (retryError: any) {
+      setError(retryError?.message || `Failed to retry the ${retryFormat} export.`);
+    } finally {
+      setIsStarting(false);
+    }
+  };
+
+  const handleStartAnotherVariationSet = () => {
+    setVariationJobs([]);
+    setExportMode('variations');
+    setError(null);
   };
 
   const fullDownloadUrl = job?.downloadUrl ? resolveAssetUrl(job.downloadUrl) : null;
@@ -436,9 +507,45 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         ⬇ Download {variation.format} MP4
                       </a>
                     )}
-                    {variation.outputMetadata?.parityCheck && (
-                      <small style={{ color: variation.outputMetadata.parityCheck.passed ? '#34d399' : '#f87171' }}>
-                        {variation.outputMetadata.parityCheck.passed ? 'Render metadata verified' : 'Parity verification failed'} · {variation.outputMetadata.width}×{variation.outputMetadata.height} · {variation.outputMetadata.fps} fps · {variation.outputMetadata.durationSec.toFixed(1)}s
+                    {(variation.status === 'queued' || variation.status === 'processing') && (
+                      <button type="button" className="ed-tool-btn" onClick={() => void handleCancelVariation(variation)}>
+                        Cancel this format
+                      </button>
+                    )}
+                    {variation.status === 'failed' && (
+                      <button type="button" className="ed-tool-btn" disabled={isStarting} onClick={() => void handleRetryVariation(variation)}>
+                        {isStarting ? 'Retrying…' : `Retry ${variation.format || 'variation'}`}
+                      </button>
+                    )}
+                    {variation.outputMetadata?.parityCheck && (() => {
+                      const parity = variation.outputMetadata.parityCheck;
+                      const checks = parity.checks;
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                          <strong style={{ color: parity.passed ? '#34d399' : '#f87171' }}>
+                            MP4 metadata parity {parity.passed ? 'passed' : 'failed'}
+                          </strong>
+                          <span style={{ color: 'var(--ed-text-muted)' }}>
+                            Dimensions {checks.dimensions ? '✓' : '✕'} · Frame rate {checks.frameRate ? '✓' : '✕'} · Duration {checks.duration ? '✓' : '✕'}
+                          </span>
+                          <span style={{ color: 'var(--ed-text-muted)' }}>
+                            Expected {parity.expected.width}×{parity.expected.height} at {parity.expected.fps} fps / {parity.expected.durationSec.toFixed(2)}s
+                          </span>
+                          <span style={{ color: 'var(--ed-text-muted)' }}>
+                            Actual {parity.actual.width}×{parity.actual.height} at {parity.actual.fps.toFixed(2)} fps / {parity.actual.durationSec.toFixed(2)}s
+                          </span>
+                          {parity.warnings?.map((warning, index) => (
+                            <span key={index} style={{ color: '#f87171' }}>{warning}</span>
+                          ))}
+                          <small style={{ color: 'var(--ed-text-muted)' }}>
+                            This verifies MP4 dimensions, frame rate and duration; it does not compare every rendered frame or audio sample.
+                          </small>
+                        </div>
+                      );
+                    })()}
+                    {variation.status === 'completed' && variation.renderer !== 'remotion' && !variation.outputMetadata?.parityCheck && (
+                      <small style={{ color: 'var(--ed-text-muted)' }}>
+                        Detailed Remotion metadata parity is not reported for this renderer.
                       </small>
                     )}
                   </div>
@@ -526,9 +633,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </button>
             </>
           ) : variationJobs.length > 0 ? (
-            <button className="ed-btn-action" onClick={onClose}>
-              {hasActiveVariationJobs ? 'Close in Background' : 'Done'}
-            </button>
+            <>
+              <button className="ed-tool-btn" onClick={handleStartAnotherVariationSet} disabled={isStarting}>
+                Create Another Set
+              </button>
+              <button className="ed-btn-action" onClick={onClose}>
+                {hasActiveVariationJobs ? 'Close in Background' : 'Done'}
+              </button>
+            </>
           ) : (
             <button className="ed-btn-action" onClick={onClose}>
               {job.status === 'completed' ? 'Done' : 'Close in Background'}

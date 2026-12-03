@@ -567,16 +567,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           <RemotionPlayerPreview
             storyId={storyId}
             format={activeFormat}
-            refreshTrigger={(activeScene as any)?.updatedAt}
             currentTimeMs={currentTimeMs}
             isPlaying={isPlaying}
             onTimeUpdate={onTimeUpdate || onSeek}
             onPlayStateChange={onPlayStateChange}
-            onPlayStart={() => {
-              if (!isPlaying) {
-                onPlayStateChange?.(true);
-              }
-            }}
           />
         ) : previewMode === "export" && exportVideoUrl ? (
           <video
