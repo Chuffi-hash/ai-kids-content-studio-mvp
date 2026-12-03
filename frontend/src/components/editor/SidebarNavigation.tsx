@@ -5,6 +5,7 @@ import {
   ImageIcon,
   VideoIcon,
   MusicIcon,
+  MicIcon,
   SparklesIcon,
   SettingsIcon,
   ChevronLeftIcon,
@@ -12,6 +13,7 @@ import {
   ScissorsIcon,
   VolumeHighIcon,
   CameraIcon,
+  CopyIcon,
 } from '../common/Icons';
 
 export type SidebarSection =
@@ -20,6 +22,7 @@ export type SidebarSection =
   | 'images'
   | 'videos'
   | 'audio'
+  | 'music'
   | 'overview'
   | 'shots'
   | 'scene_settings'
@@ -28,7 +31,8 @@ export type SidebarSection =
   | 'background'
   | 'rig'
   | 'dialogue'
-  | 'overlays';
+  | 'overlays'
+  | 'operations';
 
 interface SidebarNavigationProps {
   activeSection: SidebarSection;
@@ -41,9 +45,11 @@ interface SidebarNavigationProps {
     images?: number;
     videos?: number;
     audio?: number;
+    music?: number;
     rig?: number;
     dialogue?: number;
     overlays?: number;
+    operations?: number;
   };
 }
 
@@ -86,9 +92,15 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
     },
     {
       id: 'audio',
-      label: 'Audio',
-      icon: <MusicIcon size={16} />,
+      label: 'Voice Audio',
+      icon: <MicIcon size={16} />,
       count: counts.audio,
+    },
+    {
+      id: 'music',
+      label: 'Soundtrack',
+      icon: <MusicIcon size={16} />,
+      count: counts.music,
     },
   ];
 
@@ -127,19 +139,25 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
       id: 'rig',
       label: '2D Rig',
       icon: <SparklesIcon size={16} color="currentColor" />,
-      count: counts.rig || counts.characters,
+      count: counts.rig,
     },
     {
       id: 'dialogue',
       label: 'Dialogue',
-      icon: <span style={{ fontSize: '15px', lineHeight: 1 }}>👄</span>,
+      icon: <span style={{ fontSize: '15px', lineHeight: 1 }} aria-hidden="true">👄</span>,
       count: counts.dialogue,
     },
     {
       id: 'overlays',
       label: 'Overlays',
-      icon: <span style={{ fontSize: '15px', lineHeight: 1 }}>📍</span>,
+      icon: <span style={{ fontSize: '15px', lineHeight: 1 }} aria-hidden="true">📍</span>,
       count: counts.overlays,
+    },
+    {
+      id: 'operations',
+      label: 'Scene Ops',
+      icon: <CopyIcon size={16} />,
+      count: counts.operations,
     },
   ];
 
@@ -154,6 +172,8 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
     const isActive =
       activeSection === item.id ||
       (item.id === 'overview' && activeSection === 'scene_settings');
+    const hasCount = item.count !== undefined && item.count > 0;
+    const accessibleLabel = hasCount ? `${item.label} (${item.count})` : item.label;
 
     return (
       <button
@@ -161,76 +181,22 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
         type="button"
         className={`ed-sidebar-nav-btn ${isActive ? 'active' : ''}`}
         onClick={() => onSelectSection(item.id)}
-        title={isCollapsed ? `${item.label}${item.count !== undefined ? ` (${item.count})` : ''}` : undefined}
-        aria-label={item.label}
+        title={accessibleLabel}
+        aria-label={accessibleLabel}
         aria-pressed={isActive}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: isCollapsed ? '0' : '10px',
-          justifyContent: isCollapsed ? 'center' : 'flex-start',
-          width: '100%',
-          padding: isCollapsed ? '10px 0' : '8px 12px',
-          background: isActive ? '#7c3aed' : 'transparent',
-          border: 'none',
-          borderLeft: isActive ? '3px solid #ffffff' : '3px solid transparent',
-          color: isActive ? '#ffffff' : 'var(--ed-text)',
-          cursor: 'pointer',
-          borderRadius: isCollapsed ? '6px' : '0 6px 6px 0',
-          fontSize: '12px',
-          fontWeight: isActive ? 700 : 500,
-          transition: 'all 0.15s ease',
-          position: 'relative',
-          boxSizing: 'border-box',
-        }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: '20px',
-            height: '20px',
-            color: isActive ? '#ffffff' : 'currentColor',
-            flexShrink: 0,
-          }}
-        >
+        <div className="ed-sidebar-nav-icon" aria-hidden="true">
           {item.icon}
         </div>
 
         {!isCollapsed && (
-          <span
-            style={{
-              flex: 1,
-              textAlign: 'left',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              color: isActive ? '#ffffff' : 'inherit',
-            }}
-          >
+          <span className="ed-sidebar-nav-label">
             {item.label}
           </span>
         )}
 
-        {item.count !== undefined && item.count > 0 && (
-          <span
-            style={{
-              fontSize: '10px',
-              fontFamily: 'monospace',
-              padding: '1px 5px',
-              borderRadius: '10px',
-              background: isActive ? 'rgba(255, 255, 255, 0.28)' : 'var(--ed-surface-elevated)',
-              color: isActive ? '#ffffff' : 'var(--ed-text-muted)',
-              border: isActive ? '1px solid rgba(255, 255, 255, 0.4)' : '1px solid var(--ed-border)',
-              fontWeight: 700,
-              flexShrink: 0,
-              marginLeft: isCollapsed ? '0' : 'auto',
-              position: isCollapsed ? 'absolute' : 'static',
-              top: isCollapsed ? '2px' : undefined,
-              right: isCollapsed ? '4px' : undefined,
-            }}
-          >
+        {hasCount && (
+          <span className="ed-sidebar-badge" aria-hidden="true">
             {item.count}
           </span>
         )}
@@ -241,75 +207,23 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
   return (
     <aside
       className={`ed-primary-sidebar ${isCollapsed ? 'collapsed' : 'expanded'}`}
-      style={{
-        width: isCollapsed ? '54px' : 'clamp(124px, 11vw, 168px)',
-        minWidth: isCollapsed ? '54px' : 'clamp(124px, 11vw, 168px)',
-        flex: isCollapsed ? '0 0 54px' : '0 0 clamp(124px, 11vw, 168px)',
-        background: 'var(--ed-surface)',
-        borderRight: '1px solid var(--ed-border)',
-        display: 'flex',
-        flexDirection: 'column',
-        flexShrink: 0,
-        minHeight: 0,
-        height: '100%',
-        boxSizing: 'border-box',
-        transition: 'width 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-        overflow: 'hidden',
-        zIndex: 25,
-      }}
+      aria-label="Editor primary navigation"
     >
       {/* Top Group: Primary Story Assets */}
-      <nav
-        aria-label="Editor sections"
-        style={{
-          display: 'flex',
-          flex: '1 1 auto',
-          minHeight: 0,
-          flexDirection: 'column',
-          padding: '8px 0',
-          gap: '2px',
-          overflowX: 'hidden',
-          overflowY: 'auto',
-          overscrollBehavior: 'contain',
-        }}
-      >
+      <nav aria-label="Editor sections" className="ed-primary-sidebar-nav">
         {!isCollapsed && (
-          <div
-            style={{
-              padding: '6px 14px',
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: 'var(--ed-text-faint)',
-            }}
-          >
+          <div className="ed-sidebar-section-title">
             Story Assets
           </div>
         )}
         {assetItems.map(renderNavButton)}
 
         {/* Section Divider */}
-        <div
-          style={{
-            margin: '10px 10px',
-            borderTop: '1px solid var(--ed-border)',
-            opacity: 0.8,
-          }}
-        />
+        <div className="ed-sidebar-divider" role="separator" />
 
         {/* Second Group: Scene Tools (Vertically Organized) */}
         {!isCollapsed && (
-          <div
-            style={{
-              padding: '4px 14px 6px',
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: 'var(--ed-text-faint)',
-            }}
-          >
+          <div className="ed-sidebar-section-title">
             Scene Tools
           </div>
         )}
@@ -317,40 +231,19 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
       </nav>
 
       {/* Bottom Footer: Collapse / Expand Toggle */}
-      <div
-        style={{
-          flex: '0 0 auto',
-          borderTop: '1px solid var(--ed-border)',
-          padding: '6px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: isCollapsed ? 'center' : 'flex-end',
-        }}
-      >
+      <div className="ed-sidebar-footer">
         <button
           type="button"
+          className="ed-sidebar-toggle-btn"
           onClick={onToggleCollapse}
           title={isCollapsed ? 'Expand navigation sidebar' : 'Collapse sidebar to icons'}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--ed-text-muted)',
-            cursor: 'pointer',
-            padding: '6px 8px',
-            borderRadius: '4px',
-            fontSize: '11px',
-            width: isCollapsed ? 'auto' : '100%',
-            justifyContent: isCollapsed ? 'center' : 'flex-start',
-            transition: 'background 0.15s ease',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)')}
-          onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+          aria-label={isCollapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
+          aria-expanded={!isCollapsed}
         >
-          {isCollapsed ? <ChevronRightIcon size={14} /> : <ChevronLeftIcon size={14} />}
-          {!isCollapsed && <span>Collapse Sidebar</span>}
+          <span className="ed-sidebar-toggle-icon" aria-hidden="true">
+            {isCollapsed ? <ChevronRightIcon size={14} /> : <ChevronLeftIcon size={14} />}
+          </span>
+          {!isCollapsed && <span className="ed-sidebar-toggle-label">Collapse Sidebar</span>}
         </button>
       </div>
     </aside>

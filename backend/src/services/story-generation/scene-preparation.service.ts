@@ -6,6 +6,7 @@ import {
   CharacterInstance,
   AnimationClip,
   MotionPath,
+  CharacterFacingDirection,
   SceneDialogue,
   ExpressionCue,
   FacialExpression,
@@ -23,7 +24,7 @@ import {
   resolveEffectiveVoice,
 } from '../audio-generation/language-resolver.service.js';
 
-export type SupportedActionType = 'idle' | 'walk' | 'wave' | 'jump' | 'point';
+export type SupportedActionType = 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
 
 const NARRATOR_SPEAKER_ALIASES = new Set([
   'narrator',
@@ -31,22 +32,29 @@ const NARRATOR_SPEAKER_ALIASES = new Set([
   'voiceover',
   'voice over',
   'vo',
-  'v.o.',
+  'v o',
   'सूत्रधार',
   'कथावाचक',
+  'कथावाचिका',
+  'वाचक',
   'वॉइसओवर',
   'वॉयस ओवर',
   'वाचन',
 ]);
 
 function normalizeSpeakerLabel(value: string | undefined): string {
-  return (value || '').normalize('NFC').toLowerCase().replace(/\\s+/g, ' ').trim();
+  return (value || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function isNarratorSpeaker(value: string | undefined): boolean {
   const normalized = normalizeSpeakerLabel(value);
   const withoutVoiceOverSuffix = normalized
-    .replace(/\\s*\\((?:v\\.?\\s*o\\.?|voice\\s*over|voiceover)\\)\\s*$/i, '')
+    .replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '')
     .trim();
   return NARRATOR_SPEAKER_ALIASES.has(normalized) ||
     NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
@@ -83,10 +91,12 @@ export class ScenePreparationService {
       const sceneNumber = sc.sceneNumber ?? index + 1;
       const order = index + 1;
 
-      // 1. Identify characters present in this scene
+      // 1. Identify characters present in this scene (voice-over is never a visual stage rig)
       const sceneCharNames = new Set<string>();
       for (const presentName of (sc.charactersPresent || [])) {
-        if (presentName) sceneCharNames.add(presentName.trim().toLowerCase());
+        if (presentName && !isNarratorSpeaker(presentName)) {
+          sceneCharNames.add(presentName.trim().toLowerCase());
+        }
       }
       for (const d of (sc.dialogue || [])) {
         const narratorLine =
@@ -97,7 +107,9 @@ export class ScenePreparationService {
         }
       }
       for (const a of (sc.characterActions || [])) {
-        if (a.characterName) sceneCharNames.add(a.characterName.trim().toLowerCase());
+        if (a.characterName && !isNarratorSpeaker(a.characterName)) {
+          sceneCharNames.add(a.characterName.trim().toLowerCase());
+        }
       }
 
       // If no characters explicitly mentioned, include the protagonist
@@ -395,62 +407,105 @@ export class ScenePreparationService {
         const charAction = (sc.characterActions || []).find(
           (a) => a.characterName.trim().toLowerCase() === charName
         );
+        const actionText = charAction
+          ? [charAction.action, charAction.pose, charAction.description]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase()
+          : '';
+        let nextStartMs = 0;
+        let clipIndex = 0;
 
-        let actionType: SupportedActionType = 'idle';
-        let motionMode: 'in_place' | 'motion_path' = 'in_place';
-        let motionPath: MotionPath | undefined = undefined;
+        const isWalk = /\b(walk|walking|walks)\b/.test(actionText);
+        const isTurn = /\b(turn|turning|turns|turnaround|turn around)\b/.test(actionText);
+        const isWave = /\b(wave|waving|waves)\b/.test(actionText);
+        const isJump = /\b(jump|jumping|jumps)\b/.test(actionText);
+        const isPoint = /\b(point|pointing|points)\b/.test(actionText);
 
-        if (charAction) {
-          // Providers and script parsers commonly return inflected action labels
-          // ("walking", "walks") or put the verb in the description. Normalize
-          // the complete action intent instead of silently turning it into idle.
-          const actionText = [
-            charAction.action,
-            charAction.pose,
-            charAction.description,
-          ].filter(Boolean).join(' ').toLowerCase();
-
-          if (/\b(walk|walking|walks)\b/.test(actionText)) {
-            actionType = 'walk';
-            motionMode = 'motion_path';
-            motionPath = {
-              startX: inst.x - 120,
-              startY: inst.y,
-              endX: inst.x,
-              endY: inst.y,
-              easing: 'easeInOut',
-            };
-          } else if (/\b(wave|waving|waves)\b/.test(actionText)) {
-            actionType = 'wave';
-          } else if (/\b(jump|jumping|jumps)\b/.test(actionText)) {
-            actionType = 'jump';
-          } else if (/\b(point|pointing|points)\b/.test(actionText)) {
-            actionType = 'point';
-          } else {
-            actionType = 'idle';
-          }
+        if (isWalk) {
+          const walkLeft = /\b(left|leftward|to the left)\b/.test(actionText);
+          const startX = inst.x + (walkLeft ? 120 : -120);
+          const endX = inst.x;
+          const walkDurationMs = Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3000);
+          const motionPath: MotionPath = {
+            startX,
+            startY: inst.y,
+            endX,
+            endY: inst.y,
+            easing: 'easeInOut',
+          };
+          animationClips.push({
+            clipId: `clip-${inst.instanceId}-walk`,
+            instanceId: inst.instanceId,
+            action: 'walk',
+            startMs: nextStartMs,
+            durationMs: walkDurationMs,
+            loop: false,
+            speedMultiplier: 1,
+            motionMode: 'motion_path',
+            motionPath,
+            facingDirection: walkLeft ? 'left' : 'right',
+          });
+          clipIndex += 1;
+          nextStartMs += walkDurationMs + 120;
         }
 
-        // A motion-path walk is a one-shot traversal. Looping the path makes the
-        // character snap back to its start every cycle, which looks like sliding
-        // or moonwalking. Keep the walk short, then hold the destination in idle.
-        const isPathWalk = actionType === 'walk' && motionMode === 'motion_path' && !!motionPath;
-        const clipDurationMs = isPathWalk
-          ? Math.min(finalDurationMs, 3000)
-          : finalDurationMs;
+        if (isTurn) {
+          let targetDirection: CharacterFacingDirection = 'back';
+          const turnIndex = actionText.indexOf('turn');
+          const turnContext = turnIndex >= 0 ? actionText.slice(turnIndex) : actionText;
+          if (['camera', 'front', 'toward me', 'towards me', 'toward the viewer', 'towards the viewer'].some((term) => turnContext.includes(term))) {
+            targetDirection = 'front';
+          } else if (turnContext.includes('left')) {
+            targetDirection = 'left';
+          } else if (turnContext.includes('right')) {
+            targetDirection = 'right';
+          } else if (['back', 'away', 'around', 'behind'].some((term) => turnContext.includes(term))) {
+            targetDirection = 'back';
+          }
+          const turnDurationMs = 1600;
+          animationClips.push({
+            clipId: `clip-${inst.instanceId}-turn`,
+            instanceId: inst.instanceId,
+            action: 'turn',
+            startMs: nextStartMs,
+            durationMs: turnDurationMs,
+            loop: false,
+            facingDirection: targetDirection,
+          });
+          clipIndex += 1;
+          nextStartMs += turnDurationMs + 100;
+        }
 
-        const clip: AnimationClip = {
-          clipId: `clip-${inst.instanceId}`,
-          instanceId: inst.instanceId,
-          action: actionType,
-          startMs: 0,
-          durationMs: clipDurationMs,
-          loop: !isPathWalk,
-          motionMode,
-          motionPath,
-        };
+        const finishingAction: SupportedActionType | undefined = isWave
+          ? 'wave'
+          : isJump
+            ? 'jump'
+            : isPoint
+              ? 'point'
+              : undefined;
+        if (finishingAction) {
+          animationClips.push({
+            clipId: `clip-${inst.instanceId}-${finishingAction}`,
+            instanceId: inst.instanceId,
+            action: finishingAction,
+            startMs: nextStartMs,
+            durationMs: Math.max(900, finalDurationMs - nextStartMs),
+            loop: true,
+          });
+          clipIndex += 1;
+        }
 
-        animationClips.push(clip);
+        if (clipIndex === 0) {
+          animationClips.push({
+            clipId: `clip-${inst.instanceId}-idle`,
+            instanceId: inst.instanceId,
+            action: 'idle',
+            startMs: 0,
+            durationMs: finalDurationMs,
+            loop: true,
+          });
+        }
       });
 
       // 6. Construct full VectorSceneData

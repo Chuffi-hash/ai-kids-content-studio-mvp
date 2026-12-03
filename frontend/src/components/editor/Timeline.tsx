@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { EditorScene } from '../../types/editor';
 import { EducationalOverlayType, SceneDialogue } from '../../types/animation';
 import { TimelineContextMenu, TimelineContextMenuTarget } from './TimelineContextMenu';
-import { partitionDialogueLines } from '../../utils/timelineTrackLayout';
+import { clampIntervalToScene, partitionDialogueLines } from '../../utils/timelineTrackLayout';
 import {
   formatTimeMs,
   formatDurationHuman,
@@ -329,39 +329,37 @@ export const Timeline: React.FC<TimelineProps> = ({
       const { characterLines, narratorLines } = partitionDialogueLines(dialogueLines);
 
       for (const dlg of characterLines) {
-        const startMs = scene.startMs + (dlg.startMs || 0);
-        const durationMs = dlg.durationMs || 3000;
+        const interval = clampIntervalToScene(scene.startMs, scene.endMs, dlg.startMs || 0, dlg.durationMs || 3000);
         dialogueRaw.push({
           item: dlg,
           scene,
-          startMs,
-          durationMs,
-          endMs: startMs + durationMs,
+          startMs: interval.startMs,
+          durationMs: interval.durationMs,
+          endMs: interval.startMs + interval.durationMs,
         });
       }
 
       // Keep legacy/scene-level narration visible. Its interval participates in
       // lane packing so it cannot visually cover a narrator dialogue clip.
       if (scene.narration || scene.audioUrl) {
-        const durationMs = scene.actualAudioDurationMs || scene.estimatedDurationMs || 4000;
+        const interval = clampIntervalToScene(scene.startMs, scene.endMs, 0, scene.actualAudioDurationMs || scene.estimatedDurationMs || 4000);
         narrationRaw.push({
           item: { kind: 'scene' },
           scene,
-          startMs: scene.startMs,
-          durationMs,
-          endMs: scene.startMs + durationMs,
+          startMs: interval.startMs,
+          durationMs: interval.durationMs,
+          endMs: interval.startMs + interval.durationMs,
         });
       }
 
       for (const dlg of narratorLines) {
-        const startMs = scene.startMs + (dlg.startMs || 0);
-        const durationMs = dlg.durationMs || 3000;
+        const interval = clampIntervalToScene(scene.startMs, scene.endMs, dlg.startMs || 0, dlg.durationMs || 3000);
         narrationRaw.push({
           item: { kind: 'dialogue', dialogue: dlg },
           scene,
-          startMs,
-          durationMs,
-          endMs: startMs + durationMs,
+          startMs: interval.startMs,
+          durationMs: interval.durationMs,
+          endMs: interval.startMs + interval.durationMs,
         });
       }
     }
@@ -487,20 +485,21 @@ export const Timeline: React.FC<TimelineProps> = ({
     return clusters;
   }, [scenes]);
 
-  // Synchronize activeOverlayGroupPopover when overlayClusters changes (e.g., overlay deleted or added)
+  // Keep the active overlay-group popover synchronized without using stale render state.
   useEffect(() => {
-    if (!activeOverlayGroupPopover) return;
-    const matching = overlayClusters.find(
-      (c) =>
-        c.id === activeOverlayGroupPopover.cluster.id ||
-        (c.scene.sceneId === activeOverlayGroupPopover.cluster.scene.sceneId && c.isGroup)
-    );
-    if (!matching || matching.items.length <= 1) {
-      setActiveOverlayGroupPopover(null);
-    } else {
-      setActiveOverlayGroupPopover((prev) => (prev ? { ...prev, cluster: matching } : null));
-    }
+    setActiveOverlayGroupPopover((prev) => {
+      if (!prev) return null;
+      const matching = overlayClusters.find(
+        (cluster) =>
+          cluster.id === prev.cluster.id ||
+          (cluster.scene.sceneId === prev.cluster.scene.sceneId && cluster.isGroup),
+      );
+      return !matching || matching.items.length <= 1
+        ? null
+        : { ...prev, cluster: matching };
+    });
   }, [overlayClusters]);
+
 
   const overlayTrackHeight = 44;
 
@@ -1087,7 +1086,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           </div>
           <div
             className="ed-track-header track-branding"
-            style={{ cursor: 'pointer', height: '34px', minHeight: '34px' }}
+            style={{ cursor: 'pointer' }}
             onClick={() => onOpenBrandingModal?.()}
             title="Click to configure Channel Logo and Branding overlay"
           >
@@ -1338,11 +1337,17 @@ export const Timeline: React.FC<TimelineProps> = ({
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-dialogue')}
           >
             {packedDialogues.items.filter(({ lane }) => lane < visibleDialogueLaneCount).map(({ item: dlg, scene, startMs, durationMs, lane }) => {
-              const leftPx = msToPx(startMs);
-              const widthPx = msToPx(durationMs);
+              const sceneStartPx = msToPx(scene.startMs);
+              const sceneEndPx = msToPx(scene.endMs);
+              const sceneWidthPx = Math.max(1, sceneEndPx - sceneStartPx);
+              const minClipWidthPx = Math.min(28, sceneWidthPx);
+              const leftPx = Math.min(Math.max(msToPx(startMs), sceneStartPx), Math.max(sceneStartPx, sceneEndPx - minClipWidthPx));
+              const widthPx = Math.max(1, Math.min(Math.max(minClipWidthPx, msToPx(durationMs)), sceneEndPx - leftPx));
               const isSelected = dlg.id === selectedDialogueId;
               const sceneDuration = scene.endMs - scene.startMs;
-              const isOverflow = (dlg.startMs || 0) + durationMs > sceneDuration;
+              const originalDuration = dlg.durationMs || 3000;
+              const originalStart = dlg.startMs || 0;
+              const isOverflow = originalStart < 0 || originalStart + originalDuration > sceneDuration;
               const speechSchedule = scene.animationData?.speechSchedule;
               const isSimultaneous = Boolean(dlg.allowSimultaneous);
               const isColliding = !isSimultaneous && Boolean(
@@ -1358,7 +1363,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   className={`ed-dialogue-block ${isSelected ? 'selected' : ''} ${isOverflow || isColliding ? 'overflow' : ''}`}
                   style={{
                     left: `${leftPx}px`,
-                    width: `${Math.max(28, widthPx)}px`,
+                    width: `${widthPx}px`,
                     position: 'absolute',
                     top: `${topPx}px`,
                     height: '22px',
@@ -1676,15 +1681,21 @@ export const Timeline: React.FC<TimelineProps> = ({
             }}
           >
             {packedNarration.items.map(({ item, scene, startMs, durationMs, lane }) => {
-              const leftPx = msToPx(startMs);
-              const widthPx = msToPx(durationMs);
+              const sceneStartPx = msToPx(scene.startMs);
+              const sceneEndPx = msToPx(scene.endMs);
+              const sceneWidthPx = Math.max(1, sceneEndPx - sceneStartPx);
+              const minClipWidthPx = Math.min(28, sceneWidthPx);
+              const leftPx = Math.min(Math.max(msToPx(startMs), sceneStartPx), Math.max(sceneStartPx, sceneEndPx - minClipWidthPx));
+              const widthPx = Math.max(1, Math.min(Math.max(minClipWidthPx, msToPx(durationMs)), sceneEndPx - leftPx));
               const topPx = 4 + lane * 40;
 
               if (item.kind === 'dialogue') {
                 const dlg = item.dialogue;
                 const isSelected = dlg.id === selectedDialogueId;
                 const sceneDuration = scene.endMs - scene.startMs;
-                const isOverflow = (dlg.startMs || 0) + durationMs > sceneDuration;
+                const originalDuration = dlg.durationMs || 3000;
+                const originalStart = dlg.startMs || 0;
+                const isOverflow = originalStart < 0 || originalStart + originalDuration > sceneDuration;
                 const isColliding = Boolean(
                   scene.animationData?.speechSchedule?.overlaps?.some(
                     (overlap: any) =>
@@ -1700,9 +1711,9 @@ export const Timeline: React.FC<TimelineProps> = ({
                     className={`ed-audio-block ${isSelected ? 'selected' : ''} ${isOverflow || isColliding ? 'overflow' : ''}`}
                     style={{
                       left: `${leftPx}px`,
-                      width: `${Math.max(28, widthPx)}px`,
+                      width: `${widthPx}px`,
                       top: `${topPx}px`,
-                      height: '34px',
+                      height: '32px',
                       padding: '0 6px',
                       gap: '5px',
                       fontSize: '10px',
@@ -1770,7 +1781,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                     left: `${leftPx}px`,
                     width: `${Math.max(20, widthPx)}px`,
                     top: `${topPx}px`,
-                    height: '34px',
+                    height: '32px',
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1844,7 +1855,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Track: Channel Branding Overlay */}
           <div
             className="ed-track-row track-branding"
-            style={{ height: '34px', minHeight: '34px', position: 'relative' }}
+            style={{ position: 'relative', top: '50%', transform: 'translateY(-50%)' }}
             onClick={handleTrackRowClick}
             onDoubleClick={() => onOpenBrandingModal?.()}
             title="Branding Overlay Track (Click to edit timing, double-click to open settings)"
@@ -1911,7 +1922,7 @@ export const Timeline: React.FC<TimelineProps> = ({
 
       {/* Overlapping Effects Popover */}
       {activeOverlayGroupPopover && (() => {
-        const popoverWidth = 320;
+        const popoverWidth = Math.max(1, Math.min(320, window.innerWidth - 24));
         const popoverMaxHeight = Math.min(360, Math.max(160, activeOverlayGroupPopover.anchorRect.top - 24));
         const top = Math.max(12, activeOverlayGroupPopover.anchorRect.top - popoverMaxHeight - 8);
         const left = Math.max(12, Math.min(window.innerWidth - popoverWidth - 12, activeOverlayGroupPopover.anchorRect.left));

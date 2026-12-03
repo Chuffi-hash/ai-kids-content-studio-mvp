@@ -47,6 +47,59 @@ export interface SceneSpeechSchedule {
   overlaps: SpeechScheduleOverlap[];
 }
 
+
+export interface SpeechTimelineScene {
+  sceneId: string;
+  order?: number;
+  number?: number;
+  startMs: number;
+  endMs: number;
+  estimatedDurationMs?: number;
+}
+
+/**
+ * Extends the owning scene to contain its complete speech schedule and moves every
+ * following scene by the same delta. It never shortens a scene or edits dialogue offsets.
+ */
+export function extendSceneWindowsForSpeech<T extends SpeechTimelineScene>(
+  scenes: readonly T[],
+  targetSceneId: string,
+  requiredEndOffsetMs: number,
+  tailPadMs = 350,
+): T[] {
+  const ordered = [...scenes].sort((a, b) =>
+    (a.order ?? a.number ?? 0) - (b.order ?? b.number ?? 0) || a.startMs - b.startMs,
+  );
+  const targetIndex = ordered.findIndex((scene) => scene.sceneId === targetSceneId);
+  if (targetIndex < 0) return ordered;
+
+  const target = ordered[targetIndex];
+  const actualDuration = Number.isFinite(target.endMs - target.startMs)
+    ? target.endMs - target.startMs
+    : 0;
+  const currentDuration = Math.max(1500, actualDuration, target.estimatedDurationMs || 0);
+  const safeRequiredEnd = Number.isFinite(requiredEndOffsetMs) ? Math.max(0, requiredEndOffsetMs) : 0;
+  const desiredDuration = Math.max(currentDuration, Math.ceil(safeRequiredEnd + Math.max(0, tailPadMs)));
+  const delta = desiredDuration - currentDuration;
+  if (delta <= 0) return ordered;
+
+  return ordered.map((scene, index) => {
+    if (index < targetIndex) return scene;
+    if (index === targetIndex) {
+      return {
+        ...scene,
+        endMs: scene.startMs + desiredDuration,
+        estimatedDurationMs: desiredDuration,
+      };
+    }
+    return {
+      ...scene,
+      startMs: scene.startMs + delta,
+      endMs: scene.endMs + delta,
+    };
+  });
+}
+
 export interface CalculateScheduleInput {
   narration?: {
     text?: string;

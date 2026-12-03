@@ -287,12 +287,12 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   // Facial Expression Management
   // -------------------------------------------------------------
   const expressionCues = animationData.expressionCues || [];
-  const instanceCues = expressionCues.filter(
-    (c) =>
-      c.instanceId === instance.instanceId ||
-      c.characterInstanceId === instance.instanceId ||
-      (c.characterId && c.characterId === instance.characterId)
-  );
+  const belongsToCurrentInstance = (c: ExpressionCue) => {
+    if (c.characterInstanceId) return c.characterInstanceId === instance.instanceId;
+    if (c.instanceId) return c.instanceId === instance.instanceId;
+    return Boolean(c.characterId && c.characterId === instance.characterId);
+  };
+  const instanceCues = expressionCues.filter(belongsToCurrentInstance);
   const currentExpression: FacialExpression =
     instance.expression ||
     instanceCues[0]?.expression ||
@@ -302,17 +302,12 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
     // 1. Immediately update instance expression on the character instance
     onUpdateInstance(instance.instanceId, { expression: expr });
 
-    // 2. Filter out any previous expression cues for this character instance
-    const filtered = expressionCues.filter(
-      (c) =>
-        c.instanceId !== instance.instanceId &&
-        c.characterInstanceId !== instance.instanceId &&
-        c.characterId !== instance.characterId
-    );
+    // 2. Filter out only previous expression cues belonging to THIS character instance
+    const filtered = expressionCues.filter((c) => !belongsToCurrentInstance(c));
 
-    // 3. Create new cue with all identifiers populated and spanning the scene duration
+    // 3. Create new cue scoped to this instance and spanning the scene duration
     const newCue: ExpressionCue = {
-      id: `cue-exp-${Date.now()}`,
+      id: `cue-exp-${Date.now()}-${instance.instanceId.slice(-4)}`,
       instanceId: instance.instanceId,
       characterInstanceId: instance.instanceId,
       characterId: instance.characterId,
@@ -462,6 +457,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
 
   const handleAuditionVoice = async () => {
     if (isAuditioning) {
+      previewCoordinator.stopAll();
       if (auditionAudioRef.current) {
         auditionAudioRef.current.pause();
         auditionAudioRef.current = null;
@@ -599,6 +595,12 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
     setNewDialogueLang(voiceLang);
     setNewDialogueVoice(voiceId);
   }, [voiceLang, voiceId]);
+
+  useEffect(() => {
+    return () => {
+      previewCoordinator.stopAll();
+    };
+  }, []);
 
   const handleAutoSuggestEmotion = () => {
     if (!newDialogueText.trim()) return;
@@ -755,9 +757,9 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   return (
     <div className="char-animation-inspector" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* 1. Header / Identity */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--ed-border)', paddingBottom: '10px' }}>
-        <div>
-          <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--ed-text)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', borderBottom: '1px solid var(--ed-border)', paddingBottom: '10px', minWidth: 0 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--ed-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {instance.name || rig.name}
           </h4>
           <span style={{ fontSize: '11px', color: 'var(--ed-text-muted)' }}>
@@ -866,7 +868,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
                 onChange={(event) => onUpdateInstance(instance.instanceId, {
                   mouthAnchor: {
                     x: instance.mouthAnchor?.x ?? 0,
-                    y: instance.mouthAnchor?.y ?? -58,
+                    y: instance.mouthAnchor?.y ?? -28,
                     size: Math.max(4, Math.min(28, Number(event.target.value) || 10)),
                   },
                 })}
@@ -981,7 +983,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
           ))}
 
           {/* Add timed cue mini-form */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr auto', gap: '4px', alignItems: 'center', marginTop: '6px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 0.8fr) auto', gap: '4px', alignItems: 'center', marginTop: '6px' }}>
             <select
               className="ed-select"
               value={newCueExpression}

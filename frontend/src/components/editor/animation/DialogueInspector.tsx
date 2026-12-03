@@ -76,6 +76,9 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
 
   // Generation status
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isDeletingDialogue, setIsDeletingDialogue] = useState(false);
+  const [isLoadingVoices, setIsLoadingVoices] = useState(false);
+  const [voicesError, setVoicesError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
@@ -108,18 +111,32 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
   };
 
   useEffect(() => {
+    let active = true;
+    setIsLoadingVoices(true);
+    setVoicesError(null);
     getTTSVoices()
       .then((data) => {
+        if (!active) return;
         setTtsVoices(data.voices || []);
         setFishAudioVoices(data.fishAudioVoices || []);
         setIsKokoroAvailable(data.isKokoroAvailable);
         setIsFishAudioAvailable(Boolean(data.isFishAudioAvailable));
       })
-      .catch((err) => console.warn('Could not load TTS voices in DialogueInspector:', err));
+      .catch((err: any) => {
+        console.warn('Could not load TTS voices in DialogueInspector:', err);
+        if (active) setVoicesError(err?.message || 'Could not load voice catalog');
+      })
+      .finally(() => {
+        if (active) setIsLoadingVoices(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Stop playback when dialogue changes
+  // Stop playback when dialogue changes or component unmounts
   useEffect(() => {
+    previewCoordinator.stopAll();
     if (audioPlayerRef.current) {
       audioPlayerRef.current.pause();
       audioPlayerRef.current = null;
@@ -127,6 +144,9 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
     setIsPlayingAudio(false);
     setErrorMsg(null);
     setSuccessNotice(null);
+    return () => {
+      previewCoordinator.stopAll();
+    };
   }, [selectedDialogueId]);
 
   // Resolve matching character and default voice config
@@ -618,7 +638,15 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
               return (
                 <div
                   key={dlg.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onSelectDialogue(dlg.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectDialogue(dlg.id);
+                    }
+                  }}
                   style={{
                     padding: '10px 12px',
                     borderRadius: '6px',
@@ -714,16 +742,25 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
             type="button"
             className="ed-tool-btn danger"
             style={{ fontSize: '11px', color: '#ef4444' }}
+            disabled={isDeletingDialogue}
             onClick={async () => {
+              if (isDeletingDialogue) return;
               if (confirm(`Delete dialogue line for ${selectedDialogue.characterName}?`)) {
-                await onDeleteDialogue(selectedDialogue.id);
-                onSelectDialogue(null);
+                setIsDeletingDialogue(true);
+                try {
+                  await onDeleteDialogue(selectedDialogue.id);
+                  onSelectDialogue(null);
+                } catch (err: any) {
+                  setErrorMsg(err?.message || 'Failed to delete dialogue line');
+                } finally {
+                  setIsDeletingDialogue(false);
+                }
               }
             }}
             title="Delete this dialogue line"
           >
             <TrashIcon size={12} />
-            <span>Delete</span>
+            <span>{isDeletingDialogue ? 'Deleting...' : 'Delete'}</span>
           </button>
         </div>
       </div>
@@ -1064,12 +1101,19 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
                   }
                 }}
                 style={{ width: '100%', fontSize: '11px' }}
+                disabled={isLoadingVoices && filteredVoices.length === 0}
               >
-                {filteredVoices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name} ({v.gender || 'voice'})
-                  </option>
-                ))}
+                {isLoadingVoices && filteredVoices.length === 0 ? (
+                  <option value="">Loading voices...</option>
+                ) : filteredVoices.length === 0 ? (
+                  <option value="">{voicesError || 'No voices available for filter'}</option>
+                ) : (
+                  filteredVoices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} ({v.gender || 'voice'})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>

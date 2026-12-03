@@ -124,6 +124,22 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
     }
   }, [storyId]);
 
+  useEffect(() => {
+    if (!instructionModal && !historyModalShot) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (instructionModal) {
+          setInstructionModal(null);
+          setCustomInstructions('');
+        } else if (historyModalShot) {
+          setHistoryModalShot(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [instructionModal, historyModalShot]);
+
   const loadShots = async () => {
     setLoading(true);
     setError(null);
@@ -132,6 +148,7 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
       setShots(res.shots || []);
     } catch (err: any) {
       console.warn('[ShotPlanningPanel] Notice loading shots:', err.message);
+      setError(err?.message || 'Could not load shot breakdown.');
     } finally {
       setLoading(false);
     }
@@ -253,7 +270,7 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
     : shots;
 
   return (
-    <div className="shot-planning-container" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div className="shot-planning-container" style={{ padding: activeSceneId ? '4px' : '16px', display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
       {/* Header Bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
         <div>
@@ -327,6 +344,12 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
         <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#dc2626', padding: '8px 12px', borderRadius: '6px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <AlertTriangleIcon size={14} />
           <span>{error}</span>
+        </div>
+      )}
+
+      {loading && (
+        <div style={{ padding: '20px 16px', textAlign: 'center', background: 'var(--ed-surface-elevated, #f8fafc)', border: '1px solid var(--ed-border, #cbd5e1)', borderRadius: '10px', fontSize: '12px', color: 'var(--ed-text-muted, #64748b)' }}>
+          Loading cinematic shot breakdown...
         </div>
       )}
 
@@ -593,8 +616,16 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
 
       {/* Custom Instruction Modal */}
       {instructionModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '16px' }}>
-          <div style={{ background: 'var(--ed-surface, #fff)', borderRadius: '12px', padding: '20px', maxWidth: '480px', width: '100%', display: 'flex', flexDirection: 'column', gap: '14px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '16px' }}
+          onClick={() => { setInstructionModal(null); setCustomInstructions(''); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--ed-surface, #fff)', borderRadius: '12px', padding: '20px', maxWidth: '480px', width: '100%', display: 'flex', flexDirection: 'column', gap: '14px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}
+          >
             <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700 }}>
               Regenerate {instructionModal.type === 'background' ? 'Background' : instructionModal.type === 'video' ? 'Video' : 'Shot'} Prompt
             </h4>
@@ -631,8 +662,16 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
 
       {/* Prompt Version History Modal */}
       {historyModalShot && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '16px' }}>
-          <div style={{ background: 'var(--ed-surface, #fff)', borderRadius: '12px', padding: '20px', maxWidth: '640px', width: '100%', maxHeight: '80vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '16px' }}
+          onClick={() => setHistoryModalShot(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--ed-surface, #fff)', borderRadius: '12px', padding: '20px', maxWidth: '640px', width: '100%', maxHeight: '80vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700 }}>
                 Prompt Version History: Shot {historyModalShot.number} ({historyModalShot.title})
