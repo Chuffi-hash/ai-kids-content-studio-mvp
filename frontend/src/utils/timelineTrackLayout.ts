@@ -48,3 +48,42 @@ export function partitionDialogueLines<T extends Pick<SceneDialogue, 'speakerTyp
 
   return { characterLines, narratorLines };
 }
+
+
+export interface ClampedSceneTimelineInterval {
+  startMs: number;
+  durationMs: number;
+  isOverflow: boolean;
+}
+
+/**
+ * Keeps legacy dialogue clips visually inside their owning scene boundary.
+ * The full source duration is retained in the dialogue object and is flagged
+ * as overflow until the backend expands the scene timeline.
+ */
+export function clampIntervalToScene(
+  sceneStartMs: number,
+  sceneEndMs: number,
+  startOffsetMs: number,
+  durationMs: number,
+  minimumMarkerMs = 180,
+): ClampedSceneTimelineInterval {
+  const sceneDuration = Math.max(0, sceneEndMs - sceneStartMs);
+  const rawStart = Number.isFinite(startOffsetMs) ? startOffsetMs : 0;
+  const rawDuration = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0;
+  if (sceneDuration <= 0) {
+    return { startMs: sceneStartMs, durationMs: 0, isOverflow: rawStart < 0 || rawDuration > 0 };
+  }
+  const overflow = rawStart < 0 || rawStart + rawDuration > sceneDuration;
+  const marker = Math.min(Math.max(1, minimumMarkerMs), sceneDuration);
+  const start = Math.min(Math.max(0, rawStart), Math.max(0, sceneDuration - marker));
+  const visibleDuration = Math.min(
+    sceneDuration - start,
+    Math.max(marker, Math.min(rawDuration, sceneDuration - start)),
+  );
+  return {
+    startMs: sceneStartMs + start,
+    durationMs: visibleDuration,
+    isOverflow: overflow,
+  };
+}
