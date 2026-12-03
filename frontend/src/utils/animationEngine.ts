@@ -26,7 +26,8 @@ export function interpolateFacingDirection(
   const toIndex = FACING_DIRECTION_RING.indexOf(to);
   if (fromIndex < 0 || toIndex < 0) return to;
   const normalized = Math.max(0, Math.min(1, progress));
-  const delta = ((toIndex - fromIndex + 4 + 8) % 8) - 4;
+  const clockwiseSteps = (toIndex - fromIndex + 8) % 8;
+  const delta = clockwiseSteps > 4 ? clockwiseSteps - 8 : clockwiseSteps;
   const index = (Math.round(fromIndex + delta * normalized) % 8 + 8) % 8;
   return FACING_DIRECTION_RING[index];
 }
