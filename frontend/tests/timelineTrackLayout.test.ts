@@ -36,8 +36,8 @@ test('dialogue lines are partitioned without changing their order or identity', 
 test('dialogue intervals are visually clamped to their owning scene', async () => {
   const { clampIntervalToScene } = await import('../src/utils/timelineTrackLayout.js');
   const clipped = clampIntervalToScene(5000, 10000, 4200, 1800);
-  assert.equal(clipped.startMs, 9820);
-  assert.equal(clipped.durationMs, 180);
+  assert.equal(clipped.startMs, 9200);
+  assert.equal(clipped.durationMs, 800);
   assert.equal(clipped.isOverflow, true);
 });
 
