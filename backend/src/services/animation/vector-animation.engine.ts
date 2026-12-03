@@ -78,13 +78,14 @@ export interface CharacterInstance {
 export interface AnimationClip {
   clipId: string;
   instanceId: string;
-  action: 'idle' | 'walk' | 'wave' | 'jump' | 'point';
+  action: 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
   startMs: number;
   durationMs: number;
   loop: boolean;
   speedMultiplier?: number;
   motionMode?: 'in_place' | 'motion_path';
   motionPath?: MotionPath;
+  facingDirection?: CharacterFacingDirection;
 }
 
 export type FacialExpression =
@@ -376,9 +377,31 @@ export interface EvaluatedPose {
   rightLegAngle: number;
   chestScaleY: number;
   activeAction: string;
+  facingDirection: CharacterFacingDirection;
+  actionElapsedMs: number;
   expression?: FacialExpression;
   mouthState?: MouthShape;
   speaking?: boolean;
+}
+
+
+const FACING_DIRECTION_RING: CharacterFacingDirection[] = [
+  'front', 'front-right', 'right', 'back-right',
+  'back', 'back-left', 'left', 'front-left',
+];
+
+export function interpolateFacingDirection(
+  from: CharacterFacingDirection,
+  to: CharacterFacingDirection,
+  progress: number,
+): CharacterFacingDirection {
+  const fromIndex = FACING_DIRECTION_RING.indexOf(from);
+  const toIndex = FACING_DIRECTION_RING.indexOf(to);
+  if (fromIndex < 0 || toIndex < 0) return to;
+  const normalized = Math.max(0, Math.min(1, progress));
+  const delta = ((toIndex - fromIndex + 4 + 8) % 8) - 4;
+  const index = (Math.round(fromIndex + delta * normalized) % 8 + 8) % 8;
+  return FACING_DIRECTION_RING[index];
 }
 
 /**
@@ -427,6 +450,21 @@ export function evaluatePose(
         : instance.flipX || false
     : instance.flipX || false;
 
+  const completedFacingTransitions = instanceClips
+    .filter((clip) =>
+      sceneRelativeMs > clip.startMs + clip.durationMs &&
+      ((clip.action === 'turn' && clip.facingDirection) ||
+        (clip.action === 'walk' && clip.motionMode === 'motion_path' && clip.motionPath)),
+    )
+    .sort((a, b) => (a.startMs + a.durationMs) - (b.startMs + b.durationMs));
+  let currentFacingDirection: CharacterFacingDirection = instance.facingDirection || 'front';
+  const lastFacingTransition = completedFacingTransitions[completedFacingTransitions.length - 1];
+  if (lastFacingTransition?.action === 'turn' && lastFacingTransition.facingDirection) {
+    currentFacingDirection = lastFacingTransition.facingDirection;
+  } else if (lastFacingTransition?.action === 'walk' && lastFacingTransition.motionPath) {
+    currentFacingDirection = lastFacingTransition.motionPath.endX < lastFacingTransition.motionPath.startX ? 'left' : 'right';
+  }
+
   let torsoBobY = 0;
   let torsoAngle = 0;
   let headAngle = 0;
@@ -472,48 +510,73 @@ export function evaluatePose(
 
     switch (activeClip.action) {
       case 'walk': {
-        const strideFreq = 1.6 * speed;
-        const phase = 2 * Math.PI * strideFreq * (clipOffsetMs / 1000);
-
+        const path = activeClip.motionMode === 'motion_path' ? activeClip.motionPath : undefined;
+        const pathLength = path
+          ? Math.hypot(path.endX - path.startX, path.endY - path.startY)
+          : 0;
+        // Match gait cycles to distance travelled instead of using an unrelated fixed sine rate.
+        const cyclesPerClip = pathLength > 0
+          ? Math.max(1, pathLength / 56)
+          : Math.max(1, durationMs / 850);
+        const gaitProgress = activeClip.loop ? (uRaw % 1) : u;
+        const phase = 2 * Math.PI * cyclesPerClip * gaitProgress;
         if (isPlanet) {
-          torsoBobY = -10 * Math.sin(phase);
-          torsoAngle = 3 * Math.sin(phase * 0.7);
-          headAngle = 2.5 * Math.sin(phase);
+          torsoBobY = -8 * Math.sin(phase);
+          torsoAngle = 2.5 * Math.sin(phase * 0.7);
+          headAngle = 2 * Math.sin(phase);
           leftArmAngle = 5 + 3 * Math.sin(phase);
           rightArmAngle = -5 - 3 * Math.sin(phase);
         } else {
-          leftLegAngle = 28 * Math.sin(phase);
-          rightLegAngle = -28 * Math.sin(phase);
-          leftArmAngle = -20 * Math.sin(phase);
-          rightArmAngle = 20 * Math.sin(phase);
-          torsoBobY = -7 * Math.abs(Math.sin(phase));
-          torsoAngle = 2.5 * Math.sin(phase);
-          headAngle = -2 * Math.sin(phase);
+          const stride = Math.sin(phase);
+          leftLegAngle = 23 * stride;
+          rightLegAngle = -23 * stride;
+          leftArmAngle = -14 * stride;
+          rightArmAngle = 14 * stride;
+          // Two small weight shifts per stride; less vertical bouncing than the old gait.
+          torsoBobY = -1.8 - 1.4 * (1 - Math.cos(phase * 2));
+          torsoAngle = 1.6 * stride;
+          headAngle = -1.1 * stride;
+          leftForearmAngle = 2 * Math.sin(phase + 0.35);
+          rightForearmAngle = -2 * Math.sin(phase + 0.35);
         }
 
-        if (activeClip.motionMode === 'motion_path' && activeClip.motionPath) {
-          const path = activeClip.motionPath;
+        if (path) {
           let progress = u;
-
           if (path.easing === 'easeInOut') {
             progress = progress < 0.5
               ? 2 * progress * progress
               : 1 - Math.pow(-2 * progress + 2, 2) / 2;
           } else if (path.easing === 'easeIn') {
-            progress = progress * progress;
+            progress *= progress;
           } else if (path.easing === 'easeOut') {
             progress = 1 - (1 - progress) * (1 - progress);
           }
-
           currentX = path.startX + (path.endX - path.startX) * progress;
           currentY = path.startY + (path.endY - path.startY) * progress;
-
           if (path.endX < path.startX) {
             currentFlipX = true;
+            currentFacingDirection = 'left';
           } else if (path.endX > path.startX) {
             currentFlipX = false;
+            currentFacingDirection = 'right';
           }
         }
+        break;
+      }
+
+      case 'turn': {
+        const target = activeClip.facingDirection || 'back';
+        currentFacingDirection = interpolateFacingDirection(
+          currentFacingDirection,
+          target,
+          u,
+        );
+        // A restrained anticipation/recovery keeps the turn readable without spinning the whole rig.
+        const turnEase = Math.sin(Math.PI * u);
+        torsoAngle = (target === 'left' || target === 'front-left' || target === 'back-left' ? -1 : 1) * 4 * turnEase;
+        headAngle = -2 * turnEase;
+        leftArmAngle = -5 + 4 * turnEase;
+        rightArmAngle = 5 - 4 * turnEase;
         break;
       }
 
@@ -669,6 +732,8 @@ export function evaluatePose(
     rightLegAngle: Math.round(rightLegAngle * 10) / 10,
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
+    facingDirection: currentFacingDirection,
+    actionElapsedMs: Math.max(0, sceneRelativeMs - (activeClip?.startMs ?? 0)),
     expression: (() => {
       // 1. Check the active dialogue selected by the strict instance matcher.
       if (activeDialogue?.facialExpression) {
