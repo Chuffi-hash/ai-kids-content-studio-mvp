@@ -54,7 +54,7 @@ function normalizeSpeakerLabel(value: string | undefined): string {
 function isNarratorSpeaker(value: string | undefined): boolean {
   const normalized = normalizeSpeakerLabel(value);
   const withoutVoiceOverSuffix = normalized
-    .replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '')
+    .replace(/\s*\(\s*(?:v\.?\s*o\.?|voice\s*over|voiceover)\s*\)\s*$/i, '')
     .trim();
   return NARRATOR_SPEAKER_ALIASES.has(normalized) ||
     NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
