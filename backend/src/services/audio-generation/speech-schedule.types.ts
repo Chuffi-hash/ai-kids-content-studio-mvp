@@ -72,6 +72,33 @@ export interface CalculateScheduleInput {
 }
 
 /**
+ * Returns the minimum scene duration required to contain the full scheduled speech
+ * plus a small tail buffer. This is intentionally independent of DB persistence so
+ * both initial TTS generation and later voice regeneration use the same rule.
+ */
+export function calculateRequiredSceneDurationMs(
+  currentSceneDurationMs: number,
+  schedule: Pick<SceneSpeechSchedule, 'totalSpeechDurationMs'>,
+  tailBufferMs = 500,
+): { durationMs: number; extensionMs: number } {
+  const currentDuration = Number.isFinite(currentSceneDurationMs)
+    ? Math.max(0, Math.round(currentSceneDurationMs))
+    : 0;
+  const speechDuration = Number.isFinite(schedule.totalSpeechDurationMs)
+    ? Math.max(0, Math.round(schedule.totalSpeechDurationMs))
+    : 0;
+  const tailBuffer = Number.isFinite(tailBufferMs)
+    ? Math.max(0, Math.round(tailBufferMs))
+    : 500;
+  const durationMs = Math.max(currentDuration, speechDuration + tailBuffer);
+
+  return {
+    durationMs,
+    extensionMs: durationMs - currentDuration,
+  };
+}
+
+/**
  * Pure calculation function for the authoritative speech schedule.
  * Used identically by backend orchestration, editor audio manager, and Remotion adapter.
  */
