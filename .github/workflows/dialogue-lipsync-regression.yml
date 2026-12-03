@@ -61,6 +61,10 @@ jobs:
         working-directory: backend
         run: npm run test:dialogue
 
+      - name: Install Remotion dependencies
+        working-directory: remotion
+        run: npm ci
+
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
@@ -72,10 +76,6 @@ jobs:
       - name: Run frontend dialogue and viseme tests
         working-directory: frontend
         run: npm test
-
-      - name: Install Remotion dependencies
-        working-directory: remotion
-        run: npm ci
 
       - name: Typecheck Remotion
         working-directory: remotion
