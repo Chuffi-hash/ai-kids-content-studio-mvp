@@ -55,6 +55,7 @@ import { VisualBibleService } from "../services/story-generation/visual-bible.se
 import { ScenePromptV2Service } from "../services/story-generation/scene-prompt-v2.service.js";
 import { VisualStylesService } from "../services/visual-styles/visual-styles.service.js";
 import { AudioGenerationService } from "../services/audio-generation/audio-generation.service.js";
+import { WhisperXForcedAlignmentProvider } from "../services/audio-generation/audio-alignment.provider.js";
 import { VideoAssemblyService } from "../services/video-assembly/video-assembly.service.js";
 import { suggestEmotionForText } from "../services/audio-generation/emotion-suggester.service.js";
 import { estimateSpeechDurationMs, formatTimeMs } from "../services/timing/timing.service.js";
@@ -1129,6 +1130,40 @@ contentRouter.post("/scenes/:sceneId/versions/:versionId/restore", async (req, r
   } catch (error: any) {
     console.error("[Content] Failed to restore scene version:", error);
     return res.status(500).json({ message: error.message || "Failed to restore scene version" });
+  }
+});
+
+// Report whether optional local forced word alignment is actually available.
+contentRouter.get("/audio/alignment/status", async (_req, res) => {
+  try {
+    const enabled = process.env.WHISPERX_ENABLED?.trim().toLowerCase() === 'true';
+    const available = await WhisperXForcedAlignmentProvider.getInstance().isAvailable();
+    return res.json({
+      success: true,
+      wordAlignment: {
+        provider: 'whisperx',
+        enabled,
+        available,
+        status: available ? 'ready' : (enabled ? 'unavailable' : 'disabled'),
+        languages: ['en', 'hi'],
+        timingSource: 'forced_aligner',
+        message: available
+          ? 'Word-level forced alignment is ready for supported English and Hindi Devanagari transcripts.'
+          : (enabled
+              ? 'WhisperX is enabled but its Python worker or model dependencies are unavailable.'
+              : 'Forced word alignment is disabled. Current subtitle timing will be marked as estimated.'),
+      },
+      visemeAlignment: {
+        provider: 'rhubarb_or_wav_energy_fallback',
+        separateFromWordAlignment: true,
+        message: 'Mouth-shape visemes are a separate alignment stream and are not word timestamps.',
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      message: error?.message || 'Failed to inspect word-alignment availability',
+    });
   }
 });
 
