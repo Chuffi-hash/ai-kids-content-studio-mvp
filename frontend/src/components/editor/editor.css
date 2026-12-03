@@ -1452,6 +1452,7 @@ body.theme-light .ed-center-canvas {
   min-width: 0;
   min-height: 0;
   display: flex;
+  align-items: flex-start;
   overflow-x: auto;
   overflow-y: auto;
   position: relative;
@@ -1470,6 +1471,9 @@ body.theme-light .ed-center-canvas {
 
 .ed-tracks-headers {
   width: 140px;
+  flex: 0 0 140px;
+  align-self: flex-start;
+  height: max-content;
   background: var(--ed-surface);
   border-right: 1px solid var(--ed-border);
   flex-shrink: 0;
@@ -1481,10 +1485,13 @@ body.theme-light .ed-center-canvas {
 }
 
 .ed-track-header {
+  flex: 0 0 auto;
+  min-width: 0;
   border-bottom: 1px solid var(--ed-border);
   padding: 0 12px;
   display: flex;
   align-items: center;
+  line-height: 1.2;
   gap: 6px;
   font-size: 11px;
   font-weight: 600;
@@ -1504,6 +1511,7 @@ body.theme-light .ed-center-canvas {
 .ed-tracks-content {
   /* Keep the explicit timeline width so horizontal scrolling covers the full time range. */
   flex: 0 0 auto;
+  align-self: flex-start;
   min-width: 0;
   position: relative;
   display: flex;
@@ -1512,6 +1520,7 @@ body.theme-light .ed-center-canvas {
 
 /* Time Ruler */
 .ed-time-ruler {
+  flex: 0 0 28px;
   height: 28px !important;
   min-height: 28px !important;
   max-height: 28px !important;
@@ -1613,14 +1622,48 @@ body.theme-light .ed-center-canvas {
 }
 
 .track-narration {
-  /* Height is supplied by Timeline when narrator speech needs extra sub-lanes. */
+  /* Height is supplied by Timeline when visible narrator speech needs sub-lanes. */
   min-height: 48px !important;
+  overflow: hidden;
+}
+
+.ed-track-header.track-narration {
+  align-items: flex-start;
+  padding-top: 16px;
 }
 
 .track-soundtrack {
-  height: 42px !important;
-  min-height: 42px !important;
-  max-height: 42px !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
+  overflow: hidden;
+}
+
+.track-branding {
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
+  overflow: hidden;
+}
+
+.ed-music-block {
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.ed-branding-clip {
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+}
+
+.ed-track-row.track-branding > .ed-branding-empty-state {
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
 }
 
 .ed-overlay-block {
