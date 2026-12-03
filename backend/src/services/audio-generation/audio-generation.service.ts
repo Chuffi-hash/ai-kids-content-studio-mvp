@@ -793,19 +793,18 @@ export class AudioGenerationService {
       durationMs,
     };
     const alignmentResult = isNarratorSpeaker
-      ? (() => AudioAlignmentProviderRegistry.alignWordTimings(alignmentInput))()
-          .then((wordAlignment) => ({
-            mode: 'unaligned' as const,
-            provider: 'none',
-            isApproximate: false,
-            isPhonemeAligned: false,
-            timingSource: 'none' as const,
-            visemeCues: [],
-            wordTimings: wordAlignment.wordTimings,
-            wordTimingSource: wordAlignment.wordTimingSource,
-            wordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
-            wordTimingWarning: wordAlignment.wordTimingWarning,
-          }))
+      ? await AudioAlignmentProviderRegistry.alignWordTimings(alignmentInput).then((wordAlignment) => ({
+          mode: 'unaligned' as const,
+          provider: 'none',
+          isApproximate: false,
+          isPhonemeAligned: false,
+          timingSource: 'none' as const,
+          visemeCues: [],
+          wordTimings: wordAlignment.wordTimings,
+          wordTimingSource: wordAlignment.wordTimingSource,
+          wordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
+          wordTimingWarning: wordAlignment.wordTimingWarning,
+        }))
       : await AudioAlignmentProviderRegistry.alignAudio(
           alignmentInput,
           { provider: alignmentProvider },
