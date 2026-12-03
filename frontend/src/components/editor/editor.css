@@ -3182,6 +3182,9 @@ body.theme-light .ed-bg-modal-card {
 }
 
 .ed-bg-modal-header {
+  flex: 0 0 auto;
+  min-width: 0;
+  flex-wrap: wrap;
   padding: 12px 16px;
   background: #131d33;
   border-bottom: 1px solid #1e293b;
@@ -3198,6 +3201,8 @@ body.theme-light .ed-bg-modal-header {
 }
 
 .ed-bg-modal-tabs {
+  flex: 1 1 0%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3310,6 +3315,46 @@ body.theme-light .ed-bg-modal-body {
 body.theme-light .ed-bg-modal-footer {
   background: #f8fafc;
   border-top-color: #e2e8f0;
+}
+
+@media (max-width: 480px) {
+  .ed-bg-modal-overlay {
+    padding: 12px;
+  }
+
+  .ed-bg-modal-card {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  .ed-bg-modal-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .ed-bg-modal-tabs {
+    gap: 6px;
+  }
+
+  .ed-bg-tab-btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .ed-bg-modal-body {
+    padding: 12px;
+  }
+
+  .ed-bg-modal-footer {
+    padding: 10px 12px;
+  }
+
+  .ed-bg-picker-grid {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  }
 }
 
 .ed-bg-picker-empty {
@@ -3894,8 +3939,9 @@ body.theme-light .ed-bg-picker-caption {
 }
 
 .ed-details-modal {
-  width: 780px;
-  max-width: 94vw;
+  width: min(780px, calc(100vw - 32px));
+  max-width: 100%;
+  box-sizing: border-box;
   max-height: 88vh;
   display: flex;
   flex-direction: column;
