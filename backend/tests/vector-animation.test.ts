@@ -281,7 +281,7 @@ test("Vector Animation - Legacy renderer targets exact speaker instance and neve
   const unalignedDialogue: SceneDialogue[] = [{
     ...alignedDialogue[0],
     id: "dlg-unaligned",
-    visemeCues: [],
+    visemeCues: [{ timeMs: 0, shape: "open", durationMs: 1000 }],
     lipSyncMeta: {
       mode: "unaligned",
       provider: "none",
