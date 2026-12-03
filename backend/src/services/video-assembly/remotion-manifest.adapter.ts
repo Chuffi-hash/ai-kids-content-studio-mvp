@@ -822,7 +822,7 @@ export class RemotionManifestAdapter {
       const narrationWordTimings = Array.isArray(animData.narrationWordTimings)
         ? animData.narrationWordTimings
         : [];
-      const narrationWordTimingSource = animData.narrationWordTimingSource === 'forced_aligner'
+      const narrationWordTimingSource = narrationWordTimings.length > 0 && animData.narrationWordTimingSource === 'forced_aligner'
         ? 'forced_aligner' as const
         : (narrationWordTimings.length ? (animData.narrationWordTimingSource || 'estimated') : 'estimated') as 'forced_aligner' | 'estimated' | 'none';
       const narrationWordTimingIsApproximate = narrationWordTimingSource !== 'forced_aligner';
@@ -1028,7 +1028,7 @@ export class RemotionManifestAdapter {
           }
         }
 
-        const resolvedWordTimingSource = line.wordTimingSource === 'forced_aligner'
+        const resolvedWordTimingSource = Array.isArray(line.wordTimings) && line.wordTimings.length > 0 && line.wordTimingSource === 'forced_aligner'
           ? 'forced_aligner' as const
           : (line.wordTimings?.length ? (line.wordTimingSource || 'estimated') : 'estimated') as 'forced_aligner' | 'estimated' | 'none';
         const resolvedWordTimings = Array.isArray(line.wordTimings) && line.wordTimings.length > 0
