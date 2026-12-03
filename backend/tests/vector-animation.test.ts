@@ -254,6 +254,13 @@ test("Vector Animation - Legacy renderer targets exact speaker instance and neve
     startMs: 100,
     durationMs: 1000,
     audioStatus: "completed",
+    lipSyncMeta: {
+      mode: "speech_recognized_visemes",
+      provider: "rhubarb_lip_sync",
+      isApproximate: true,
+      isPhonemeAligned: false,
+      timingSource: "rhubarb_recognizer",
+    },
     visemeCues: [
       { timeMs: 0, shape: "open", durationMs: 250 },
       { timeMs: 250, shape: "rest", durationMs: 750 },
