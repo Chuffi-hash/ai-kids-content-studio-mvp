@@ -455,8 +455,12 @@ function SceneView({
   const width = configWidth;
   const height = configHeight;
   const totalFrames = frames(scene.durationMs, fps);
-  const progress = Math.min(1, Math.max(0, frame / Math.max(1, totalFrames - 1)));
-  const sceneRelativeMs = (frame / fps) * 1000;
+  // Incoming scenes begin rendering early so their fade can overlap the prior
+  // scene. Hold their first pose during that lead-in, then advance their own
+  // animation clock only after the sequential scene boundary.
+  const contentFrame = Math.max(0, frame - transitionInFrames);
+  const progress = Math.min(1, Math.max(0, contentFrame / Math.max(1, totalFrames - 1)));
+  const sceneRelativeMs = (contentFrame / fps) * 1000;
 
   // Scene fades use the shared sequence layout, so preview and MP4 export
   // animate exactly the same incoming/outgoing overlap frames.
@@ -464,7 +468,7 @@ function SceneView({
     ? Math.max(0, Math.min(1, frame / transitionInFrames))
     : 1;
   const fadeOut = transitionOutFrames > 0
-    ? Math.max(0, Math.min(1, (totalFrames - 1 - frame) / transitionOutFrames))
+    ? Math.max(0, Math.min(1, (totalFrames - 1 - contentFrame) / transitionOutFrames))
     : 1;
   const sceneOpacity = Math.min(fadeIn, fadeOut);
 
@@ -726,11 +730,10 @@ function SceneView({
 
   // Active dialogue line for subtitles
   const dialogues = scene.dialogues || [];
-  // Incoming visuals begin during the transition, while narration/dialogue and
-  // their subtitles retain the original serial scene timing.
-  const speechRelativeMs = sceneRelativeMs - ((transitionInFrames * 1000) / fps);
+  // Dialogue and narration timing follows the content clock, not the earlier
+  // visual lead-in used to crossfade between scenes.
   const activeDialogue = dialogues.find(
-    (d) => speechRelativeMs >= d.startMs && speechRelativeMs <= d.startMs + d.durationMs
+    (d) => sceneRelativeMs >= d.startMs && sceneRelativeMs <= d.startMs + d.durationMs
   );
 
   const narrationUrl = scene.narration?.url || scene.narrationUrl;
@@ -738,16 +741,16 @@ function SceneView({
   const narrationDurationMs = scene.narration?.durationMs || scene.durationMs;
   const isNarrationSpeaking = Boolean(
     narrationUrl &&
-    speechRelativeMs >= narrStartMs &&
-    speechRelativeMs <= narrStartMs + narrationDurationMs
+    sceneRelativeMs >= narrStartMs &&
+    sceneRelativeMs <= narrStartMs + narrationDurationMs
   );
 
-  const dialogueRelativeMs = activeDialogue ? speechRelativeMs - activeDialogue.startMs : 0;
+  const dialogueRelativeMs = activeDialogue ? sceneRelativeMs - activeDialogue.startMs : 0;
   const activeDialogueWordIndex = activeDialogue?.wordTimings?.findIndex(
     (word) => dialogueRelativeMs >= word.startMs && dialogueRelativeMs < word.endMs
   ) ?? -1;
 
-  const narrativeRelativeMs = Math.max(0, speechRelativeMs - narrStartMs);
+  const narrativeRelativeMs = Math.max(0, sceneRelativeMs - narrStartMs);
   const narrationWordTimings = scene.narration?.wordTimings;
   const activeNarrWordIndex = narrationWordTimings?.findIndex(
     (w) => narrativeRelativeMs >= w.startMs && narrativeRelativeMs < w.endMs
