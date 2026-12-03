@@ -503,7 +503,7 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
           text: input.text,
           lang: input.lang,
           durationMs: input.durationMs,
-        }) + '\\n', (error) => {
+        }) + String.fromCharCode(10), (error) => {
           if (!error) return;
           const pending = this.pending.get(id);
           if (pending) {
