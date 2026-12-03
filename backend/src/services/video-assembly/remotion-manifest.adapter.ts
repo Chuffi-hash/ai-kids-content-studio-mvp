@@ -164,6 +164,9 @@ export interface RemotionScene {
     volume?: number;
     text?: string;
     wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+    wordTimingSource?: 'forced_aligner' | 'estimated' | 'none';
+    wordTimingIsApproximate?: boolean;
+    wordTimingWarning?: string;
   };
   dialogues?: Array<{
     id: string;
@@ -810,6 +813,16 @@ export class RemotionManifestAdapter {
         }
         canonNarrationText = scene.narration;
       }
+      const narrationSpokenText = typeof animData.narrationSpokenText === 'string' && animData.narrationSpokenText.trim()
+        ? animData.narrationSpokenText
+        : canonNarrationText;
+      const narrationWordTimings = Array.isArray(animData.narrationWordTimings)
+        ? animData.narrationWordTimings
+        : [];
+      const narrationWordTimingSource = animData.narrationWordTimingSource === 'forced_aligner'
+        ? 'forced_aligner' as const
+        : (narrationWordTimings.length ? (animData.narrationWordTimingSource || 'estimated') : 'estimated') as 'forced_aligner' | 'estimated' | 'none';
+      const narrationWordTimingIsApproximate = narrationWordTimingSource !== 'forced_aligner';
 
       let canonNarrationAudioUrl: string | undefined = scene.audioUrl;
       let canonNarrationDurationMs: number = scene.actualAudioDurationMs || 0;
@@ -866,9 +879,24 @@ export class RemotionManifestAdapter {
           startMs: narrStartMs,
           durationMs: narrationDurationMs,
           volume: 1.0,
-          text: canonNarrationText,
-          wordTimings: canonNarrationText ? estimateWordTimings(canonNarrationText, narrationDurationMs) : undefined,
+          text: narrationSpokenText,
+          wordTimings: narrationWordTimings.length > 0
+            ? narrationWordTimings
+            : (narrationSpokenText ? estimateWordTimings(narrationSpokenText, narrationDurationMs) : undefined),
+          wordTimingSource: narrationWordTimingSource,
+          wordTimingIsApproximate: narrationWordTimingIsApproximate,
+          wordTimingWarning: animData.narrationWordTimingWarning,
         };
+
+        if (caps.animatedSubtitles && narrationSpokenText && narrationWordTimingIsApproximate) {
+          validationWarnings.push({
+            code: 'APPROXIMATE_WORD_TIMING',
+            severity: 'info',
+            sceneId: scene.sceneId || scene.id || `scene-${sceneNum}`,
+            message: animData.narrationWordTimingWarning
+              || `Narration in scene ${sceneNum} uses estimated word timestamps. Enable the local WhisperX forced aligner for word-level timing.`,
+          });
+        }
       }
 
       const adaptedDialogues: NonNullable<RemotionScene['dialogues']> = [];
@@ -878,7 +906,7 @@ export class RemotionManifestAdapter {
         audioSchedule.push({
           speakerId: 'narrator',
           speakerType: 'narrator',
-          text: canonNarrationText || '',
+          text: narrationSpokenText || '',
           audioSrc: narrationConfig.url,
           startMs: narrStartMs,
           endMs: narrEndMs,
@@ -1263,7 +1291,7 @@ export class RemotionManifestAdapter {
         sceneNumber: sceneNum,
         durationMs,
         title: scene.title || `Scene ${sceneNum}`,
-        caption: caps.animatedSubtitles ? (scene.caption || canonNarrationText || '') : '',
+        caption: caps.animatedSubtitles ? (scene.caption || narrationSpokenText || '') : '',
         shotType: scene.shotType || animData.shotType || 'wide_establishing',
         shots: adaptedShots,
         background: backgroundConfig,
