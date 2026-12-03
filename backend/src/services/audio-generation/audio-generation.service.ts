@@ -5,7 +5,7 @@ import { execFile } from 'child_process';
 import { randomUUID, createHash } from 'crypto';
 // @ts-ignore
 import ffprobeStatic from '@ffprobe-installer/ffprobe';
-import { updateScene, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
+import { updateScene, batchUpdateSceneTimelines, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
 import { TTSProviderFactory } from './tts-provider.factory.js';
 import { AudioEffectType, SupportedVoice } from './tts-provider.interface.js';
 import {
@@ -28,9 +28,76 @@ import {
   INITIAL_PAUSE_MS,
   SPEECH_GAP_MS,
   SceneSpeechSchedule,
+  calculateRequiredSceneDurationMs,
 } from './speech-schedule.types.js';
 
 const execFileAsync = promisify(execFile);
+
+type SceneSpeechPersistenceUpdate = {
+  animationData: any;
+  generationStatus?: string;
+  audioUrl?: string | null;
+  actualAudioDurationMs?: number | null;
+};
+
+/**
+ * Persist the updated speech data and extend this scene when measured TTS duration
+ * exceeds its current bounds. Later scenes move by the exact extension so the
+ * story remains contiguous instead of overlapping or silently truncating speech.
+ */
+async function persistSceneSpeechTimeline(
+  scene: any,
+  schedule: SceneSpeechSchedule,
+  update: SceneSpeechPersistenceUpdate,
+): Promise<any> {
+  const currentDurationMs = Math.max(0, (scene.endMs || 0) - (scene.startMs || 0));
+  const { durationMs, extensionMs } = calculateRequiredSceneDurationMs(
+    currentDurationMs,
+    schedule,
+  );
+
+  if (extensionMs <= 0 || !scene.storyId) {
+    return updateScene(scene.sceneId, {
+      ...update,
+      ...(extensionMs > 0
+        ? { endMs: (scene.startMs || 0) + durationMs, estimatedDurationMs: durationMs }
+        : {}),
+    });
+  }
+
+  const storyScenes = await getScenesByStoryId(scene.storyId);
+  const targetIndex = storyScenes.findIndex((item: any) => item.sceneId === scene.sceneId);
+  if (targetIndex < 0) {
+    throw new Error(`Cannot extend scene ${scene.sceneId}: it is missing from story ${scene.storyId}`);
+  }
+
+  const timelineUpdates = storyScenes.slice(targetIndex).map((item: any, index: number) => {
+    if (index === 0) {
+      return {
+        sceneId: item.sceneId,
+        order: item.order,
+        startMs: item.startMs,
+        endMs: item.startMs + durationMs,
+        estimatedDurationMs: durationMs,
+        ...update,
+      };
+    }
+
+    return {
+      sceneId: item.sceneId,
+      order: item.order,
+      startMs: item.startMs + extensionMs,
+      endMs: item.endMs + extensionMs,
+    };
+  });
+
+  const updatedScenes = await batchUpdateSceneTimelines(scene.storyId, timelineUpdates);
+  const updatedScene = updatedScenes.find((item: any) => item.sceneId === scene.sceneId);
+  if (!updatedScene) {
+    throw new Error(`Scene timeline extension did not return updated scene ${scene.sceneId}`);
+  }
+  return updatedScene;
+}
 
 /**
  * Sanitizes error messages by redacting API keys, secrets, hashes, and bearer tokens.
