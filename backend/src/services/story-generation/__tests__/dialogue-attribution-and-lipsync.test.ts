@@ -18,6 +18,7 @@ import {
   RhubarbLipSyncAlignmentProvider,
   WavEnergyEnvelopeAlignmentProvider,
   resolveRhubarbRecognizer,
+  mapPrestonBlairMouthCode,
 } from '../../audio-generation/audio-alignment.provider.js';
 import { resolveCanonicalVoiceForCharacter } from '../../audio-generation/language-resolver.service.js';
 import { RemotionManifestAdapter } from '../../video-assembly/remotion-manifest.adapter.js';
@@ -495,6 +496,17 @@ test('Rhubarb selects language-appropriate recognizers and reports recognized mo
   assert.equal(resolveRhubarbRecognizer('hi'), 'phonetic');
   assert.equal(resolveRhubarbRecognizer('hi-IN'), 'phonetic');
   assert.equal(resolveRhubarbRecognizer('fr-FR'), 'phonetic');
+
+  // Map Rhubarb's basic/extended mouth shapes to the editor's available facial poses.
+  assert.equal(mapPrestonBlairMouthCode('X'), 'rest');
+  assert.equal(mapPrestonBlairMouthCode('A'), 'closed');
+  assert.equal(mapPrestonBlairMouthCode('B'), 'wide');
+  assert.equal(mapPrestonBlairMouthCode('C'), 'open');
+  assert.equal(mapPrestonBlairMouthCode('D'), 'open');
+  assert.equal(mapPrestonBlairMouthCode('E'), 'round');
+  assert.equal(mapPrestonBlairMouthCode('F'), 'round');
+  assert.equal(mapPrestonBlairMouthCode('G'), 'wide');
+  assert.equal(mapPrestonBlairMouthCode('H'), 'open');
 
   let capturedArgs: string[] = [];
   const rhubarbProvider = new RhubarbLipSyncAlignmentProvider({
