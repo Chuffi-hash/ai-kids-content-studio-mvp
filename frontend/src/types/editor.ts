@@ -144,16 +144,37 @@ export interface EditorStory {
 
 export type SaveStatus = 'saved' | 'saving' | 'dirty' | 'error';
 
+export interface ExportParityCheck {
+  passed: boolean;
+  expected: { width: number; height: number; fps: number; durationSec: number };
+  actual: { width: number; height: number; fps: number; durationSec: number };
+  checks: {
+    dimensions: boolean;
+    frameRate: boolean;
+    duration: boolean;
+  };
+}
+
+export interface ExportOutputMetadata {
+  width: number;
+  height: number;
+  fps: number;
+  durationSec: number;
+  parityCheck?: ExportParityCheck;
+}
+
 export interface ExportJobStatus {
   id: string;
   storyId: string;
-  status: 'queued' | 'processing' | 'completed' | 'failed';
+  status: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled';
   progress: number;
   stage: string;
   downloadUrl?: string;
   filename?: string;
   error?: string;
   renderer?: 'ffmpeg' | 'remotion';
+  format?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+  outputMetadata?: ExportOutputMetadata;
   createdAt: string;
   completedAt?: string;
 }
