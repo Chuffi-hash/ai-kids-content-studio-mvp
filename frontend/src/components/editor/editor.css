@@ -2237,9 +2237,15 @@ body.theme-light .ed-tb-popover {
 }
 
 .track-soundtrack {
-  height: 42px !important;
-  min-height: 42px !important;
-  max-height: 42px !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
+}
+
+.track-branding {
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
 }
 
 .ed-overlay-block {
@@ -2793,7 +2799,8 @@ body.theme-light .ed-tb-popover {
 /* Music Track Block */
 .ed-music-block {
   position: absolute;
-  top: 5px;
+  top: 50%;
+  transform: translateY(-50%);
   height: 30px;
   border-radius: 4px;
   background: var(--ed-music-bg);
