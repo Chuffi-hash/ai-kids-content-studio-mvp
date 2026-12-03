@@ -1713,7 +1713,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                       left: `${leftPx}px`,
                       width: `${widthPx}px`,
                       top: `${topPx}px`,
-                      height: '34px',
+                      height: '32px',
                       padding: '0 6px',
                       gap: '5px',
                       fontSize: '10px',
@@ -1781,7 +1781,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                     left: `${leftPx}px`,
                     width: `${Math.max(20, widthPx)}px`,
                     top: `${topPx}px`,
-                    height: '34px',
+                    height: '32px',
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1855,7 +1855,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Track: Channel Branding Overlay */}
           <div
             className="ed-track-row track-branding"
-            style={{ height: '34px', minHeight: '34px', position: 'relative' }}
+            style={{ position: 'relative' }}
             onClick={handleTrackRowClick}
             onDoubleClick={() => onOpenBrandingModal?.()}
             title="Branding Overlay Track (Click to edit timing, double-click to open settings)"
