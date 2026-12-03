@@ -18,7 +18,7 @@ const installDir = path.join(installRoot, VERSION);
 
 function getPlatformAsset() {
   if (process.platform === 'win32' && process.arch === 'x64') return 'Windows';
-  if (process.platform === 'darwin' && ['x64', 'arm64'].includes(process.arch)) return 'macOS';
+  if (process.platform === 'darwin' && process.arch === 'x64') return 'macOS';
   if (process.platform === 'linux' && process.arch === 'x64') return 'Linux';
   throw new Error(`Rhubarb v${VERSION} has no configured release asset for ${process.platform}/${process.arch}. Set RHUBARB_BIN manually.`);
 }
