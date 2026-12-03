@@ -129,7 +129,11 @@ export class RhubarbLipSyncAlignmentProvider implements AudioAlignmentProvider {
   private runner?: RhubarbCommandRunner;
 
   constructor(options?: { binPath?: string; runner?: RhubarbCommandRunner }) {
-    this.binPath = options?.binPath || process.env.RHUBARB_BIN || findBundledRhubarbBinary() || 'rhubarb';
+    this.binPath =
+      options?.binPath ||
+      process.env.RHUBARB_BIN ||
+      findBundledRhubarbBinary() ||
+      (process.platform === 'win32' ? 'rhubarb.exe' : 'rhubarb');
     this.ffmpegPath = (ffmpegStatic as any)?.path || 'ffmpeg';
     this.runner = options?.runner;
   }
@@ -302,6 +306,7 @@ export class WavEnergyEnvelopeAlignmentProvider implements AudioAlignmentProvide
 
 export class AudioAlignmentProviderRegistry {
   private static customProviders: AudioAlignmentProvider[] = [];
+  private static warnedMissingRhubarb = false;
 
   public static registerProvider(provider: AudioAlignmentProvider): void {
     this.customProviders = [
@@ -332,11 +337,14 @@ export class AudioAlignmentProviderRegistry {
       return rhubarb;
     }
 
-    console.warn(
-      '[AudioAlignment] Rhubarb Lip Sync is not installed or RHUBARB_BIN is invalid. ' +
-      'Using approximate WAV energy alignment. Run "npm run setup:rhubarb" from the backend directory ' +
-      'or configure RHUBARB_BIN to enable speech-recognition mouth cues.',
-    );
+    if (!this.warnedMissingRhubarb) {
+      console.warn(
+        '[AudioAlignment] Rhubarb Lip Sync is not installed or RHUBARB_BIN is invalid. ' +
+        'Using approximate WAV energy alignment. Run "npm run setup:rhubarb" from the backend directory ' +
+        'or configure RHUBARB_BIN to enable speech-recognition mouth cues.',
+      );
+      this.warnedMissingRhubarb = true;
+    }
     return new WavEnergyEnvelopeAlignmentProvider();
   }
 
