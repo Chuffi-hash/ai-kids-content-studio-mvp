@@ -850,8 +850,17 @@ export async function generateSceneDialogueAudio(
     volume?: number;
     provider?: string;
     model?: string;
+    allowSimultaneous?: boolean;
   }
-): Promise<{ success: boolean; sceneId: string; dialogue: SceneDialogue }> {
+): Promise<{
+  success: boolean;
+  sceneId: string;
+  dialogue: SceneDialogue;
+  dialogueLines?: SceneDialogue[];
+  scene?: EditorScene;
+  scenes?: Array<Pick<EditorScene, 'sceneId' | 'startMs' | 'endMs'> & { estimatedDurationMs?: number }>;
+  speechSchedule?: any;
+}> {
   const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/dialogue/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
