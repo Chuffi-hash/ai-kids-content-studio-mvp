@@ -17,6 +17,7 @@ import {
   AudioAlignmentProviderRegistry,
   RhubarbLipSyncAlignmentProvider,
   WavEnergyEnvelopeAlignmentProvider,
+  resolveRhubarbRecognizer,
 } from '../../audio-generation/audio-alignment.provider.js';
 import { resolveCanonicalVoiceForCharacter } from '../../audio-generation/language-resolver.service.js';
 import { RemotionManifestAdapter } from '../../video-assembly/remotion-manifest.adapter.js';
@@ -401,7 +402,7 @@ test('CharacterResolutionService does not confuse similar character names or fal
   assert.equal(CharacterResolutionService.findMatchingCharacter('Wrong Name', roster, 'c2')?.id, 'c2');
 });
 
-test('AudioAlignmentProvider distinguishes phoneme forced alignment vs WAV RMS envelope approximation and aligns actual audio timestamps', async () => {
+test('Rhubarb selects language-appropriate recognizers and reports recognized mouth cues honestly', async () => {
   const wav = buildSyntheticWavBuffer({
     sampleRate: 16000,
     segments: [
@@ -417,36 +418,58 @@ test('AudioAlignmentProvider distinguishes phoneme forced alignment vs WAV RMS e
   assert.ok(parsed);
   assert.equal(parsed.sampleRate, 16000);
 
-  // 1. Phoneme aligner (Rhubarb CLI JSON adapter)
+  assert.equal(resolveRhubarbRecognizer('en'), 'pocketSphinx');
+  assert.equal(resolveRhubarbRecognizer('en-US'), 'pocketSphinx');
+  assert.equal(resolveRhubarbRecognizer('English'), 'pocketSphinx');
+  assert.equal(resolveRhubarbRecognizer('hi'), 'phonetic');
+  assert.equal(resolveRhubarbRecognizer('hi-IN'), 'phonetic');
+  assert.equal(resolveRhubarbRecognizer('fr-FR'), 'phonetic');
+
+  let capturedArgs: string[] = [];
   const rhubarbProvider = new RhubarbLipSyncAlignmentProvider({
-    runner: async () => ({
-      stdout: JSON.stringify({
-        mouthCues: [
-          { start: 0.0, end: 0.3, value: 'X' },
-          { start: 0.3, end: 0.55, value: 'D' },
-          { start: 0.55, end: 0.8, value: 'E' },
-          { start: 0.8, end: 1.05, value: 'X' },
-          { start: 1.05, end: 1.5, value: 'C' },
-          { start: 1.5, end: 1.8, value: 'X' },
-        ],
-      }),
-      stderr: '',
-    }),
+    runner: async (args) => {
+      capturedArgs = [...args];
+      return {
+        stdout: JSON.stringify({
+          mouthCues: [
+            { start: 0.0, end: 0.3, value: 'X' },
+            { start: 0.3, end: 0.55, value: 'D' },
+            { start: 0.55, end: 0.8, value: 'E' },
+            { start: 0.8, end: 1.05, value: 'X' },
+            { start: 1.05, end: 1.5, value: 'C' },
+            { start: 1.5, end: 1.8, value: 'X' },
+          ],
+        }),
+        stderr: '',
+      };
+    },
   });
 
-  const phonemeRes = await AudioAlignmentProviderRegistry.alignAudio(
+  const englishRes = await AudioAlignmentProviderRegistry.alignAudio(
     { audioBuffer: wav, text: 'Hello friend', lang: 'en', durationMs: 1800 },
     { provider: rhubarbProvider }
   );
-  assert.equal(phonemeRes.mode, 'phoneme_aligned');
-  assert.equal(phonemeRes.isPhonemeAligned, true);
-  assert.equal(phonemeRes.isApproximate, false);
-  assert.equal(phonemeRes.timingSource, 'forced_aligner');
-  assert.deepEqual(phonemeRes.visemeCues[0], { timeMs: 0, shape: 'rest', durationMs: 300 });
-  assert.deepEqual(phonemeRes.visemeCues[1], { timeMs: 300, shape: 'open', durationMs: 250 });
-  assert.deepEqual(phonemeRes.visemeCues[2], { timeMs: 550, shape: 'round', durationMs: 250 });
+  assert.equal(capturedArgs[capturedArgs.indexOf('--recognizer') + 1], 'pocketSphinx');
+  assert.ok(capturedArgs.includes('--dialogFile'));
+  assert.equal(englishRes.mode, 'speech_recognized_visemes');
+  assert.equal(englishRes.isPhonemeAligned, false);
+  assert.equal(englishRes.isApproximate, true);
+  assert.equal(englishRes.timingSource, 'rhubarb_recognizer');
+  assert.match(englishRes.warning || '', /not phoneme\/word forced-alignment/i);
+  assert.deepEqual(englishRes.visemeCues[0], { timeMs: 0, shape: 'rest', durationMs: 300 });
+  assert.deepEqual(englishRes.visemeCues[1], { timeMs: 300, shape: 'open', durationMs: 250 });
+  assert.deepEqual(englishRes.visemeCues[2], { timeMs: 550, shape: 'round', durationMs: 250 });
 
-  // 2. WAV RMS envelope aligner (explicitly marked approximate, never claimed phoneme-aligned)
+  const hindiRes = await AudioAlignmentProviderRegistry.alignAudio(
+    { audioBuffer: wav, text: 'नमस्ते दोस्त कैसे हो?', lang: 'hi', durationMs: 1800 },
+    { provider: rhubarbProvider }
+  );
+  assert.equal(capturedArgs[capturedArgs.indexOf('--recognizer') + 1], 'phonetic');
+  assert.equal(hindiRes.mode, 'speech_recognized_visemes');
+  assert.equal(hindiRes.isPhonemeAligned, false);
+  assert.equal(hindiRes.isApproximate, true);
+
+  // WAV RMS envelope alignment remains explicitly approximate.
   const wavEnvProvider = new WavEnergyEnvelopeAlignmentProvider();
   const envRes = await AudioAlignmentProviderRegistry.alignAudio(
     { audioBuffer: wav, text: 'नमस्ते दोस्त कैसे हो?', lang: 'hi', durationMs: 1800 },
@@ -459,20 +482,18 @@ test('AudioAlignmentProvider distinguishes phoneme forced alignment vs WAV RMS e
   assert.ok(envRes.warning && envRes.warning.includes('Approximate'));
 
   const cues = envRes.visemeCues;
-  const shapeAt = (ms: number) => cues.find((c) => ms >= c.timeMs && ms < c.timeMs + c.durationMs)?.shape;
+  const shapeAt = (ms: number) => cues.find((cue) => ms >= cue.timeMs && ms < cue.timeMs + cue.durationMs)?.shape;
   assert.equal(shapeAt(100), 'rest');
-  assert.ok(cues.some((c) => c.timeMs >= 250 && c.timeMs < 820 && c.shape !== 'rest'));
+  assert.ok(cues.some((cue) => cue.timeMs >= 250 && cue.timeMs < 820 && cue.shape !== 'rest'));
   assert.equal(shapeAt(925), 'rest');
-  assert.ok(cues.some((c) => c.timeMs >= 1000 && c.timeMs < 1520 && c.shape !== 'rest'));
+  assert.ok(cues.some((cue) => cue.timeMs >= 1000 && cue.timeMs < 1520 && cue.shape !== 'rest'));
   assert.equal(shapeAt(1650), 'rest');
 
-  // Verify helper functions
   const rescaled = rescaleVisemeCues(cues, 2400);
   assert.equal(rescaled[rescaled.length - 1].timeMs + rescaled[rescaled.length - 1].durationMs, 2400);
   assert.deepEqual(generateVisemeCues('', 500), [{ timeMs: 0, shape: 'rest', durationMs: 500 }]);
   assert.ok(generateAudioAlignedVisemeCues('Hello world', 800, wav).length > 0);
 });
-
 test('Partial TTS forced regeneration failure clears stale audio, reports failedDialogueIds, marks scene failed, and blocks Remotion export', async () => {
   const storyId = `test-partial-fail-${Date.now()}`;
   const sceneId = `scene-partial-fail-${Date.now()}`;
