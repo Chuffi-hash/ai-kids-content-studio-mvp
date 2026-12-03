@@ -98,6 +98,65 @@ export function calculateRequiredSceneDurationMs(
   };
 }
 
+export interface SpeechTimelineSceneBounds {
+  sceneId: string;
+  order: number;
+  startMs: number;
+  endMs: number;
+}
+
+export interface SpeechTimelineSceneUpdate {
+  sceneId: string;
+  order: number;
+  startMs: number;
+  endMs: number;
+  estimatedDurationMs?: number;
+}
+
+/**
+ * Build a minimal set of scene-bound updates after speech forces one scene to grow.
+ * The target expands in place; every following scene shifts by the same delta.
+ */
+export function buildSpeechTimelineUpdates(
+  scenes: readonly SpeechTimelineSceneBounds[],
+  targetSceneId: string,
+  requiredSceneDurationMs: number,
+): { extensionMs: number; updates: SpeechTimelineSceneUpdate[] } {
+  const targetIndex = scenes.findIndex((scene) => scene.sceneId === targetSceneId);
+  if (targetIndex < 0) {
+    throw new Error(`Scene not found in speech timeline: ${targetSceneId}`);
+  }
+
+  const target = scenes[targetIndex];
+  const currentDurationMs = Math.max(0, target.endMs - target.startMs);
+  const requestedDurationMs = Number.isFinite(requiredSceneDurationMs)
+    ? Math.max(0, Math.round(requiredSceneDurationMs))
+    : currentDurationMs;
+  const durationMs = Math.max(currentDurationMs, requestedDurationMs);
+  const extensionMs = durationMs - currentDurationMs;
+
+  const updates = scenes.slice(targetIndex).map((scene, index) => {
+    if (index === 0) {
+      return {
+        sceneId: scene.sceneId,
+        order: scene.order,
+        startMs: scene.startMs,
+        endMs: scene.startMs + durationMs,
+        estimatedDurationMs: durationMs,
+      };
+    }
+
+    return {
+      sceneId: scene.sceneId,
+      order: scene.order,
+      startMs: scene.startMs + extensionMs,
+      endMs: scene.endMs + extensionMs,
+    };
+  });
+
+  return { extensionMs, updates };
+}
+
 /**
  * Pure calculation function for the authoritative speech schedule.
  * Used identically by backend orchestration, editor audio manager, and Remotion adapter.
