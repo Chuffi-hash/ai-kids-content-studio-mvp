@@ -32,3 +32,19 @@ test('dialogue lines are partitioned without changing their order or identity', 
   assert.deepEqual(result.characterLines.map((line) => line.id), ['character-1']);
   assert.deepEqual(result.narratorLines.map((line) => line.id), ['narrator-1', 'narrator-2']);
 });
+
+test('dialogue intervals are visually clamped to their owning scene', async () => {
+  const { clampIntervalToScene } = await import('../src/utils/timelineTrackLayout.js');
+  const clipped = clampIntervalToScene(5000, 10000, 4200, 1800);
+  assert.equal(clipped.startMs, 9820);
+  assert.equal(clipped.durationMs, 180);
+  assert.equal(clipped.isOverflow, true);
+});
+
+test('dialogue intervals that fit keep their original scene-relative position', async () => {
+  const { clampIntervalToScene } = await import('../src/utils/timelineTrackLayout.js');
+  const clipped = clampIntervalToScene(2000, 8000, 1500, 2200);
+  assert.equal(clipped.startMs, 3500);
+  assert.equal(clipped.durationMs, 2200);
+  assert.equal(clipped.isOverflow, false);
+});
