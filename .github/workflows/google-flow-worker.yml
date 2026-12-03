@@ -3,6 +3,7 @@ name: Google Flow Worker & Integration Checks
 on:
   push:
     branches:
+      - main-stable
       - feat/remotion-renderer-pilot
       - integration/stable-pr-consolidation-2026-12-03
     paths:
@@ -13,6 +14,7 @@ on:
       - ".github/workflows/google-flow-worker.yml"
   pull_request:
     branches:
+      - main-stable
       - feat/remotion-renderer-pilot
       - integration/stable-pr-consolidation-2026-12-03
     paths:
