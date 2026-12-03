@@ -26,6 +26,8 @@ interface RemotionPlayerPreviewProps {
   onPlayStateChange?: (playing: boolean) => void;
   backgroundMusic?: string | null;
   musicVolume?: number;
+  masterVolume?: number;
+  isMuted?: boolean;
 }
 
 interface PreviewSettings {
@@ -52,6 +54,8 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
   onPlayStateChange,
   backgroundMusic,
   musicVolume = 0.2,
+  masterVolume = 1,
+  isMuted = false,
 }) => {
   const [manifest, setManifest] = useState<VideoManifest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,6 +145,24 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
       totalDurationSec: (durationInFrames / fps).toFixed(1),
     };
   }, [manifest, previewSettings.fps]);
+
+  // Keep Remotion's full composition audio under the same master volume and mute
+  // controls as the rest of the editor. The Player ref controls every Audio track.
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || !config) return;
+    const safeVolume = Math.max(0, Math.min(1, Number.isFinite(masterVolume) ? masterVolume : 1));
+    try {
+      player.setVolume(safeVolume);
+      if (isMuted || safeVolume === 0) {
+        player.mute();
+      } else {
+        player.unmute();
+      }
+    } catch {
+      // The Player may be mounting or unmounting during a settings change.
+    }
+  }, [masterVolume, isMuted, config]);
 
   // The editor timeline is the seek source of truth when the user scrubs. Player
   // frame callbacks are echoed back to the parent, so remember the last emitted
@@ -341,6 +363,27 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         </button>
       </div>
 
+      {backgroundMusic && backgroundMusic !== 'none' && (
+        <div
+          title="The exported MP4 applies sidechain speech ducking and loudness mastering after the Remotion render."
+          style={{
+            position: 'absolute',
+            top: 10,
+            left: 12,
+            zIndex: 25,
+            maxWidth: 'min(420px, 48%)',
+            padding: '4px 8px',
+            borderRadius: 6,
+            background: 'rgba(15, 23, 42, 0.78)',
+            color: '#cbd5e1',
+            fontSize: 10,
+            lineHeight: 1.3,
+            pointerEvents: 'none',
+          }}
+        >
+          Soundtrack preview · final export adds speech ducking and loudness mastering
+        </div>
+      )}
       <Player
         key={playerKey}
         ref={playerRef}

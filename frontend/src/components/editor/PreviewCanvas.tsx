@@ -573,6 +573,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             onPlayStateChange={onPlayStateChange}
             backgroundMusic={selectedMusic}
             musicVolume={musicVolume}
+            masterVolume={masterVolume}
+            isMuted={isMuted}
           />
         ) : previewMode === "export" && exportVideoUrl ? (
           <video

@@ -646,7 +646,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </>
           ) : (
             <button className="ed-btn-action" onClick={onClose}>
-              {job.status === 'completed' ? 'Done' : 'Close in Background'}
+              {job?.status === 'completed' ? 'Done' : 'Close in Background'}
             </button>
           )}
         </div>

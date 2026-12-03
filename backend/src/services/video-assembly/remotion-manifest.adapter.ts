@@ -197,8 +197,6 @@ export interface RemotionScene {
     wordTimingWarning?: string;
     allowSimultaneous?: boolean;
   }>;
-  transition?: { type?: string; durationMs?: number };
-  transition?: { type?: string; durationMs?: number };
   audioSchedule?: AudioSegment[];
   characterInstances?: Array<{
     instanceId: string;
