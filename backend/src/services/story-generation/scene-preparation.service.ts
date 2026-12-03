@@ -373,14 +373,14 @@ export class ScenePreparationService {
         let nextStartMs = 0;
         let clipIndex = 0;
 
-        const isWalk = /\\b(walk|walking|walks)\\b/.test(actionText);
-        const isTurn = /\\b(turn|turning|turns|turnaround|turn around)\\b/.test(actionText);
-        const isWave = /\\b(wave|waving|waves)\\b/.test(actionText);
-        const isJump = /\\b(jump|jumping|jumps)\\b/.test(actionText);
-        const isPoint = /\\b(point|pointing|points)\\b/.test(actionText);
+        const isWalk = /\b(walk|walking|walks)\b/.test(actionText);
+        const isTurn = /\b(turn|turning|turns|turnaround|turn around)\b/.test(actionText);
+        const isWave = /\b(wave|waving|waves)\b/.test(actionText);
+        const isJump = /\b(jump|jumping|jumps)\b/.test(actionText);
+        const isPoint = /\b(point|pointing|points)\b/.test(actionText);
 
         if (isWalk) {
-          const walkLeft = /\\b(left|leftward|to the left)\\b/.test(actionText);
+          const walkLeft = /\b(left|leftward|to the left)\b/.test(actionText);
           const startX = inst.x + (walkLeft ? 120 : -120);
           const endX = inst.x;
           const walkDurationMs = Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3500);
