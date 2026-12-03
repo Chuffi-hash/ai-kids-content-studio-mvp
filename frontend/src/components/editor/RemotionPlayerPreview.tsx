@@ -10,6 +10,11 @@ import {
   fetchRemotionPreviewManifest,
   getStoryProductionConfig,
 } from '../../services/editor.service';
+import {
+  getRemotionTargetFrame,
+  remotionFrameToTimeMs,
+  shouldSeekRemotionFrame,
+} from './remotionPlayer.utils';
 
 interface RemotionPlayerPreviewProps {
   storyId: string;
@@ -140,17 +145,11 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
     const player = playerRef.current;
     if (!player || !config || !Number.isFinite(currentTimeMs)) return;
 
-    const targetFrame = Math.max(
-      0,
-      Math.min(
-        config.durationInFrames - 1,
-        Math.round((Math.max(0, currentTimeMs) / 1000) * config.fps),
-      ),
-    );
+    const targetFrame = getRemotionTargetFrame(currentTimeMs, config.fps, config.durationInFrames);
 
     try {
       const currentFrame = player.getCurrentFrame();
-      if (currentFrame === targetFrame || lastEmittedFrameRef.current === targetFrame) {
+      if (!shouldSeekRemotionFrame(currentFrame, targetFrame, lastEmittedFrameRef.current)) {
         return;
       }
       lastEmittedFrameRef.current = targetFrame;
@@ -193,7 +192,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
       if (safeFrame === lastEmittedFrameRef.current) return;
 
       lastEmittedFrameRef.current = safeFrame;
-      callbacksRef.current.onTimeUpdate?.(Math.round((safeFrame / config.fps) * 1000));
+      callbacksRef.current.onTimeUpdate?.(remotionFrameToTimeMs(safeFrame, config.fps));
     };
 
     const handlePlay = () => {
@@ -352,13 +351,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         compositionWidth={config.width}
         compositionHeight={config.height}
         fps={config.fps}
-        initialFrame={Math.max(
-          0,
-          Math.min(
-            config.durationInFrames - 1,
-            Math.round((Math.max(0, currentTimeMs) / 1000) * config.fps),
-          ),
-        )}
+        initialFrame={getRemotionTargetFrame(currentTimeMs, config.fps, config.durationInFrames)}
         controls
         clickToPlay
         doubleClickToFullscreen
