@@ -439,6 +439,7 @@ export class AudioGenerationService {
         actualAudioDurationMs: durationMs,
         animationData: {
           ...existingAnimationData,
+          narrationSourceText: narration,
           narrationSpokenText: textToSpeak,
           narrationWordTimings: wordAlignment.wordTimings || [],
           narrationWordTimingSource: wordAlignment.wordTimingSource,
