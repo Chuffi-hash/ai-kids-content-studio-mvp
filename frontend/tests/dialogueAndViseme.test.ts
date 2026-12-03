@@ -33,6 +33,13 @@ test('frontend preview evaluateCharacterPose enforces strict characterInstanceId
       text: 'नमस्ते!',
       startMs: 200,
       durationMs: 1000,
+      lipSyncMeta: {
+        mode: 'speech_recognized_visemes',
+        provider: 'rhubarb_lip_sync',
+        isApproximate: true,
+        isPhonemeAligned: false,
+        timingSource: 'rhubarb_recognizer',
+      },
       visemeCues: [{ timeMs: 0, shape: 'open', durationMs: 1000 }],
     },
   ];
