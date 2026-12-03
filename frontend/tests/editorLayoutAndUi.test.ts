@@ -433,4 +433,12 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
   const inspectorSource = fs.readFileSync(path.resolve('src/components/editor/PropertiesInspector.tsx'), 'utf8');
   assert.match(inspectorSource, /await onUpdateBackgroundFit\(scene\.sceneId, newFit\)/);
   assert.match(inspectorSource, /catch \(err\)/);
+
+  assert.match(css, /\\.track-soundtrack\\s*\\{[\\s\\S]*height:\\s*48px !important;[\\s\\S]*min-height:\\s*48px !important;[\\s\\S]*max-height:\\s*48px !important;/);
+  assert.match(css, /\\.track-branding\\s*\\{[\\s\\S]*height:\\s*48px !important;[\\s\\S]*min-height:\\s*48px !important;[\\s\\S]*max-height:\\s*48px !important;/);
+  assert.match(css, /\\.ed-music-block\\s*\\{[\\s\\S]*top:\\s*50%;[\\s\\S]*transform:\\s*translateY\\(-50%\\);/);
+
+  const timelineSource = fs.readFileSync(path.resolve('src/components/editor/Timeline.tsx'), 'utf8');
+  assert.doesNotMatch(timelineSource, /height:\\s*'34px'/);
+  assert.match(timelineSource, /className="ed-track-row track-branding"[\\s\\S]*?top:\\s*'50%'[\\s\\S]*?transform:\\s*'translateY\\(-50%\\)'/);
 });
