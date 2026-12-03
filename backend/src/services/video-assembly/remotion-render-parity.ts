@@ -57,21 +57,12 @@ export function getExpectedRemotionDurationFrames(
   const durations = scenes.map((scene) => Math.max(1, Math.round((scene.durationMs * fps) / 1000)));
   let totalFrames = 0;
 
-  scenes.forEach((scene, index) => {
-    const durationFrames = durations[index];
-    if (index > 0 && scene.transition?.type === 'fade') {
-      const requestedMs = Math.max(100, Math.min(2000, scene.transition.durationMs || 500));
-      const requestedFrames = Math.max(1, Math.round((requestedMs * fps) / 1000));
-      const overlapFrames = Math.min(
-        requestedFrames,
-        Math.floor(durations[index - 1] / 2),
-        Math.floor(durationFrames / 2),
-      );
-      // Visual overlap does not shorten the underlying serial audio timeline.
-      void overlapFrames;
-    }
+  for (const durationFrames of durations) {
+    // Visual fade sequences overlap, but their audio is delayed by the same
+    // incoming transition frames; the serial story duration therefore remains
+    // the sum of the individual scene durations.
     totalFrames += durationFrames;
-  });
+  }
 
   return Math.max(1, totalFrames);
 }
