@@ -29,6 +29,7 @@ import {
   SPEECH_GAP_MS,
   SceneSpeechSchedule,
   calculateRequiredSceneDurationMs,
+  buildSpeechTimelineUpdates,
 } from './speech-schedule.types.js';
 
 const execFileAsync = promisify(execFile);
@@ -66,30 +67,23 @@ async function persistSceneSpeechTimeline(
   }
 
   const storyScenes = await getScenesByStoryId(scene.storyId);
-  const targetIndex = storyScenes.findIndex((item: any) => item.sceneId === scene.sceneId);
-  if (targetIndex < 0) {
-    throw new Error(`Cannot extend scene ${scene.sceneId}: it is missing from story ${scene.storyId}`);
-  }
-
-  const timelineUpdates = storyScenes.slice(targetIndex).map((item: any, index: number) => {
-    if (index === 0) {
-      return {
-        sceneId: item.sceneId,
-        order: item.order,
-        startMs: item.startMs,
-        endMs: item.startMs + durationMs,
-        estimatedDurationMs: durationMs,
-        ...update,
-      };
-    }
-
-    return {
+  const timeline = buildSpeechTimelineUpdates(
+    storyScenes.map((item: any) => ({
       sceneId: item.sceneId,
       order: item.order,
-      startMs: item.startMs + extensionMs,
-      endMs: item.endMs + extensionMs,
-    };
-  });
+      startMs: item.startMs,
+      endMs: item.endMs,
+    })),
+    scene.sceneId,
+    durationMs,
+  );
+  if (timeline.extensionMs <= 0) {
+    return updateScene(scene.sceneId, update);
+  }
+
+  const timelineUpdates = timeline.updates.map((item, index) =>
+    index === 0 ? { ...item, ...update } : item,
+  );
 
   const updatedScenes = await batchUpdateSceneTimelines(scene.storyId, timelineUpdates);
   const updatedScene = updatedScenes.find((item: any) => item.sceneId === scene.sceneId);
