@@ -191,9 +191,12 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         aria-modal="true"
         aria-label="Channel Identity & Logo Overlay"
         style={{
-          width: '700px',
-          maxWidth: '96vw',
-          maxHeight: '92vh',
+          width: 'min(700px, calc(100vw - 40px))',
+          maxWidth: '100%',
+          maxHeight: 'min(92vh, calc(100vh - 40px))',
+          maxHeight: 'min(92dvh, calc(100dvh - 40px))',
+          minHeight: 0,
+          boxSizing: 'border-box',
           backgroundColor: 'var(--color-surface)',
           color: 'var(--color-text)',
           borderRadius: '14px',
@@ -207,6 +210,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
       >
         {/* Header */}
         <div
+          className="ed-channel-branding-header"
           style={{
             padding: '18px 24px',
             borderBottom: '1px solid var(--color-border)',
@@ -258,7 +262,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div style={{ padding: '22px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className="ed-channel-branding-body" style={{ flex: '1 1 auto', minHeight: 0, padding: '22px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {errorMessage && (
             <div
               style={{
@@ -411,7 +415,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
           </div>
 
           {/* Section 2: Channel Info */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+          <div className="ed-channel-branding-info-grid">
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
@@ -536,7 +540,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                 <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-secondary)', display: 'block', marginBottom: '8px' }}>
                   Overlay Position
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
+                <div className="ed-channel-branding-position-grid">
                   {POSITION_OPTIONS.map((p) => {
                     const isSelected = currentPos === p.id;
                     return (
@@ -719,6 +723,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
 
           {/* Section 4: Styling Options */}
           <div
+            className="ed-channel-branding-style-grid"
             style={{
               padding: '16px',
               borderRadius: '10px',
@@ -842,6 +847,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
 
         {/* Footer */}
         <div
+          className="ed-channel-branding-footer"
           style={{
             padding: '16px 24px',
             borderTop: '1px solid var(--color-border)',
