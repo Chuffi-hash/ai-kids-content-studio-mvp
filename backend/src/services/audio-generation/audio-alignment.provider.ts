@@ -379,7 +379,8 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
   }
 
   public async isAvailable(): Promise<boolean> {
-    if (process.env.WHISPERX_ENABLED?.trim().toLowerCase() === 'false') return false;
+    // Explicit opt-in: WhisperX downloads sizeable language models and can be CPU/GPU intensive.
+    if (process.env.WHISPERX_ENABLED?.trim().toLowerCase() !== 'true') return false;
     if (!this.available) {
       this.available = (async () => {
         const script = this.getWorkerScript();
