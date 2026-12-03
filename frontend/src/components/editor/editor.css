@@ -4244,3 +4244,124 @@ body.theme-light .ed-bg-picker-caption {
     gap: 6px;
   }
 }
+
+
+/* Channel branding dialog: content-first responsive layout */
+.ed-channel-branding-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+
+.ed-channel-branding-info-grid > div,
+.ed-channel-branding-style-grid > div {
+  min-width: 0;
+}
+
+.ed-channel-branding-position-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ed-channel-branding-position-grid > button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ed-channel-branding-style-grid {
+  min-width: 0;
+}
+
+.ed-channel-branding-footer {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 560px) {
+  .ed-channel-branding-header {
+    padding: 12px 14px !important;
+    align-items: flex-start !important;
+    gap: 8px;
+  }
+
+  .ed-channel-branding-body {
+    padding: 12px !important;
+    gap: 14px !important;
+  }
+
+  .ed-channel-branding-info-grid,
+  .ed-channel-branding-style-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .ed-channel-branding-info-grid > div > div:first-child {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .ed-channel-branding-position-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ed-channel-branding-footer {
+    padding: 12px 14px !important;
+    gap: 8px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .ed-channel-branding-position-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Small viewport safety for story details tabs and form grids */
+.ed-details-tabs {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.ed-details-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .ed-details-modal {
+    max-height: min(88vh, calc(100vh - 24px));
+    max-height: min(88dvh, calc(100dvh - 24px));
+  }
+
+  .ed-details-tabs {
+    padding: 0 8px;
+    gap: 4px;
+  }
+
+  .ed-details-tab {
+    padding: 9px 10px;
+    font-size: 11px;
+  }
+
+  .ed-details-body {
+    padding: 12px;
+  }
+
+  .ed-details-body div[style*="grid-template-columns"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* Keep range controls visible in both themes and keyboard accessible */
+.ed-scrubber:focus-visible,
+.ed-volume-slider:focus-visible,
+.ed-inspector-slider:focus-visible,
+.ed-inspector input[type="range"]:focus-visible,
+.char-animation-inspector input[type="range"]:focus-visible,
+.ed-asset-panel input[type="range"]:focus-visible {
+  outline: 2px solid var(--ed-accent);
+  outline-offset: 3px;
+}
