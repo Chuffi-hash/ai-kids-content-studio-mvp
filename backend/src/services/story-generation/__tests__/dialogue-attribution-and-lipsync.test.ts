@@ -24,6 +24,28 @@ import { resolveCanonicalVoiceForCharacter } from '../../audio-generation/langua
 import { RemotionManifestAdapter } from '../../video-assembly/remotion-manifest.adapter.js';
 import { AudioGenerationService } from '../../audio-generation/audio-generation.service.js';
 import { TTSProviderFactory } from '../../audio-generation/tts-provider.factory.js';
+import {
+  calculateRequiredSceneDurationMs,
+} from '../../audio-generation/speech-schedule.types.js';
+
+test('speech schedule expands a scene when measured audio exceeds planned duration', () => {
+  assert.deepEqual(
+    calculateRequiredSceneDurationMs(30_000, { totalSpeechDurationMs: 35_200 }),
+    { durationMs: 35_700, extensionMs: 5_700 },
+  );
+});
+
+test('speech schedule never shortens a scene and respects the configurable tail buffer', () => {
+  assert.deepEqual(
+    calculateRequiredSceneDurationMs(40_000, { totalSpeechDurationMs: 25_000 }),
+    { durationMs: 40_000, extensionMs: 0 },
+  );
+  assert.deepEqual(
+    calculateRequiredSceneDurationMs(10_000, { totalSpeechDurationMs: 9_600 }, 250),
+    { durationMs: 10_000, extensionMs: 0 },
+  );
+});
+
 import { KokoroTTSProvider } from '../../audio-generation/kokoro-tts.provider.js';
 import {
   createStory,
