@@ -168,9 +168,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
 
     try {
       if (isPlaying && !player.isPlaying()) {
-        void player.play().catch(() => {
-          callbacksRef.current.onPlayStateChange?.(false);
-        });
+        player.play();
       } else if (!isPlaying && player.isPlaying()) {
         player.pause();
       }
