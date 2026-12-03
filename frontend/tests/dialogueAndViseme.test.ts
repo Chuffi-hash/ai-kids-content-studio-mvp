@@ -62,7 +62,15 @@ test('frontend preview evaluateCharacterPose enforces strict characterInstanceId
       text: 'No alignment',
       startMs: 200,
       durationMs: 1000,
-      visemeCues: [],
+      lipSyncMeta: {
+        mode: 'unaligned',
+        provider: 'draft_estimate',
+        isApproximate: true,
+        isPhonemeAligned: false,
+        timingSource: 'none',
+      },
+      // Even a stale, non-empty cue array must not override unaligned metadata.
+      visemeCues: [{ timeMs: 0, shape: 'open', durationMs: 1000 }],
     },
   ];
   const unalignedPose = evaluateCharacterPose(inst2, [], 400, [], unalignedDialogues);
