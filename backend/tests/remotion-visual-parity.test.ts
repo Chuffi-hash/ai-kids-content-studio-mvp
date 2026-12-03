@@ -424,6 +424,13 @@ test('Remotion Visual Parity & 10 Core Test Cases Verification', async (t) => {
             text: 'बोलो बच्चों!',
             startMs: 200,
             durationMs: 1500,
+            lipSyncMeta: {
+              mode: 'speech_recognized_visemes',
+              provider: 'rhubarb_lip_sync',
+              isApproximate: true,
+              isPhonemeAligned: false,
+              timingSource: 'rhubarb_recognizer',
+            },
             visemeCues: [
               { timeMs: 0, shape: 'open', durationMs: 300 },
               { timeMs: 300, shape: 'wide', durationMs: 400 },
