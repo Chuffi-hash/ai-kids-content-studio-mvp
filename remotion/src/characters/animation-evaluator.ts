@@ -341,6 +341,16 @@ export function evaluateCharacterPose(
       sceneRelativeMs < d.startMs + d.durationMs
   );
 
+  const hasTrustedLipSyncMetadata = (dialogue: DialogueLine): boolean => {
+    const meta = dialogue.lipSyncMeta;
+    if (!meta || meta.mode === 'unaligned' || meta.timingSource === 'none') return false;
+    // Old persisted Rhubarb records incorrectly claimed phoneme alignment.
+    if (meta.provider === 'rhubarb_lip_sync') {
+      return meta.mode === 'speech_recognized_visemes' && meta.timingSource === 'rhubarb_recognizer';
+    }
+    return true;
+  };
+
   // Expression Resolution
   const expression = (() => {
     // 1. Explicit facialExpression override on active dialogue line
@@ -390,8 +400,11 @@ export function evaluateCharacterPose(
 
   // Mouth State (Alignment-backed Lip-Sync Visemes) — strictly 'rest' when unaligned or outside dialogue intervals
   const mouthState = (() => {
-    if (!activeDialogue) return 'rest';
-    if (activeDialogue.audioStatus === 'failed') return 'rest';
+    if (
+      !activeDialogue ||
+      activeDialogue.audioStatus === 'failed' ||
+      !hasTrustedLipSyncMetadata(activeDialogue)
+    ) return 'rest';
 
     const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
     if (activeDialogue.visemeCues && activeDialogue.visemeCues.length > 0) {
@@ -410,6 +423,7 @@ export function evaluateCharacterPose(
   const speaking = Boolean(
     activeDialogue &&
     activeDialogue.audioStatus !== 'failed' &&
+    hasTrustedLipSyncMetadata(activeDialogue) &&
     Array.isArray(activeDialogue.visemeCues) &&
     activeDialogue.visemeCues.length > 0
   );
