@@ -76,6 +76,20 @@ test('frontend preview evaluateCharacterPose enforces strict characterInstanceId
   const unalignedPose = evaluateCharacterPose(inst2, [], 400, [], unalignedDialogues);
   assert.equal(unalignedPose.mouthState, 'rest');
   assert.equal(unalignedPose.speaking, false);
+
+  const legacyRhubarbDialogue: SceneDialogue[] = [{
+    ...alignedDialogues[0],
+    lipSyncMeta: {
+      mode: 'phoneme_aligned',
+      provider: 'rhubarb_lip_sync',
+      isApproximate: false,
+      isPhonemeAligned: true,
+      timingSource: 'forced_aligner',
+    },
+  }];
+  const legacyPose = evaluateCharacterPose(inst2, [], 400, [], legacyRhubarbDialogue);
+  assert.equal(legacyPose.mouthState, 'rest');
+  assert.equal(legacyPose.speaking, false);
 });
 
 test('frontend generateVisemeCues never truncates long text or emits trailing cues beyond durationMs', () => {
