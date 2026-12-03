@@ -678,7 +678,7 @@ export class FountainParser {
     const isPrevBlank = lineIndex === 0 || !this.rawLines[lineIndex - 1].trim();
     const hasNextLine = lineIndex + 1 < this.rawLines.length && Boolean(this.rawLines[lineIndex + 1].trim());
 
-    if (isPrevBlank && hasNextLine) {
+    if (hasNextLine) {
       const capsMatch = trimmed.match(REGEX_ALL_CAPS_CHARACTER);
       if (capsMatch && !trimmed.endsWith(':')) {
         const rawName = capsMatch[1].trim();
@@ -686,7 +686,10 @@ export class FountainParser {
         const extMatch = trimmed.match(/\((V\.O\.|O\.S\.|CONT'D)\)/i);
         const parenMatch = capsMatch[2] ? capsMatch[2].trim() : undefined;
         const lowerRawName = rawName.toLowerCase();
-        const isExplicitNarratorCue = ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerRawName);
+        const isExplicitNarratorCue = [
+          'narrator', 'narration', 'voiceover', 'voice over', 'vo', 'v.o.',
+          'सूत्रधार', 'कथावाचक', 'वॉइसओवर', 'वॉयस ओवर', 'वाचन',
+        ].includes(lowerRawName);
 
         if (isExplicitNarratorCue) {
           return {
@@ -700,6 +703,10 @@ export class FountainParser {
             metadata: { speakerType: 'narrator' },
           };
         }
+
+        // Ordinary all-caps character cues still require a blank line. Narrator is
+        // explicit and safe to recognize immediately after a scene heading.
+        if (!isPrevBlank) return null;
 
         // Ensure it's not a common screenplay heading prefix like "FADE IN" or a production metadata instruction
         if (

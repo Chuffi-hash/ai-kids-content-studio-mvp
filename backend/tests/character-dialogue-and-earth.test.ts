@@ -221,7 +221,9 @@ test("Scene Preparation - Sequential Dialogue Timing & Viseme Generation", () =>
   const [d1, d2] = animData.dialogueLines;
   assert.strictEqual(d1.characterName, "Terra");
   assert.strictEqual(d1.voice, "af_heart", "Terra must be assigned Kokoro voice af_heart in English");
-  assert.ok(d1.visemeCues && d1.visemeCues.length > 0, "Terra must have initial viseme cues");
+  assert.deepStrictEqual(d1.visemeCues ?? [], [], "Draft preparation must not fabricate visemes before audio alignment");
+  assert.strictEqual(d1.lipSyncMeta?.mode, "unaligned", "Draft dialogue must remain unaligned until real audio is processed");
+  assert.strictEqual(d1.lipSyncMeta?.isPhonemeAligned, false, "Draft timing must never claim phoneme alignment");
 
   assert.strictEqual(d2.characterName, "Pip");
   assert.strictEqual(d2.voice, "bm_george", "Pip the Bear must be assigned George's Kokoro voice");
