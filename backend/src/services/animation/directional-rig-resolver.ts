@@ -2,8 +2,8 @@ import type {
   VectorRigDefinition,
   VectorPartShape,
   CharacterFacingDirection,
-} from './templates/default-characters.js';
-import type { EvaluatedPose } from './vector-animation.engine.js';
+  EvaluatedPose,
+} from './vector-animation.engine.js';
 import { extractFaceAnchors, getHeadShapesForPose } from './face-renderer.js';
 
 export interface ResolvedDirectionalRig {
