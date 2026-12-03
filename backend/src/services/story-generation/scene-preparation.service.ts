@@ -383,7 +383,7 @@ export class ScenePreparationService {
           const walkLeft = /\b(left|leftward|to the left)\b/.test(actionText);
           const startX = inst.x + (walkLeft ? 120 : -120);
           const endX = inst.x;
-          const walkDurationMs = Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3500);
+          const walkDurationMs = Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3000);
           const motionPath: MotionPath = {
             startX,
             startY: inst.y,
