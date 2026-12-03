@@ -312,6 +312,75 @@ test('Adapter round trip preserves speakerType, characterId, characterInstanceId
   );
 });
 
+test('Remotion manifest rejects unknown legacy visemes and corrects old Rhubarb phoneme claims', async () => {
+  const adapter = new RemotionManifestAdapter();
+  const manifest = await adapter.buildManifest(
+    { storyId: 'legacy-lipsync-story', title: 'Legacy lip sync metadata' },
+    [{
+      sceneId: 'legacy-lipsync-scene',
+      number: 1,
+      title: 'Garden',
+      narration: '',
+      animationData: {
+        dialogueLines: [
+          {
+            id: 'legacy-text-visemes',
+            speakerType: 'character',
+            characterId: 'char-dadaji',
+            characterName: 'Dadaji',
+            text: 'Old text-estimated mouth cues',
+            startMs: 0,
+            durationMs: 1200,
+            visemeCues: [{ timeMs: 0, shape: 'open', durationMs: 1200 }],
+          },
+          {
+            id: 'legacy-rhubarb-visemes',
+            speakerType: 'character',
+            characterId: 'char-dadaji',
+            characterName: 'Dadaji',
+            text: 'Old Rhubarb mouth cues',
+            startMs: 1300,
+            durationMs: 1200,
+            audioStatus: 'completed',
+            visemeCues: [{ timeMs: 0, shape: 'wide', durationMs: 1200 }],
+            lipSyncMeta: {
+              mode: 'phoneme_aligned',
+              provider: 'rhubarb_lip_sync',
+              isApproximate: false,
+              isPhonemeAligned: true,
+              timingSource: 'forced_aligner',
+            },
+          },
+        ],
+      },
+    }],
+    { format: '16:9', fps: 30, embedBase64Images: false, embedBase64Audio: false }
+  );
+
+  const dialogueLines = manifest.scenes[0].dialogues || [];
+  const unverifiedLegacy = dialogueLines.find((line) => line.id === 'legacy-text-visemes')!;
+  assert.deepEqual(unverifiedLegacy.visemeCues, []);
+  assert.equal(unverifiedLegacy.lipSyncMeta?.mode, 'unaligned');
+
+  const migratedRhubarb = dialogueLines.find((line) => line.id === 'legacy-rhubarb-visemes')!;
+  assert.equal(migratedRhubarb.lipSyncMeta?.mode, 'speech_recognized_visemes');
+  assert.equal(migratedRhubarb.lipSyncMeta?.isPhonemeAligned, false);
+  assert.equal(migratedRhubarb.lipSyncMeta?.isApproximate, true);
+  assert.equal(migratedRhubarb.lipSyncMeta?.timingSource, 'rhubarb_recognizer');
+  assert.deepEqual(migratedRhubarb.visemeCues, [{ timeMs: 0, shape: 'wide', durationMs: 1200 }]);
+
+  assert.ok(
+    manifest.validationWarnings?.some(
+      (warning) => warning.code === 'MISSING_LIPSYNC_ALIGNMENT' && warning.dialogueId === 'legacy-text-visemes'
+    )
+  );
+  assert.ok(
+    manifest.validationWarnings?.some(
+      (warning) => warning.code === 'APPROXIMATE_LIPSYNC' && warning.dialogueId === 'legacy-rhubarb-visemes'
+    )
+  );
+});
+
 test('ScenePreparationService strictly rejects unresolved speaker names, invalid characterIds, and invalid characterInstanceIds', () => {
   const roster: ResolvedCharacterInfo[] = [
     { id: 'c-dadaji', name: 'Dadaji', species: 'human', personality: '', visualDescription: '', distinctiveFeatures: '', canonicalAppearance: {}, isExisting: true },
