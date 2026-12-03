@@ -248,7 +248,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
               transition: 'color 0.15s, background 0.15s',
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.color = '#ffffff';
+              e.currentTarget.style.color = 'var(--color-text)';
               e.currentTarget.style.backgroundColor = 'var(--color-surface-muted)';
             }}
             onMouseLeave={(e) => {
@@ -567,7 +567,7 @@ export const ChannelLogoModal: React.FC<ChannelLogoModalProps> = ({
                           fontWeight: isSelected ? 700 : 500,
                           backgroundColor: isSelected ? 'var(--color-accent-soft)' : 'var(--color-surface)',
                           border: isSelected ? '1.5px solid var(--color-accent)' : '1px solid var(--color-border-strong)',
-                          color: isSelected ? '#ffffff' : 'var(--color-text-secondary)',
+                          color: 'var(--color-text)',
                           cursor: 'pointer',
                           display: 'flex',
                           flexDirection: 'column',
