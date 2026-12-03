@@ -637,7 +637,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </>
           ) : variationJobs.length > 0 ? (
             <>
-              <button className="ed-tool-btn" onClick={handleStartAnotherVariationSet} disabled={isStarting}>
+              <button
+                className="ed-tool-btn"
+                onClick={handleStartAnotherVariationSet}
+                disabled={isStarting || hasActiveVariationJobs}
+                title={hasActiveVariationJobs ? 'Wait for the current variations to finish before starting another set.' : 'Start a new set of aspect-ratio exports.'}
+              >
                 Create Another Set
               </button>
               <button className="ed-btn-action" onClick={onClose}>
