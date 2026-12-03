@@ -140,7 +140,8 @@ def main() -> None:
                 "error": str(error),
             }
         try:
-            sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\\n")
+            sys.stdout.write(json.dumps(response, ensure_ascii=False))
+            sys.stdout.write(chr(10))
             sys.stdout.flush()
         except Exception:
             traceback.print_exc(file=sys.stderr)
