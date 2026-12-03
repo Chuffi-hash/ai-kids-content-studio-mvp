@@ -21,7 +21,7 @@
   --ed-playhead: #f43f5e;
 
   /* Timeline & Track Tokens */
-  --ed-timeline-bg: #080c14;
+  --ed-timeline-bg: var(--ed-surface);
   --ed-timeline-ruler: #0c1322;
   --ed-track-bg: #0e1726;
   --ed-track-border: #1a2538;
@@ -58,7 +58,7 @@
   --ed-music-border: rgba(99, 102, 241, 0.4);
   --ed-music-text: #a5b4fc;
 
-  --ed-time-ruler-bg: #0c121e;
+  --ed-time-ruler-bg: var(--ed-timeline-bg);
   --ed-time-ruler-text: #64748b;
   --ed-time-ruler-tick: rgba(255, 255, 255, 0.1);
 
@@ -131,7 +131,7 @@ body.theme-light .editor-root {
   --ed-music-border: #6366f1;
   --ed-music-text: #3730a3;
 
-  --ed-time-ruler-bg: #e2e8f0;
+  --ed-time-ruler-bg: var(--ed-timeline-bg);
   --ed-time-ruler-text: #334155;
   --ed-time-ruler-tick: rgba(0, 0, 0, 0.12);
 
@@ -1989,7 +1989,7 @@ body.theme-light .ed-tb-popover {
 .ed-timeline-container {
   height: clamp(210px, 31vh, 320px);
   min-height: 190px;
-  background: var(--ed-surface);
+  background: var(--ed-timeline-bg);
   border-top: 1px solid var(--ed-border);
   display: flex;
   flex-direction: column;
@@ -2001,7 +2001,7 @@ body.theme-light .ed-tb-popover {
 .ed-timeline-toolbar {
   min-height: 38px;
   height: auto;
-  background: var(--ed-bg);
+  background: var(--ed-timeline-bg);
   border-bottom: 1px solid var(--ed-border);
   display: flex;
   flex-wrap: wrap;
