@@ -29,6 +29,7 @@ storage/**
 !storage/**/.gitkeep
 backend/storage/**
 !backend/storage/**/.gitkeep
+backend/tools/rhubarb/
 **/storage/audio/**
 **/storage/videos/**
 **/storage/exports/**
