@@ -15,6 +15,8 @@ import {
   dimensions,
   FacialExpression,
   frames,
+  getSceneSequenceLayout,
+  getVideoDurationInFrames,
   Scene,
   VideoManifest,
   ChannelBrandingConfig,
@@ -413,6 +415,8 @@ function SceneView({
   fps: fallbackFps = 30,
   width: fallbackWidth = 1280,
   height: fallbackHeight = 720,
+  transitionInFrames = 0,
+  transitionOutFrames = 0,
 }: {
   scene: Scene;
   format: AspectRatio;
@@ -425,6 +429,8 @@ function SceneView({
   fps?: number;
   width?: number;
   height?: number;
+  transitionInFrames?: number;
+  transitionOutFrames?: number;
 }) {
   let frame = 0;
   try {
@@ -452,15 +458,15 @@ function SceneView({
   const progress = Math.min(1, Math.max(0, frame / Math.max(1, totalFrames - 1)));
   const sceneRelativeMs = (frame / fps) * 1000;
 
-  // Scene transition (cut vs fade)
-  let sceneOpacity = 1.0;
-  if (scene.transition?.type === 'fade') {
-    const fadeDurationMs = Math.max(100, Math.min(2000, scene.transition.durationMs || 500));
-    const fadeFrames = frames(fadeDurationMs, fps);
-    const fadeIn = Math.min(1, frame / Math.max(1, fadeFrames));
-    const fadeOut = Math.min(1, (totalFrames - 1 - frame) / Math.max(1, fadeFrames));
-    sceneOpacity = Math.min(fadeIn, fadeOut);
-  }
+  // Scene fades use the shared sequence layout, so preview and MP4 export
+  // animate exactly the same incoming/outgoing overlap frames.
+  const fadeIn = transitionInFrames > 0
+    ? Math.min(1, frame / transitionInFrames)
+    : 1;
+  const fadeOut = transitionOutFrames > 0
+    ? Math.min(1, (totalFrames - 1 - frame) / transitionOutFrames)
+    : 1;
+  const sceneOpacity = Math.min(fadeIn, fadeOut);
 
   // Active Shot within Scene (if multi-shot breakdown exists)
   const shots = scene.shots && scene.shots.length > 0 ? scene.shots : undefined;
@@ -1275,7 +1281,8 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
   const activeSubtitleTheme = manifest?.subtitleTheme || template.subtitleTheme;
   const dims = dimensions(format, manifest?.resolution || '720p');
 
-  let offset = 0;
+  const sequenceLayout = getSceneSequenceLayout(manifest.scenes || [], fps);
+  const layoutBySceneId = new Map(sequenceLayout.map((entry) => [entry.sceneId, entry]));
 
   return (
     <AbsoluteFill>
@@ -1291,15 +1298,14 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
 
       {/* Sequential Scenes */}
       {(manifest?.scenes || []).map((scene, idx, arr) => {
-        const from = offset;
-        const durationInFrames = frames(scene.durationMs, fps);
-        offset += durationInFrames;
+        const layout = layoutBySceneId.get(scene.id);
+        if (!layout) return null;
 
         return (
           <Sequence
             key={scene.id}
-            from={from}
-            durationInFrames={durationInFrames}
+            from={layout.from}
+            durationInFrames={layout.durationInFrames}
           >
             <SceneView
               scene={scene}
@@ -1313,6 +1319,8 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
               fps={fps}
               width={dims.width}
               height={dims.height}
+              transitionInFrames={layout.transitionInFrames}
+              transitionOutFrames={layout.transitionOutFrames}
             />
           </Sequence>
         );
@@ -1341,10 +1349,7 @@ export function RemotionRoot() {
     defaultManifest.format,
     defaultManifest.resolution
   );
-  const totalFrames = defaultManifest.scenes.reduce(
-    (n, s) => n + frames(s.durationMs, fps),
-    0
-  );
+  const totalFrames = getVideoDurationInFrames(defaultManifest.scenes, fps);
 
   return (
     <Composition
@@ -1359,10 +1364,7 @@ export function RemotionRoot() {
         const m = (props as { manifest?: VideoManifest })?.manifest || defaultManifest;
         const currentFps = m.fps ?? 30;
         const dims = dimensions(m.format, m.resolution);
-        const duration = (m.scenes || []).reduce(
-          (n, s) => n + frames(s.durationMs, currentFps),
-          0
-        );
+        const duration = getVideoDurationInFrames(m.scenes || [], currentFps);
         return {
           durationInFrames: Math.max(1, duration),
           fps: currentFps,
