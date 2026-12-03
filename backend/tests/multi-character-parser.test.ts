@@ -524,7 +524,7 @@ test('14. P0 — Project Look DNA Prompt Composition (Format, Camera, Lensing, L
   assert.ok(hindiPrompt.includes('no text, no captions, no watermark, no characters'));
 });
 
-test('15. P0 — Unresolved Speaker Handling (Strict Validation Error, Never Defaults to Narrator)', async () => {
+test('15. P0 — Unresolved Speaker Handling (Retains Text as Narration Without Assigning a Character)', async () => {
   const script = `# Title: Unlabelled Dialogue Script
 Language: Hindi
 
@@ -540,7 +540,8 @@ Visual: Ancient misty woods.
   assert.strictEqual(draft.scenes.length, 1);
 
   const s1 = draft.scenes[0];
-  assert.strictEqual(s1.dialogue.length, 0, 'Unlabelled dialogue must not silently attribute to Narrator');
+  assert.strictEqual(s1.dialogue.length, 0, 'Unlabelled dialogue must not be attributed to a character');
+  assert.ok(s1.narration.includes('किसने पुकारा मुझे इस घने जंगल में?'), 'Unassigned speech must remain available for review');
 
   // Must emit UNRESOLVED_SPEAKER diagnostic error
   assert.ok(

@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - fix/dialogue-lipsync-production-paths
+      - integration/stable-pr-consolidation-2026-12-03
   pull_request:
     branches:
       - fix/dialogue-lipsync-reliability
+      - integration/stable-pr-consolidation-2026-12-03
 
 jobs:
   verify:

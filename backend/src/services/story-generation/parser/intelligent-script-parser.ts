@@ -31,6 +31,37 @@ import {
   resolveCanonicalVoiceForCharacter,
 } from '../../audio-generation/language-resolver.service.js';
 
+const NARRATOR_SPEAKER_ALIASES = new Set([
+  'narrator', 'narration', 'voiceover', 'voice over', 'vo', 'v.o.',
+  'सूत्रधार', 'कथावाचक', 'वॉइसओवर', 'वॉयस ओवर', 'वाचन',
+]);
+
+const NON_SPEAKER_LABELS = new Set([
+  'suggested', 'facial expression', 'facial expressions',
+  'character action', 'character actions', 'visual prompt',
+  'camera direction', 'opening caption', 'closing caption',
+  'notes', 'director note',
+]);
+
+function normalizeSpeakerLabel(value: string): string {
+  return (value || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function isNarratorSpeaker(value: string): boolean {
+  const normalized = normalizeSpeakerLabel(value);
+  const withoutVoiceOverSuffix = normalized
+    .replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '')
+    .trim();
+  return NARRATOR_SPEAKER_ALIASES.has(normalized) ||
+    NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
+}
+
+function appendNarrationText(existing: string, value: string): string {
+  const cleanText = (value || '').trim();
+  if (!cleanText) return existing;
+  return existing ? `${existing.trim()} ${cleanText}` : cleanText;
+}
+
 export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'wave', 'jump', 'point'] as const;
 export type SupportedAnimationAction = (typeof SUPPORTED_ANIMATION_ACTIONS)[number];
 
@@ -488,6 +519,7 @@ export class IntelligentScriptParser {
               dialogueLines,
               sceneCharacterNames,
               storyCharacterNames,
+              appendNarration: (value) => { narration = appendNarrationText(narration, value); },
               warnings,
             });
           }
@@ -512,6 +544,7 @@ export class IntelligentScriptParser {
             dialogueLines,
             sceneCharacterNames,
             storyCharacterNames,
+            appendNarration: (value) => { narration = appendNarrationText(narration, value); },
             warnings,
           });
         } else if (node.type === 'action') {
@@ -802,7 +835,7 @@ export class IntelligentScriptParser {
       const locationId = PromptSynthesizer.generateLocationId(location);
       const timeOfDay = sc.timeOfDay || 'Day';
       const durationSeconds = typeof sc.durationSeconds === 'number' ? sc.durationSeconds : 15;
-      const narration = sc.narration || '';
+      let narration = sc.narration || '';
 
       const sceneCharNames = new Set<string>();
 
@@ -850,10 +883,9 @@ export class IntelligentScriptParser {
             ? dlg.characterInstanceId.trim()
             : undefined;
           const speakerRaw = (dlg.speakerKey || dlg.characterName || dlg.speaker || '').trim();
-          const lowerRaw = speakerRaw.toLowerCase();
           const isExplicitNarrator =
             dlg.speakerType === 'narrator' ||
-            ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerRaw);
+            isNarratorSpeaker(speakerRaw);
 
           if (isExplicitNarrator) {
             if (explicitCharacterId || explicitInstanceId) {
@@ -916,6 +948,7 @@ export class IntelligentScriptParser {
               line: sceneNumber,
               severity: 'error',
             });
+            narration = appendNarrationText(narration, typeof dlg.text === 'string' ? dlg.text : '');
             continue;
           }
 
@@ -1145,6 +1178,7 @@ export class IntelligentScriptParser {
     sceneCharacterNames: Set<string>;
     storyCharacterNames: Set<string>;
     warnings: ScriptWarning[];
+    appendNarration: (value: string) => void;
   }): void {
     const {
       speaker,
@@ -1161,28 +1195,19 @@ export class IntelligentScriptParser {
       sceneCharacterNames,
       storyCharacterNames,
       warnings,
+      appendNarration,
     } = params;
 
     const trimmedSpeaker = speaker.trim();
-    const lowerSpeaker = trimmedSpeaker.toLowerCase();
-    const isExplicitNarrator = ['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lowerSpeaker);
+    const normalizedSpeaker = normalizeSpeakerLabel(trimmedSpeaker);
+    const isExplicitNarrator = isNarratorSpeaker(trimmedSpeaker);
 
+    // Exact classification avoids rejecting valid names such as "Devon"
+    // because their spelling contains a metadata fragment like "vo".
     const isDisallowedMetadata =
       !isExplicitNarrator &&
       trimmedSpeaker.length > 0 &&
-      ([
-        'suggested',
-        'facial expression',
-        'facial expressions',
-        'character action',
-        'character actions',
-        'visual prompt',
-        'camera direction',
-        'opening caption',
-        'closing caption',
-        'notes',
-        'director note',
-      ].some((d) => lowerSpeaker === d || lowerSpeaker.includes(d)) ||
+      (NON_SPEAKER_LABELS.has(normalizedSpeaker) ||
         isReservedMetadataKey(trimmedSpeaker));
 
     if (isDisallowedMetadata) {
@@ -1220,6 +1245,8 @@ export class IntelligentScriptParser {
           suggestion: 'Specify a declared character name or Narrator before the dialogue line.',
         });
       }
+      // Preserve the source text for review without assigning it to the last speaker.
+      appendNarration(text);
       return;
     }
 
@@ -1237,8 +1264,8 @@ export class IntelligentScriptParser {
       return;
     }
 
-    const declaredMatch = declaredCharacters.find((c) => c.name.toLowerCase().trim() === lowerSpeaker);
-    const existingMatch = existingCharacters?.find((c) => c.name.toLowerCase().trim() === lowerSpeaker);
+    const declaredMatch = declaredCharacters.find((c) => normalizeSpeakerLabel(c.name) === normalizedSpeaker);
+    const existingMatch = existingCharacters?.find((c) => normalizeSpeakerLabel(c.name) === normalizedSpeaker);
     const hasRoster = declaredCharacters.length > 0 || (existingCharacters?.length ?? 0) > 0;
 
     if (hasRoster && !declaredMatch && !existingMatch) {

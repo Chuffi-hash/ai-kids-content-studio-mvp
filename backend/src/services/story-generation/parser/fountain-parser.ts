@@ -578,7 +578,7 @@ export class FountainParser {
 
       const lowerSpeaker = rawSpeaker.toLowerCase().trim();
       let cleanSpeaker = rawSpeaker;
-      const continuationModifiers = ['closing', 'opening', 'final', 'अंतिम', 'प्रारंभिक'];
+      const continuationModifiers = ['closing', 'opening', 'final', 'intro', 'outro', 'अंतिम', 'प्रारंभिक'];
       const genericUnspecified = [...continuationModifiers, 'dialogue', 'speech', 'संवाद', 'लाइन', 'unspecified', 'unknown'];
       const isContinuationLabel = continuationModifiers.includes(lowerSpeaker);
       const isGenericUnspecified = genericUnspecified.includes(lowerSpeaker);
