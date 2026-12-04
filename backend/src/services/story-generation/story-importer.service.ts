@@ -1251,7 +1251,7 @@ export class StoryImporterService {
           return {
             clipId: `clip-${ci.instanceId}-${act}`,
             instanceId: ci.instanceId,
-            action: (['idle', 'walk', 'wave', 'jump', 'point'].includes(act) ? act : 'idle') as any,
+            action: (['idle', 'walk', 'turn', 'wave', 'jump', 'point'].includes(act) ? act : 'idle') as any,
             startMs: 0,
             durationMs,
             loop: true,
@@ -1260,12 +1260,36 @@ export class StoryImporterService {
 
         const animationData: VectorSceneData = {
           version: 1,
-          viewport: { width: 1280, height: 720 },
+          viewport: draft.aspectRatio === '9:16'
+            ? { width: 720, height: 1280 }
+            : draft.aspectRatio === '1:1'
+              ? { width: 1080, height: 1080 }
+              : draft.aspectRatio === '4:5'
+                ? { width: 1080, height: 1350 }
+                : { width: 1280, height: 720 },
+          activeFormat: draft.aspectRatio as any,
           characterInstances,
           animationClips: clips,
           expressionCues,
           dialogueLines,
           overlays,
+          productionMetadata: {
+            platform: (draft as any).platform,
+            aspectRatio: draft.aspectRatio,
+            hook: (draft as any).hook,
+            callToAction: (draft as any).callToAction,
+            targetAudience: (draft as any).targetAudience,
+            cameraDirection: draft.cameraDirection,
+            transition: draft.transition,
+            soundEffects: draft.soundEffects || [],
+            musicCues: draft.musicCues || [],
+            captions: draft.captions || [],
+            onScreenText: draft.onScreenText || [],
+            weather: draft.weather,
+            lighting: draft.lighting,
+            sceneNotes: draft.sceneNotes || [],
+            pacing: draft.pacing,
+          },
         };
 
         const sceneId = `${storyId}-scene-${sceneNum}-${randomUUID().slice(0, 6)}`;
@@ -1281,7 +1305,7 @@ export class StoryImporterService {
             endMs,
             narration: draft.narration || '',
             visualPrompt: draft.visualPrompt || null,
-            cameraDirection: 'Eye level wide establishing shot',
+            cameraDirection: draft.cameraDirection || 'Eye level wide establishing shot',
             characterIds: JSON.stringify(sceneCharRecords.map((c) => c.id)),
             estimatedDurationMs: durationMs,
             generationStatus: 'draft',
