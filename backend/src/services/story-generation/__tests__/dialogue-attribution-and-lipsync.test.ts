@@ -929,3 +929,53 @@ test('walk clips face the travel direction and produce an alternating limb gait'
   assert.ok(Math.abs(pose.rightLegAngle) > 5);
   assert.ok(Math.sign(pose.leftLegAngle) !== Math.sign(pose.rightLegAngle));
 });
+
+
+
+test('ScenePreparationService preserves compound walk, turn and wave action order for one character', () => {
+  const walker: ResolvedCharacterInfo = {
+    id: 'char-sequence-walker',
+    name: 'Chutki',
+    species: 'human',
+    personality: '',
+    visualDescription: '',
+    distinctiveFeatures: '',
+    canonicalAppearance: {},
+    isExisting: true,
+  };
+
+  const prepared = ScenePreparationService.prepareScenes(
+    [{
+      sceneNumber: 1,
+      title: 'Forest Gate',
+      summary: 'Chutki approaches the gate and greets the viewer',
+      visualDescription: 'A forest path ending at an old wooden gate',
+      location: 'Forest',
+      timeOfDay: 'Day',
+      narration: '',
+      dialogue: [],
+      characterActions: [
+        { characterName: 'Chutki', action: 'walk', description: 'walks toward the gate on the right' },
+        { characterName: 'Chutki', action: 'turn', description: 'turns around to face the camera' },
+        { characterName: 'Chutki', action: 'wave', description: 'waves goodbye' },
+      ],
+      charactersPresent: ['Chutki'],
+      durationSeconds: 12,
+    }],
+    new Map([['chutki', walker]]),
+    [walker],
+  );
+
+  const instanceId = prepared[0].animationData.characterInstances[0].instanceId;
+  const clips = prepared[0].animationData.animationClips
+    .filter((clip) => clip.instanceId === instanceId)
+    .sort((a, b) => a.startMs - b.startMs);
+
+  assert.deepEqual(clips.map((clip) => clip.action), ['walk', 'turn', 'wave']);
+  assert.ok(clips[0].startMs < clips[1].startMs && clips[1].startMs < clips[2].startMs);
+  assert.equal(clips[0].motionMode, 'motion_path');
+  assert.equal(clips[0].loop, false);
+  assert.equal(clips[1].facingDirection, 'front');
+  assert.equal(clips[2].loop, true, 'The final wave can hold as a looping end pose');
+});
+

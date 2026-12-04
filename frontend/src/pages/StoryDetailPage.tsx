@@ -852,6 +852,49 @@ export default function StoryDetailPage() {
     }
   };
 
+  const handleDeleteScenes = async (sceneIds: string[]) => {
+    const ids = Array.from(new Set(sceneIds.map((id) => id.trim()).filter(Boolean)));
+    const currentScenes = latestScenesRef.current;
+    if (ids.length === 0) return;
+    if (currentScenes.length - ids.length < 1) {
+      showEditorNotice('info', 'A project must have at least one scene. Keep at least one scene before deleting.');
+      throw new Error('At least one scene must remain in the story.');
+    }
+
+    const existingIds = new Set(currentScenes.map((scene) => scene.sceneId));
+    if (ids.some((id) => !existingIds.has(id))) {
+      throw new Error('One or more selected scenes are no longer available. Refresh the editor and try again.');
+    }
+
+    try {
+      pushHistorySnapshot(currentScenes);
+      const activeIndex = currentScenes.findIndex((scene) => scene.sceneId === activeSceneId);
+      await editorService.deleteScenes(story?.storyId || storyId || '', ids);
+
+      const remaining = latestScenesRef.current.filter((scene) => !ids.includes(scene.sceneId));
+      const recalculated = recalculateContiguousTimeline(remaining);
+      latestScenesRef.current = recalculated;
+      setScenes(recalculated);
+
+      const nextActiveScene = ids.includes(activeSceneId || '')
+        ? recalculated[Math.min(Math.max(0, activeIndex), recalculated.length - 1)]
+        : recalculated.find((scene) => scene.sceneId === activeSceneId);
+      if (nextActiveScene) {
+        setActiveSceneId(nextActiveScene.sceneId);
+        setCurrentTimeMs(nextActiveScene.startMs);
+      }
+      setSelectedInstanceId(null);
+      setSelectedOverlayId(null);
+      setSelectedDialogueId(null);
+      triggerDebouncedSave(recalculated);
+      showEditorNotice('info', `Deleted ${ids.length} scene${ids.length === 1 ? '' : 's'}.`);
+    } catch (err: any) {
+      console.error('Failed to bulk delete scenes:', err);
+      showEditorNotice('error', err.message || 'Failed to delete selected scenes');
+      throw err;
+    }
+  };
+
   const handleSplitScene = async (sceneId: string, splitMs: number) => {
     try {
       pushHistorySnapshot(scenes);
@@ -2443,6 +2486,7 @@ export default function StoryDetailPage() {
           onAddScene={handleAddScene}
           onDuplicateScene={handleDuplicateScene}
           onDeleteScene={handleDeleteScene}
+          onDeleteScenes={handleDeleteScenes}
           onMoveScene={handleMoveScene}
           onReorderScene={handleReorderScene}
           onOpenCharacterBuilder={() => setIsCharacterBuilderOpen(true)}

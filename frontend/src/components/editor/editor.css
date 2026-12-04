@@ -3978,6 +3978,116 @@ body.theme-light .ed-bg-picker-caption {
   box-sizing: border-box;
 }
 
+/* Scene card selection and confirmed bulk actions */
+.ed-scene-selection-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+  padding: 8px 9px;
+  border: 1px solid var(--ed-border);
+  border-radius: 7px;
+  background: var(--ed-surface);
+  color: var(--ed-text-muted);
+  font-size: 11px;
+}
+
+.ed-scene-selection-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ed-scene-selection-toolbar input,
+.ed-scene-card-checkbox input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--ed-accent);
+  cursor: pointer;
+}
+
+.ed-scene-selection-toolbar strong {
+  margin-left: auto;
+  color: var(--ed-text);
+  font-size: 11px;
+}
+
+.ed-scene-bulk-delete,
+.ed-scene-clear-selection {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border: 1px solid var(--ed-border);
+  border-radius: 6px;
+  background: var(--ed-surface-elevated);
+  color: var(--ed-text);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.ed-scene-bulk-delete {
+  border-color: rgba(239, 68, 68, .4);
+  color: #ef4444;
+}
+
+.ed-scene-bulk-delete:hover {
+  background: rgba(239, 68, 68, .1);
+  border-color: #ef4444;
+}
+
+.ed-scene-clear-selection:hover {
+  border-color: var(--ed-accent);
+  color: var(--ed-text);
+}
+
+.ed-scene-card-checkbox {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  place-items: center;
+  border: 1px solid var(--ed-border);
+  border-radius: 5px;
+  background: var(--ed-surface);
+  cursor: pointer;
+}
+
+.ed-asset-item-card.bulk-selected {
+  border-color: var(--ed-accent);
+  background: var(--ed-accent-soft);
+}
+
+.ed-scene-delete-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 9px;
+  padding: 8px 9px;
+  border: 1px solid rgba(239, 68, 68, .4);
+  border-radius: 7px;
+  background: rgba(239, 68, 68, .09);
+  color: #ef4444;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.ed-scene-delete-error button {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 15px;
+}
+
 .ed-context-item:hover {
   background: var(--ed-accent-soft);
   color: var(--ed-accent-hover, var(--ed-text));

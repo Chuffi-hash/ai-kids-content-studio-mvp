@@ -52,6 +52,7 @@ import {
   ProductionBreakdown,
   ProjectLookDNA,
   ScriptWarning,
+  ParseScriptOptions,
   DEFAULT_PROJECT_LOOK,
 } from './parser/index.js';
 import { isNonCharacterProductionLabel, looksLikeProductionInstruction } from './parser/metadata-registry.js';
@@ -67,6 +68,9 @@ export interface StoryImportInput {
   visualStyle?: string;
   topic?: string;
   ageGroup?: string;
+  targetDurationSeconds?: number;
+  desiredDurationSeconds?: number;
+  existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
   format?: AspectRatioType;
 }
 
@@ -131,6 +135,7 @@ export interface DraftStoryboardResult {
     role?: string;
     voice?: string;
     description?: string;
+    aliases?: string[];
   }>;
   scenes: DraftStoryboardScene[];
   look?: ProjectLookDNA;
@@ -184,13 +189,7 @@ export class StoryImporterService {
    */
   public static parseIntelligentScript(
     rawText: string,
-    options?: {
-      language?: string;
-      defaultTitle?: string;
-      targetDuration?: number;
-      visualStyle?: string;
-      genre?: string;
-    }
+    options?: ParseScriptOptions,
   ): StoryboardIntermediateRepresentation {
     return IntelligentScriptParser.parse(rawText, options);
   }
@@ -229,6 +228,10 @@ export class StoryImporterService {
       platform?: string;
       aspectRatio?: string;
       targetAudience?: string;
+      targetDuration?: number;
+      targetDurationSeconds?: number;
+      desiredDurationSeconds?: number;
+      existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
     }
   ): StructuredStory {
     const text = (rawText || '').trim();
@@ -236,21 +239,9 @@ export class StoryImporterService {
       throw new Error('Story text cannot be empty');
     }
 
-    // 1. Attempt JSON parsing (direct or wrapped in markdown codeblock)
-    const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, text];
-    const candidateJson = jsonMatch[1]?.trim() || '';
-    if (candidateJson.startsWith('{') && candidateJson.endsWith('}')) {
-      try {
-        const parsed = JSON.parse(candidateJson);
-        if (Array.isArray(parsed.scenes) && parsed.scenes.length > 0) {
-          return this.normalizeParsedJsonStory(parsed, options);
-        }
-      } catch {
-        // Not valid JSON, continue with Markdown / Text parser
-      }
-    }
-
-    // 2. Parse Markdown or Screenplay text
+    // Route JSON, Markdown, Fountain and plain text through the same semantic parser.
+    // This keeps strict speaker resolution, cast aliases, ordered action beats and
+    // production metadata consistent across draft-import and import-and-persist flows.
     return this.parseMarkdownOrTextStory(text, options);
   }
 
@@ -269,6 +260,9 @@ export class StoryImporterService {
       genre: input.genre,
       visualStyle: input.visualStyle,
       ageGroup: input.ageGroup,
+      targetDurationSeconds: input.targetDurationSeconds,
+      desiredDurationSeconds: input.desiredDurationSeconds,
+      existingCharacters: input.existingCharacters,
       platform: input.platform,
       aspectRatio: input.aspectRatio,
       targetAudience: input.targetAudience || input.ageGroup,
@@ -438,14 +432,31 @@ export class StoryImporterService {
    */
   private static parseMarkdownOrTextStory(
     text: string,
-    options?: { language?: string; defaultTitle?: string; genre?: string; visualStyle?: string; ageGroup?: string; platform?: string; aspectRatio?: string; targetAudience?: string }
+    options?: {
+      language?: string;
+      defaultTitle?: string;
+      genre?: string;
+      visualStyle?: string;
+      ageGroup?: string;
+      platform?: string;
+      aspectRatio?: string;
+      targetAudience?: string;
+      targetDuration?: number;
+      targetDurationSeconds?: number;
+      desiredDurationSeconds?: number;
+      existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
+    }
   ): StructuredStory {
     const draft = this.parseScriptForDraft(text, {
       language: options?.language,
       defaultTitle: options?.defaultTitle,
+      targetDuration: options?.targetDuration,
+      targetDurationSeconds: options?.targetDurationSeconds,
+      desiredDurationSeconds: options?.desiredDurationSeconds,
       genre: options?.genre,
       platform: options?.platform,
       aspectRatio: options?.aspectRatio,
+      existingCharacters: options?.existingCharacters,
       targetAudience: options?.targetAudience || options?.ageGroup,
     });
 
@@ -662,7 +673,7 @@ export class StoryImporterService {
       platform?: string;
       aspectRatio?: string;
       targetAudience?: string;
-      existingCharacters?: Array<{ id: string; name: string; species?: string }>;
+      existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
     }
   ): DraftStoryboardResult {
     const text = (rawText || '').trim();

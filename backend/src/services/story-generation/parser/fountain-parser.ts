@@ -169,7 +169,8 @@ export class FountainParser {
       }
 
       // 2. Global Characters / Cast Block Check (prevents character lists from becoming dialogue)
-      if (/^##?\s*(?:Characters|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)/i.test(trimmed)) {
+      const isCastHeader = /^(?:#{1,2}\s*)?(?:Characters?|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)\s*:?[\s]*$/i.test(trimmed);
+      if (isCastHeader) {
         inCharacterBlock = true;
         flushPendingDialogue(lineNum);
         flushPendingInstruction();
@@ -179,7 +180,7 @@ export class FountainParser {
       if (inCharacterBlock) {
         if (
           this.matchSceneHeading(trimmed, lineNum, range, rawLine) ||
-          (trimmed.startsWith('#') && !/^##?\s*(?:Characters|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)/i.test(trimmed))
+          (trimmed.startsWith('#') && !isCastHeader)
         ) {
           inCharacterBlock = false;
         } else {

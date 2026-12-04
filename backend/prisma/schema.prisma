@@ -30,6 +30,8 @@ model Story {
   storyCharacters StoryCharacter[]
   shots          Shot[]
   flowCharacterMappings FlowCharacterMapping[]
+  assetFolders   AssetFolder[]
+  assetFolderItems AssetFolderItem[]
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
@@ -312,3 +314,36 @@ model GenerationJob {
   @@index([status])
 }
 
+
+
+// Story-scoped folders keep project assets organized without moving or copying
+// the underlying scene, image, audio, video, or character records.
+model AssetFolder {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [storyId], onDelete: Cascade)
+  name      String
+  parentId  String?
+  parent    AssetFolder?  @relation("AssetFolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  AssetFolder[] @relation("AssetFolderTree")
+  sortOrder Int      @default(0)
+  items     AssetFolderItem[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([storyId, parentId, sortOrder])
+}
+
+model AssetFolderItem {
+  id        String      @id @default(cuid())
+  storyId   String
+  story     Story       @relation(fields: [storyId], references: [storyId], onDelete: Cascade)
+  folderId  String
+  folder    AssetFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  assetType String
+  assetId   String
+  createdAt DateTime    @default(now())
+
+  @@unique([storyId, assetType, assetId])
+  @@index([folderId])
+}

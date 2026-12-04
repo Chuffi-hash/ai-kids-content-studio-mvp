@@ -477,3 +477,155 @@ Language: English
   assert.equal(ir.scenes[0].dialogue[0]?.characterName, 'Élodie');
   assert.equal(ir.scenes[0].dialogue[0]?.speakerType, 'character');
 });
+
+
+
+test('Cast aliases, numbered roster entries, plain CAST header and compound character actions are parsed in order', async () => {
+  const { IntelligentScriptParser, parseCharacterActionSequence, parseCharacterRosterEntry } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const rosterEntry = parseCharacterRosterEntry('1. Pip (Protagonist; aka Pippin): A curious bear cub');
+  assert.equal(rosterEntry?.name, 'Pip');
+  assert.ok(rosterEntry?.aliases.includes('Pippin'));
+
+  const sequence = parseCharacterActionSequence('walks to the gate, turns around and waves goodbye');
+  assert.deepEqual(sequence.steps.map((step) => step.action), ['walk', 'turn', 'wave']);
+
+  const hindiSequence = parseCharacterActionSequence('आगे चलता है, फिर मुड़ता है और हाथ हिलाता है');
+  assert.deepEqual(hindiSequence.steps.map((step) => step.action), ['walk', 'turn', 'wave']);
+
+  const ir = IntelligentScriptParser.parse([
+    '# Title: The Hidden Gate',
+    'Language: English',
+    'Platform: Instagram',
+    'Target Duration: 20s',
+    '',
+    'CAST:',
+    '1. Pip (Protagonist; aka Pippin): A curious bear cub',
+    'Maya — a thoughtful fox companion',
+    '',
+    '## Scene 1: The Garden Gate',
+    'Characters Present: Pip, Maya',
+    'Character Action (Pip): walks to the gate, turns around and waves.',
+    'Pippin: I found a secret!',
+    'Maya: What is behind it?',
+    'Pip runs across the garden. Maya looks toward the gate.',
+    'The garden glows as the gate slowly opens.',
+  ].join('\n'));
+
+  assert.equal(ir.aspectRatio, '9:16', 'Instagram defaults to vertical short-form');
+  assert.deepEqual(ir.characters.map((character) => character.name).sort(), ['Maya', 'Pip']);
+  assert.deepEqual(
+    ir.scenes[0].dialogue.map((line) => line.characterName),
+    ['Pip', 'Maya'],
+    'A declared alias must resolve to the canonical character without creating a duplicate',
+  );
+  assert.deepEqual(
+    ir.scenes[0].characterActions.map((action) => action.action),
+    ['walk', 'turn', 'wave', 'walk', 'idle'],
+  );
+  assert.match(ir.scenes[0].narration, /The garden glows as the gate slowly opens/);
+  assert.equal(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'), false);
+});
+
+test('Canonical JSON uses aliases, accepts string charactersPresent and preserves sequential action beats', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(JSON.stringify({
+    schemaVersion: '1.0',
+    story: {
+      title: 'The Forest Shortcut',
+      language: 'English',
+      platform: 'Instagram Reels',
+      targetDurationSeconds: 24,
+    },
+    characters: [
+      { id: 'pip-id', characterKey: 'pip', name: 'Pip', aliases: ['Pippin'], description: 'A curious bear cub' },
+      { id: 'maya-id', characterKey: 'maya', name: 'Maya', description: 'A clever fox' },
+    ],
+    scenes: [
+      {
+        sceneNumber: '1',
+        title: 'The Shortcut',
+        durationSeconds: 24,
+        charactersPresent: 'Pippin, Maya',
+        narration: { text: 'The forest trail was quiet.' },
+        dialogue: [
+          { speaker: 'Pippin', text: 'This path looks shorter.' },
+          { speakerKey: 'maya', text: 'Stay close to me.' },
+        ],
+        characterActions: [
+          { actor: 'pip', action: 'walks forward, turns toward the camera, then waves' },
+        ],
+      },
+    ],
+  }));
+
+  assert.equal(ir.aspectRatio, '9:16');
+  assert.deepEqual(ir.scenes[0].charactersPresent, ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].dialogue.map((line) => line.characterName), ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].characterActions.map((action) => action.action), ['walk', 'turn', 'wave']);
+  assert.equal(ir.scenes[0].narration, 'The forest trail was quiet.');
+  assert.equal(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'), false);
+});
+
+test('Ambiguous cast aliases are reported and never guessed', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse([
+    '# Title: Alias Collision',
+    'Language: English',
+    '',
+    '## Characters',
+    '- Maya (aka May): A fox',
+    '- Mabel (aka May): A rabbit',
+    '',
+    '## Scene 1: The Clearing',
+    'May: I found it.',
+  ].join('\n'));
+  assert.equal(ir.scenes[0].dialogue.length, 0);
+  assert.ok(ir.warnings.some((warning) => warning.code === 'AMBIGUOUS_SPEAKER_ALIAS'));
+});
+
+
+
+
+test('One shared action sentence is attributed to every declared character in a coordinated subject', () => {
+  const ir = StoryImporterService.parseIntelligentScript([
+    '# Title: The Bridge',
+    'Language: English',
+    '## Characters',
+    '- Pip: A bear cub',
+    '- Maya: A fox',
+    '## Scene 1: The Bridge',
+    'Pip and Maya run across the bridge.',
+  ].join('\n'));
+
+  assert.deepEqual(
+    ir.scenes[0].characterActions.map((action) => action.characterName).sort(),
+    ['Maya', 'Pip'],
+  );
+  assert.deepEqual(ir.scenes[0].characterActions.map((action) => action.action), ['walk', 'walk']);
+});
+
+test('Import-and-persist parser route uses the same canonical JSON semantics as draft import', () => {
+  const structured = StoryImporterService.parseRawStoryText(JSON.stringify({
+    story: { title: 'One Parser Path', language: 'English', platform: 'Instagram Reels', targetDurationSeconds: 18 },
+    characters: [
+      { name: 'Pip', aliases: ['Pippin'], description: 'A bear cub' },
+      { name: 'Maya', description: 'A fox' },
+    ],
+    scenes: [{
+      sceneNumber: '1',
+      title: 'The Bridge',
+      durationSeconds: 18,
+      charactersPresent: 'Pippin, Maya',
+      dialogue: [{ speaker: 'Pippin', text: 'This is the way!' }],
+      characterActions: [{ actor: 'Pip', action: 'walks forward, turns toward the camera, then waves' }],
+    }],
+  }), { language: 'English' });
+
+  assert.equal(structured.aspectRatio, '9:16');
+  assert.deepEqual(
+    structured.scenes[0].characterActions.map((action) => action.action),
+    ['walk', 'turn', 'wave'],
+  );
+  assert.equal(structured.scenes[0].dialogue[0].characterName, 'Pip');
+});
+

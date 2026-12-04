@@ -1757,5 +1757,516 @@ export async function listGenerationJobs(filters?: {
   });
 }
 
+
+export async function deleteCharacters(characterIds: string[]) {
+  const ids = Array.from(new Set(characterIds.map((id) => String(id).trim()).filter(Boolean)));
+  if (ids.length === 0) return { deletedCount: 0, ids: [] as string[] };
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.character.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    if (existing.length !== ids.length) {
+      throw new Error("One or more selected characters no longer exist. Refresh and try again.");
+    }
+
+    await tx.storyCharacter.deleteMany({ where: { characterId: { in: ids } } });
+    const deleted = await tx.character.deleteMany({ where: { id: { in: ids } } });
+    return { deletedCount: deleted.count, ids };
+  });
+}
+
+export async function deleteScenesForStory(storyId: string, sceneIds: string[]) {
+  const ids = Array.from(new Set(sceneIds.map((id) => String(id).trim()).filter(Boolean)));
+  if (ids.length === 0) return { deletedCount: 0, sceneIds: [] as string[] };
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.scene.findMany({
+      where: { storyId, sceneId: { in: ids }, deletedAt: null },
+      select: { sceneId: true },
+    });
+    if (existing.length !== ids.length) {
+      throw new Error("One or more selected scenes are missing, already deleted, or belong to another story.");
+    }
+
+    const deletedAt = new Date();
+    const deleted = await tx.scene.updateMany({
+      where: { storyId, sceneId: { in: ids }, deletedAt: null },
+      data: { deletedAt },
+    });
+
+    const remaining = await tx.scene.findMany({
+      where: { storyId, deletedAt: null },
+      orderBy: [{ order: "asc" }, { number: "asc" }],
+    });
+
+    let currentStartMs = 0;
+    for (let index = 0; index < remaining.length; index += 1) {
+      const scene = remaining[index];
+      const duration = scene.endMs > scene.startMs
+        ? scene.endMs - scene.startMs
+        : scene.estimatedDurationMs || 5000;
+      await tx.scene.update({
+        where: { sceneId: scene.sceneId },
+        data: {
+          order: index + 1,
+          number: index + 1,
+          startMs: currentStartMs,
+          endMs: currentStartMs + duration,
+        },
+      });
+      currentStartMs += duration;
+    }
+
+    return { deletedCount: deleted.count, sceneIds: ids };
+  });
+}
+
+export async function listStoryAssetFolders(storyId: string) {
+  const story = await prisma.story.findUnique({ where: { storyId }, select: { storyId: true } });
+  if (!story) throw new Error("Story not found");
+
+  const [folders, items] = await Promise.all([
+    prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt" FROM "AssetFolder" WHERE "storyId" = $1 ORDER BY "sortOrder" ASC, "createdAt" ASC',
+      storyId,
+    ),
+    prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id", "storyId", "folderId", "assetType", "assetId", "createdAt" FROM "AssetFolderItem" WHERE "storyId" = $1',
+      storyId,
+    ),
+  ]);
+  return { folders, items };
+}
+
+export async function createStoryAssetFolder(storyId: string, name: string, parentId: string | null = null) {
+  if (parentId) {
+    const parent = await prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+      parentId,
+      storyId,
+    );
+    if (!parent.length) throw new Error("Parent folder not found in this story");
+  }
+
+  const id = randomUUID();
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'INSERT INTO "AssetFolder" ("id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, 0, NOW(), NOW()) RETURNING "id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt"',
+    id,
+    storyId,
+    name.trim(),
+    parentId,
+  );
+  return rows[0];
+}
+
+export async function updateStoryAssetFolder(
+  storyId: string,
+  folderId: string,
+  updates: { name?: string; parentId?: string | null },
+) {
+  const existingRows = await prisma.$queryRawUnsafe<any[]>(
+    'SELECT "id", "parentId" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+    folderId,
+    storyId,
+  );
+  const existing = existingRows[0];
+  if (!existing) throw new Error("Folder not found");
+
+  if (updates.parentId !== undefined && updates.parentId !== null) {
+    const parentRows = await prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+      updates.parentId,
+      storyId,
+    );
+    if (!parentRows.length) throw new Error("Destination folder not found in this story");
+    const descendants = await prisma.$queryRawUnsafe<any[]>(
+      'WITH RECURSIVE descendants("id") AS (SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 UNION ALL SELECT folder."id" FROM "AssetFolder" folder INNER JOIN descendants parent ON folder."parentId" = parent."id" WHERE folder."storyId" = $2) SELECT "id" FROM descendants WHERE "id" = $3 LIMIT 1',
+      folderId,
+      storyId,
+      updates.parentId,
+    );
+    if (descendants.length) throw new Error("A folder cannot be moved inside itself or one of its descendants");
+  }
+
+  if (updates.name !== undefined && !updates.name.trim()) {
+    throw new Error("Folder name is required");
+  }
+
+  const name = updates.name !== undefined ? updates.name.trim() : null;
+  const parentId = updates.parentId !== undefined ? updates.parentId : undefined;
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'UPDATE "AssetFolder" SET "name" = COALESCE($3, "name"), "parentId" = CASE WHEN $4::boolean THEN $5 ELSE "parentId" END, "updatedAt" = NOW() WHERE "id" = $1 AND "storyId" = $2 RETURNING "id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt"',
+    folderId,
+    storyId,
+    name,
+    parentId !== undefined,
+    parentId ?? null,
+  );
+  return rows[0];
+}
+
+export async function deleteStoryAssetFolder(storyId: string, folderId: string) {
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRawUnsafe<any[]>(
+      'SELECT "id", "parentId" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+      folderId,
+      storyId,
+    );
+    const folder = rows[0];
+    if (!folder) throw new Error("Folder not found");
+
+    // Preserve children and their assets: deleting a folder only removes the
+    // container, not the referenced project media.
+    await tx.$executeRawUnsafe(
+      'UPDATE "AssetFolder" SET "parentId" = $2, "updatedAt" = NOW() WHERE "storyId" = $1 AND "parentId" = $3',
+      storyId,
+      folder.parentId,
+      folderId,
+    );
+    if (folder.parentId) {
+      await tx.$executeRawUnsafe(
+        'UPDATE "AssetFolderItem" SET "folderId" = $2 WHERE "storyId" = $1 AND "folderId" = $3',
+        storyId,
+        folder.parentId,
+        folderId,
+      );
+    } else {
+      await tx.$executeRawUnsafe(
+        'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "folderId" = $2',
+        storyId,
+        folderId,
+      );
+    }
+    await tx.$executeRawUnsafe(
+      'DELETE FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2',
+      folderId,
+      storyId,
+    );
+    return { success: true };
+  });
+}
+
+export async function setStoryAssetFolderItem(
+  storyId: string,
+  assetType: string,
+  assetId: string,
+  folderId: string | null,
+) {
+  if (!folderId) {
+    await prisma.$executeRawUnsafe(
+      'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+      storyId,
+      assetType,
+      assetId,
+    );
+    return { storyId, assetType, assetId, folderId: null };
+  }
+
+  const folderRows = await prisma.$queryRawUnsafe<any[]>(
+    'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+    folderId,
+    storyId,
+  );
+  if (!folderRows.length) throw new Error("Destination folder not found in this story");
+
+  const id = randomUUID();
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'INSERT INTO "AssetFolderItem" ("id", "storyId", "folderId", "assetType", "assetId", "createdAt") VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT ("storyId", "assetType", "assetId") DO UPDATE SET "folderId" = EXCLUDED."folderId" RETURNING "id", "storyId", "folderId", "assetType", "assetId", "createdAt"',
+    id,
+    storyId,
+    folderId,
+    assetType,
+    assetId,
+  );
+  return rows[0];
+}
+
+export async function setStoryAssetFolderItems(
+  storyId: string,
+  items: Array<{ assetType: string; assetId: string }>,
+  folderId: string | null,
+) {
+  const uniqueItems = Array.from(new Map(
+    items.map((item) => [`${item.assetType}:${item.assetId}`, item]),
+  ).values());
+  if (uniqueItems.length === 0) return { updatedCount: 0 };
+
+  return prisma.$transaction(async (tx) => {
+    if (folderId) {
+      const folders = await tx.$queryRawUnsafe<any[]>(
+        'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+        folderId,
+        storyId,
+      );
+      if (!folders.length) throw new Error("Destination folder not found in this story");
+    }
+
+    for (const item of uniqueItems) {
+      if (folderId) {
+        await tx.$executeRawUnsafe(
+          'INSERT INTO "AssetFolderItem" ("id", "storyId", "folderId", "assetType", "assetId", "createdAt") VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT ("storyId", "assetType", "assetId") DO UPDATE SET "folderId" = EXCLUDED."folderId"',
+          randomUUID(),
+          storyId,
+          folderId,
+          item.assetType,
+          item.assetId,
+        );
+      } else {
+        await tx.$executeRawUnsafe(
+          'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+          storyId,
+          item.assetType,
+          item.assetId,
+        );
+      }
+    }
+    return { updatedCount: uniqueItems.length };
+  });
+}
+
+export async function isStoryAssetFolder(storyId: string, folderId: string) {
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+    folderId,
+    storyId,
+  );
+  return rows.length > 0;
+}
+
+
+export async function deleteStoryAssets(
+  storyId: string,
+  assets: Array<{ assetType: string; assetId: string }>,
+) {
+  const uniqueAssets = Array.from(
+    new Map(
+      assets
+        .filter((asset) => asset && typeof asset.assetId === "string" && asset.assetId.trim())
+        .map((asset) => [`${asset.assetType}:${asset.assetId.trim()}`, {
+          assetType: asset.assetType,
+          assetId: asset.assetId.trim(),
+        }]),
+    ).values(),
+  );
+  if (uniqueAssets.length === 0) return { deletedCount: 0, assets: [] as typeof uniqueAssets };
+
+  const allowedTypes = new Set(["character", "scene", "image", "background", "video", "audio"]);
+  if (uniqueAssets.some((asset) => !allowedTypes.has(asset.assetType))) {
+    throw new Error("One or more asset types cannot be removed from a project");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const story = await tx.story.findUnique({ where: { storyId }, select: { storyId: true } });
+    if (!story) throw new Error("Story not found");
+
+    const characterIds = uniqueAssets.filter((asset) => asset.assetType === "character").map((asset) => asset.assetId);
+    const linkedCharacters = characterIds.length
+      ? await tx.storyCharacter.findMany({
+          where: { storyId, characterId: { in: characterIds } },
+          select: { characterId: true },
+        })
+      : [];
+    if (linkedCharacters.length !== characterIds.length) {
+      throw new Error("One or more selected characters are not linked to this story");
+    }
+
+    const sceneAssetIds = uniqueAssets
+      .filter((asset) => asset.assetType === "scene")
+      .map((asset) => asset.assetId);
+    const sceneAssetIdSet = new Set(sceneAssetIds);
+    const resolveSceneId = (asset: { assetType: string; assetId: string }) => {
+      if (asset.assetType === "audio" && asset.assetId.startsWith("dialogue:")) {
+        return asset.assetId.split(":")[1] || "";
+      }
+      if (asset.assetType === "image") {
+        const [kind, sceneId] = asset.assetId.split(":");
+        return kind === "scene-image" || kind === "background-version" ? (sceneId || "") : "";
+      }
+      return asset.assetId;
+    };
+    const sceneRelatedAssets = uniqueAssets.filter((asset) => asset.assetType !== "character");
+    const sceneIds = Array.from(new Set(sceneRelatedAssets.map(resolveSceneId).filter(Boolean)));
+    const scenes = sceneIds.length
+      ? await tx.scene.findMany({
+          where: { storyId, sceneId: { in: sceneIds }, deletedAt: null },
+        })
+      : [];
+    if (scenes.length !== sceneIds.length) {
+      throw new Error("One or more selected scene assets are missing, already deleted, or belong to another story");
+    }
+    const sceneById = new Map(scenes.map((scene) => [scene.sceneId, scene]));
+
+    for (const asset of uniqueAssets) {
+      // Removing a scene already removes its associated media from this project.
+      const associatedSceneId = resolveSceneId(asset);
+      if (asset.assetType === "scene" || (associatedSceneId && sceneAssetIdSet.has(associatedSceneId))) continue;
+      if (asset.assetType === "image") {
+        const [kind, sceneId, assetRef] = asset.assetId.split(":");
+        if (kind === "scene-image" && sceneId && assetRef) {
+          const deleted = await tx.image.deleteMany({
+            where: { id: assetRef, sceneId },
+          });
+          if (deleted.count !== 1) throw new Error("A selected scene image version is no longer available");
+        } else if (kind === "background-version" && sceneId && assetRef) {
+          const version = Number(assetRef);
+          if (!Number.isInteger(version) || version < 1) throw new Error("Invalid background version asset ID");
+          const deleted = await tx.backgroundImageVersion.deleteMany({
+            where: { sceneId, version },
+          });
+          if (deleted.count !== 1) throw new Error("A selected background version is no longer available");
+        } else {
+          throw new Error("Unsupported project image asset");
+        }
+        continue;
+      }
+      const scene = sceneById.get(associatedSceneId);
+      if (!scene) throw new Error("A selected asset no longer belongs to this project");
+      if (asset.assetType === "background") {
+        const existingAnimationData =
+          typeof scene.animationData === "object" && scene.animationData !== null
+            ? scene.animationData as Record<string, any>
+            : {};
+        const currentBackground =
+          typeof existingAnimationData.background === "object" && existingAnimationData.background !== null
+            ? existingAnimationData.background
+            : {};
+        const latestStoredImage = await tx.image.findFirst({
+          where: { sceneId: scene.sceneId },
+          orderBy: { createdAt: "desc" },
+          select: { imageUrl: true },
+        });
+        const activeBackgroundUrl = currentBackground.removed
+          ? null
+          : currentBackground.imageUrl || scene.imageUrl || latestStoredImage?.imageUrl;
+        if (!activeBackgroundUrl) {
+          throw new Error(`Background asset for ${scene.title} is no longer available`);
+        }
+        await tx.scene.update({
+          where: { sceneId: scene.sceneId },
+          data: {
+            imageUrl: null,
+            animationData: {
+              ...existingAnimationData,
+              background: { ...currentBackground, imageUrl: null, removed: true },
+            },
+          },
+        });
+      } else if (asset.assetType === "video") {
+        if (!scene.videoUrl) throw new Error(`Video asset for ${scene.title} is no longer available`);
+        await tx.scene.update({ where: { sceneId: scene.sceneId }, data: { videoUrl: null } });
+      } else if (asset.assetType === "audio" && asset.assetId.startsWith("dialogue:")) {
+        const [, dialogueSceneId, dialogueId] = asset.assetId.split(":");
+        if (dialogueSceneId !== scene.sceneId || !dialogueId) {
+          throw new Error("Dialogue audio asset does not match its scene");
+        }
+        // Re-read the row for each selected dialogue clip so removing multiple
+        // clips from one scene never overwrites earlier removals with stale JSON.
+        const currentScene = await tx.scene.findUnique({ where: { sceneId: scene.sceneId } });
+        if (!currentScene) throw new Error("Scene not found while removing dialogue audio");
+        const animationData =
+          typeof currentScene.animationData === "object" && currentScene.animationData !== null
+            ? currentScene.animationData as Record<string, any>
+            : {};
+        const dialogueLines = Array.isArray(animationData.dialogueLines)
+          ? animationData.dialogueLines
+          : [];
+        const targetIndex = dialogueLines.findIndex((line: any) => line.id === dialogueId && line.audioUrl);
+        if (targetIndex < 0) throw new Error("Selected dialogue audio is no longer available");
+        const nextDialogueLines = dialogueLines.map((line: any, index: number) =>
+          index === targetIndex ? { ...line, audioUrl: null, audioStatus: "pending" } : line
+        );
+        await tx.scene.update({
+          where: { sceneId: scene.sceneId },
+          data: { animationData: { ...animationData, dialogueLines: nextDialogueLines } },
+        });
+      } else if (asset.assetType === "audio") {
+        if (!scene.audioUrl) throw new Error(`Audio asset for ${scene.title} is no longer available`);
+        await tx.scene.update({ where: { sceneId: scene.sceneId }, data: { audioUrl: null } });
+      }
+    }
+
+    if (characterIds.length > 0) {
+      await tx.storyCharacter.deleteMany({
+        where: { storyId, characterId: { in: characterIds } },
+      });
+      await tx.flowCharacterMapping.deleteMany({
+        where: { storyId, characterId: { in: characterIds } },
+      });
+    }
+
+    if (sceneAssetIds.length > 0) {
+      const activeSceneCount = await tx.scene.count({ where: { storyId, deletedAt: null } });
+      if (activeSceneCount - sceneAssetIds.length < 1) {
+        throw new Error("A project must retain at least one scene. Select fewer scenes and try again.");
+      }
+      await tx.scene.updateMany({
+        where: { storyId, sceneId: { in: sceneAssetIds }, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+
+      const remaining = await tx.scene.findMany({
+        where: { storyId, deletedAt: null },
+        orderBy: [{ order: "asc" }, { number: "asc" }],
+      });
+      let currentStartMs = 0;
+      for (let index = 0; index < remaining.length; index += 1) {
+        const scene = remaining[index];
+        const duration = scene.endMs > scene.startMs
+          ? scene.endMs - scene.startMs
+          : scene.estimatedDurationMs || 5000;
+        await tx.scene.update({
+          where: { sceneId: scene.sceneId },
+          data: {
+            order: index + 1,
+            number: index + 1,
+            startMs: currentStartMs,
+            endMs: currentStartMs + duration,
+          },
+        });
+        currentStartMs += duration;
+      }
+    }
+
+    const folderItemClauses = uniqueAssets.map((asset) => ({
+      "assetType": asset.assetType,
+      "assetId": asset.assetId,
+    }));
+    for (const item of folderItemClauses) {
+      await tx.$executeRawUnsafe(
+        'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+        storyId,
+        item.assetType,
+        item.assetId,
+      );
+    }
+    for (const sceneId of sceneAssetIds) {
+      for (const assetType of ["background", "video", "audio"]) {
+        await tx.$executeRawUnsafe(
+          'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+          storyId,
+          assetType,
+          sceneId,
+        );
+      }
+      for (const [assetType, prefix] of [
+        ["audio", `dialogue:${sceneId}:%`],
+        ["image", `scene-image:${sceneId}:%`],
+        ["image", `background-version:${sceneId}:%`],
+      ] as Array<[string, string]>) {
+        await tx.$executeRawUnsafe(
+          'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" LIKE $3',
+          storyId,
+          assetType,
+          prefix,
+        );
+      }
+    }
+
+    return { deletedCount: uniqueAssets.length, assets: uniqueAssets };
+  });
+}
+
 export { prisma };
 export default prisma;

@@ -228,6 +228,25 @@ export async function deleteScene(sceneId: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to delete scene');
 }
 
+export async function deleteScenes(
+  storyId: string,
+  sceneIds: string[],
+): Promise<{ success: boolean; deletedCount: number; sceneIds: string[] }> {
+  const uniqueSceneIds = Array.from(new Set(sceneIds.map((id) => id.trim()).filter(Boolean)));
+  if (!storyId || uniqueSceneIds.length === 0) {
+    throw new Error('A story and at least one scene must be selected');
+  }
+
+  const res = await fetch(`${API_URL}/api/content/story/${encodeURIComponent(storyId)}/scenes/bulk-delete`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sceneIds: uniqueSceneIds }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(payload.message || 'Failed to delete selected scenes');
+  return payload;
+}
+
 export interface GenerateSceneImageOptions {
   cameraDirection?: string;
   cameraMovement?: string;
