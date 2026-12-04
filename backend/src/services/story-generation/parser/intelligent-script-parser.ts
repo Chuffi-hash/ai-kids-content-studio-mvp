@@ -1227,6 +1227,7 @@ export class IntelligentScriptParser {
       voice?: string;
       species?: string;
       appearance?: any;
+      aliases?: string[];
     }> = [];
 
     const keyToCharMap = new Map<string, { id?: string; key: string; name: string; species?: string; voice?: string; role?: string }>();
@@ -1243,6 +1244,10 @@ export class IntelligentScriptParser {
           voice: ex.voice,
         };
         idToCharMap.set(ex.id, entry);
+        keyToCharMap.set(normalizeCharacterKey(ex.name), entry);
+        for (const alias of ex.aliases || []) {
+          if (alias.trim()) keyToCharMap.set(normalizeCharacterKey(alias), entry);
+        }
       }
     }
 
@@ -1260,6 +1265,7 @@ export class IntelligentScriptParser {
           voice: charVoice,
           species: ch.species || 'human',
           appearance: ch.appearance,
+          aliases: Array.isArray(ch.aliases) ? ch.aliases.filter((alias: any) => typeof alias === 'string' && alias.trim()) : [],
         };
         declaredCharacters.push(charEntry);
         const mapped = {
@@ -1271,7 +1277,8 @@ export class IntelligentScriptParser {
           role: charEntry.role,
         };
         keyToCharMap.set(key, mapped);
-        keyToCharMap.set(ch.name.toLowerCase().trim(), mapped);
+        keyToCharMap.set(normalizeCharacterKey(ch.name), mapped);
+        for (const alias of charEntry.aliases || []) keyToCharMap.set(normalizeCharacterKey(alias), mapped);
         if (charEntry.id) {
           idToCharMap.set(charEntry.id, mapped);
         }
@@ -1286,7 +1293,7 @@ export class IntelligentScriptParser {
       if (!cleaned) {
         return { name: '', voice: '', unresolved: true, rawName: '' };
       }
-      if (['narrator', 'voiceover', 'vo', 'v.o.', 'सूत्रधार', 'कथावाचक'].includes(lower)) {
+      if (isNarratorSpeaker(cleaned)) {
         return { name: 'Narrator', voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language), speakerType: 'narrator' };
       }
       const found = keyToCharMap.get(lower);
@@ -1301,7 +1308,7 @@ export class IntelligentScriptParser {
           speakerType: 'character',
         };
       }
-      const existingByName = options.existingCharacters?.find((c) => c.name.toLowerCase().trim() === lower);
+      const existingByName = resolveRosterMatch(cleaned, options.existingCharacters).match;
       if (existingByName) {
         return {
           id: existingByName.id,
