@@ -1,0 +1,140 @@
+import { Router } from "express";
+import {
+  createStoryAssetFolder,
+  deleteStoryAssetFolder,
+  getCharactersByStoryId,
+  getImagesBySceneId,
+  getStoryByStoryId,
+  getScenesByStoryId,
+  listStoryAssetFolders,
+  setStoryAssetFolderItem,
+  updateStoryAssetFolder,
+} from "../services/database/database.service.js";
+
+export const assetFoldersRouter = Router();
+
+const ASSET_TYPES = new Set(["character", "scene", "image", "background", "video", "audio"]);
+
+async function assetBelongsToStory(storyId: string, assetType: string, assetId: string): Promise<boolean> {
+  switch (assetType) {
+    case "character": {
+      const characters = await getCharactersByStoryId(storyId);
+      return characters.some((character: any) => character.id === assetId);
+    }
+    case "scene":
+    case "background":
+    case "video":
+    case "audio": {
+      const scenes = await getScenesByStoryId(storyId, true);
+      const scene = scenes.find((item: any) => item.sceneId === assetId);
+      if (!scene) return false;
+      if (assetType === "video") return Boolean(scene.videoUrl);
+      if (assetType === "audio") return Boolean(scene.audioUrl);
+      if (assetType === "background") {
+        const animationBackground = (scene.animationData as any)?.background?.imageUrl;
+        return Boolean(scene.imageUrl || animationBackground || (scene.versions || []).some((version: any) => version.imageUrl));
+      }
+      return true;
+    }
+    case "image": {
+      const scenes = await getScenesByStoryId(storyId, true);
+      for (const scene of scenes) {
+        const images = await getImagesBySceneId(scene.sceneId);
+        if (images.some((image: any) => image.id === assetId)) return true;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+function sendError(res: any, error: any, fallback: string) {
+  const message = error?.message || fallback;
+  const status = /not found/i.test(message) ? 404 : 400;
+  return res.status(status).json({ message });
+}
+
+assetFoldersRouter.get("/stories/:storyId/folders", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+    return res.json(await listStoryAssetFolders(storyId));
+  } catch (error: any) {
+    console.error("[AssetFolders] Failed to load folders:", error);
+    return res.status(500).json({ message: error.message || "Failed to load folders" });
+  }
+});
+
+assetFoldersRouter.post("/stories/:storyId/folders", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    const parentId = req.body?.parentId == null ? null : String(req.body.parentId);
+    if (!name || name.length > 64) {
+      return res.status(400).json({ message: "Folder name must contain between 1 and 64 characters" });
+    }
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+    const folder = await createStoryAssetFolder(storyId, name, parentId);
+    return res.status(201).json(folder);
+  } catch (error: any) {
+    return sendError(res, error, "Failed to create folder");
+  }
+});
+
+assetFoldersRouter.patch("/stories/:storyId/folders/:folderId", async (req, res) => {
+  try {
+    const { storyId, folderId } = req.params;
+    const updates: { name?: string; parentId?: string | null } = {};
+    if (req.body?.name !== undefined) {
+      if (typeof req.body.name !== "string" || !req.body.name.trim() || req.body.name.trim().length > 64) {
+        return res.status(400).json({ message: "Folder name must contain between 1 and 64 characters" });
+      }
+      updates.name = req.body.name.trim();
+    }
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, "parentId")) {
+      updates.parentId = req.body.parentId == null ? null : String(req.body.parentId);
+    }
+    if (updates.name === undefined && updates.parentId === undefined) {
+      return res.status(400).json({ message: "Provide a folder name or parentId to update" });
+    }
+    const folder = await updateStoryAssetFolder(storyId, folderId, updates);
+    return res.json(folder);
+  } catch (error: any) {
+    return sendError(res, error, "Failed to update folder");
+  }
+});
+
+assetFoldersRouter.delete("/stories/:storyId/folders/:folderId", async (req, res) => {
+  try {
+    const result = await deleteStoryAssetFolder(req.params.storyId, req.params.folderId);
+    return res.json(result);
+  } catch (error: any) {
+    return sendError(res, error, "Failed to delete folder");
+  }
+});
+
+assetFoldersRouter.put("/stories/:storyId/folder-items", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const assetType = String(req.body?.assetType || "");
+    const assetId = String(req.body?.assetId || "").trim();
+    const folderId = req.body?.folderId == null ? null : String(req.body.folderId);
+    if (!ASSET_TYPES.has(assetType) || !assetId) {
+      return res.status(400).json({ message: "A valid assetType and assetId are required" });
+    }
+
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+    if (!(await assetBelongsToStory(storyId, assetType, assetId))) {
+      return res.status(404).json({ message: "The selected asset does not belong to this story" });
+    }
+
+    const result = await setStoryAssetFolderItem(storyId, assetType, assetId, folderId);
+    return res.json({ success: true, item: result });
+  } catch (error: any) {
+    return sendError(res, error, "Failed to move asset");
+  }
+});
