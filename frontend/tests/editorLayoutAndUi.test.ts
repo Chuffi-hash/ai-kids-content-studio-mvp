@@ -479,3 +479,72 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
   assert.match(css, /\.ed-track-row\.track-branding > \.ed-branding-clip[\s\S]*?top:\s*50%;[\s\S]*?transform:\s*translateY\(-50%\)/);
   assert.match(timelineSource, /className="ed-branding-empty-state"/);
 });
+
+
+test('character cards and Character Library support checkbox selection and confirmed bulk deletion', () => {
+  const card = fs.readFileSync(path.resolve('src/components/characters/CharacterCard.tsx'), 'utf8');
+  const grid = fs.readFileSync(path.resolve('src/components/characters/CharacterGrid.tsx'), 'utf8');
+  const page = fs.readFileSync(path.resolve('src/pages/CharactersPage.tsx'), 'utf8');
+  const service = fs.readFileSync(path.resolve('src/services/character.service.ts'), 'utf8');
+  const route = fs.readFileSync(path.resolve('../backend/src/routes/characters.ts'), 'utf8');
+  const database = fs.readFileSync(path.resolve('../backend/src/services/database/database.service.ts'), 'utf8');
+
+  assert.match(card, /className="character-card-select"/);
+  assert.match(card, /checked=\{isSelected\}/);
+  assert.match(grid, /selectedCharacterIds/);
+  assert.match(page, /Delete selected \(/);
+  assert.match(page, /showBulkDeleteConfirm/);
+  assert.match(page, /This permanently deletes/);
+  assert.match(page, /await deleteCharacters\(idsToDelete\)/);
+  assert.match(service, /method: 'DELETE',[\s\S]*?body: JSON\.stringify\(\{ ids: uniqueIds \}\)/);
+  assert.match(route, /characterRouter\.delete\("\/", async/);
+  assert.match(database, /export async function deleteCharacters\(characterIds: string\[\]\)/);
+});
+
+test('editor scene cards expose multi-select and confirmation before transactional story-scoped soft deletion', () => {
+  const panel = fs.readFileSync(path.resolve('src/components/editor/LeftAssetPanel.tsx'), 'utf8');
+  const page = fs.readFileSync(path.resolve('src/pages/StoryDetailPage.tsx'), 'utf8');
+  const service = fs.readFileSync(path.resolve('src/services/editor.service.ts'), 'utf8');
+  const route = fs.readFileSync(path.resolve('../backend/src/routes/content.ts'), 'utf8');
+  const database = fs.readFileSync(path.resolve('../backend/src/services/database/database.service.ts'), 'utf8');
+
+  assert.match(panel, /className="ed-scene-card-checkbox"/);
+  assert.match(panel, /Select all scenes/);
+  assert.match(panel, /showSceneDeleteConfirm/);
+  assert.match(panel, /At least one scene must remain/);
+  assert.match(page, /onDeleteScenes=\{handleDeleteScenes\}/);
+  assert.match(page, /await editorService\.deleteScenes\(story\?\.storyId \|\| storyId \|\| '', ids\)/);
+  assert.match(service, /api\/content\/story\/\$\{encodeURIComponent\(storyId\)\}\/scenes\/bulk-delete/);
+  assert.match(route, /contentRouter\.delete\("\/story\/:storyId\/scenes\/bulk-delete"/);
+  assert.match(database, /export async function deleteScenesForStory\(storyId: string, sceneIds: string\[\]\)/);
+});
+
+test('Asset Library organizes per-story folders and offers confirmed bulk move and removal without globally deleting reusable characters', () => {
+  const page = fs.readFileSync(path.resolve('src/pages/AssetLibraryPage.tsx'), 'utf8');
+  const styles = fs.readFileSync(path.resolve('src/pages/asset-library.css'), 'utf8');
+  const service = fs.readFileSync(path.resolve('src/services/asset-folders.service.ts'), 'utf8');
+  const route = fs.readFileSync(path.resolve('../backend/src/routes/asset-folders.ts'), 'utf8');
+  const database = fs.readFileSync(path.resolve('../backend/src/services/database/database.service.ts'), 'utf8');
+  const schema = fs.readFileSync(path.resolve('../backend/prisma/schema.prisma'), 'utf8');
+
+  assert.match(page, /getStoryAssetBundle\(selectedStoryId\)/);
+  assert.match(page, /PROJECT ID/);
+  assert.match(page, /renderFolderTree\(folder\.id, depth \+ 1\)/);
+  assert.match(page, /Create project folder/);
+  assert.match(page, /Rename folder/);
+  assert.match(page, /Move selected/);
+  assert.match(page, /Remove \$\{selectedAssetKeys\.length\} assets from this project/);
+  assert.match(page, /deleteStoryAssets\(selectedStoryId/);
+  assert.match(page, /application\/x-ai-media-asset/);
+  assert.match(styles, /\.asset-explorer\s*\{/);
+  assert.match(styles, /\.asset-tree-row\.drop-target/);
+  assert.match(service, /export async function getStoryAssetFolders/);
+  assert.match(service, /export async function moveStoryAssetsToFolder/);
+  assert.match(service, /export async function deleteStoryAssets/);
+  assert.match(route, /assetFoldersRouter\.post\("\/stories\/:storyId\/folders"/);
+  assert.match(route, /assetFoldersRouter\.delete\("\/stories\/:storyId\/assets"/);
+  assert.match(database, /export async function setStoryAssetFolderItems\(/);
+  assert.match(database, /export async function deleteStoryAssets\(/);
+  assert.match(schema, /model AssetFolder \{/);
+  assert.match(schema, /model AssetFolderItem \{/);
+});
