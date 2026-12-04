@@ -428,7 +428,7 @@ export class FountainParser {
     const actionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s_'.’-]+?)\s+)?(?:suggested\s+)?(?:character\s+)?(?:action(?:s)?|क्रिया|अभिनय)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s_'.’-]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
     const actionMatch = trimmed.match(actionPattern);
     if (actionMatch) {
-      let actor = (actionMatch[1] || actionMatch[2] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
+      let actor = (actionMatch[2] || actionMatch[1] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
       if (/^(?:character|पात्र|char|action|actions|क्रिया|suggested)$/i.test(actor)) {
         actor = '';
       }
