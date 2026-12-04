@@ -218,8 +218,8 @@ export function parseCharacterActionSequence(
 
   if (unique.length === 0) {
     const normalized = normalizeAnimationAction(source, line);
-    const unsupportedActionPattern = /\\b(?:hug(?:s|ged|ging)?|embrac(?:e|es|ed|ing)|kiss(?:es|ed|ing)?|grab(?:s|bed|bing)?|hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|pick\\s+up|push(?:es|ed|ing)?|pull(?:s|ed|ing)?|dance(?:s|d|ing)?|clap(?:s|ped|ping)?|laugh(?:s|ed|ing)?|cry(?:ies|ied|ing)?|shiver(?:s|ed|ing)?|fall(?:s|ing)?|fell|slip(?:s|ped|ping)?|throw(?:s|ing)?|threw|catch(?:es|ing)?|caught)\\b/iu;
-    const unsupportedMatch = clean.match(unsupportedActionPattern);
+    
+    const unsupportedMatch = clean.match(UNSUPPORTED_ACTION_PATTERN);
     if (!unsupportedMatch || normalized.warning) {
       return { steps: [{ action: normalized.action, description: source }], warning: normalized.warning };
     }
@@ -243,8 +243,8 @@ export function parseCharacterActionSequence(
       .trim();
     return { action: item.action, description: description || source };
   });
-  const unsupportedActionPattern = /\\b(?:hug(?:s|ged|ging)?|embrac(?:e|es|ed|ing)|kiss(?:es|ed|ing)?|grab(?:s|bed|bing)?|hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|pick\\s+up|push(?:es|ed|ing)?|pull(?:s|ed|ing)?|dance(?:s|d|ing)?|clap(?:s|ped|ping)?|laugh(?:s|ed|ing)?|cry(?:ies|ied|ing)?|shiver(?:s|ed|ing)?|fall(?:s|ing)?|fell|slip(?:s|ped|ping)?|throw(?:s|ing)?|threw|catch(?:es|ing)?|caught)\\b/iu;
-  const unsupportedMatch = clean.match(unsupportedActionPattern);
+  
+  const unsupportedMatch = clean.match(UNSUPPORTED_ACTION_PATTERN);
   const warning: ScriptWarning | undefined = unsupportedMatch
     ? {
         code: 'UNSUPPORTED_ACTION',
@@ -474,6 +474,9 @@ function inferSocialAspectRatio(platform?: string): string | undefined {
 export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'turn', 'wave', 'jump', 'point'] as const;
 export type SupportedAnimationAction = (typeof SUPPORTED_ANIMATION_ACTIONS)[number];
 
+const UNSUPPORTED_ACTION_PATTERN = /\b(?:hug(?:s|ged|ging)?|embrac(?:e|es|ed|ing)|kiss(?:es|ed|ing)?|grab(?:s|bed|bing)?|hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|pick\s+up|push(?:es|ed|ing)?|pull(?:s|ed|ing)?|dance(?:s|d|ing)?|clap(?:s|ped|ping)?|laugh(?:s|ed|ing)?|cry(?:ies|ied|ing)?|shiver(?:s|ed|ing)?|fall(?:s|ing)?|fell|slip(?:s|ped|ping)?|throw(?:s|ing)?|threw|catch(?:es|ing)?|caught)\b/iu;
+
+
 /**
  * Normalizes an arbitrary character action line into one of the supported 2D vector
  * animation kinematic states ('idle' | 'walk' | 'wave' | 'jump' | 'point').
@@ -490,7 +493,7 @@ export function normalizeAnimationAction(
   const matchesEnglish = (re: RegExp) => re.test(clean);
   const matchesHindi = (patterns: string[]) => patterns.some((p) => clean.includes(p));
 
-  if (/\\bfollow(?:s|ed|ing)?\\b.{0,80}\\bwith\\s+(?:his|her|its|their)\\s+eyes\\b/i.test(clean)) {
+  if (/\bfollow(?:s|ed|ing)?\b.{0,80}\bwith\s+(?:his|her|its|their)\s+eyes\b/i.test(clean)) {
     return { action: 'idle' };
   }
 
