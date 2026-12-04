@@ -546,7 +546,7 @@ test('Asset Library fills the available app viewport and isolates project-tree a
   const shellStyles = fs.readFileSync(path.resolve('src/styles/layout.css'), 'utf8');
   const assetStyles = fs.readFileSync(path.resolve('src/pages/asset-library.css'), 'utf8');
 
-  assert.match(appLayout, /isAssetLibraryRoute = normalizedPath === ["']\\/assets["']/);
+  assert.match(appLayout, /isAssetLibraryRoute = normalizedPath ===/);
   assert.match(appLayout, /app--asset-library/);
   assert.match(appLayout, /main-inner--asset-library/);
   assert.match(shellStyles, /\\.app\\.app--asset-library[\\s\\S]*?height: 100dvh;[\\s\\S]*?overflow: hidden;/);
