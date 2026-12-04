@@ -101,11 +101,19 @@ export function parseCharacterRosterEntry(rawLine: string): ParsedRosterEntry | 
     isNarratorSpeaker(cleanName)
   ) return null;
 
-  const aliasText = [parentheticalText, description, inlineAlias?.[2] || ''].join(' ');
-  const aliasMatch = aliasText.match(/(?:aka|a\.k\.a\.|aliases?|also known as|उर्फ)\s*[:=]?\s*([^.;|)]+)/i);
-  const aliases = aliasMatch
-    ? aliasMatch[1].split(/[,/]+/).map((alias) => alias.trim()).filter(Boolean)
-    : [];
+  const extractAliases = (source: string): string[] => {
+    const results: string[] = [];
+    const aliasPattern = /(?:aka|a\.k\.a\.|aliases?|also known as|उर्फ)\s*[:=]?\s*([^.;|),]+)/giu;
+    for (const match of source.matchAll(aliasPattern)) {
+      results.push(...match[1].split(/[,/]+/).map((alias) => alias.trim()).filter(Boolean));
+    }
+    return results;
+  };
+  const aliases = Array.from(new Set([
+    ...extractAliases(parentheticalText),
+    ...extractAliases(description),
+    ...(inlineAlias?.[2] ? inlineAlias[2].split(/[,/]+/).map((alias) => alias.trim()).filter(Boolean) : []),
+  ]));
   const roleMatch = parentheticalText.match(/\b(protagonist|antagonist|supporting|sidekick|villain|hero|heroine|friend|narrator|main character)\b/i);
   const role = roleMatch?.[1] || (parentheticalText && !/aka|alias|उर्फ/i.test(parentheticalText) ? parentheticalText : undefined);
   const cleanDescription = description.replace(/(?:aka|a\.k\.a\.|aliases?|also known as|उर्फ)\s*[:=]?\s*[^.;|]+/i, '').trim();
@@ -165,7 +173,7 @@ export function parseCharacterActionSequence(
   collect('jump', /\b(?:jump(?:s|ed|ing)?|hop(?:s|ped|ping)?|bounc(?:e|es|ed|ing)|leap(?:s|ed|ing)?|skip(?:s|ped|ping)?)\b/gi);
   collect('wave', /\b(?:wave(?:s|d|ing)?|greet(?:s|ed|ing)?|salut(?:e|es|ed|ing)|beckon(?:s|ed|ing)?)\b/gi);
   collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gestur(?:e|es)\s+toward(?:s)?)\b/gi);
-  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?)\b/gi);
+  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?|look(?:s|ed|ing)?|watch(?:es|ed|ing)?|listen(?:s|ed|ing)?)\b/gi);
 
   collect('turn', /(?:मुड़(?:ता|ती|ते|कर|करके)?|घूम(?:ता|ती|ते|कर|करके)?|चेहरा घुमा(?:ता|ती|ते)?|पीछे मुड़|सामने मुड़)/gu);
   collect('walk', /(?:चल(?:ता|ती|ते|ना|कर|करके|रहा|रही|रहे)?|दौड़(?:ता|ती|ते|कर|करके)?|भाग(?:ता|ती|ते|कर|करके)?|आगे बढ़(?:ता|ती|ते|कर|करके)?|कदम बढ़ा(?:ता|ती|ते)?|चढ़(?:ता|ती|ते|कर)?|तैर(?:ता|ती|ते|कर)?|उड़(?:ता|ती|ते|कर)?|रेंग(?:ता|ती|ते|कर)?|पीछे हट(?:ता|ती|ते)?)/gu);
@@ -176,8 +184,25 @@ export function parseCharacterActionSequence(
 
   for (let index = matches.length - 1; index >= 0; index -= 1) {
     const item = matches[index];
-    if (item.action === 'turn' && /^\s*(?:on|off|up|down)\b/i.test(clean.slice(item.end))) matches.splice(index, 1);
+    const matchedVerb = clean.slice(item.index, item.end);
+    const nextActionIndex = matches
+      .filter((candidate) => candidate.index > item.end)
+      .reduce((nearest, candidate) => Math.min(nearest, candidate.index), clean.length);
+    const followingPhrase = clean.slice(item.end, nextActionIndex);
+    // Following an object with the eyes is a gaze/idle beat, not a locomotion cycle.
+    if (
+      item.action === 'walk' &&
+      /^follow(?:s|ed|ing)?$/i.test(matchedVerb) &&
+      /\bwith\s+(?:his|her|its|their)\s+eyes\b/i.test(followingPhrase)
+    ) {
+      matches.splice(index, 1);
+      continue;
+    }
+    if (item.action === 'turn' && /^\s*(?:on|off|up|down)\b/i.test(clean.slice(item.end))) {
+      matches.splice(index, 1);
+    }
   }
+
   matches.sort((a, b) => a.index - b.index || a.end - b.end);
   const unique: typeof matches = [];
   for (const item of matches) {
@@ -1023,6 +1048,7 @@ export class IntelligentScriptParser {
             const actionRoster = [
               ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
               ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
+              ...Array.from(sceneCharacterNames).map((name) => ({ name, aliases: [] as string[] })),
             ];
             const sentences = raw
               .split(/(?<=[.!?।])\\s+|\\n+/)
