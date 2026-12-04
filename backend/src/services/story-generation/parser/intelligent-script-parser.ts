@@ -1693,7 +1693,7 @@ export class IntelligentScriptParser {
         const resolvedActor = resolveDeclaredCharacter(actorRaw);
         if (resolvedActor.unresolved || resolvedActor.speakerType === 'narrator' || !resolvedActor.name || isReservedMetadataKey(resolvedActor.name)) {
           warnings.push({
-            code: resolvedActor.ambiguous ? 'AMBIGUOUS_ACTION_ACTOR' : 'UNRESOLVED_ACTION_ACTOR',
+            code: resolvedActor.ambiguous ? 'AMBIGUOUS_SPEAKER_ALIAS' : 'UNRESOLVED_SPEAKER',
             message: resolvedActor.ambiguous
               ? 'Scene ' + sceneNumber + ': action actor alias "' + actorRaw + '" matches multiple cast members and was not guessed.'
               : 'Scene ' + sceneNumber + ': characterAction references undeclared character "' + actorRaw + '".',
