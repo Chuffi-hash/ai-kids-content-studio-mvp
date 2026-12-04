@@ -160,8 +160,8 @@ export function parseCharacterActionSequence(
     }
   };
 
-  collect('turn', /\b(?:turn(?:s|ed|ing)?|turnaround|spin(?:s|ning)?|rotat(?:e|es|ed|ing))\b/gi);
-  collect('walk', /\b(?:walk(?:s|ed|ing)?|run(?:s|ning)?|mov(?:e|es|ed|ing)|approach(?:es|ed|ing)?|march(?:es|ed|ing)?|stroll(?:s|ed|ing)?|step(?:s|ped|ping)?|enter(?:s|ed|ing)?|exit(?:s|ed|ing)?|leave(?:s|d|ing)?|crawl(?:s|ed|ing)?|dash(?:es|ed|ing)?|sprint(?:s|ed|ing)?|chase(?:s|d|ing)?|follow(?:s|ed|ing)?)\b/gi);
+  collect('turn', /\b(?:turn(?:s|ed|ing)?|turnaround|spin(?:s|ning)?|rotat(?:e|es|ed|ing)|pivot(?:s|ed|ing)|face(?:s|d|ing)?(?=\s+(?:left|right|front|back|away|toward|towards|the camera|camera)))\b/gi);
+  collect('walk', /\b(?:walk(?:s|ed|ing)?|run(?:s|ning)?|mov(?:e|es|ed|ing)|approach(?:es|ed|ing)?|march(?:es|ed|ing)?|stroll(?:s|ed|ing)?|step(?:s|ped|ping)?|enter(?:s|ed|ing)?|exit(?:s|ed|ing)?|leave(?:s|d|ing)?|crawl(?:s|ed|ing)?|climb(?:s|ed|ing)?|swim(?:s|ming)?|fly|flies|flew|flying|sneak(?:s|ed|ing)?|retreat(?:s|ed|ing)?|shuffle(?:s|d|ing)?|slide(?:s|d|ing)?|sprint(?:s|ed|ing)?|dash(?:es|ed|ing)?|dive(?:s|d|ing)?|duck(?:s|ed|ing)?|chase(?:s|d|ing)?|follow(?:s|ed|ing)?)\b/gi);
   collect('jump', /\b(?:jump(?:s|ed|ing)?|hop(?:s|ped|ping)?|bounc(?:e|es|ed|ing)|leap(?:s|ed|ing)?|skip(?:s|ped|ping)?)\b/gi);
   collect('wave', /\b(?:wave(?:s|d|ing)?|greet(?:s|ed|ing)?|salut(?:e|es|ed|ing)|beckon(?:s|ed|ing)?)\b/gi);
   collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gesture\s+toward(?:s)?)\b/gi);
@@ -370,12 +370,18 @@ export function normalizeAnimationAction(
     return { action: 'point' };
   }
 
-  // 3. Walk synonyms (including run, move forward, step forward)
-  // Hindi: आगे चलता है, आगे बढ़ती है, आगे बढ़ता है, आगे बढ़ते हैं, चलता है, चलती है, चलते हैं, दौड़ता है, दौड़ती है, दौड़ते हैं, भागता है
-  // English: walk, walks, walking, run, runs, running, move, moves, approach, march, stroll, step, enter
+  // 3. Walk / travel synonyms. The current renderer uses a 2D motion path,
+  // so these all map to the supported travel action while preserving the original
+  // direction and wording in the action description.
   if (
-    matchesEnglish(/\b(walk|walks|walking|move|moves|moving|run|runs|running|approach|approaches|approaching|march|marches|marching|stroll|strolls|strolling|step|steps|stepping|enter|enters|entering)\b/i) ||
-    matchesHindi(['आगे चलता', 'आगे चलती', 'आगे चलते', 'आगे बढ़ता', 'आगे बढ़ती', 'आगे बढ़ते', 'चलता है', 'चलती है', 'चलते हैं', 'चल रहा', 'चलता', 'चलती', 'दौड़ता है', 'दौड़ती है', 'दौड़ते हैं', 'दौड़ता', 'दौड़ती', 'भागता', 'कदम बढ़ाता', 'चढ़ता है', 'चढ़ती है', 'चढ़ते हैं', 'तैरता', 'तैरती', 'उड़ता', 'उड़ती', 'रेंगता', 'रेंगती', 'पीछे हटता', 'पीछे हटती'])
+    matchesEnglish(/\b(walk|walks|walked|walking|move|moves|moved|moving|run|runs|ran|running|approach|approaches|approached|approaching|march|marches|marched|marching|stroll|strolls|strolled|strolling|step|steps|stepped|stepping|enter|enters|entered|entering|exit|exits|exited|exiting|leave|leaves|left|leaving|follow|follows|followed|following|chase|chases|chased|chasing|crawl|crawls|crawled|crawling|climb|climbs|climbed|climbing|swim|swims|swam|swimming|fly|flies|flew|flying|sneak|sneaks|sneaked|sneaking|retreat|retreats|retreated|retreating|shuffle|shuffles|shuffled|shuffling|slide|slides|slid|sliding|sprint|sprints|sprinted|sprinting|dash|dashes|dashed|dashing|dive|dives|dived|diving|duck|ducks|ducked|ducking)\b/i) ||
+    matchesHindi([
+      'आगे चलता', 'आगे चलती', 'आगे चलते', 'आगे बढ़ता', 'आगे बढ़ती', 'आगे बढ़ते',
+      'चलता है', 'चलती है', 'चलते हैं', 'चल रहा', 'चलता', 'चलती',
+      'दौड़ता है', 'दौड़ती है', 'दौड़ते हैं', 'दौड़ता', 'दौड़ती', 'भागता',
+      'कदम बढ़ाता', 'चढ़ता है', 'चढ़ती है', 'तैरता', 'तैरती', 'उड़ता', 'उड़ती',
+      'रेंगता', 'रेंगती', 'पीछे हटता', 'पीछे हटती',
+    ])
   ) {
     return { action: 'walk' };
   }
