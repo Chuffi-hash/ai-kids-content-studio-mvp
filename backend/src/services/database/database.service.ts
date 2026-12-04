@@ -2072,6 +2072,10 @@ export async function deleteStoryAssets(
       throw new Error("One or more selected characters are not linked to this story");
     }
 
+    const sceneAssetIds = uniqueAssets
+      .filter((asset) => asset.assetType === "scene")
+      .map((asset) => asset.assetId);
+    const sceneAssetIdSet = new Set(sceneAssetIds);
     const sceneRelatedAssets = uniqueAssets.filter((asset) => asset.assetType !== "character");
     const sceneIds = Array.from(new Set(sceneRelatedAssets.map((asset) => asset.assetId)));
     const scenes = sceneIds.length
@@ -2085,7 +2089,8 @@ export async function deleteStoryAssets(
     const sceneById = new Map(scenes.map((scene) => [scene.sceneId, scene]));
 
     for (const asset of uniqueAssets) {
-      if (asset.assetType === "scene") continue;
+      // Removing a scene already removes its associated media from this project.
+      if (asset.assetType === "scene" || sceneAssetIdSet.has(asset.assetId)) continue;
       const scene = sceneById.get(asset.assetId);
       if (!scene) continue;
       if (asset.assetType === "background") {
@@ -2136,9 +2141,6 @@ export async function deleteStoryAssets(
       });
     }
 
-    const sceneAssetIds = uniqueAssets
-      .filter((asset) => asset.assetType === "scene")
-      .map((asset) => asset.assetId);
     if (sceneAssetIds.length > 0) {
       const activeSceneCount = await tx.scene.count({ where: { storyId, deletedAt: null } });
       if (activeSceneCount - sceneAssetIds.length < 1) {
