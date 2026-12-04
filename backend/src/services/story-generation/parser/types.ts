@@ -183,6 +183,15 @@ export interface ParsedScene {
   dialogue: ParsedDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
+  cameraDirection?: string;
+  transition?: string;
+  soundEffects?: string[];
+  musicCues?: string[];
+  captions?: string[];
+  onScreenText?: string[];
+  weather?: string;
+  lighting?: string;
+  sceneNotes?: string[];
   breakdown: ProductionBreakdown;
   suggestedOverlays: Array<{ id: string; type: string; label: string; color?: string }>;
   shots: Array<{ num: number; size: string; move: string; desc: string }>;
@@ -208,6 +217,11 @@ export interface StoryboardIntermediateRepresentation {
   schemaVersion?: string;
   globalContinuity?: Record<string, any>;
   endScreen?: { text?: string; cta?: string; durationSeconds?: number };
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
+  hook?: string;
+  callToAction?: string;
 }
 
 import {
