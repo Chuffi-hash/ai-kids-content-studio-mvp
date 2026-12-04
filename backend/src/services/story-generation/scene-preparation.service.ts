@@ -533,6 +533,7 @@ export class ScenePreparationService {
           weather: sc.weather,
           lighting: sc.lighting,
           sceneNotes: sc.sceneNotes || [],
+          pacing: sc.pacing,
         },
         characterInstances,
         animationClips,
