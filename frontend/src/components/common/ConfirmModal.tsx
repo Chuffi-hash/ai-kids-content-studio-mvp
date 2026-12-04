@@ -8,6 +8,7 @@ interface ConfirmModalProps {
   cancelText?: string;
   onConfirm: () => void;
   onCancel: () => void;
+  isLoading?: boolean;
 }
 
 export function ConfirmModal({
@@ -18,6 +19,7 @@ export function ConfirmModal({
   cancelText = 'Cancel',
   onConfirm,
   onCancel,
+  isLoading = false,
 }: ConfirmModalProps) {
   if (!isOpen) return null;
 
@@ -26,7 +28,7 @@ export function ConfirmModal({
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>{title}</h2>
-          <button className="modal-close" onClick={onCancel} aria-label="Close">
+          <button className="modal-close" onClick={onCancel} aria-label="Close" disabled={isLoading}>
             <CloseIcon size={16} />
           </button>
         </div>
@@ -34,10 +36,10 @@ export function ConfirmModal({
           <p>{message}</p>
         </div>
         <div className="modal-footer">
-          <button className="btn btn-secondary" onClick={onCancel}>
+          <button className="btn btn-secondary" onClick={onCancel} disabled={isLoading}>
             {cancelText}
           </button>
-          <button className="btn btn-primary btn-danger" onClick={onConfirm}>
+          <button className="btn btn-primary btn-danger" onClick={onConfirm} disabled={isLoading}>
             {confirmText}
           </button>
         </div>
