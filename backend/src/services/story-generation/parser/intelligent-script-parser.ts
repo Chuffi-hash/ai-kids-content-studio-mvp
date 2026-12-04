@@ -208,29 +208,70 @@ function parseActorPrefixedAction(
   roster: Array<{ name: string; aliases?: string[] }>,
 ): Array<{ actor: string; actionText: string }> {
   const results: Array<{ actor: string; actionText: string }> = [];
-  const sentences = (rawText || '').split(/(?<=[.!?।])\s+|\n+/).map((item) => item.trim()).filter(Boolean);
+  const sentences = (rawText || '')
+    .split(/(?<=[.!?।])\s+|[;\n]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
   const orderedRoster = [...roster].sort((a, b) => b.name.length - a.name.length);
+  const allowedPrefixes = /^(?:suddenly|meanwhile|then|later|soon|right away|after a moment|at that moment|इसके बाद|तभी|फिर|उसी समय|थोड़ी देर बाद)[,:\s—-]*$/i;
+
   for (const sentence of sentences) {
-    const candidate = sentence.replace(/^(?:meanwhile|suddenly|then|at that moment|इसके बाद|तभी|फिर)[,\s:—-]+/i, '');
-    let matched: { name: string; aliases?: string[] } | undefined;
-    let remainder = '';
+    const candidate = sentence.replace(
+      /^(?:suddenly|meanwhile|then|later|soon|right away|after a moment|at that moment|इसके बाद|तभी|फिर|उसी समय|थोड़ी देर बाद)[,\s:—-]+/i,
+      '',
+    );
+    const occurrences: Array<{ start: number; end: number; actor: string; matchedName: string }> = [];
+
     for (const character of orderedRoster) {
-      for (const name of [character.name, ...(character.aliases || [])].sort((a, b) => b.length - a.length)) {
-        const prefix = new RegExp('^' + escapeRegExp(name) + '(?=$|[\\s,:—–-])', 'iu');
-        const match = candidate.match(prefix);
-        if (match) {
-          matched = character;
-          remainder = candidate.slice(match[0].length).replace(/^[\\s,:—–-]+/, '').trim();
-          break;
+      const names = [character.name, ...(character.aliases || [])]
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length);
+      for (const name of names) {
+        const matcher = new RegExp(
+          '(^|[^\\p{L}\\p{N}_])(' + escapeRegExp(name) + ')(?=$|[^\\p{L}\\p{N}_])',
+          'giu',
+        );
+        let match: RegExpExecArray | null;
+        while ((match = matcher.exec(candidate))) {
+          const start = match.index + match[1].length;
+          const end = start + match[2].length;
+          if (occurrences.some((item) => item.start === start && item.actor === character.name)) continue;
+          occurrences.push({ start, end, actor: character.name, matchedName: name });
+          if (!match[0].length) matcher.lastIndex += 1;
         }
       }
-      if (matched) break;
     }
-    if (matched && remainder) results.push({ actor: matched.name, actionText: remainder });
+
+    occurrences.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+    const distinctOccurrences = occurrences.filter((item, index, all) =>
+      !all.slice(0, index).some((previous) =>
+        previous.start === item.start && previous.end > item.end,
+      ),
+    );
+    if (distinctOccurrences.length === 0) continue;
+
+    const prefix = candidate.slice(0, distinctOccurrences[0].start).trim();
+    if (prefix && !allowedPrefixes.test(prefix)) continue;
+
+    for (let index = 0; index < distinctOccurrences.length; index += 1) {
+      const current = distinctOccurrences[index];
+      const next = distinctOccurrences[index + 1];
+      let actionText = candidate.slice(current.end, next?.start ?? candidate.length).trim();
+      actionText = actionText
+        .replace(/^(?:and then|then|and|while|as|और फिर|फिर|और)\s+/i, '')
+        .replace(/\s+(?:and then|then|and|while|as|before|after|और फिर|फिर|और)$/i, '')
+        .replace(/^[,;:—–-]\s*/, '')
+        .trim();
+      if (!actionText) continue;
+
+      const actionSequence = parseCharacterActionSequence(actionText);
+      // Ordinary prose that merely mentions a character is not an animation instruction.
+      if (actionSequence.warning) continue;
+      results.push({ actor: current.actor, actionText });
+    }
   }
   return results;
 }
-
 
 function appendNarrationText(existing: string, value: string): string {
   const cleanText = (value || '').trim();
