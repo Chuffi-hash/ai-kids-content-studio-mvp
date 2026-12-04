@@ -513,8 +513,27 @@ export class ScenePreparationService {
       // 6. Construct full VectorSceneData
       const animationData: VectorSceneData = {
         version: 1,
-        viewport: { width: 1280, height: 720 },
+        viewport: sc.aspectRatio === '9:16'
+          ? { width: 720, height: 1280 }
+          : sc.aspectRatio === '1:1'
+            ? { width: 1080, height: 1080 }
+            : sc.aspectRatio === '4:5'
+              ? { width: 1080, height: 1350 }
+              : { width: 1280, height: 720 },
+        activeFormat: sc.aspectRatio as any,
         background: undefined,
+        productionMetadata: {
+          aspectRatio: sc.aspectRatio,
+          cameraDirection: sc.cameraDirection,
+          transition: sc.transition,
+          soundEffects: sc.soundEffects || [],
+          musicCues: sc.musicCues || [],
+          captions: sc.captions || [],
+          onScreenText: sc.onScreenText || [],
+          weather: sc.weather,
+          lighting: sc.lighting,
+          sceneNotes: sc.sceneNotes || [],
+        },
         characterInstances,
         animationClips,
         expressionCues,
@@ -534,10 +553,10 @@ export class ScenePreparationService {
         description: a.description,
       }));
 
-      const cameraDirection =
-        sc.location && sc.timeOfDay
+      const cameraDirection = sc.cameraDirection?.trim() ||
+        (sc.location && sc.timeOfDay
           ? `Eye level shot at ${sc.location}, ${sc.timeOfDay}`
-          : 'Eye level wide establishing shot';
+          : 'Eye level wide establishing shot');
 
       return {
         sceneNumber,
