@@ -540,3 +540,20 @@ test('Asset Library organizes per-story folders and offers confirmed bulk move a
   assert.match(schema, /model AssetFolder \{/);
   assert.match(schema, /model AssetFolderItem \{/);
 });
+
+test('Asset Library fills the available app viewport and isolates project-tree and asset-list scrolling', () => {
+  const appLayout = fs.readFileSync(path.resolve('src/components/layout/AppLayout.tsx'), 'utf8');
+  const shellStyles = fs.readFileSync(path.resolve('src/styles/layout.css'), 'utf8');
+  const assetStyles = fs.readFileSync(path.resolve('src/pages/asset-library.css'), 'utf8');
+
+  assert.match(appLayout, /isAssetLibraryRoute = normalizedPath === ["']\\/assets["']/);
+  assert.match(appLayout, /app--asset-library/);
+  assert.match(appLayout, /main-inner--asset-library/);
+  assert.match(shellStyles, /\\.app\\.app--asset-library[\\s\\S]*?height: 100dvh;[\\s\\S]*?overflow: hidden;/);
+  assert.match(shellStyles, /\\.main-inner\\.main-inner--asset-library[\\s\\S]*?max-width: none;[\\s\\S]*?overflow: hidden;/);
+  assert.match(assetStyles, /\\.asset-library-page[\\s\\S]*?width: 100%;[\\s\\S]*?height: 100%;[\\s\\S]*?overflow: hidden;/);
+  assert.match(assetStyles, /\\.asset-explorer[\\s\\S]*?min-height: 0;[\\s\\S]*?flex: 1 1 auto;[\\s\\S]*?overflow: hidden;/);
+  assert.match(assetStyles, /\\.asset-explorer-sidebar[\\s\\S]*?overflow-y: auto;[\\s\\S]*?overscroll-behavior: contain;/);
+  assert.match(assetStyles, /\\.asset-explorer-main[\\s\\S]*?overflow-y: auto;[\\s\\S]*?overscroll-behavior: contain;/);
+  assert.match(assetStyles, /\\.asset-folder-navigation[\\s\\S]*?overflow: visible;/);
+});
