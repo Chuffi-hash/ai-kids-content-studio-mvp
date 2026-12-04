@@ -8,6 +8,8 @@ interface CharacterGridProps {
   onOpenStudio?: (character: Character) => void;
   onDuplicate?: (character: Character) => void;
   onDelete: (id: string, name: string) => void;
+  selectedCharacterIds?: string[];
+  onToggleSelect?: (characterId: string) => void;
 }
 
 export default function CharacterGrid({
@@ -17,6 +19,8 @@ export default function CharacterGrid({
   onOpenStudio,
   onDuplicate,
   onDelete,
+  selectedCharacterIds = [],
+  onToggleSelect,
 }: CharacterGridProps) {
   return (
     <div className="character-grid">
@@ -29,6 +33,8 @@ export default function CharacterGrid({
           onOpenStudio={onOpenStudio ? () => onOpenStudio(character) : undefined}
           onDuplicate={onDuplicate ? () => onDuplicate(character) : undefined}
           onDelete={() => onDelete(character.id, character.name)}
+          isSelected={selectedCharacterIds.includes(character.id)}
+          onToggleSelect={onToggleSelect ? () => onToggleSelect(character.id) : undefined}
         />
       ))}
     </div>
