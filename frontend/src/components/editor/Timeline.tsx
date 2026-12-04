@@ -1,3 +1,4 @@
+import { resolveSceneSpeechSchedule, getDialogueTiming, getNarrationTiming, updateScheduledDialogue } from '../../utils/sceneSpeechTiming';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { EditorScene } from '../../types/editor';
 import { EducationalOverlayType, SceneDialogue } from '../../types/animation';
@@ -13,6 +14,7 @@ import {
   calculateRippleEdit,
   recalculateContiguousTimeline,
   MIN_SCENE_DURATION_MS,
+  calculateRollEdit,
 } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
 import {
@@ -394,9 +396,12 @@ export const Timeline: React.FC<TimelineProps> = ({
     for (const scene of scenes) {
       const dialogueLines = scene.animationData?.dialogueLines || [];
       const { characterLines, narratorLines } = partitionDialogueLines(dialogueLines);
+      // Same speech timing as preview audio and export.
+      const speechSchedule = resolveSceneSpeechSchedule(scene);
 
       for (const dlg of characterLines) {
-        const interval = clampIntervalToScene(scene.startMs, scene.endMs, dlg.startMs || 0, dlg.durationMs || 3000);
+        const timing = getDialogueTiming(speechSchedule, dlg);
+        const interval = clampIntervalToScene(scene.startMs, scene.endMs, timing.startMs, timing.durationMs);
         dialogueRaw.push({
           item: dlg,
           scene,
@@ -409,7 +414,8 @@ export const Timeline: React.FC<TimelineProps> = ({
       // Keep legacy/scene-level narration visible. Its interval participates in
       // lane packing so it cannot visually cover a narrator dialogue clip.
       if (scene.narration || scene.audioUrl) {
-        const interval = clampIntervalToScene(scene.startMs, scene.endMs, 0, scene.actualAudioDurationMs || scene.estimatedDurationMs || 4000);
+        const narrationTiming = getNarrationTiming(scene, speechSchedule);
+        const interval = clampIntervalToScene(scene.startMs, scene.endMs, narrationTiming.startMs, narrationTiming.durationMs);
         narrationRaw.push({
           item: { kind: 'scene' },
           scene,
@@ -420,7 +426,8 @@ export const Timeline: React.FC<TimelineProps> = ({
       }
 
       for (const dlg of narratorLines) {
-        const interval = clampIntervalToScene(scene.startMs, scene.endMs, dlg.startMs || 0, dlg.durationMs || 3000);
+        const timing = getDialogueTiming(speechSchedule, dlg);
+        const interval = clampIntervalToScene(scene.startMs, scene.endMs, timing.startMs, timing.durationMs);
         narrationRaw.push({
           item: { kind: 'dialogue', dialogue: dlg },
           scene,
@@ -643,13 +650,8 @@ export const Timeline: React.FC<TimelineProps> = ({
         const rippled = calculateRippleEdit(scenes, scene.sceneId, newDuration);
         onUpdateScenes(rippled);
       } else {
-        // Non-ripple: adjust only current scene
-        const updated = scenes.map((s) =>
-          s.sceneId === scene.sceneId
-            ? { ...s, endMs: s.startMs + newDuration, estimatedDurationMs: newDuration }
-            : s
-        );
-        onUpdateScenes(updated);
+        // Ripple off: roll edit, the next scene absorbs the change.
+        onUpdateScenes(calculateRollEdit(scenes, scene.sceneId, newDuration));
       }
     };
 
@@ -685,7 +687,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     }
 
     const startX = e.clientX;
-    const initialStartMs = targetDlg.startMs || 0;
+    const initialStartMs = getDialogueTiming(resolveSceneSpeechSchedule(scene), targetDlg).startMs;
     const sceneDuration = scene.endMs - scene.startMs;
     const maxStart = Math.max(0, sceneDuration - 300);
 
@@ -725,6 +727,10 @@ export const Timeline: React.FC<TimelineProps> = ({
             ...baseAnim,
             version: 1 as const,
             dialogueLines: updatedDialogues,
+            // Export trusts the stored schedule, so it must follow the edit.
+            ...(baseAnim.speechSchedule
+              ? { speechSchedule: updateScheduledDialogue(baseAnim.speechSchedule, dlgId, { startMs: newStartMs }) }
+              : {}),
           },
         };
       });
@@ -755,7 +761,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     if (!targetDlg) return;
 
     const startX = e.clientX;
-    const initialDuration = targetDlg.durationMs || 3000;
+    const initialDuration = getDialogueTiming(resolveSceneSpeechSchedule(scene), targetDlg).durationMs;
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       const deltaPx = moveEvent.clientX - startX;
@@ -781,6 +787,10 @@ export const Timeline: React.FC<TimelineProps> = ({
             ...baseAnim,
             version: 1 as const,
             dialogueLines: updatedDialogues,
+            // Export trusts the stored schedule, so it must follow the edit.
+            ...(baseAnim.speechSchedule
+              ? { speechSchedule: updateScheduledDialogue(baseAnim.speechSchedule, dlgId, { durationMs: newDuration }) }
+              : {}),
           },
         };
       });

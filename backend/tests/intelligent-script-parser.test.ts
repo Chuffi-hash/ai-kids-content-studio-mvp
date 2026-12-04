@@ -753,3 +753,30 @@ test('Canonical JSON reports alias collisions instead of resolving to the last c
   assert.equal(ir.scenes[0].dialogue.length, 0);
   assert.ok(ir.warnings.some((warning) => warning.code === 'AMBIGUOUS_SPEAKER_ALIAS' && warning.severity === 'error'));
 });
+
+// Regression: the action-block sentence splitter was a double-escaped regex
+// (/(?<=[.!?।])\s+|\n+/) that never split, so a prose sentence sharing a
+// paragraph with character actions was dropped from the narration.
+test('Action paragraph keeps prose sentences as narration alongside character actions', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: Mixed Action Test
+Language: English
+
+## Characters
+- Devon (Protagonist): A curious explorer.
+- Maya (Friend): A cheerful friend.
+
+## Scene 1: The Garden
+Characters Present: - Devon, • Maya
+The sun rises over the quiet hill. Devon waves at the sky. Maya jumps happily.
+Devon: Hello Maya!
+`);
+
+  const scene = ir.scenes[0];
+  assert.deepEqual(scene.charactersPresent, ['Devon', 'Maya']);
+  assert.deepEqual(
+    scene.characterActions.map((action) => `${action.characterName}:${action.action}`),
+    ['Devon:wave', 'Maya:jump']
+  );
+  assert.equal(scene.narration, 'The sun rises over the quiet hill.');
+});

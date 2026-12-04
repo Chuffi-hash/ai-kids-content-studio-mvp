@@ -1,7 +1,10 @@
 import { EditorScene } from '../types/editor';
 
 export const DEFAULT_WORDS_PER_MINUTE = 130;
-export const MIN_SCENE_DURATION_MS = 1500;
+// Must match the export pipeline: Remotion renders every scene for at least 2.0s
+// (remotion-manifest.adapter.ts) and rejects scenes over 120s (video-export-timeline.ts).
+export const MIN_SCENE_DURATION_MS = 2000;
+export const MAX_EXPORT_SCENE_DURATION_MS = 120_000;
 export const DEFAULT_SCENE_DURATION_MS = 5000;
 
 /**
@@ -55,8 +58,9 @@ export function extendScenesToFitSpeech(scenes: EditorScene[]): EditorScene[] {
         const narrationDuration = Number.isFinite(scene.actualAudioDurationMs) && Number(scene.actualAudioDurationMs) > 0
           ? Number(scene.actualAudioDurationMs)
           : estimateSpeechDurationMs(scene.narration);
-        const narrationStart = Number.isFinite(animationData?.narrationStartMs)
-          ? Math.max(0, animationData.narrationStartMs)
+        // Matches export when the scene has no stored schedule: scene.narrationStartMs or INITIAL_PAUSE_MS.
+        const narrationStart = Number.isFinite((scene as any).narrationStartMs)
+          ? Math.max(0, (scene as any).narrationStartMs)
           : 250;
         requiredSpeechEndMs = Math.max(requiredSpeechEndMs, narrationStart + narrationDuration + 600);
       }
@@ -135,6 +139,13 @@ export function validateSceneTiming(scene: {
     };
   }
 
+  if (durationMs > MAX_EXPORT_SCENE_DURATION_MS) {
+    return {
+      isValid: false,
+      warning: `Scene is ${formatTimeMs(durationMs)} long; export allows at most ${formatTimeMs(MAX_EXPORT_SCENE_DURATION_MS)} per scene. Split it before exporting.`,
+    };
+  }
+
   if (scene.actualAudioDurationMs && scene.actualAudioDurationMs > durationMs) {
     const overflowMs = scene.actualAudioDurationMs - durationMs;
     return {
@@ -172,6 +183,38 @@ export function recalculateContiguousTimeline(
       endMs,
       estimatedDurationMs: duration,
     };
+  });
+}
+
+/**
+ * Roll edit (Ripple off): the following scene absorbs the change, so every later
+ * scene keeps its position and the story length stays the same. The timeline
+ * stays contiguous, which is what reload and export expect. The last scene has
+ * no neighbour, so it simply grows or shrinks.
+ */
+export function calculateRollEdit(
+  scenes: EditorScene[],
+  targetSceneId: string,
+  newDurationMs: number
+): EditorScene[] {
+  const targetIndex = scenes.findIndex((s) => s.sceneId === targetSceneId);
+  if (targetIndex === -1) return scenes;
+  const target = scenes[targetIndex];
+  const next = scenes[targetIndex + 1];
+  const maxDuration = next
+    ? Math.max(MIN_SCENE_DURATION_MS, next.endMs - target.startMs - MIN_SCENE_DURATION_MS)
+    : Number.POSITIVE_INFINITY;
+  const duration = Math.min(maxDuration, Math.max(MIN_SCENE_DURATION_MS, Math.round(newDurationMs)));
+  const newEnd = target.startMs + duration;
+
+  return scenes.map((scene, index) => {
+    if (index === targetIndex) {
+      return { ...scene, endMs: newEnd, estimatedDurationMs: duration };
+    }
+    if (next && index === targetIndex + 1) {
+      return { ...scene, startMs: newEnd, estimatedDurationMs: scene.endMs - newEnd };
+    }
+    return scene;
   });
 }
 

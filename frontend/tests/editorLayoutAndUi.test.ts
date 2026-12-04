@@ -532,6 +532,14 @@ test('Timeline redesign renders mockup toolbar, scenes minimap, waveforms, statu
           durationMs: 2000,
         },
       ],
+      // Scenes with generated audio carry the stored speech schedule the backend writes;
+      // the timeline places clips from it, exactly as export does.
+      speechSchedule: {
+        version: 1, initialPauseMs: 250, speechGapMs: 350,
+        narrationStartMs: 250, narrationDurationMs: 4000,
+        items: [{ id: 'dlg-1', type: 'dialogue', speakerId: 'dlg-1', speakerName: 'dlg-1', startMs: 1000, durationMs: 4000, endMs: 5000 }, { id: 'dlg-2', type: 'dialogue', speakerId: 'dlg-2', speakerName: 'dlg-2', startMs: 5500, durationMs: 3500, endMs: 9000 }],
+        totalSpeechDurationMs: 9000, hasUnintendedOverlap: false, overlaps: [],
+      },
       dialogueLines: [
         {
           id: 'dlg-1',
@@ -719,11 +727,14 @@ test('Asset Library fills the available app viewport and isolates project-tree a
   assert.match(appLayout, /isAssetLibraryRoute = normalizedPath ===/);
   assert.match(appLayout, /app--asset-library/);
   assert.match(appLayout, /main-inner--asset-library/);
-  assert.match(shellStyles, /\\.app\\.app--asset-library[\\s\\S]*?height: 100dvh;[\\s\\S]*?overflow: hidden;/);
-  assert.match(shellStyles, /\\.main-inner\\.main-inner--asset-library[\\s\\S]*?max-width: none;[\\s\\S]*?overflow: hidden;/);
-  assert.match(assetStyles, /\\.asset-library-page[\\s\\S]*?width: 100%;[\\s\\S]*?height: 100%;[\\s\\S]*?overflow: hidden;/);
-  assert.match(assetStyles, /\\.asset-explorer[\\s\\S]*?min-height: 0;[\\s\\S]*?flex: 1 1 auto;[\\s\\S]*?overflow: hidden;/);
-  assert.match(assetStyles, /\\.asset-explorer-sidebar[\\s\\S]*?overflow-y: auto;[\\s\\S]*?overscroll-behavior: contain;/);
-  assert.match(assetStyles, /\\.asset-explorer-main[\\s\\S]*?overflow-y: auto;[\\s\\S]*?overscroll-behavior: contain;/);
-  assert.match(assetStyles, /\\.asset-folder-navigation[\\s\\S]*?overflow: visible;/);
+  assert.match(shellStyles, /\.app\.app--asset-library[\s\S]*?height: 100dvh;[\s\S]*?overflow: hidden;/);
+  assert.match(shellStyles, /\.main-inner\.main-inner--asset-library[\s\S]*?max-width: none;[\s\S]*?overflow: hidden;/);
+  assert.match(assetStyles, /\.asset-library-page[\s\S]*?width: 100%;[\s\S]*?height: 100%;[\s\S]*?overflow: hidden;/);
+  assert.match(assetStyles, /\.asset-explorer[\s\S]*?min-height: 0;[\s\S]*?flex: 1 1 auto;[\s\S]*?overflow: hidden;/);
+  assert.match(assetStyles, /\.asset-explorer-sidebar[\s\S]*?overflow-y: auto;[\s\S]*?overscroll-behavior: contain;/);
+  assert.match(assetStyles, /\.asset-explorer-main[\s\S]*?overflow-y: auto;[\s\S]*?overscroll-behavior: contain;/);
+  // The fixed-height project panel and the folder tree each scroll on their own,
+  // so the PROJECT FOLDERS heading stays visible however many stories exist.
+  assert.match(assetStyles, /\.asset-project-list \{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/);
+  assert.match(assetStyles, /\.asset-folder-navigation \{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/);
 });

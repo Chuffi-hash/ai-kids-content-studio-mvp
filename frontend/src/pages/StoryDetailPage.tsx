@@ -14,8 +14,10 @@ import * as editorService from '../services/editor.service';
 import { generateScenes } from '../services/content.service';
 import { generateCharacterReferenceImage } from '../services/character.service';
 import { autoDirectStory } from '../services/studio.service';
-import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit, extendScenesToFitSpeech } from '../utils/timingEngine';
+import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit, calculateRollEdit, extendScenesToFitSpeech, MIN_SCENE_DURATION_MS } from '../utils/timingEngine';
 import { EditorAudioManager } from '../utils/editorAudioManager';
+import { createAutosaveQueue, type AutosaveQueue } from '../utils/autosaveQueue';
+import { aspectRatioToOutputFormat, outputFormatToAspectRatio } from '../types/productionConfig';
 import { TopToolbar } from '../components/editor/TopToolbar';
 import { SidebarNavigation, SidebarSection } from '../components/editor/SidebarNavigation';
 import { LeftAssetPanel, AssetTab } from '../components/editor/LeftAssetPanel';
@@ -137,8 +139,6 @@ export default function StoryDetailPage() {
   }>({ past: [], future: [] });
 
   // Refs for debounced autosave and playback loop
-  const autosaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveGenerationRef = useRef<number>(0);
   const activeStoryLoadRef = useRef<number>(0);
   const isInitialMountRef = useRef<boolean>(true);
   const pendingSpeechRepairRef = useRef<boolean>(false);
@@ -148,6 +148,7 @@ export default function StoryDetailPage() {
   latestScenesRef.current = scenes;
   const activeSceneIdRef = useRef<string | null>(activeSceneId);
   activeSceneIdRef.current = activeSceneId;
+  const flushPendingSaveRef = useRef<() => Promise<boolean>>(async () => true);
 
   useEffect(() => {
     return () => {
@@ -183,8 +184,12 @@ export default function StoryDetailPage() {
     try {
       setIsLoading(true);
       setInitialLoadError(null);
+      // Persist edits made before the reload, then load. A delayed save of the
+      // pre-reload scene list must never land after the server state is reloaded.
+      await flushPendingSaveRef.current();
       const loadedStory = await editorService.fetchEditorStory(storyId);
       if (requestId !== activeStoryLoadRef.current) return;
+      autosaveQueueRef.current?.discard();
 
       // Repair legacy imported scenes whose narration/dialogue extends beyond the
       // stored visual scene window, then reflow later scenes without changing speech offsets.
@@ -210,9 +215,14 @@ export default function StoryDetailPage() {
       // first edit rather than suppressing only an initial render save.
       isInitialMountRef.current = false;
 
-      // Load production config & WhisperX word-alignment status cleanly in background
+      // Load production config & WhisperX word-alignment status cleanly in background.
+      // The config is fetched once and shared with the output-format setup below.
+      const productionConfigPromise = editorService.getStoryProductionConfig(storyId).catch((e) => {
+        console.warn('Could not load story production config:', e);
+        return null;
+      });
       Promise.all([
-        editorService.getStoryProductionConfig(storyId).catch(() => null),
+        productionConfigPromise,
         editorService.fetchWordAlignmentStatus().catch(() => null),
       ]).then(([prodRes, alignRes]) => {
         if (requestId !== activeStoryLoadRef.current) return;
@@ -245,15 +255,10 @@ export default function StoryDetailPage() {
       }
 
       // Initialize previewFormat from persisted VideoProductionConfig
-      try {
-        const prodRes = await editorService.getStoryProductionConfig(storyId);
-        if (prodRes?.config?.activeOutputFormat === 'portrait_9_16') {
-          setPreviewFormat('9:16');
-        } else if (prodRes?.config?.activeOutputFormat === 'landscape_16_9') {
-          setPreviewFormat('16:9');
-        }
-      } catch (e) {
-        console.warn('Could not load story production config:', e);
+      const prodRes = await productionConfigPromise;
+      if (requestId !== activeStoryLoadRef.current) return;
+      if (prodRes?.config?.activeOutputFormat) {
+        setPreviewFormat(outputFormatToAspectRatio(prodRes.config.activeOutputFormat));
       }
 
       setSaveStatus('saved');
@@ -314,100 +319,108 @@ export default function StoryDetailPage() {
   // ----------------------------------------------------
   // Debounced Autosave Engine
   // ----------------------------------------------------
-  const pendingSaveDataRef = useRef<{ scenes: EditorScene[]; story?: Partial<EditorStory> } | null>(null);
+  type PendingSave = {
+    storyId: string;
+    scenes: EditorScene[];
+    story?: Partial<EditorStory>;
+    /** Set by undo/redo: the scene list is complete and the server must match it. */
+    reconcileSceneSet?: boolean;
+  };
+  const autosaveQueueRef = useRef<AutosaveQueue<PendingSave> | null>(null);
+  if (!autosaveQueueRef.current) {
+    autosaveQueueRef.current = createAutosaveQueue<PendingSave>({
+      delayMs: 800,
+      persist: (pending, keepalive) => {
+        const promises: Promise<any>[] = [];
+        if (pending.scenes.length > 0) {
+          promises.push(
+            editorService.batchSaveTimeline(pending.storyId, pending.scenes, {
+              reconcileSceneSet: pending.reconcileSceneSet,
+              keepalive,
+            })
+          );
+        }
+        if (pending.story) {
+          promises.push(
+            editorService.saveStoryMetadata(
+              pending.storyId,
+              {
+                title: pending.story.title,
+                targetDuration: pending.story.targetDuration,
+                logline: pending.story.logline,
+                lesson: pending.story.lesson,
+              },
+              { keepalive }
+            )
+          );
+        }
+        return Promise.all(promises);
+      },
+      onStatus: (status, error) => {
+        setSaveStatus(status);
+        setSaveError(status === 'error' ? error || 'Autosave failed' : null);
+      },
+      // A newer full snapshot supersedes a failed one; keep what only the failed one carried.
+      mergeAfterFailure: (failed, newer) =>
+        newer.storyId !== failed.storyId
+          ? newer
+          : {
+              ...newer,
+              story: newer.story ?? failed.story,
+              reconcileSceneSet: newer.reconcileSceneSet || failed.reconcileSceneSet,
+            },
+    });
+  }
+  const autosaveQueue = autosaveQueueRef.current;
 
-  const flushPendingSave = useCallback(async () => {
-    if (autosaveTimeoutRef.current) {
-      clearTimeout(autosaveTimeoutRef.current);
-      autosaveTimeoutRef.current = null;
-    }
-    if (!pendingSaveDataRef.current || !storyId) return;
-    const { scenes: scenesToSave, story: storyToSave } = pendingSaveDataRef.current;
-    const saveGen = ++saveGenerationRef.current;
-    pendingSaveDataRef.current = null;
-    setSaveStatus('saving');
-    try {
-      const promises: Promise<any>[] = [];
-      if (scenesToSave.length > 0) {
-        promises.push(editorService.batchSaveTimeline(storyId, scenesToSave));
-      }
-      if (storyToSave) {
-        promises.push(
-          editorService.saveStoryMetadata(storyId, {
-            title: storyToSave.title,
-            targetDuration: storyToSave.targetDuration,
-            logline: storyToSave.logline,
-            lesson: storyToSave.lesson,
-          })
-        );
-      }
-      await Promise.all(promises);
-      if (saveGen === saveGenerationRef.current && !pendingSaveDataRef.current) {
-        setSaveStatus('saved');
-      }
-    } catch (err: any) {
-      console.error('Autosave flush error:', err);
-      pendingSaveDataRef.current = { scenes: scenesToSave, story: storyToSave };
-      setSaveStatus('error');
-      setSaveError(err.message || 'Save failed');
-    }
-  }, [storyId]);
+  /**
+   * Saves the pending edit now, after any save already in flight. Resolves false
+   * if the save failed (the edit stays pending and can be retried).
+   */
+  const flushPendingSave = useCallback(() => autosaveQueue.flush(), [autosaveQueue]);
 
   const triggerDebouncedSave = useCallback(
-    (updatedScenes: EditorScene[], updatedStory?: Partial<EditorStory>) => {
+    (
+      updatedScenes: EditorScene[],
+      updatedStory?: Partial<EditorStory>,
+      options: { reconcileSceneSet?: boolean } = {}
+    ) => {
       if (isInitialMountRef.current) {
         isInitialMountRef.current = false;
         return;
       }
-
-      const saveGen = ++saveGenerationRef.current;
-      setSaveStatus('saving');
-      setSaveError(null);
-      pendingSaveDataRef.current = {
+      if (!storyId) return;
+      const previous = autosaveQueue.peek();
+      const sameStory = previous?.storyId === storyId ? previous : null;
+      autosaveQueue.schedule({
+        storyId,
         scenes: updatedScenes,
-        story: updatedStory ?? pendingSaveDataRef.current?.story,
-      };
-
-      if (autosaveTimeoutRef.current) {
-        clearTimeout(autosaveTimeoutRef.current);
-      }
-
-      autosaveTimeoutRef.current = setTimeout(async () => {
-        if (!storyId || !pendingSaveDataRef.current) return;
-        const { scenes: scenesSnapshot, story: storySnapshot } = pendingSaveDataRef.current;
-        try {
-          // Save scene timeline and metadata in parallel
-          const promises: Promise<any>[] = [];
-
-          if (scenesSnapshot.length > 0) {
-            promises.push(editorService.batchSaveTimeline(storyId, scenesSnapshot));
-          }
-
-          if (storySnapshot) {
-            promises.push(
-              editorService.saveStoryMetadata(storyId, {
-                title: storySnapshot.title,
-                targetDuration: storySnapshot.targetDuration,
-                logline: storySnapshot.logline,
-                lesson: storySnapshot.lesson,
-              })
-            );
-          }
-
-          await Promise.all(promises);
-          if (saveGen === saveGenerationRef.current) {
-            pendingSaveDataRef.current = null;
-            setSaveStatus('saved');
-          }
-        } catch (err: any) {
-          console.error('Autosave error:', err);
-          setSaveStatus('error');
-          setSaveError(err.message || 'Autosave failed');
-        }
-      }, 800);
+        story: updatedStory ?? sameStory?.story,
+        reconcileSceneSet: options.reconcileSceneSet || sameStory?.reconcileSceneSet,
+      });
     },
-    [storyId]
+    [storyId, autosaveQueue]
   );
+  flushPendingSaveRef.current = flushPendingSave;
+
+  // Never drop an edit made just before leaving the editor: save it on unmount,
+  // on tab close/hide, with keepalive so the request outlives the page.
+  useEffect(() => {
+    const saveOnLeave = () => autosaveQueue.saveOnLeave();
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (saveOnLeave() || autosaveQueue.isBusy()) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', saveOnLeave);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', saveOnLeave);
+      saveOnLeave();
+    };
+  }, [autosaveQueue]);
 
   // Persist a one-time repair for existing stories after they are loaded into state.
   useEffect(() => {
@@ -418,7 +431,9 @@ export default function StoryDetailPage() {
 
   // Manual save retry handler
   const handleRetrySave = () => {
-    triggerDebouncedSave(latestScenesRef.current, story || undefined);
+    triggerDebouncedSave(latestScenesRef.current, story || undefined, {
+      reconcileSceneSet: autosaveQueue.peek()?.reconcileSceneSet,
+    });
   };
 
   // ----------------------------------------------------
@@ -585,10 +600,15 @@ export default function StoryDetailPage() {
       setActiveSceneId(previousSnapshot.activeSceneId);
     }
 
-    triggerDebouncedSave(previousSnapshot.scenes, {
-      title: previousSnapshot.title,
-      targetDuration: previousSnapshot.targetDuration,
-    });
+    latestScenesRef.current = previousSnapshot.scenes;
+    triggerDebouncedSave(
+      previousSnapshot.scenes,
+      {
+        title: previousSnapshot.title,
+        targetDuration: previousSnapshot.targetDuration,
+      },
+      { reconcileSceneSet: true }
+    );
   };
 
   const handleRedo = () => {
@@ -620,10 +640,15 @@ export default function StoryDetailPage() {
       setActiveSceneId(nextSnapshot.activeSceneId);
     }
 
-    triggerDebouncedSave(nextSnapshot.scenes, {
-      title: nextSnapshot.title,
-      targetDuration: nextSnapshot.targetDuration,
-    });
+    latestScenesRef.current = nextSnapshot.scenes;
+    triggerDebouncedSave(
+      nextSnapshot.scenes,
+      {
+        title: nextSnapshot.title,
+        targetDuration: nextSnapshot.targetDuration,
+      },
+      { reconcileSceneSet: true }
+    );
   };
 
   // ----------------------------------------------------
@@ -895,35 +920,48 @@ export default function StoryDetailPage() {
     }
   };
 
+  // Server-side scene operations must run after pending edits are saved;
+  // otherwise the delayed autosave of the old scene list overwrites their result.
+  const saveBeforeServerOperation = async (action: string) => {
+    const saved = await flushPendingSave();
+    if (!saved) {
+      showEditorNotice('error', `Couldn't ${action}: your latest changes aren't saved yet. Retry saving first.`);
+    }
+    return saved;
+  };
+
   const handleSplitScene = async (sceneId: string, splitMs: number) => {
     try {
-      pushHistorySnapshot(scenes);
+      if (!(await saveBeforeServerOperation('split the scene'))) return;
+      pushHistorySnapshot(latestScenesRef.current);
       await editorService.splitScene(sceneId, splitMs);
       await loadStoryData();
     } catch (err: any) {
       console.error('Failed to split scene:', err);
-      alert(err.message || 'Failed to split scene');
+      showEditorNotice('error', err.message || 'Failed to split scene');
     }
   };
 
   const handleMergeScenes = async (sceneId: string) => {
     try {
-      pushHistorySnapshot(scenes);
+      if (!(await saveBeforeServerOperation('merge the scenes'))) return;
+      pushHistorySnapshot(latestScenesRef.current);
       await editorService.mergeScenes(sceneId);
       await loadStoryData();
     } catch (err: any) {
       console.error('Failed to merge scenes:', err);
-      alert(err.message || 'Failed to merge scenes');
+      showEditorNotice('error', err.message || 'Failed to merge scenes');
     }
   };
 
   const handleRegenerateScene = async (sceneId: string) => {
     try {
+      if (!(await saveBeforeServerOperation('regenerate the scene'))) return;
       await editorService.regenerateSceneContent(sceneId);
       await loadStoryData();
     } catch (err: any) {
       console.error('Failed to regenerate scene:', err);
-      alert(err.message || 'Failed to regenerate scene');
+      showEditorNotice('error', err.message || 'Failed to regenerate scene');
     }
   };
 
@@ -966,7 +1004,7 @@ export default function StoryDetailPage() {
       const targetScene = currentScenes.find((s) => s.sceneId === sceneId);
       if (targetScene) {
         const newDuration = Math.max(
-          1500,
+          MIN_SCENE_DURATION_MS,
           updates.endMs - (updates.startMs !== undefined ? updates.startMs : targetScene.startMs)
         );
         const rippled = calculateRippleEdit(currentScenes, sceneId, newDuration);
@@ -974,6 +1012,14 @@ export default function StoryDetailPage() {
       } else {
         updated = currentScenes.map((s) => (s.sceneId !== sceneId ? s : { ...s, ...updates }));
       }
+    } else if (updates.endMs !== undefined) {
+      // Ripple off: roll edit, so the timeline stays contiguous and survives reload/export.
+      const targetScene = currentScenes.find((s) => s.sceneId === sceneId);
+      const startMs = updates.startMs !== undefined ? updates.startMs : targetScene?.startMs ?? 0;
+      const rolled = calculateRollEdit(currentScenes, sceneId, updates.endMs - startMs);
+      updated = rolled.map((s) =>
+        s.sceneId === sceneId ? { ...s, ...updates, endMs: s.endMs, estimatedDurationMs: s.estimatedDurationMs } : s
+      );
     } else {
       updated = currentScenes.map((s) => {
         if (s.sceneId !== sceneId) return s;
@@ -1471,6 +1517,25 @@ export default function StoryDetailPage() {
         console.warn('[StoryDetailPage] Failed to save subtitle theme:', err);
       }
     },
+    [storyId],
+  );
+
+  // The editor's format chips set the project's output format, so it survives a
+  // reload and the Export modal opens on the same format.
+  const handlePreviewFormatChange = useCallback(
+    async (nextFormat: AspectRatioType) => {
+      setPreviewFormat(nextFormat);
+      if (!storyId) return;
+      try {
+        await editorService.updateStoryProductionConfig(storyId, {
+          activeOutputFormat: aspectRatioToOutputFormat(nextFormat),
+        });
+      } catch (err) {
+        console.warn('[StoryDetailPage] Failed to save output format:', err);
+        showEditorNotice('error', "Couldn't save the video format. It will reset when you reload.");
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [storyId],
   );
 
@@ -2225,6 +2290,7 @@ export default function StoryDetailPage() {
     if (!story) return;
     try {
       setGeneratingAllScenes(true);
+      if (!(await saveBeforeServerOperation('generate scenes'))) return;
       await generateScenes(
         story.storyId,
         {
@@ -2255,6 +2321,7 @@ export default function StoryDetailPage() {
 
   const handleRestoreVersion = async (sceneId: string, versionId: string) => {
     try {
+      if (!(await saveBeforeServerOperation('restore this version'))) return;
       pushHistorySnapshot(latestScenesRef.current);
       await editorService.restoreSceneVersion(sceneId, versionId);
       await loadStoryData();
@@ -2558,7 +2625,7 @@ export default function StoryDetailPage() {
             onSelectOverlay={handleSelectOverlay}
             onUpdateOverlay={handleUpdateOverlay}
             activeFormat={previewFormat}
-            onFormatChange={setPreviewFormat}
+            onFormatChange={handlePreviewFormatChange}
             onUpdateAnimationData={(newData) => activeSceneId && handleUpdateAnimationData(activeSceneId, newData)}
             branding={branding}
             onUpdateBranding={handleUpdateBranding}

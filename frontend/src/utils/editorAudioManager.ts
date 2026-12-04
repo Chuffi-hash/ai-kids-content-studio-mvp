@@ -1,3 +1,4 @@
+import { resolveSceneSpeechSchedule, getDialogueTiming, getNarrationTiming } from './sceneSpeechTiming';
 import { EditorScene } from '../types/editor';
 import { resolveAssetUrl } from './urlHelper';
 
@@ -20,9 +21,14 @@ export class EditorAudioManager {
   /**
    * Retrieves or creates a cached HTMLAudioElement for a given URL.
    */
-  private getOrCreateAudio(rawUrl: string): HTMLAudioElement {
+  /**
+   * One element per clip: two clips that share a file (e.g. after Duplicate scene)
+   * must not share an element, or they fight over currentTime and play state.
+   */
+  private getOrCreateAudio(rawUrl: string, clipKey = 'shared'): HTMLAudioElement {
     const resolvedUrl = resolveAssetUrl(rawUrl);
-    let el = this.audioElementCache.get(resolvedUrl);
+    const cacheKey = `${clipKey}|${resolvedUrl}`;
+    let el = this.audioElementCache.get(cacheKey);
     if (!el) {
       el = new Audio();
       el.preload = 'auto';
@@ -31,7 +37,7 @@ export class EditorAudioManager {
       el.addEventListener('error', (e) => {
         console.warn(`[EditorAudio] Failed to load audio asset from: ${resolvedUrl}`, e);
       });
-      this.audioElementCache.set(resolvedUrl, el);
+      this.audioElementCache.set(cacheKey, el);
     }
     return el;
   }
@@ -73,7 +79,7 @@ export class EditorAudioManager {
         if (this.musicElement) {
           this.musicElement.pause();
         }
-        this.musicElement = this.getOrCreateAudio(musicPath);
+        this.musicElement = this.getOrCreateAudio(musicPath, 'music');
         this.musicElement.loop = true;
         this.currentMusicUrl = resolvedMusicUrl;
       }
@@ -120,31 +126,29 @@ export class EditorAudioManager {
     const scheduledClips: ScheduledClip[] = [];
 
     for (const scene of scenes) {
-      const speechSchedule = scene.animationData?.speechSchedule;
-      const narrStartMs = speechSchedule?.narrationStartMs ?? 250;
+      // Same speech timing as the timeline and export (see sceneSpeechTiming.ts).
+      const speechSchedule = resolveSceneSpeechSchedule(scene);
 
       // Narration
       if (scene.audioUrl) {
-        const narrDuration = scene.actualAudioDurationMs || (speechSchedule?.narrationDurationMs ?? (scene.endMs - scene.startMs));
+        const narration = getNarrationTiming(scene, speechSchedule);
         scheduledClips.push({
           id: `narr-${scene.sceneId}`,
           type: 'narration',
           rawUrl: scene.audioUrl,
-          globalStartMs: scene.startMs + narrStartMs,
-          durationMs: narrDuration,
+          globalStartMs: scene.startMs + narration.startMs,
+          durationMs: scene.actualAudioDurationMs || narration.durationMs,
         });
       }
 
       // Character Dialogues
       const dialogues = scene.animationData?.dialogueLines || [];
-      const scheduledMap = new Map<string, any>((speechSchedule?.items || []).map((it: any) => [it.id, it]));
 
       for (const dlg of dialogues) {
         if (dlg.audioUrl) {
-          const scheduled = scheduledMap.get(dlg.id);
-          const localStart = scheduled ? scheduled.startMs : (dlg.startMs || 0);
-          const dlgStartMs = scene.startMs + localStart;
-          const dlgDuration = scheduled ? scheduled.durationMs : (dlg.durationMs || 3000);
+          const timing = getDialogueTiming(speechSchedule, dlg);
+          const dlgStartMs = scene.startMs + timing.startMs;
+          const dlgDuration = timing.durationMs;
           scheduledClips.push({
             id: `dlg-${dlg.id}`,
             type: 'dialogue',
@@ -172,7 +176,7 @@ export class EditorAudioManager {
 
         let activeTrack = this.activeTracks.get(clip.id);
         if (!activeTrack) {
-          const element = this.getOrCreateAudio(clip.rawUrl);
+          const element = this.getOrCreateAudio(clip.rawUrl, clip.id);
           activeTrack = {
             id: clip.id,
             type: clip.type,

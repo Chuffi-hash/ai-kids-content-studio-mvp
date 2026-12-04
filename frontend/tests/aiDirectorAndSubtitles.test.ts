@@ -404,6 +404,14 @@ test('PropertiesInspector, DialogueInspector, ExportModal, and Timeline render a
       narrationWordTimings: [{ text: 'Original', startMs: 0, endMs: 500 }],
       narrationWordTimingSource: 'forced_aligner',
       narrationWordTimingIsApproximate: false,
+      // Scenes with generated audio carry the stored speech schedule the backend writes;
+      // the timeline places clips from it, exactly as export does.
+      speechSchedule: {
+        version: 1, initialPauseMs: 250, speechGapMs: 350,
+        narrationStartMs: 250, narrationDurationMs: 4100,
+        items: [{ id: 'dlg-1', type: 'dialogue', speakerId: 'dlg-1', speakerName: 'dlg-1', startMs: 200, durationMs: 2600, endMs: 2800 }, { id: 'dlg-2', type: 'dialogue', speakerId: 'dlg-2', speakerName: 'dlg-2', startMs: 3200, durationMs: 2600, endMs: 5800 }],
+        totalSpeechDurationMs: 5800, hasUnintendedOverlap: false, overlaps: [],
+      },
       dialogueLines: [
         {
           id: 'dlg-1',

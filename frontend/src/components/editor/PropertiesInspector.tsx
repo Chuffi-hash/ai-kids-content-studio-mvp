@@ -3,6 +3,8 @@ import { EditorScene, EditorCharacter, SceneVersionItem, WordAlignmentStatusResp
 import {
   estimateSpeechDurationMs,
   validateSceneTiming,
+  MIN_SCENE_DURATION_MS,
+  MAX_EXPORT_SCENE_DURATION_MS,
   formatDurationHuman,
   formatTimeMs,
 } from '../../utils/timingEngine';
@@ -763,7 +765,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   };
 
   const handleDurationStep = (deltaSec: number) => {
-    const newDur = Math.max(1500, Math.min(300000, durationMs + deltaSec * 1000));
+    const newDur = Math.max(MIN_SCENE_DURATION_MS, Math.min(MAX_EXPORT_SCENE_DURATION_MS, durationMs + deltaSec * 1000));
     setDurationInputVal((newDur / 1000).toFixed(1));
     onUpdateScene(scene.sceneId, {
       endMs: scene.startMs + newDur,
@@ -773,7 +775,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
 
   const handleFitToVoice = () => {
     if (scene.actualAudioDurationMs) {
-      const newDur = Math.max(1500, scene.actualAudioDurationMs + 500); // 500ms safety pad
+      const newDur = Math.max(MIN_SCENE_DURATION_MS, scene.actualAudioDurationMs + 500); // 500ms safety pad
       setDurationInputVal((newDur / 1000).toFixed(1));
       onUpdateScene(scene.sceneId, {
         endMs: scene.startMs + newDur,
@@ -2323,7 +2325,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                 <p style={{ margin: '3px 0 0', fontSize: '10px', color: '#64748b', lineHeight: 1.3 }}>
                   {isRippleOn
                     ? 'Downstream scenes shift automatically when this scene duration changes.'
-                    : 'Subsequent scenes do not shift; timing remains untouched.'}
+                    : 'The next scene absorbs the change; later scenes and the total length stay put.'}
                 </p>
 
                 {/* Timing Warning Alert */}

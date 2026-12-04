@@ -431,7 +431,13 @@ export async function batchUpdateSceneTimelines(
     generationStatus?: string;
     animationData?: any;
   }>,
+  options: { reconcileSceneSet?: boolean } = {},
 ) {
+  const reconcile = options.reconcileSceneSet === true && updates.length > 0;
+  let activeUpdates = updates;
+  const restoreIds: string[] = [];
+  const removeIds: string[] = [];
+
   if (updates.length > 0) {
     const sceneIds = updates.map((u) => u.sceneId);
     const existing = await prisma.scene.findMany({
@@ -439,16 +445,55 @@ export async function batchUpdateSceneTimelines(
         storyId,
         sceneId: { in: sceneIds },
       },
-      select: { sceneId: true },
+      select: { sceneId: true, deletedAt: true },
     });
-    if (existing.length !== updates.length) {
+    if (existing.length !== new Set(sceneIds).size) {
       throw new Error(
         "One or more scenes do not belong to the story being edited",
       );
     }
+    const deletedIds = new Set(
+      existing.filter((row) => row.deletedAt !== null).map((row) => row.sceneId),
+    );
+
+    if (reconcile) {
+      // Undo/redo: the payload is the complete scene list. Bring back scenes
+      // that were soft-deleted by the undone operation, and soft-delete active
+      // scenes the restored snapshot no longer contains.
+      restoreIds.push(...deletedIds);
+      const active = await prisma.scene.findMany({
+        where: { storyId, deletedAt: null },
+        select: { sceneId: true },
+      });
+      const wanted = new Set(sceneIds);
+      removeIds.push(
+        ...active.map((row) => row.sceneId).filter((id) => !wanted.has(id)),
+      );
+    } else if (deletedIds.size > 0) {
+      // A late save that still lists a deleted scene must not write into it.
+      activeUpdates = updates.filter((u) => !deletedIds.has(u.sceneId));
+    }
   }
 
-  const operations = updates.map((update) => {
+  const operations: any[] = [];
+  if (restoreIds.length > 0) {
+    operations.push(
+      prisma.scene.updateMany({
+        where: { storyId, sceneId: { in: restoreIds } },
+        data: { deletedAt: null },
+      }),
+    );
+  }
+  if (removeIds.length > 0) {
+    operations.push(
+      prisma.scene.updateMany({
+        where: { storyId, sceneId: { in: removeIds }, deletedAt: null },
+        data: { deletedAt: new Date() },
+      }),
+    );
+  }
+
+  const sceneOperations = activeUpdates.map((update) => {
     const data: any = {
       order: update.order,
       startMs: update.startMs,
@@ -482,7 +527,9 @@ export async function batchUpdateSceneTimelines(
       data,
     });
   });
-  return await prisma.$transaction(operations);
+  operations.push(...sceneOperations);
+  const results = await prisma.$transaction(operations);
+  return results.slice(results.length - sceneOperations.length);
 }
 
 export async function deleteScene(sceneId: string) {

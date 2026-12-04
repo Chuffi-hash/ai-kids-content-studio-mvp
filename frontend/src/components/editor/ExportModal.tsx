@@ -13,6 +13,7 @@ import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, AlertTriangleIcon, CheckIcon } from '../common/Icons';
 import { AspectRatioType } from '../../types/animation';
+import { outputFormatToAspectRatio } from '../../types/productionConfig';
 import {
   SUBTITLE_THEME_OPTIONS,
   VIDEO_TEMPLATE_OPTIONS,
@@ -185,7 +186,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           setSubtitleTheme(config.renderSettings?.subtitleTheme || 'speech-bubble');
         }
         if (!hasExplicitInitialFormat) {
-          setFormat(config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9');
+          setFormat(outputFormatToAspectRatio(config.activeOutputFormat));
         }
       })
       .catch((loadError) => {

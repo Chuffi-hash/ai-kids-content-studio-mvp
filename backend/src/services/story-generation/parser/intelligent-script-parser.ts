@@ -1011,7 +1011,7 @@ export class IntelligentScriptParser {
             ];
             const tokens = splitCharacterReferences(pi.value, roster);
             for (const token of tokens) {
-              const cleaned = token.replace(/^[-*•]\\s*/, '').trim();
+              const cleaned = token.replace(/^[-*•]\s*/, '').trim();
               if (!cleaned || isReservedMetadataKey(cleaned) || isNarratorSpeaker(cleaned)) continue;
               const resolved = resolveRosterMatch(cleaned, roster);
               if (resolved.ambiguous) {
@@ -1206,7 +1206,7 @@ export class IntelligentScriptParser {
             }
             const actionRoster = Array.from(actionRosterByName.values());
             const sentences = raw
-              .split(/(?<=[.!?।])\\s+|\\n+/)
+              .split(/(?<=[.!?।])\s+|\n+/)
               .map((sentence) => sentence.trim())
               .filter(Boolean);
             for (const sentence of sentences) {

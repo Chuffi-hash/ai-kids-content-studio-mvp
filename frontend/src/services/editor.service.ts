@@ -39,12 +39,14 @@ export async function saveStoryMetadata(
     audience?: string | null;
     genre?: string | null;
     visualStyle?: string | null;
-  }
+  },
+  options: { keepalive?: boolean } = {}
 ): Promise<any> {
   const res = await fetch(`${API_URL}/api/content/story/${storyId}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(metadata),
+    keepalive: options.keepalive === true,
   });
   if (!res.ok) throw new Error('Failed to update story metadata');
   return res.json();
@@ -125,7 +127,20 @@ export async function unlinkCharacterFromStory(storyId: string, characterId: str
   return res.json();
 }
 
-export async function batchSaveTimeline(storyId: string, scenes: EditorScene[]): Promise<any> {
+const KEEPALIVE_BODY_LIMIT = 60_000;
+
+export interface BatchSaveTimelineOptions {
+  /** Payload is the complete scene list: restore/remove scenes so the server matches it (undo/redo). */
+  reconcileSceneSet?: boolean;
+  /** Let the request outlive the page (used when leaving the editor). */
+  keepalive?: boolean;
+}
+
+export async function batchSaveTimeline(
+  storyId: string,
+  scenes: EditorScene[],
+  options: BatchSaveTimelineOptions = {}
+): Promise<any> {
   const payload = scenes.map((s) => ({
     sceneId: s.sceneId,
     order: s.order,
@@ -145,10 +160,13 @@ export async function batchSaveTimeline(storyId: string, scenes: EditorScene[]):
     animationData: s.animationData,
   }));
 
+  const body = JSON.stringify({ scenes: payload, ...(options.reconcileSceneSet ? { reconcileSceneSet: true } : {}) });
   const res = await fetch(`${API_URL}/api/content/story/${storyId}/scenes/timeline`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ scenes: payload }),
+    body,
+    // Browsers cap keepalive bodies at 64 KiB; larger saves fall back to a normal request.
+    keepalive: options.keepalive === true && body.length < KEEPALIVE_BODY_LIMIT,
   });
   if (!res.ok) throw new Error('Failed to save timeline');
   return res.json();

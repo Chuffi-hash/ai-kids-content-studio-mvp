@@ -24,7 +24,7 @@ function resolveVideoDimensions(resolution?: string): { width: number; height: n
   const preset = presets[normalized];
   if (preset) return preset;
 
-  const match = normalized.match(/^(\\d{2,5})\\s*[x×]\\s*(\\d{2,5})$/);
+  const match = normalized.match(/^(\d{2,5})\s*[x×]\s*(\d{2,5})$/);
   if (!match) throw new Error('Video resolution must be 720p, 1080p, an aspect ratio, or WIDTHxHEIGHT.');
   const width = Math.floor(Number(match[1]) / 2) * 2;
   const height = Math.floor(Number(match[2]) / 2) * 2;

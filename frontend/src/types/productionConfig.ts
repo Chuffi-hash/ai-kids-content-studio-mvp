@@ -4,7 +4,34 @@ export type ProductionVisualStyle =
   | "illustrated_2d"
   | "cinematic_hybrid";
 
-export type ProductionOutputFormat = "landscape_16_9" | "portrait_9_16";
+export type ProductionOutputFormat =
+  | "landscape_16_9"
+  | "portrait_9_16"
+  | "square_1_1"
+  | "portrait_4_5";
+
+export type OutputAspectRatio = "16:9" | "9:16" | "1:1" | "4:5";
+
+const FORMAT_TO_RATIO: Record<ProductionOutputFormat, OutputAspectRatio> = {
+  landscape_16_9: "16:9",
+  portrait_9_16: "9:16",
+  square_1_1: "1:1",
+  portrait_4_5: "4:5",
+};
+
+/** Maps a saved output format (or a ratio string) to its aspect ratio; unknown values are 16:9. */
+export function outputFormatToAspectRatio(format: string | null | undefined): OutputAspectRatio {
+  if (format && format in FORMAT_TO_RATIO) return FORMAT_TO_RATIO[format as ProductionOutputFormat];
+  if (format === "9:16" || format === "1:1" || format === "4:5") return format;
+  return "16:9";
+}
+
+export function aspectRatioToOutputFormat(ratio: string | null | undefined): ProductionOutputFormat {
+  const match = (Object.keys(FORMAT_TO_RATIO) as ProductionOutputFormat[]).find(
+    (format) => FORMAT_TO_RATIO[format] === ratio || format === ratio
+  );
+  return match ?? "landscape_16_9";
+}
 
 export type AnimationPreset =
   | "full"

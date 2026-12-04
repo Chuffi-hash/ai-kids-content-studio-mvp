@@ -118,8 +118,8 @@ export function outputFormatToAspectRatio(
   format: ProductionOutputFormat | string | undefined,
 ): AspectRatioString {
   if (format === 'portrait_9_16' || format === '9:16') return '9:16';
-  if (format === '1:1') return '1:1';
-  if (format === '4:5') return '4:5';
+  if (format === 'square_1_1' || format === '1:1') return '1:1';
+  if (format === 'portrait_4_5' || format === '4:5') return '4:5';
   return '16:9';
 }
 
@@ -127,6 +127,8 @@ export function aspectRatioToOutputFormat(
   ratio: string | undefined,
 ): ProductionOutputFormat {
   if (ratio === '9:16' || ratio === 'portrait_9_16') return 'portrait_9_16';
+  if (ratio === '1:1' || ratio === 'square_1_1') return 'square_1_1';
+  if (ratio === '4:5' || ratio === 'portrait_4_5') return 'portrait_4_5';
   return 'landscape_16_9';
 }
 
@@ -138,6 +140,16 @@ export function getDimensionsForOutputFormat(
     return quality === '720p'
       ? { width: 720, height: 1280 }
       : { width: 1080, height: 1920 };
+  }
+  if (format === 'square_1_1') {
+    return quality === '720p'
+      ? { width: 720, height: 720 }
+      : { width: 1080, height: 1080 };
+  }
+  if (format === 'portrait_4_5') {
+    return quality === '720p'
+      ? { width: 720, height: 900 }
+      : { width: 1080, height: 1350 };
   }
   return quality === '720p'
     ? { width: 1280, height: 720 }

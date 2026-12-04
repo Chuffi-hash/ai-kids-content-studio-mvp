@@ -20,6 +20,7 @@ import {
   ProductionOutputFormat,
   ProductionVisualStyle,
   ReferenceStyleProfile,
+  outputFormatToAspectRatio,
   RenderSettingsConfig,
 } from '../../types/productionConfig';
 import { CloseIcon, CheckIcon, PlusIcon, SparklesIcon, AlertTriangleIcon } from '../common/Icons';
@@ -206,9 +207,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
           if (config.referenceStyleProfile) {
             setRefStyleProfile(config.referenceStyleProfile);
           }
-          setProjectAspectRatio(
-            config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9',
-          );
+          setProjectAspectRatio(outputFormatToAspectRatio(config.activeOutputFormat));
         })
         .catch((err) => {
           console.warn('Failed to load production config:', err);
@@ -246,7 +245,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
         reference_match: projectStyle || 'storybook_illustrated',
       };
       const effectiveStyle = styleMap[prodVisualStyle] || projectStyle;
-      const effectiveRatio = prodOutputFormat === 'portrait_9_16' ? '9:16' : projectAspectRatio;
+      const effectiveRatio = prodOutputFormat === 'landscape_16_9' ? projectAspectRatio : outputFormatToAspectRatio(prodOutputFormat);
 
       await updateStoryProductionConfig(story.storyId, {
         visualStyle: prodVisualStyle,
@@ -325,7 +324,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
           reference_match: projectStyle || 'storybook_illustrated',
         };
         const effectiveStyle = styleMap[prodVisualStyle] || projectStyle;
-        const effectiveRatio = prodOutputFormat === 'portrait_9_16' ? '9:16' : projectAspectRatio;
+        const effectiveRatio = prodOutputFormat === 'landscape_16_9' ? projectAspectRatio : outputFormatToAspectRatio(prodOutputFormat);
 
         await updateStoryProductionConfig(story.storyId, {
           visualStyle: prodVisualStyle,
@@ -1070,6 +1069,29 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
                   >
                     📱 9:16 YouTube Shorts (1080×1920)
                   </button>
+                  {([
+                    ['square_1_1', '1:1', '⬛ 1:1 Square (1080×1080)'],
+                    ['portrait_4_5', '4:5', '🖼️ 4:5 Portrait feed (1080×1350)'],
+                  ] as const).map(([formatValue, ratio, label]) => (
+                    <button
+                      key={formatValue}
+                      type="button"
+                      className={`ed-tool-btn ${prodOutputFormat === formatValue ? 'active' : ''}`}
+                      style={{
+                        padding: '8px 10px',
+                        fontSize: '11.5px',
+                        background: prodOutputFormat === formatValue ? '#8b5cf6' : undefined,
+                        color: prodOutputFormat === formatValue ? '#fff' : undefined,
+                        borderColor: prodOutputFormat === formatValue ? '#8b5cf6' : undefined,
+                      }}
+                      onClick={() => {
+                        setProdOutputFormat(formatValue);
+                        setProjectAspectRatio(ratio);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
 

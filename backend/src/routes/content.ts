@@ -900,13 +900,18 @@ contentRouter.post("/story/:storyId/scenes", async (req, res) => {
 contentRouter.put("/story/:storyId/scenes/timeline", async (req, res) => {
   try {
     const { storyId } = req.params;
-    const { scenes } = req.body;
+    const { scenes, reconcileSceneSet } = req.body;
 
     if (!Array.isArray(scenes)) {
       return res.status(400).json({ message: "scenes array is required" });
     }
+    if (reconcileSceneSet === true && scenes.length === 0) {
+      return res.status(400).json({ message: "reconcileSceneSet requires at least one scene" });
+    }
 
-    await batchUpdateSceneTimelines(storyId, scenes);
+    await batchUpdateSceneTimelines(storyId, scenes, {
+      reconcileSceneSet: reconcileSceneSet === true,
+    });
     return res.json({ success: true, count: scenes.length });
   } catch (error: any) {
     console.error("[Content] Failed to update timeline:", error);
@@ -1814,10 +1819,27 @@ async function ensureDirectorJobRecovery(): Promise<void> {
  * Persist lifecycle transitions with a conditional update so a terminal job
  * cannot be overwritten by a late worker continuation or cancellation race.
  */
+/**
+ * Refreshes a cached job from its database record. Identifiers the in-process
+ * worker has already attached (story, export job, download) but not yet persisted
+ * are kept: a status poll must never erase the export id the cancel route needs.
+ */
+function mergePersistedDirectorJob(job: DirectorJob, persisted: DirectorJob): void {
+  const keep = {
+    storyId: job.storyId,
+    exportJobId: job.exportJobId,
+    downloadUrl: job.downloadUrl,
+  };
+  Object.assign(job, persisted);
+  job.storyId = persisted.storyId || keep.storyId;
+  job.exportJobId = persisted.exportJobId || keep.exportJobId;
+  job.downloadUrl = persisted.downloadUrl || keep.downloadUrl;
+}
+
 async function transitionDirectorState(
   job: DirectorJob,
   newState: DirectorLifecycleState,
-  meta?: { stage?: string; progress?: number; downloadUrl?: string; error?: string }
+  meta?: { stage?: string; progress?: number; downloadUrl?: string; error?: string; exportJobId?: string }
 ): Promise<boolean> {
   if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
     return false;
@@ -1829,6 +1851,7 @@ async function transitionDirectorState(
   if (meta?.progress !== undefined) job.progress = meta.progress;
   if (meta?.downloadUrl !== undefined) job.downloadUrl = meta.downloadUrl;
   if (meta?.error !== undefined) job.error = meta.error;
+  if (meta?.exportJobId !== undefined) job.exportJobId = meta.exportJobId;
   job.updatedAt = new Date();
 
   const result = await directorGenerationJobModel.updateMany({
@@ -1846,7 +1869,7 @@ async function transitionDirectorState(
 
   if (result.count === 0) {
     const persisted = await directorGenerationJobModel.findUnique({ where: { id: job.id } });
-    if (persisted) Object.assign(job, directorJobFromRecord(persisted));
+    if (persisted) mergePersistedDirectorJob(job, directorJobFromRecord(persisted));
     return false;
   }
   return true;
@@ -2215,6 +2238,8 @@ contentRouter.post("/story/director", async (req, res) => {
         backgroundMusic: req.body.backgroundMusic,
         musicVolume: req.body.musicVolume,
       });
+      // Persist the export id at once so status polls and cancel can reach the render.
+      await transitionDirectorState(job, 'RENDER_QUEUED', { exportJobId: exportJob.id });
       job.exportJobId = exportJob.id;
 
       if (isTerminated()) {
@@ -2334,7 +2359,7 @@ contentRouter.get("/story/director/:jobId", async (req, res) => {
   const persistedJob = directorJobFromRecord(record);
   let job = directorJobs.get(req.params.jobId);
   if (job) {
-    Object.assign(job, persistedJob);
+    mergePersistedDirectorJob(job, persistedJob);
   } else {
     job = persistedJob;
     directorJobs.set(job.id, job);
@@ -2355,7 +2380,7 @@ contentRouter.post("/story/director/:jobId/cancel", async (req, res) => {
   const persistedJob = directorJobFromRecord(record);
   let job = directorJobs.get(req.params.jobId);
   if (job) {
-    Object.assign(job, persistedJob);
+    mergePersistedDirectorJob(job, persistedJob);
   } else {
     job = persistedJob;
     directorJobs.set(job.id, job);

@@ -223,7 +223,7 @@ productionRouter.post('/scenes/:sceneId/video', async (req, res) => {
       : `${renderSettings.width}x${renderSettings.height}`;
     const fps = req.body.fps === undefined ? renderSettings.fps : Number(req.body.fps);
 
-    if (!/^(?:720p|1080p|16:9|9:16|1:1|4:5|\\d{2,5}\\s*[x×]\\s*\\d{2,5})$/i.test(resolution)) {
+    if (!/^(?:720p|1080p|16:9|9:16|1:1|4:5|\d{2,5}\s*[x×]\s*\d{2,5})$/i.test(resolution)) {
       return res.status(400).json({ message: 'resolution must be 720p, 1080p, a supported aspect ratio, or WIDTHxHEIGHT' });
     }
     if (!Number.isInteger(fps) || fps < 1 || fps > 60) {

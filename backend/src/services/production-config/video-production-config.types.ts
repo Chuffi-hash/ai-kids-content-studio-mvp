@@ -4,7 +4,7 @@ export type ProductionVisualStyle =
   | 'illustrated_2d'
   | 'cinematic_hybrid';
 
-export type ProductionOutputFormat = 'landscape_16_9' | 'portrait_9_16';
+export type ProductionOutputFormat = 'landscape_16_9' | 'portrait_9_16' | 'square_1_1' | 'portrait_4_5';
 
 export type AspectRatioString = '16:9' | '9:16' | '1:1' | '4:5';
 
