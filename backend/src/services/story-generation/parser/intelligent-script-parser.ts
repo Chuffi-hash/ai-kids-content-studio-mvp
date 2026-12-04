@@ -749,6 +749,8 @@ export class IntelligentScriptParser {
             appendNarration: (value) => { narration = appendNarrationText(narration, value); },
             warnings,
           });
+        } else if (node.type === 'transition') {
+          sceneTransition = (node as any).text || (node as any).raw || sceneTransition;
         } else if (node.type === 'action') {
           // If no narration yet, and this looks like real narration (not a production instruction)
           const raw = (node.raw || node.text || '').trim();
@@ -834,6 +836,7 @@ export class IntelligentScriptParser {
       parsedScenes.push({
         sceneNumber,
         title: titleClean,
+        summary: sceneSummary || titleClean,
         slugline: group.headingText,
         intExt: group.intExt,
         location: canonicalLocName,
