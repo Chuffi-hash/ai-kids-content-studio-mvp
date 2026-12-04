@@ -34,7 +34,7 @@ export default function CharacterCard({
   const cardViewBox = isPlanet ? '-58 -58 116 116' : '-75 -85 150 180';
 
   return (
-    <div className="character-card">
+    <div className={`character-card ${isSelected ? "is-selected" : ""}`}>
       <div className="character-card-image" style={{ background: hasCustomRig ? '#080d1a' : undefined }}>
         {onToggleSelect && (
           <label
