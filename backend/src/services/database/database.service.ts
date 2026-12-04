@@ -1757,5 +1757,240 @@ export async function listGenerationJobs(filters?: {
   });
 }
 
+
+export async function deleteCharacters(characterIds: string[]) {
+  const ids = Array.from(new Set(characterIds.map((id) => String(id).trim()).filter(Boolean)));
+  if (ids.length === 0) return { deletedCount: 0, ids: [] as string[] };
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.character.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    if (existing.length !== ids.length) {
+      throw new Error("One or more selected characters no longer exist. Refresh and try again.");
+    }
+
+    await tx.storyCharacter.deleteMany({ where: { characterId: { in: ids } } });
+    const deleted = await tx.character.deleteMany({ where: { id: { in: ids } } });
+    return { deletedCount: deleted.count, ids };
+  });
+}
+
+export async function deleteScenesForStory(storyId: string, sceneIds: string[]) {
+  const ids = Array.from(new Set(sceneIds.map((id) => String(id).trim()).filter(Boolean)));
+  if (ids.length === 0) return { deletedCount: 0, sceneIds: [] as string[] };
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.scene.findMany({
+      where: { storyId, sceneId: { in: ids }, deletedAt: null },
+      select: { sceneId: true },
+    });
+    if (existing.length !== ids.length) {
+      throw new Error("One or more selected scenes are missing, already deleted, or belong to another story.");
+    }
+
+    const deletedAt = new Date();
+    const deleted = await tx.scene.updateMany({
+      where: { storyId, sceneId: { in: ids }, deletedAt: null },
+      data: { deletedAt },
+    });
+
+    const remaining = await tx.scene.findMany({
+      where: { storyId, deletedAt: null },
+      orderBy: [{ order: "asc" }, { number: "asc" }],
+    });
+
+    let currentStartMs = 0;
+    for (let index = 0; index < remaining.length; index += 1) {
+      const scene = remaining[index];
+      const duration = scene.endMs > scene.startMs
+        ? scene.endMs - scene.startMs
+        : scene.estimatedDurationMs || 5000;
+      await tx.scene.update({
+        where: { sceneId: scene.sceneId },
+        data: {
+          order: index + 1,
+          number: index + 1,
+          startMs: currentStartMs,
+          endMs: currentStartMs + duration,
+        },
+      });
+      currentStartMs += duration;
+    }
+
+    return { deletedCount: deleted.count, sceneIds: ids };
+  });
+}
+
+export async function listStoryAssetFolders(storyId: string) {
+  const story = await prisma.story.findUnique({ where: { storyId }, select: { storyId: true } });
+  if (!story) throw new Error("Story not found");
+
+  const [folders, items] = await Promise.all([
+    prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt" FROM "AssetFolder" WHERE "storyId" = $1 ORDER BY "sortOrder" ASC, "createdAt" ASC',
+      storyId,
+    ),
+    prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id", "storyId", "folderId", "assetType", "assetId", "createdAt" FROM "AssetFolderItem" WHERE "storyId" = $1',
+      storyId,
+    ),
+  ]);
+  return { folders, items };
+}
+
+export async function createStoryAssetFolder(storyId: string, name: string, parentId: string | null = null) {
+  if (parentId) {
+    const parent = await prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+      parentId,
+      storyId,
+    );
+    if (!parent.length) throw new Error("Parent folder not found in this story");
+  }
+
+  const id = randomUUID();
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'INSERT INTO "AssetFolder" ("id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, 0, NOW(), NOW()) RETURNING "id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt"',
+    id,
+    storyId,
+    name.trim(),
+    parentId,
+  );
+  return rows[0];
+}
+
+export async function updateStoryAssetFolder(
+  storyId: string,
+  folderId: string,
+  updates: { name?: string; parentId?: string | null },
+) {
+  const existingRows = await prisma.$queryRawUnsafe<any[]>(
+    'SELECT "id", "parentId" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+    folderId,
+    storyId,
+  );
+  const existing = existingRows[0];
+  if (!existing) throw new Error("Folder not found");
+
+  if (updates.parentId !== undefined && updates.parentId !== null) {
+    const parentRows = await prisma.$queryRawUnsafe<any[]>(
+      'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+      updates.parentId,
+      storyId,
+    );
+    if (!parentRows.length) throw new Error("Destination folder not found in this story");
+    const descendants = await prisma.$queryRawUnsafe<any[]>(
+      'WITH RECURSIVE descendants("id") AS (SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 UNION ALL SELECT folder."id" FROM "AssetFolder" folder INNER JOIN descendants parent ON folder."parentId" = parent."id" WHERE folder."storyId" = $2) SELECT "id" FROM descendants WHERE "id" = $3 LIMIT 1',
+      folderId,
+      storyId,
+      updates.parentId,
+    );
+    if (descendants.length) throw new Error("A folder cannot be moved inside itself or one of its descendants");
+  }
+
+  if (updates.name !== undefined && !updates.name.trim()) {
+    throw new Error("Folder name is required");
+  }
+
+  const name = updates.name !== undefined ? updates.name.trim() : null;
+  const parentId = updates.parentId !== undefined ? updates.parentId : undefined;
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'UPDATE "AssetFolder" SET "name" = COALESCE($3, "name"), "parentId" = CASE WHEN $4::boolean THEN $5 ELSE "parentId" END, "updatedAt" = NOW() WHERE "id" = $1 AND "storyId" = $2 RETURNING "id", "storyId", "name", "parentId", "sortOrder", "createdAt", "updatedAt"',
+    folderId,
+    storyId,
+    name,
+    parentId !== undefined,
+    parentId ?? null,
+  );
+  return rows[0];
+}
+
+export async function deleteStoryAssetFolder(storyId: string, folderId: string) {
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRawUnsafe<any[]>(
+      'SELECT "id", "parentId" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+      folderId,
+      storyId,
+    );
+    const folder = rows[0];
+    if (!folder) throw new Error("Folder not found");
+
+    // Preserve children and their assets: deleting a folder only removes the
+    // container, not the referenced project media.
+    await tx.$executeRawUnsafe(
+      'UPDATE "AssetFolder" SET "parentId" = $2, "updatedAt" = NOW() WHERE "storyId" = $1 AND "parentId" = $3',
+      storyId,
+      folder.parentId,
+      folderId,
+    );
+    if (folder.parentId) {
+      await tx.$executeRawUnsafe(
+        'UPDATE "AssetFolderItem" SET "folderId" = $2 WHERE "storyId" = $1 AND "folderId" = $3',
+        storyId,
+        folder.parentId,
+        folderId,
+      );
+    } else {
+      await tx.$executeRawUnsafe(
+        'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "folderId" = $2',
+        storyId,
+        folderId,
+      );
+    }
+    await tx.$executeRawUnsafe(
+      'DELETE FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2',
+      folderId,
+      storyId,
+    );
+    return { success: true };
+  });
+}
+
+export async function setStoryAssetFolderItem(
+  storyId: string,
+  assetType: string,
+  assetId: string,
+  folderId: string | null,
+) {
+  if (!folderId) {
+    await prisma.$executeRawUnsafe(
+      'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+      storyId,
+      assetType,
+      assetId,
+    );
+    return { storyId, assetType, assetId, folderId: null };
+  }
+
+  const folderRows = await prisma.$queryRawUnsafe<any[]>(
+    'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+    folderId,
+    storyId,
+  );
+  if (!folderRows.length) throw new Error("Destination folder not found in this story");
+
+  const id = randomUUID();
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'INSERT INTO "AssetFolderItem" ("id", "storyId", "folderId", "assetType", "assetId", "createdAt") VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT ("storyId", "assetType", "assetId") DO UPDATE SET "folderId" = EXCLUDED."folderId" RETURNING "id", "storyId", "folderId", "assetType", "assetId", "createdAt"',
+    id,
+    storyId,
+    folderId,
+    assetType,
+    assetId,
+  );
+  return rows[0];
+}
+
+export async function isStoryAssetFolder(storyId: string, folderId: string) {
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+    folderId,
+    storyId,
+  );
+  return rows.length > 0;
+}
+
 export { prisma };
 export default prisma;
