@@ -1709,7 +1709,7 @@ export class IntelligentScriptParser {
         : (Array.isArray(sc.actions)
           ? sc.actions
           : (typeof sc.characterActions === 'string' ? [sc.characterActions] : (typeof sc.actions === 'string' ? [sc.actions] : [])));
-      const processCanonicalAction = (actorValue: unknown, actionValue: unknown, descriptionValue?: unknown) => {
+      const processCanonicalAction: (actorValue: unknown, actionValue: unknown, descriptionValue?: unknown) => void = (actorValue, actionValue, descriptionValue) => {
         const rawAction = String(actionValue || descriptionValue || '').trim();
         if (!rawAction) return;
         let actorRaw = String(actorValue || '').trim();
