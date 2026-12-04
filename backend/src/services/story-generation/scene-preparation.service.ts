@@ -18,6 +18,7 @@ import {
   DEFAULT_APPEARANCE,
 } from '../animation/templates/custom-character-rig.js';
 import { estimateSpeechDurationMs } from '../timing/timing.service.js';
+import { parseCharacterActionSequence, normalizeAnimationAction } from './parser/intelligent-script-parser.js';
 
 import {
   resolveEffectiveLanguage,
@@ -406,12 +407,35 @@ export class ScenePreparationService {
 
       characterInstances.forEach((inst) => {
         const charName = (inst.name || '').trim().toLocaleLowerCase();
-        const characterSteps = (sc.characterActions || []).filter(
+        const rawCharacterSteps = (sc.characterActions || []).filter(
           (action) => action.characterName.trim().toLocaleLowerCase() === charName,
         );
+        const characterSteps = rawCharacterSteps.flatMap((step) => {
+          const rawDescription = [step.pose, step.description].filter(Boolean).join(' ').trim();
+          const parsedDescription = parseCharacterActionSequence(rawDescription);
+          const normalizedBase = normalizeAnimationAction(String(step.action || 'idle'));
+          if (parsedDescription.steps.length === 0) {
+            if (normalizedBase.warning) {
+              console.warn('[ScenePreparation] Unsupported character action; preserving as idle:', normalizedBase.warning.message);
+            }
+            return [{ action: normalizedBase.action, description: rawDescription || String(step.action || 'idle') }];
+          }
+          const steps = [...parsedDescription.steps];
+          if (
+            normalizedBase.action !== 'idle' &&
+            !steps.some((candidate) => candidate.action === normalizedBase.action)
+          ) {
+            steps.unshift({
+              action: normalizedBase.action,
+              description: rawDescription || String(step.action || normalizedBase.action),
+            });
+          }
+          return steps;
+        });
+
         if (characterSteps.length === 0) {
           animationClips.push({
-            clipId: `clip-${inst.instanceId}-idle`,
+            clipId: ['clip', inst.instanceId, 'idle'].join('-'),
             instanceId: inst.instanceId,
             action: 'idle',
             startMs: 0,
@@ -429,22 +453,19 @@ export class ScenePreparationService {
         );
 
         characterSteps.forEach((step, index) => {
-          const actionText = [step.action, step.pose, step.description]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
+          const actionText = [step.action, step.description].filter(Boolean).join(' ').toLowerCase();
           const isFinalStep = index === characterSteps.length - 1;
           const action = step.action as SupportedActionType;
-          const clipId = `clip-${inst.instanceId}-${index + 1}-${action}`;
-          const boundedRemainingMs = Math.max(500, finalDurationMs - nextStartMs);
+          const clipId = ['clip', inst.instanceId, String(index + 1), action].join('-');
+          const remainingMs = Math.max(500, finalDurationMs - nextStartMs);
 
           if (action === 'walk') {
-            const walkLeft = /\\b(left|leftward|to the left|west)\\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(actionText);
-            const walkRight = /\\b(right|rightward|to the right|east)\\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(actionText);
-            const direction = walkLeft ? -1 : 1;
+            const walkLeft = /\b(left|leftward|to the left|west)\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(actionText);
+            const walkRight = /\b(right|rightward|to the right|east)\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(actionText);
             const walkDurationMs = isCompoundSequence
-              ? Math.min(compoundActionDuration, boundedRemainingMs)
+              ? Math.min(compoundActionDuration, remainingMs)
               : Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3000);
+            const direction = walkLeft ? -1 : 1;
             const motionPath: MotionPath = {
               startX: inst.x - (direction * 120),
               startY: inst.y,
@@ -462,7 +483,7 @@ export class ScenePreparationService {
               speedMultiplier: 1,
               motionMode: 'motion_path',
               motionPath,
-              facingDirection: walkLeft ? 'left' : 'right',
+              facingDirection: walkLeft ? 'left' : walkRight ? 'right' : 'right',
             });
             nextStartMs += walkDurationMs + 100;
             return;
@@ -470,18 +491,18 @@ export class ScenePreparationService {
 
           if (action === 'turn') {
             let targetDirection: CharacterFacingDirection = 'back';
-            const turnIndex = actionText.search(/\\b(turn|turnaround|spin|rotate|face)\\b|(?:मुड़|घूम)/u);
+            const turnIndex = actionText.search(/\b(turn|turnaround|spin|rotate|face)\b|(?:मुड़|घूम)/u);
             const turnContext = turnIndex >= 0 ? actionText.slice(turnIndex) : actionText;
-            if (/\\b(camera|front|toward me|towards me|toward the viewer|towards the viewer|face me)\\b|(?:सामने|मेरी ओर|कैमरे की ओर)/u.test(turnContext)) {
+            if (/\b(camera|front|toward me|towards me|toward the viewer|towards the viewer|face me)\b|(?:सामने|मेरी ओर|कैमरे की ओर)/u.test(turnContext)) {
               targetDirection = 'front';
-            } else if (/\\b(left|leftward)\\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(turnContext)) {
+            } else if (/\b(left|leftward)\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(turnContext)) {
               targetDirection = 'left';
-            } else if (/\\b(right|rightward)\\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(turnContext)) {
+            } else if (/\b(right|rightward)\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(turnContext)) {
               targetDirection = 'right';
-            } else if (/\\b(back|away|around|behind)\\b|(?:पीछे|वापस)/u.test(turnContext)) {
+            } else if (/\b(back|away|around|behind)\b|(?:पीछे|वापस)/u.test(turnContext)) {
               targetDirection = 'back';
             }
-            const turnDurationMs = Math.min(isCompoundSequence ? compoundActionDuration : 1600, boundedRemainingMs);
+            const turnDurationMs = Math.min(isCompoundSequence ? compoundActionDuration : 1600, remainingMs);
             animationClips.push({
               clipId,
               instanceId: inst.instanceId,
@@ -498,8 +519,8 @@ export class ScenePreparationService {
           if (action === 'wave' || action === 'jump' || action === 'point' || action === 'idle') {
             const defaultDurationMs = action === 'jump' ? 1100 : action === 'wave' ? 1200 : 1000;
             const durationMs = isFinalStep
-              ? Math.max(700, boundedRemainingMs)
-              : Math.min(compoundActionDuration, defaultDurationMs, boundedRemainingMs);
+              ? Math.max(700, remainingMs)
+              : Math.min(compoundActionDuration, defaultDurationMs, remainingMs);
             animationClips.push({
               clipId,
               instanceId: inst.instanceId,
@@ -512,16 +533,15 @@ export class ScenePreparationService {
             return;
           }
 
-          // Unknown legacy action values are not silently discarded.
           animationClips.push({
             clipId,
             instanceId: inst.instanceId,
             action: 'idle',
             startMs: nextStartMs,
-            durationMs: Math.max(700, boundedRemainingMs),
+            durationMs: Math.max(700, remainingMs),
             loop: true,
           });
-          nextStartMs += boundedRemainingMs;
+          nextStartMs += remainingMs;
         });
       });
 
