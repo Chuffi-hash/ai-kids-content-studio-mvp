@@ -42,13 +42,13 @@ const REGEX_TEXT_SCENE_HEADING = /^(?:\*{1,2})?(?:(?:(\d+|[०-९]+)\.\s*)?(?:S
 const REGEX_HEADING_NUMBER_HASH = /#([a-zA-Z0-9\-.]+)#\s*$/;
 const REGEX_DURATION_IN_HEADING = /\((\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds|सेकंड)\)/i;
 
-const REGEX_TITLE_ENTRY = /^\s*(?:\*{1,2})?([\p{L}\p{N} \-_]+?)(?:\*{1,2})?\s*:\s*(.*?)\s*$/u;
+const REGEX_TITLE_ENTRY = /^\s*(?:\*{1,2})?([\p{L}\p{N} _-]+?)(?:\*{1,2})?\s*:\s*(.*?)\s*$/u;
 const REGEX_PARENTHETICAL = /^\s*\((.*)\)\s*$/;
-const REGEX_FORCED_CHARACTER = /^\s*@([\p{L}\p{N}\s\-_'.’]+?)(?:\s*\((.*?)\))?\s*$/u;
-const REGEX_ALL_CAPS_CHARACTER = /^([\p{Lu}\p{N}\u0900-\u097F][\p{Lu}\p{N}\u0900-\u097F\s\-_\.']{1,40})(?:\s*\((.*?)\))?(?:\s*\^\s*)?$/u;
-const REGEX_PRODUCTION_DIALOGUE_LINE = /^(\*{0,2})([\p{L}\p{N}\s\-_'.’]+?)(?:\s+(?:dialogue|speech|लाइन|संवाद))?(?:\s*[\(—–-]\s*(.*?)\s*[\)]|\s*—\s*(.*?))?\1\s*:\s*[\"“']?(.*?)[\"”']?\s*$/iu;
+const REGEX_FORCED_CHARACTER = /^\s*@([\p{L}\p{N}\s_'.’-]+?)(?:\s*\((.*?)\))?\s*$/u;
+const REGEX_ALL_CAPS_CHARACTER = /^([\p{Lu}\p{N}\u0900-\u097F][\p{Lu}\p{N}\u0900-\u097F\s_'.-]{1,40})(?:\s*\((.*?)\))?(?:\s*\^\s*)?$/u;
+const REGEX_PRODUCTION_DIALOGUE_LINE = /^(\*{0,2})([\p{L}\p{N}\s_'.’-]+?)(?:\s+(?:dialogue|speech|लाइन|संवाद))?(?:\s*[\(—–-]\s*(.*?)\s*[\)]|\s*—\s*(.*?))?\1\s*:\s*[\"“']?(.*?)[\"”']?\s*$/iu;
 
-const REGEX_PRODUCTION_INSTRUCTION = /^\s*(?:\*{1,2})?([\p{L}\p{N}\s\-_]+?)(?:\*{1,2})?\s*:\s*(?:\*{1,2})?(.*?)(?:\*{1,2})?$/u;
+const REGEX_PRODUCTION_INSTRUCTION = /^\s*(?:\*{1,2})?([\p{L}\p{N}\s_-]+?)(?:\*{1,2})?\s*:\s*(?:\*{1,2})?(.*?)(?:\*{1,2})?$/u;
 const REGEX_TRANSITION = /^\s*(?:(?:[A-Z][A-Z\s]*(?:TO:|OUT\.?|IN\.?|TO BLACK\.?))|(?:>\s*[^<]+))\s*$/i;
 
 export interface FountainParserResult {
@@ -424,7 +424,7 @@ export class FountainParser {
     // - "**Earth Character Action:** waves happily"
     // - "कृष्ण क्रिया: बांसुरी बजाते हैं"
     // - "क्रिया (राधा): नृत्य करती है"
-    const actionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:character\s+)?(?:action(?:s)?|क्रिया|अभिनय)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
+    const actionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s_'.’-]+?)\s+)?(?:suggested\s+)?(?:character\s+)?(?:action(?:s)?|क्रिया|अभिनय)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s_'.’-]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
     const actionMatch = trimmed.match(actionPattern);
     if (actionMatch) {
       let actor = (actionMatch[1] || actionMatch[2] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
@@ -450,7 +450,7 @@ export class FountainParser {
     }
 
     // 2. Speaking Emotion
-    const emotionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:speaking\s+)?(?:emotion(?:s)?|भाव|बोलने का भाव)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
+    const emotionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s_'.’-]+?)\s+)?(?:suggested\s+)?(?:speaking\s+)?(?:emotion(?:s)?|भाव|बोलने का भाव)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s_'.’-]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
     const emotionMatch = trimmed.match(emotionPattern);
     if (emotionMatch) {
       let actor = (emotionMatch[1] || emotionMatch[2] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
@@ -475,7 +475,7 @@ export class FountainParser {
     }
 
     // 3. Facial Expression
-    const expressionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:facial\s+)?(?:expression(?:s)?|चेहरे के भाव|अभिव्यक्ति)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
+    const expressionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s_'.’-]+?)\s+)?(?:suggested\s+)?(?:facial\s+)?(?:expression(?:s)?|चेहरे के भाव|अभिव्यक्ति)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s_'.’-]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
     const exprMatch = trimmed.match(expressionPattern);
     if (exprMatch) {
       let actor = (exprMatch[1] || exprMatch[2] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
