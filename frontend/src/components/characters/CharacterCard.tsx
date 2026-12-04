@@ -12,6 +12,8 @@ interface CharacterCardProps {
   onOpenStudio?: () => void;
   onDuplicate?: () => void;
   onDelete?: () => void;
+  isSelected?: boolean;
+  onToggleSelect?: () => void;
 }
 
 export default function CharacterCard({
@@ -21,6 +23,8 @@ export default function CharacterCard({
   onOpenStudio,
   onDuplicate,
   onDelete,
+  isSelected = false,
+  onToggleSelect,
 }: CharacterCardProps) {
   const hasCustomRig = character.canonicalAppearance?.version === 1;
   const isPlanet = character.canonicalAppearance?.species?.toLowerCase() === 'planet';
@@ -32,6 +36,20 @@ export default function CharacterCard({
   return (
     <div className="character-card">
       <div className="character-card-image" style={{ background: hasCustomRig ? '#080d1a' : undefined }}>
+        {onToggleSelect && (
+          <label
+            className="character-card-select"
+            onClick={(event) => event.stopPropagation()}
+            title={isSelected ? `Deselect ${character.name}` : `Select ${character.name}`}
+          >
+            <input
+              type="checkbox"
+              checked={isSelected}
+              onChange={onToggleSelect}
+              aria-label={`Select ${character.name}`}
+            />
+          </label>
+        )}
         {hasCustomRig && rig ? (
           <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <svg viewBox={cardViewBox} style={{ width: '90%', height: '90%' }}>
