@@ -426,6 +426,8 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
   assert.match(css, /\.ed-tracks-content\s*\{[\s\S]*flex:\s*0 0 auto;/);
   assert.match(css, /--ed-timeline-bg:\s*var\(--ed-surface\)/);
   assert.match(css, /\.ed-timeline-container\s*\{[\s\S]*?--ed-timeline-bg:\s*#0a1220/);
+  assert.match(css, /\[data-theme="light"\]\s+\.ed-timeline-container,\s*body\.theme-light\s+\.ed-timeline-container[\s\S]*?--ed-timeline-bg:\s*#f8fafc/);
+  assert.match(css, /\[data-theme="light"\]\s+\.ed-track-row,\s*body\.theme-light\s+\.ed-track-row[\s\S]*?background-color:\s*#ffffff/);
   assert.match(css, /\.ed-timeline-zoom-slider\s+input\s*\{/);
   assert.match(css, /--timeline-grid-size/);
   assert.match(css, /\.ed-timeline-toolbar\s*\{[\s\S]*background:\s*#101b2b/);

@@ -947,12 +947,7 @@ export const Timeline: React.FC<TimelineProps> = ({
 
           <button
             type="button"
-            className="ed-tool-btn"
-            style={{
-              background: isRippleOn ? 'rgba(139, 92, 246, 0.2)' : 'transparent',
-              borderColor: isRippleOn ? '#8b5cf6' : 'var(--ed-border)',
-              color: isRippleOn ? '#c4b5fd' : 'var(--ed-text-muted)',
-            }}
+            className={`ed-tool-btn ${isRippleOn ? 'is-ripple-on' : ''}`}
             onClick={handleToggleRipple}
             title="Ripple Edit (ON/OFF): When ripple edit is ON, adjusting a scene duration automatically shifts all downstream scenes and audio to prevent unwanted gaps or overlaps."
           >
@@ -1947,15 +1942,15 @@ export const Timeline: React.FC<TimelineProps> = ({
                   width: `${Math.max(40, msToPx(branding.alwaysVisible ? totalDurationMs : Math.max(1000, (branding.endTimeMs || totalDurationMs) - (branding.startTimeMs || 0))))}px`,
                   height: '24px',
                   top: '5px',
-                  background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.4), rgba(99, 102, 241, 0.35))',
-                  border: '1px solid #8b5cf6',
+                  background: 'var(--ed-rig-bg)',
+                  border: '1px solid var(--ed-rig-border)',
                   borderRadius: '4px',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
                   padding: '0 8px',
                   fontSize: '11px',
-                  color: '#ffffff',
+                  color: 'var(--ed-rig-text)',
                   cursor: 'pointer',
                   overflow: 'hidden',
                   whiteSpace: 'nowrap',
@@ -1991,7 +1986,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                 onClick={() => onOpenBrandingModal?.()}
               >
                 <span>🏷️ No Channel Logo Added</span>
-                <span style={{ color: '#a78bfa', textDecoration: 'underline' }}>+ Add Channel Logo</span>
+                <span style={{ color: 'var(--ed-accent)', textDecoration: 'underline' }}>+ Add Channel Logo</span>
               </div>
             )}
           </div>
