@@ -716,3 +716,37 @@ test('Canonical JSON supports nested casts, speaker objects, text dialogue, stri
   assert.equal(ir.warnings.some((warning) => warning.code === 'MISSING_SHORT_FORM_HOOK'), false);
   assert.equal(ir.warnings.some((warning) => warning.code === 'MISSING_CALL_TO_ACTION'), false);
 });
+
+
+test('Unsupported interactions inside compound action sentences are preserved and warned about', async () => {
+  const { parseCharacterActionSequence, normalizeAnimationAction } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const sequence = parseCharacterActionSequence('Pip walks to Maya, hugs her, then waves goodbye');
+  assert.deepEqual(sequence.steps.map((step) => step.action), ['walk', 'wave']);
+  assert.ok(sequence.steps[0].description.includes('hugs her'));
+  assert.equal(sequence.warning?.code, 'UNSUPPORTED_ACTION');
+
+  const gaze = normalizeAnimationAction('follows a falling leaf with her eyes');
+  assert.equal(gaze.action, 'idle');
+  assert.equal(gaze.warning, undefined);
+});
+
+test('Canonical JSON reports alias collisions instead of resolving to the last cast member', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(JSON.stringify({
+    story: {
+      title: 'Alias Collision JSON',
+      language: 'English',
+      characters: [
+        { name: 'Maya', aliases: ['May'], description: 'A fox' },
+        { name: 'Mabel', aliases: ['May'], description: 'A rabbit' },
+      ],
+    },
+    scenes: [{
+      title: 'The Clearing',
+      dialogue: [{ speaker: 'May', text: 'I found it.' }],
+    }],
+  }));
+
+  assert.equal(ir.scenes[0].dialogue.length, 0);
+  assert.ok(ir.warnings.some((warning) => warning.code === 'AMBIGUOUS_SPEAKER_ALIAS' && warning.severity === 'error'));
+});
