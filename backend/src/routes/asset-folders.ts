@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   createStoryAssetFolder,
   deleteStoryAssetFolder,
+  deleteStoryAssets,
   getCharactersByStoryId,
   getImagesBySceneId,
   getStoryByStoryId,
@@ -113,6 +114,29 @@ assetFoldersRouter.delete("/stories/:storyId/folders/:folderId", async (req, res
     return res.json(result);
   } catch (error: any) {
     return sendError(res, error, "Failed to delete folder");
+  }
+});
+
+assetFoldersRouter.delete("/stories/:storyId/assets", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const assets = req.body?.assets;
+    if (!Array.isArray(assets) || assets.length === 0 || assets.length > 200) {
+      return res.status(400).json({ message: "assets must contain between 1 and 200 selected assets" });
+    }
+    if (assets.some((asset: any) =>
+      !asset ||
+      !["character", "scene", "background", "video", "audio"].includes(asset.assetType) ||
+      typeof asset.assetId !== "string" ||
+      !asset.assetId.trim()
+    )) {
+      return res.status(400).json({ message: "Every selected asset must have a supported assetType and non-empty assetId" });
+    }
+
+    const result = await deleteStoryAssets(storyId, assets);
+    return res.json({ success: true, ...result });
+  } catch (error: any) {
+    return sendError(res, error, "Failed to remove selected project assets");
   }
 });
 
