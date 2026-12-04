@@ -1382,13 +1382,26 @@ export class IntelligentScriptParser {
       aliases?: string[];
     }> = [];
 
-    const keyToCharMap = new Map<string, { id?: string; key: string; name: string; species?: string; voice?: string; role?: string }>();
-    const idToCharMap = new Map<string, { id?: string; key: string; name: string; species?: string; voice?: string; role?: string }>();
+    type CanonicalCharacterRef = { id?: string; key: string; name: string; species?: string; voice?: string; role?: string };
+    const keyToCharMap = new Map<string, CanonicalCharacterRef>();
+    const idToCharMap = new Map<string, CanonicalCharacterRef>();
+    const ambiguousCharacterKeys = new Set<string>();
+    const registerCharacterKey = (rawKey: string, entry: CanonicalCharacterRef) => {
+      const key = normalizeCharacterKey(rawKey);
+      if (!key || ambiguousCharacterKeys.has(key)) return;
+      const existing = keyToCharMap.get(key);
+      if (existing && normalizeCharacterKey(existing.name) !== normalizeCharacterKey(entry.name)) {
+        keyToCharMap.delete(key);
+        ambiguousCharacterKeys.add(key);
+        return;
+      }
+      keyToCharMap.set(key, entry);
+    };
 
     if (Array.isArray(options.existingCharacters)) {
       for (const ex of options.existingCharacters) {
-        if (!ex || !ex.id) continue;
-        const entry = {
+        if (!ex || !ex.id || !ex.name) continue;
+        const entry: CanonicalCharacterRef = {
           id: ex.id,
           key: ex.name.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
           name: ex.name,
@@ -1396,51 +1409,54 @@ export class IntelligentScriptParser {
           voice: ex.voice,
         };
         idToCharMap.set(ex.id, entry);
-        keyToCharMap.set(normalizeCharacterKey(ex.name), entry);
+        registerCharacterKey(ex.name, entry);
         for (const alias of ex.aliases || []) {
-          if (alias.trim()) keyToCharMap.set(normalizeCharacterKey(alias), entry);
+          if (alias.trim()) registerCharacterKey(alias, entry);
         }
       }
     }
 
-    if (Array.isArray(json.characters)) {
-      for (const ch of json.characters) {
-        if (!ch || !ch.name) continue;
-        const key = (ch.characterKey || ch.name).toLowerCase();
-        const charVoice = ch.voice || IntelligentScriptParser.resolveDefaultVoice(ch.name, language);
-        const charEntry = {
-          id: typeof ch.id === 'string' && ch.id.trim() ? ch.id.trim() : undefined,
-          characterKey: ch.characterKey || ch.name.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
-          name: ch.name,
-          role: ch.role || 'protagonist',
-          description: ch.description || ch.distinctiveFeatures || `Character ${ch.name}`,
-          voice: charVoice,
-          species: ch.species || 'human',
-          appearance: ch.appearance,
-          aliases: Array.isArray(ch.aliases) ? ch.aliases.filter((alias: any) => typeof alias === 'string' && alias.trim()) : [],
-        };
-        declaredCharacters.push(charEntry);
-        const mapped = {
-          id: charEntry.id,
-          key: charEntry.characterKey,
-          name: charEntry.name,
-          species: charEntry.species,
-          voice: charEntry.voice,
-          role: charEntry.role,
-        };
-        keyToCharMap.set(key, mapped);
-        keyToCharMap.set(normalizeCharacterKey(ch.name), mapped);
-        for (const alias of charEntry.aliases || []) keyToCharMap.set(normalizeCharacterKey(alias), mapped);
-        if (charEntry.id) {
-          idToCharMap.set(charEntry.id, mapped);
-        }
-      }
+    const canonicalCharacters = Array.isArray(json.characters)
+      ? json.characters
+      : (Array.isArray(storyObj.characters) ? storyObj.characters : (Array.isArray(json.cast) ? json.cast : []));
+    for (const ch of canonicalCharacters) {
+      if (!ch || typeof ch !== 'object') continue;
+      const rawName = String(ch.name || ch.characterName || ch.displayName || '').trim();
+      if (!rawName) continue;
+      const characterKey = String(ch.characterKey || ch.key || rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '_'));
+      const charVoice = ch.voice || IntelligentScriptParser.resolveDefaultVoice(rawName, language);
+      const charEntry = {
+        id: typeof ch.id === 'string' && ch.id.trim() ? ch.id.trim() : undefined,
+        characterKey,
+        name: rawName,
+        role: ch.role || 'protagonist',
+        description: ch.description || ch.distinctiveFeatures || ch.appearance?.description || `Character ${rawName}`,
+        voice: charVoice,
+        species: ch.species || ch.appearance?.species || 'human',
+        appearance: ch.appearance,
+        aliases: Array.isArray(ch.aliases)
+          ? ch.aliases.filter((alias: any) => typeof alias === 'string' && alias.trim())
+          : (typeof ch.aliases === 'string' ? splitMetadataValues(ch.aliases) : []),
+      };
+      declaredCharacters.push(charEntry);
+      const mapped: CanonicalCharacterRef = {
+        id: charEntry.id,
+        key: charEntry.characterKey,
+        name: charEntry.name,
+        species: charEntry.species,
+        voice: charEntry.voice,
+        role: charEntry.role,
+      };
+      registerCharacterKey(characterKey, mapped);
+      registerCharacterKey(rawName, mapped);
+      for (const alias of charEntry.aliases || []) registerCharacterKey(alias, mapped);
+      if (charEntry.id) idToCharMap.set(charEntry.id, mapped);
     }
 
     const resolveDeclaredCharacter = (
       keyOrName: string
-    ): { id?: string; name: string; voice: string; speakerType?: 'character' | 'narrator'; unresolved?: boolean; rawName?: string } => {
-      const cleaned = (keyOrName || '').replace(/^[-*•\d.)\s]+/, '').trim();
+    ): { id?: string; name: string; voice: string; speakerType?: 'character' | 'narrator'; unresolved?: boolean; ambiguous?: boolean; rawName?: string } => {
+      const cleaned = (keyOrName || '').replace(/^[-*•\\d.)\\s]+/, '').trim();
       const lower = normalizeCharacterKey(cleaned);
       if (!cleaned) {
         return { name: '', voice: '', unresolved: true, rawName: '' };
@@ -1448,10 +1464,13 @@ export class IntelligentScriptParser {
       if (isNarratorSpeaker(cleaned)) {
         return { name: 'Narrator', voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language), speakerType: 'narrator' };
       }
-      const found = keyToCharMap.get(lower) || keyToCharMap.get(cleaned.toLowerCase().trim());
+      if (ambiguousCharacterKeys.has(lower)) {
+        return { name: '', voice: '', unresolved: true, ambiguous: true, rawName: cleaned };
+      }
+      const found = keyToCharMap.get(lower) || keyToCharMap.get(normalizeCharacterKey(cleaned.toLowerCase().trim()));
       if (found) {
         const existingMatch = options.existingCharacters?.find(
-          (c) => (found.id && c.id === found.id) || c.name.toLowerCase().trim() === found.name.toLowerCase().trim()
+          (item) => (found.id && item.id === found.id) || normalizeCharacterKey(item.name) === normalizeCharacterKey(found.name)
         );
         return {
           id: existingMatch?.id || found.id,
@@ -1460,12 +1479,15 @@ export class IntelligentScriptParser {
           speakerType: 'character',
         };
       }
-      const existingByName = resolveRosterMatch(cleaned, options.existingCharacters).match;
-      if (existingByName) {
+      const existingByName = resolveRosterMatch(cleaned, options.existingCharacters);
+      if (existingByName.ambiguous) {
+        return { name: '', voice: '', unresolved: true, ambiguous: true, rawName: cleaned };
+      }
+      if (existingByName.match) {
         return {
-          id: existingByName.id,
-          name: existingByName.name,
-          voice: existingByName.voice || IntelligentScriptParser.resolveDefaultVoice(existingByName.name, language),
+          id: existingByName.match.id,
+          name: existingByName.match.name,
+          voice: existingByName.match.voice || IntelligentScriptParser.resolveDefaultVoice(existingByName.match.name, language),
           speakerType: 'character',
         };
       }
