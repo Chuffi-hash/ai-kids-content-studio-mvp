@@ -957,18 +957,35 @@ export const Timeline: React.FC<TimelineProps> = ({
         </div>
 
         <div className="ed-timeline-toolbar-right">
-          <div style={{ fontSize: '11px', color: 'var(--ed-text-muted)', fontFamily: 'monospace', marginRight: '8px' }}>
-            Duration: {formatTimeMs(totalDurationMs)}
+          <div className="ed-timeline-time-readout" aria-label="Timeline duration and playhead position">
+            <span>{formatTimeMs(playheadMs)}</span>
+            <span className="ed-timeline-time-divider">/</span>
+            <strong>{formatTimeMs(totalDurationMs)}</strong>
           </div>
-          <button type="button" className="ed-tool-btn" onClick={handleZoomOut} title="Zoom out timeline">
-            -
-          </button>
-          <button type="button" className="ed-tool-btn" onClick={handleZoomFit} title="Fit entire timeline to window">
-            Fit
-          </button>
-          <button type="button" className="ed-tool-btn" onClick={handleZoomIn} title="Zoom in timeline">
-            +
-          </button>
+          <div className="ed-timeline-zoom-controls" aria-label="Timeline zoom controls">
+            <button type="button" className="ed-tool-btn" onClick={handleZoomOut} title="Zoom out timeline" aria-label="Zoom out">
+              −
+            </button>
+            <label className="ed-timeline-zoom-slider">
+              <span>Zoom</span>
+              <input
+                type="range"
+                min={15}
+                max={160}
+                step={5}
+                value={pxPerSec}
+                onChange={(event) => setPxPerSec(Number(event.target.value))}
+                aria-label="Timeline zoom level"
+              />
+              <small>{pxPerSec}px/s</small>
+            </label>
+            <button type="button" className="ed-tool-btn" onClick={handleZoomFit} title="Fit entire timeline to window">
+              Fit
+            </button>
+            <button type="button" className="ed-tool-btn" onClick={handleZoomIn} title="Zoom in timeline" aria-label="Zoom in">
+              +
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1096,7 +1113,13 @@ export const Timeline: React.FC<TimelineProps> = ({
         </div>
 
         {/* Scrollable Tracks Content */}
-        <div className="ed-tracks-content" style={{ width: `${trackWidthPx}px` }}>
+        <div
+          className="ed-tracks-content"
+          style={{
+            width: `${trackWidthPx}px`,
+            ['--timeline-grid-size' as any]: `${Math.max(28, tickIntervalSec * pxPerSec)}px`,
+          }}
+        >
           {/* Time Ruler */}
           <div className="ed-time-ruler" ref={rulerRef} onClick={handleRulerClick}>
             {rulerTicks.map((sec) => (
