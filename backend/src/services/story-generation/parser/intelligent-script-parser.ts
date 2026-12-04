@@ -178,7 +178,7 @@ export function normalizeAnimationAction(
 
   // 1. Directional turns (supported by the vector preview and export engines)
   if (
-    matchesEnglish(/\b(turn|turns|turning|turnaround|spin|spins|spinning|rotate|rotates|rotating|face|faces|facing)\b/i) ||
+    matchesEnglish(/\b(turn|turns|turning|turnaround|spin|spins|spinning|rotate|rotates|rotating)\b/i) || matchesEnglish(/\bface(?:s|d|ing)?\s+(?:left|right|front|back|away|toward|towards|the camera|camera)\b/i) ||
     matchesHindi(['मुड़ता', 'मुड़ती', 'मुड़ते', 'घूमता', 'घूमती', 'घूमते', 'पीछे मुड़', 'सामने मुड़'])
   ) {
     return { action: 'turn' };
@@ -624,13 +624,42 @@ export class IntelligentScriptParser {
               }
             }
 
+            const knownCharacterNames = Array.from(new Set([
+              ...declaredCharacters.map((character) => character.name),
+              ...Array.from(sceneCharacterNames),
+              ...Array.from(storyCharacterNames),
+              ...(options.existingCharacters || []).map((character) => character.name),
+            ]));
+            if (actor && knownCharacterNames.length > 0) {
+              const canonicalActor = knownCharacterNames.find(
+                (name) => name.toLocaleLowerCase() === actor.toLocaleLowerCase(),
+              );
+              if (canonicalActor) {
+                actor = canonicalActor;
+              } else if (declaredCharacters.length > 0 || options.existingCharacters?.length) {
+                warnings.push({
+                  code: 'UNRESOLVED_ACTION_ACTOR',
+                  message: `Scene ${sceneNumber}: action references "${actor}", which is not in the declared or existing character roster.`,
+                  line: node.range.start.line,
+                  severity: 'warning',
+                  suggestion: 'Use the exact declared character name or add the missing character to the Characters/Cast section.',
+                  sourceContext: pi.raw,
+                });
+                sceneNotes.push(`Unassigned action for undeclared character "${actor}": ${pi.value}`);
+                actor = '';
+              }
+            }
+
             if (!actor) {
-              const unambiguousNames = new Set([
-                ...Array.from(sceneCharacterNames),
-                ...declaredCharacters.map((character) => character.name),
-              ]);
-              if (unambiguousNames.size === 1) {
-                actor = Array.from(unambiguousNames)[0];
+              // Infer only from the visual cast for this scene. A global cast list
+              // with several characters is not enough to safely guess the actor.
+              const candidates = sceneCharacterNames.size > 0
+                ? Array.from(sceneCharacterNames)
+                : declaredCharacters.length === 1
+                  ? [declaredCharacters[0].name]
+                  : [];
+              if (candidates.length === 1) {
+                actor = candidates[0];
               } else {
                 warnings.push({
                   code: 'UNRESOLVED_ACTION_ACTOR',
@@ -647,19 +676,14 @@ export class IntelligentScriptParser {
             if (actor && actor.toLowerCase() !== 'narrator' && !isReservedMetadataKey(actor)) {
               sceneCharacterNames.add(actor);
               storyCharacterNames.add(actor);
+              const norm = normalizeAnimationAction(actionText, node.range.start.line);
+              if (norm.warning) warnings.push(norm.warning);
+              characterActions.push({
+                characterName: actor,
+                action: norm.action,
+                description: pi.value,
+              });
             }
-
-            // Normalize action to animation engine vocabulary
-            const norm = normalizeAnimationAction(actionText, node.range.start.line);
-            if (norm.warning) {
-              warnings.push(norm.warning);
-            }
-
-            characterActions.push({
-              characterName: actor,
-              action: norm.action,
-              description: pi.value,
-            });
           } else if (pi.key === 'speaking_emotion') {
             const emo = pi.value.trim();
             if (dialogueLines.length > 0) {
