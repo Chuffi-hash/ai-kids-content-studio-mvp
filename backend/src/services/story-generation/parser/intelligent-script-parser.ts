@@ -1406,7 +1406,7 @@ export class IntelligentScriptParser {
 
       // 6. Synthesize background prompt with Look DNA
       const effectiveSceneTime = sceneTimeOfDay || breakdown.lighting.timeOfDay || 'DAY';
-      const effectiveVisualStyle = titlePage['visual style'] || titlePage['art style'] || options.visualStyle || options.look?.format;
+      const effectiveVisualStyle = titlePage['visual style'] || titlePage['art style'] || options.look?.format;
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt: visualPrompt,
         sceneTitle: titleClean,
@@ -1426,6 +1426,7 @@ export class IntelligentScriptParser {
         location: canonicalLocName,
         locationId,
         timeOfDay: effectiveSceneTime,
+        aspectRatio,
         durationSeconds: sceneDuration,
         durationConfidence,
         visualPrompt: finalPrompt,
