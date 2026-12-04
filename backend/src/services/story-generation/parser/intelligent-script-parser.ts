@@ -173,7 +173,7 @@ export function parseCharacterActionSequence(
   collect('jump', /\b(?:jump(?:s|ed|ing)?|hop(?:s|ped|ping)?|bounc(?:e|es|ed|ing)|leap(?:s|ed|ing)?|skip(?:s|ped|ping)?)\b/gi);
   collect('wave', /\b(?:wave(?:s|d|ing)?|greet(?:s|ed|ing)?|salut(?:e|es|ed|ing)|beckon(?:s|ed|ing)?)\b/gi);
   collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gestur(?:e|es)\s+toward(?:s)?)\b/gi);
-  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?|look(?:s|ed|ing)?|watch(?:es|ed|ing)?|listen(?:s|ed|ing)?)\b/gi);
+  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?)\b/gi);
 
   collect('turn', /(?:मुड़(?:ता|ती|ते|कर|करके)?|घूम(?:ता|ती|ते|कर|करके)?|चेहरा घुमा(?:ता|ती|ते)?|पीछे मुड़|सामने मुड़)/gu);
   collect('walk', /(?:चल(?:ता|ती|ते|ना|कर|करके|रहा|रही|रहे)?|दौड़(?:ता|ती|ते|कर|करके)?|भाग(?:ता|ती|ते|कर|करके)?|आगे बढ़(?:ता|ती|ते|कर|करके)?|कदम बढ़ा(?:ता|ती|ते)?|चढ़(?:ता|ती|ते|कर)?|तैर(?:ता|ती|ते|कर)?|उड़(?:ता|ती|ते|कर)?|रेंग(?:ता|ती|ते|कर)?|पीछे हट(?:ता|ती|ते)?)/gu);
@@ -218,7 +218,21 @@ export function parseCharacterActionSequence(
 
   if (unique.length === 0) {
     const normalized = normalizeAnimationAction(source, line);
-    return { steps: [{ action: normalized.action, description: source }], warning: normalized.warning };
+    
+    const unsupportedMatch = clean.match(UNSUPPORTED_ACTION_PATTERN);
+    if (!unsupportedMatch || normalized.warning) {
+      return { steps: [{ action: normalized.action, description: source }], warning: normalized.warning };
+    }
+    return {
+      steps: [{ action: normalized.action, description: source }],
+      warning: {
+        code: 'UNSUPPORTED_ACTION',
+        message: 'Action "' + unsupportedMatch[0] + '" is not yet a standalone animation in the current character rig. The script wording is preserved, but this interaction will need an editor animation override.',
+        severity: 'warning',
+        line: line || 1,
+        suggestion: 'Keep the supported walk/turn/wave/jump/point beats, then add a dedicated interaction animation for the unsupported action.',
+      },
+    };
   }
   const steps = unique.map((item, index) => {
     const end = unique[index + 1]?.index ?? source.length;
@@ -229,7 +243,18 @@ export function parseCharacterActionSequence(
       .trim();
     return { action: item.action, description: description || source };
   });
-  return { steps };
+  
+  const unsupportedMatch = clean.match(UNSUPPORTED_ACTION_PATTERN);
+  const warning: ScriptWarning | undefined = unsupportedMatch
+    ? {
+        code: 'UNSUPPORTED_ACTION',
+        message: 'Action "' + unsupportedMatch[0] + '" is not yet a standalone animation in the current character rig. The script wording is preserved, but this interaction will need an editor animation override.',
+        severity: 'warning',
+        line: line || 1,
+        suggestion: 'Keep the supported walk/turn/wave/jump/point beats, then add a dedicated interaction animation for the unsupported action.',
+      }
+    : undefined;
+  return { steps, warning };
 }
 
 function parseActorPrefixedAction(
@@ -298,8 +323,9 @@ function parseActorPrefixedAction(
       }
 
       const actionSequence = parseCharacterActionSequence(actionText);
-      // Ordinary prose that merely mentions a character is not an animation instruction.
-      if (actionSequence.warning) continue;
+      // Keep a supported movement/gesture beat even when the same sentence also contains an unsupported interaction.
+      // Ordinary prose that merely mentions a character remains narration.
+      if (actionSequence.warning && !UNSUPPORTED_ACTION_PATTERN.test(actionText)) continue;
       for (const actor of [...groupedActors, current.actor]) {
         results.push({ actor, actionText });
       }
@@ -331,6 +357,11 @@ function toStringArray(value: unknown): string[] {
       .filter(Boolean);
   }
   return typeof value === 'string' && value.trim() ? [value.trim()] : [];
+}
+
+function toMetadataList(value: unknown): string[] {
+  if (Array.isArray(value)) return toStringArray(value);
+  return typeof value === 'string' ? splitMetadataValues(value) : [];
 }
 
 function splitCharacterReferences(
@@ -444,6 +475,9 @@ function inferSocialAspectRatio(platform?: string): string | undefined {
 export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'turn', 'wave', 'jump', 'point'] as const;
 export type SupportedAnimationAction = (typeof SUPPORTED_ANIMATION_ACTIONS)[number];
 
+const UNSUPPORTED_ACTION_PATTERN = /\b(?:hug(?:s|ged|ging)?|embrac(?:e|es|ed|ing)|kiss(?:es|ed|ing)?|grab(?:s|bed|bing)?|hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|pick\s+up|push(?:es|ed|ing)?|pull(?:s|ed|ing)?|dance(?:s|d|ing)?|clap(?:s|ped|ping)?|laugh(?:s|ed|ing)?|cry(?:ies|ied|ing)?|shiver(?:s|ed|ing)?|fall(?:s|ing)?|fell|slip(?:s|ped|ping)?|throw(?:s|ing)?|threw|catch(?:es|ing)?|caught)\b/iu;
+
+
 /**
  * Normalizes an arbitrary character action line into one of the supported 2D vector
  * animation kinematic states ('idle' | 'walk' | 'wave' | 'jump' | 'point').
@@ -459,6 +493,10 @@ export function normalizeAnimationAction(
   // Helper to check English with word boundaries and Hindi without ASCII \b
   const matchesEnglish = (re: RegExp) => re.test(clean);
   const matchesHindi = (patterns: string[]) => patterns.some((p) => clean.includes(p));
+
+  if (/\bfollow(?:s|ed|ing)?\b.{0,80}\bwith\s+(?:his|her|its|their)\s+eyes\b/i.test(clean)) {
+    return { action: 'idle' };
+  }
 
   // 1. Directional turns (supported by the vector preview and export engines)
   if (
@@ -518,7 +556,7 @@ export function normalizeAnimationAction(
   // Hindi: शांत, खड़ा है, खड़ी है, खड़े हैं, बैठा है, बैठती है, मुस्कुराता है, मुस्कुराती है, चारों ओर देखता है, देखता है
   // English: idle, idles, neutral, wait, waits, stand, stands, listen, speaks, talks, sits, look, looks, looks around, observe, rests, smiles, smile, floats
   if (
-    matchesEnglish(/\b(idle|idles|neutral|wait|waits|waiting|stand|stands|standing|listen|listens|listening|speak|speaks|speaking|talk|talks|talking|sit|sits|sitting|look|looks|looking|looks\s+around|looking\s+around|observe|observes|observing|rest|rests|resting|smile|smiles|smiling|float|floats|floating)\b/i) ||
+    matchesEnglish(/\b(idle|idles|neutral|wait|waits|waiting|stand|stands|standing|listen|listens|listening|speak|speaks|speaking|talk|talks|talking|sit|sits|sitting|look|looks|looking|looks\s+around|looking\s+around|watch|watches|watched|watching|observe|observes|observing|rest|rests|resting|smile|smiles|smiling|float|floats|floating)\b/i) ||
     matchesHindi(['खड़ा है', 'खड़ी है', 'खड़े हैं', 'खड़ा', 'खड़ी', 'बैठा है', 'बैठी है', 'बैठता', 'मुस्कुराता है', 'मुस्कुराती है', 'मुस्कुराते हैं', 'मुस्कुराता', 'मुस्कुराती', 'चारों ओर देखता है', 'चारों ओर देखती है', 'चारों ओर देखता', 'चारों तरफ देखता', 'देखता है', 'देखती है', 'देखता', 'शांत'])
   ) {
     return { action: 'idle' };
@@ -539,6 +577,65 @@ export function normalizeAnimationAction(
  * Estimates scene duration based on language speech cadence, narration vs dialogue,
  * turn-taking pauses, and character action requirements.
  */
+function applyShortFormProductionChecks(
+  scenes: ParsedScene[],
+  platform: string,
+  hookValue: string,
+  ctaValue: string,
+  warnings: ScriptWarning[],
+): { hook: string; callToAction: string } {
+  const shortFormPlatform = /reel|shorts|tiktok|instagram|stories|spotlight/i.test(platform || '');
+  let hook = (hookValue || '').trim();
+  let callToAction = (ctaValue || '').trim();
+  if (!shortFormPlatform || scenes.length === 0) return { hook, callToAction };
+
+  const openingScene = scenes[0];
+  const closingScene = scenes[scenes.length - 1];
+  const openingText = [...(openingScene.captions || []), ...(openingScene.onScreenText || [])];
+  if (!hook && openingText.length > 0) hook = openingText[0].trim();
+
+  if (!hook) {
+    warnings.push({
+      code: 'MISSING_SHORT_FORM_HOOK',
+      message: 'A hook was not specified for the opening of this ' + platform + ' video.',
+      line: openingScene.sceneNumber || 1,
+      severity: 'warning',
+      suggestion: 'Add a curiosity gap, surprising visual, or strong first line that can land in the first 1–3 seconds.',
+    });
+  }
+
+  if (!callToAction) {
+    const existingClosingPrompt = (closingScene.onScreenText || []).find((text) =>
+      /\b(follow|subscribe|comment|share|save|watch more|try it|tell us)\b/i.test(text),
+    );
+    if (existingClosingPrompt) callToAction = existingClosingPrompt.trim();
+  }
+  if (!callToAction) {
+    warnings.push({
+      code: 'MISSING_CALL_TO_ACTION',
+      message: 'No closing call-to-action was specified for this short-form video.',
+      line: closingScene.sceneNumber || scenes.length,
+      severity: 'info',
+      suggestion: 'Add a brief, relevant CTA; do not force one into educational or story moments where it harms the ending.',
+    });
+  }
+
+  const hasReadableText = scenes.some((scene) =>
+    (scene.captions || []).length > 0 || (scene.onScreenText || []).length > 0,
+  );
+  if (!hasReadableText) {
+    warnings.push({
+      code: 'MISSING_SHORT_FORM_CAPTIONS',
+      message: 'This short-form script has no caption or on-screen text beats.',
+      line: openingScene.sceneNumber || 1,
+      severity: 'info',
+      suggestion: 'Add concise captions for key spoken beats so the story remains understandable when viewers watch without sound.',
+    });
+  }
+
+  return { hook, callToAction };
+}
+
 export function estimateSceneDuration(options: {
   narration: string;
   dialogueLines: Array<{ text: string }>;
@@ -606,8 +703,7 @@ export class IntelligentScriptParser {
     let title = options.defaultTitle || titlePage['title'] || '';
     const headerLines = text.split(/\r?\n/);
     const firstSceneNode = nodes.find((node) => node.type === 'scene_heading');
-    const firstContentNode = nodes.find((node) => node.type !== 'title_entry');
-    const metadataBoundaryLine = firstSceneNode?.range.start.line ?? firstContentNode?.range.start.line;
+    const metadataBoundaryLine = firstSceneNode?.range.start.line;
     const globalMetadata: Record<string, string> = {};
     const scopedHeaderLines = headerLines.slice(0, metadataBoundaryLine ? Math.max(0, metadataBoundaryLine - 1) : undefined);
     const supportedGlobalKeys = new Set([
@@ -1092,11 +1188,23 @@ export class IntelligentScriptParser {
             /^(?:प्रभाव|दृश्य|क्रिया|अभिनय|भाव|चेहरे के भाव|कैप्शन|पृष्ठभूमि)/u.test(raw) ||
             /^(?:[A-Za-z\s]+(?:\s*(?:->|➔|-->|—>)\s*[A-Za-z\s]+)+)\.?$/i.test(raw);
           if (!isMetadataOrInstruction && raw) {
-            const actionRoster = [
+            const actionRosterCandidates = [
               ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
               ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
               ...Array.from(sceneCharacterNames).map((name) => ({ name, aliases: [] as string[] })),
             ];
+            const actionRosterByName = new Map<string, { name: string; aliases?: string[] }>();
+            for (const candidate of actionRosterCandidates) {
+              const key = normalizeCharacterKey(candidate.name);
+              if (!key) continue;
+              const existing = actionRosterByName.get(key);
+              if (existing) {
+                existing.aliases = Array.from(new Set([...(existing.aliases || []), ...(candidate.aliases || [])]));
+              } else {
+                actionRosterByName.set(key, { ...candidate });
+              }
+            }
+            const actionRoster = Array.from(actionRosterByName.values());
             const sentences = raw
               .split(/(?<=[.!?।])\\s+|\\n+/)
               .map((sentence) => sentence.trim())
@@ -1296,25 +1404,7 @@ export class IntelligentScriptParser {
     const calculatedTotalDuration = parsedScenes.reduce((acc, s) => acc + s.durationSeconds, 0);
 
     const effectiveTargetDuration = targetDurationSeconds || calculatedTotalDuration;
-    const shortFormPlatform = /reel|shorts|tiktok|instagram|stories|spotlight/i.test(platform);
-    if (shortFormPlatform && !hook && parsedScenes.length > 0) {
-      warnings.push({
-        code: 'MISSING_SHORT_FORM_HOOK',
-        message: `A hook was not specified for the opening of this ${platform} video.`,
-        line: 1,
-        severity: 'warning',
-        suggestion: 'Add a Hook or Opening Hook line that creates a clear curiosity gap in the first 1–3 seconds.',
-      });
-    }
-    if (shortFormPlatform && !callToAction) {
-      warnings.push({
-        code: 'MISSING_CALL_TO_ACTION',
-        message: 'No closing call-to-action was specified for this short-form video.',
-        line: 1,
-        severity: 'info',
-        suggestion: 'Add a brief, relevant CTA; do not force one into educational or story moments where it harms the ending.',
-      });
-    }
+    ({ hook, callToAction } = applyShortFormProductionChecks(parsedScenes, platform, hook, callToAction, warnings));
 
     return {
       title,
@@ -1362,8 +1452,8 @@ export class IntelligentScriptParser {
     const aspectRatio = options.aspectRatio || storyObj.aspectRatio || storyObj.aspect_ratio ||
       json.aspectRatio || inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
     const targetAudience = options.targetAudience || storyObj.targetAudience || json.targetAudience || '';
-    const hook = storyObj.hook || storyObj.openingHook || json.hook || '';
-    const callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
+    let hook = storyObj.hook || storyObj.openingHook || json.hook || '';
+    let callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
     const genre = options.genre || storyObj.genre || json.genre || 'Educational';
     const logline = storyObj.logline || storyObj.synopsis || json.logline || '';
     const lesson = storyObj.lesson || storyObj.moral || json.lesson || '';
@@ -1416,7 +1506,7 @@ export class IntelligentScriptParser {
       }
     }
 
-    const canonicalCharacters = Array.isArray(json.characters)
+    const canonicalCharacters = Array.isArray(json.characters) && json.characters.length > 0
       ? json.characters
       : (Array.isArray(storyObj.characters) ? storyObj.characters : (Array.isArray(json.cast) ? json.cast : []));
     for (const ch of canonicalCharacters) {
@@ -1456,7 +1546,7 @@ export class IntelligentScriptParser {
     const resolveDeclaredCharacter = (
       keyOrName: string
     ): { id?: string; name: string; voice: string; speakerType?: 'character' | 'narrator'; unresolved?: boolean; ambiguous?: boolean; rawName?: string } => {
-      const cleaned = (keyOrName || '').replace(/^[-*•\\d.)\\s]+/, '').trim();
+      const cleaned = (keyOrName || '').replace(/^[-*•\d.)\s]+/, '').trim();
       const lower = normalizeCharacterKey(cleaned);
       if (!cleaned) {
         return { name: '', voice: '', unresolved: true, rawName: '' };
@@ -1526,7 +1616,7 @@ export class IntelligentScriptParser {
         ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
       ];
       const canonicalCharactersPresent = Array.isArray(sc.charactersPresent)
-        ? sc.charactersPresent.map((value: any) => typeof value === 'string' ? value : String(value?.name || value?.characterName || value?.key || '')).filter(Boolean)
+        ? sc.charactersPresent.map((value: any) => typeof value === 'string' ? value : String(value?.name || value?.characterName || value?.key || value?.characterKey || value?.id || value?.characterId || '')).filter(Boolean)
         : (typeof sc.charactersPresent === 'string' ? splitCharacterReferences(sc.charactersPresent, canonicalRoster) : []);
       if (canonicalCharactersPresent.length > 0) {
         for (const cp of canonicalCharactersPresent) {
@@ -1565,10 +1655,10 @@ export class IntelligentScriptParser {
       const dialogueLines: ParsedDialogueLine[] = [];
       const rawDialogue = Array.isArray(sc.dialogue)
         ? sc.dialogue
-        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof sc.dialogue === 'string' ? sc.dialogue.split(/\\r?\\n/).filter((line: string) => line.trim()) : [])));
+        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof (sc.dialogue ?? sc.dialogues ?? sc.lines) === 'string' ? String(sc.dialogue ?? sc.dialogues ?? sc.lines).split(/\r?\n/).filter((line: string) => line.trim()) : [])));
       const canonicalDialogue = rawDialogue.map((rawLine: any) => {
         if (typeof rawLine !== 'string') return rawLine || {};
-        const match = rawLine.match(/^\\s*([^:：]+?)\\s*[:：]\\s*(.+)$/u);
+        const match = rawLine.match(/^\s*([^:：]+?)\s*[:：]\s*(.+)$/u);
         return match ? { speaker: match[1].trim(), text: match[2].trim() } : { text: rawLine };
       });
       if (canonicalDialogue.length > 0) {
@@ -1660,7 +1750,7 @@ export class IntelligentScriptParser {
         : (Array.isArray(sc.actions)
           ? sc.actions
           : (typeof sc.characterActions === 'string' ? [sc.characterActions] : (typeof sc.actions === 'string' ? [sc.actions] : [])));
-      const processCanonicalAction = (actorValue: unknown, actionValue: unknown, descriptionValue?: unknown) => {
+      const processCanonicalAction: (actorValue: unknown, actionValue: unknown, descriptionValue?: unknown) => void = (actorValue, actionValue, descriptionValue) => {
         const rawAction = String(actionValue || descriptionValue || '').trim();
         if (!rawAction) return;
         let actorRaw = String(actorValue || '').trim();
@@ -1693,12 +1783,12 @@ export class IntelligentScriptParser {
         const resolvedActor = resolveDeclaredCharacter(actorRaw);
         if (resolvedActor.unresolved || resolvedActor.speakerType === 'narrator' || !resolvedActor.name || isReservedMetadataKey(resolvedActor.name)) {
           warnings.push({
-            code: resolvedActor.ambiguous ? 'AMBIGUOUS_ACTION_ACTOR' : 'UNRESOLVED_ACTION_ACTOR',
+            code: resolvedActor.ambiguous ? 'AMBIGUOUS_SPEAKER_ALIAS' : 'UNRESOLVED_SPEAKER',
             message: resolvedActor.ambiguous
               ? 'Scene ' + sceneNumber + ': action actor alias "' + actorRaw + '" matches multiple cast members and was not guessed.'
               : 'Scene ' + sceneNumber + ': characterAction references undeclared character "' + actorRaw + '".',
             line: sceneNumber,
-            severity: 'warning',
+            severity: 'error',
             suggestion: resolvedActor.ambiguous ? 'Use the canonical character name or assign a unique alias.' : 'Declare the actor in the cast or use an existing character name.',
           });
           return;
@@ -1815,20 +1905,56 @@ export class IntelligentScriptParser {
         charactersPresent: Array.from(sceneCharNames),
         cameraDirection: cameraDirection || undefined,
         transition: sc.transition || sc.transitionOut || undefined,
-        soundEffects: toStringArray(sc.soundEffects ?? sc.effects ?? sc.sfx),
-        musicCues: toStringArray(sc.musicCues ?? sc.music ?? sc.backgroundMusic),
+        soundEffects: toMetadataList(sc.soundEffects ?? sc.effects ?? sc.sfx),
+        musicCues: toMetadataList(sc.musicCues ?? sc.music ?? sc.backgroundMusic),
         captions: toStringArray(sc.captions ?? sc.openingCaption ?? sc.hook),
         onScreenText: toStringArray(sc.onScreenText ?? sc.subtitles ?? sc.textOverlays),
         weather: sc.weather || undefined,
         lighting: sc.lighting || undefined,
-        sceneNotes: toStringArray(sc.sceneNotes ?? sc.notes),
+        sceneNotes: toMetadataList(sc.sceneNotes ?? sc.notes),
         breakdown,
         suggestedOverlays,
         shots,
       });
     });
 
-    if (targetDurationSeconds <= 0) targetDurationSeconds = parsedScenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
+    if (targetDurationSeconds > 0 && parsedScenes.length > 0) {
+      const explicitDuration = parsedScenes
+        .filter((scene) => scene.durationConfidence === 'explicit')
+        .reduce((sum, scene) => sum + scene.durationSeconds, 0);
+      const estimatedScenes = parsedScenes.filter((scene) => scene.durationConfidence === 'estimated');
+      const remaining = targetDurationSeconds - explicitDuration;
+      if (estimatedScenes.length > 0 && remaining >= estimatedScenes.length * 3) {
+        const weightTotal = estimatedScenes.reduce((sum, scene) => sum + Math.max(1, scene.durationSeconds), 0);
+        let assigned = 0;
+        estimatedScenes.forEach((scene, index) => {
+          const allocation = index === estimatedScenes.length - 1
+            ? remaining - assigned
+            : Math.max(3, Math.floor(remaining * Math.max(1, scene.durationSeconds) / weightTotal));
+          scene.durationSeconds = allocation;
+          assigned += allocation;
+        });
+      } else if (remaining < 0 || (estimatedScenes.length > 0 && remaining < estimatedScenes.length * 3)) {
+        warnings.push({
+          code: 'TARGET_DURATION_CONFLICT',
+          message: 'Explicit scene timings do not leave enough time to fit the requested ' + targetDurationSeconds + 's target without making scenes too short.',
+          line: 1,
+          severity: 'warning',
+          suggestion: 'Reduce explicit scene durations or increase the target runtime. Explicit scene timings were preserved.',
+        });
+      } else if (estimatedScenes.length === 0 && remaining >= 3) {
+        warnings.push({
+          code: 'TARGET_DURATION_UNDERFILLED',
+          message: 'The explicit scenes total ' + explicitDuration + 's, shorter than the requested ' + targetDurationSeconds + 's target.',
+          line: 1,
+          severity: 'info',
+          suggestion: 'Add another scene or increase scene durations; explicit timings were preserved.',
+        });
+      }
+    } else {
+      targetDurationSeconds = parsedScenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
+    }
+    ({ hook, callToAction } = applyShortFormProductionChecks(parsedScenes, platform, hook, callToAction, warnings));
 
     const bibles: ProjectBibles = {
       characters: {},
@@ -1930,6 +2056,11 @@ export class IntelligentScriptParser {
       targetAudience: ir.targetAudience,
       hook: ir.hook,
       callToAction: ir.callToAction,
+      genre: ir.genre,
+      originalScript: ir.originalText,
+      bibles: ir.bibles,
+      globalContinuity: ir.globalContinuity,
+      endScreen: ir.endScreen,
     };
   }
 

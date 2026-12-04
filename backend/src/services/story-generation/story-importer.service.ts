@@ -145,6 +145,11 @@ export interface DraftStoryboardResult {
   targetAudience?: string;
   hook?: string;
   callToAction?: string;
+  genre?: string;
+  originalScript?: string;
+  bibles?: StoryboardIntermediateRepresentation['bibles'];
+  globalContinuity?: Record<string, any>;
+  endScreen?: StoryboardIntermediateRepresentation['endScreen'];
 }
 
 export interface ImportDraftScenesInput {
@@ -158,6 +163,18 @@ export interface ImportDraftScenesInput {
   platform?: string;
   aspectRatio?: string;
   targetAudience?: string;
+  hook?: string;
+  callToAction?: string;
+  logline?: string;
+  lesson?: string;
+  genre?: string;
+  visualStyle?: string;
+  ageGroup?: string;
+  originalScript?: string;
+  look?: ProjectLookDNA;
+  bibles?: StoryboardIntermediateRepresentation['bibles'];
+  globalContinuity?: Record<string, any>;
+  endScreen?: StoryboardIntermediateRepresentation['endScreen'];
 }
 
 export interface CreateStoryFromDraftInput {
@@ -1330,18 +1347,50 @@ export class StoryImporterService {
         });
       }
 
-      // 6. Update story metadata if requested
+      // 6. Persist story-level production metadata without replacing the existing visual Bible.
       if (shouldUpdateMeta) {
         const updateData: any = {};
         if (title && title.trim()) updateData.title = title.trim();
-        if (targetDurationSeconds && targetDurationSeconds > 0) {
-          updateData.targetDuration = targetDurationSeconds;
+        if (targetDurationSeconds && targetDurationSeconds > 0) updateData.targetDuration = targetDurationSeconds;
+        if (input.logline !== undefined) updateData.logline = input.logline;
+        if (input.lesson !== undefined) updateData.lesson = input.lesson;
+        if (input.genre !== undefined) updateData.genre = input.genre;
+        if (input.visualStyle !== undefined) updateData.visualStyle = input.visualStyle;
+        if (input.targetAudience !== undefined) updateData.audience = input.targetAudience;
+        if (input.ageGroup !== undefined) updateData.ageGroup = input.ageGroup;
+
+        const currentBible = story.visualBible && typeof story.visualBible === 'object' && !Array.isArray(story.visualBible)
+          ? { ...(story.visualBible as Record<string, any>) }
+          : {};
+        const currentProduction = currentBible.scriptProduction && typeof currentBible.scriptProduction === 'object'
+          ? { ...currentBible.scriptProduction }
+          : {};
+        const productionPatch: Record<string, unknown> = {
+          platform: input.platform,
+          aspectRatio: input.aspectRatio,
+          targetAudience: input.targetAudience,
+          hook: input.hook,
+          callToAction: input.callToAction,
+          language,
+          endScreen: input.endScreen,
+        };
+        for (const [key, value] of Object.entries(productionPatch)) {
+          if (value !== undefined) currentProduction[key] = value;
+        }
+        if (Object.keys(currentProduction).length > 0) currentBible.scriptProduction = currentProduction;
+        if (input.look !== undefined) currentBible.look = input.look;
+        if (input.bibles !== undefined) currentBible.bibles = input.bibles;
+        if (input.globalContinuity !== undefined) currentBible.globalContinuity = input.globalContinuity;
+        if (Object.keys(currentBible).length > 0) updateData.visualBible = currentBible;
+
+        if (input.originalScript && input.originalScript.trim()) {
+          const priorScript = typeof story.originalScript === 'string' ? story.originalScript : '';
+          updateData.originalScript = input.importMode === 'append' && priorScript.trim()
+            ? priorScript.trimEnd() + '\n\n' + input.originalScript.trim()
+            : input.originalScript;
         }
         if (Object.keys(updateData).length > 0) {
-          await tx.story.update({
-            where: { storyId },
-            data: updateData,
-          });
+          await tx.story.update({ where: { storyId }, data: updateData });
         }
       }
 

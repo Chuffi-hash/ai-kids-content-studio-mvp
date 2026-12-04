@@ -1001,7 +1001,7 @@ export async function parseScriptForDraft(payload: {
   targetDurationSeconds?: number;
   desiredDurationSeconds?: number;
   storyId?: string;
-  existingCharacters?: Array<{ id: string; name: string; species?: string }>;
+  existingCharacters?: Array<{ id: string; name: string; species?: string; aliases?: string[] }>;
 }): Promise<DraftStoryboardResult> {
   const res = await fetch(`${API_URL}/api/content/story/parse-script`, {
     method: 'POST',
@@ -1032,8 +1032,20 @@ export async function importDraftScenes(
     platform?: string;
     aspectRatio?: string;
     targetAudience?: string;
+    hook?: string;
+    callToAction?: string;
+    logline?: string;
+    lesson?: string;
+    genre?: string;
+    visualStyle?: string;
+    ageGroup?: string;
+    originalScript?: string;
+    look?: any;
+    bibles?: any;
+    globalContinuity?: Record<string, any>;
+    endScreen?: { text?: string; cta?: string; durationSeconds?: number };
   }
-): Promise<{ success: boolean; scenes: EditorScene[] }> {
+): Promise<{ success: boolean; scenes: EditorScene[]; story?: EditorStory }> {
   const res = await fetch(`${API_URL}/api/content/story/${storyId}/scenes/import-draft`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

@@ -392,6 +392,21 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       targetDuration,
       desiredDurationSeconds,
       language,
+      platform,
+      aspectRatio,
+      targetAudience,
+      hook,
+      callToAction,
+      logline,
+      lesson,
+      genre,
+      visualStyle,
+      ageGroup,
+      originalScript,
+      look,
+      bibles,
+      globalContinuity,
+      endScreen,
     } = req.body;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
@@ -410,6 +425,21 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       title,
       targetDurationSeconds: effectiveDuration,
       language: language || "Hindi",
+      platform,
+      aspectRatio,
+      targetAudience,
+      hook,
+      callToAction,
+      logline,
+      lesson,
+      genre,
+      visualStyle,
+      ageGroup,
+      originalScript,
+      look,
+      bibles,
+      globalContinuity,
+      endScreen,
     });
 
     return res.json({
