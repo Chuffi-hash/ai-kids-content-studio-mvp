@@ -1321,29 +1321,34 @@ export class IntelligentScriptParser {
     };
 
     const parsedScenes: ParsedScene[] = [];
-    const scenesArray = Array.isArray(json.scenes) ? json.scenes : [];
+    const scenesArray = Array.isArray(json.scenes) ? json.scenes : (Array.isArray(json.story?.scenes) ? json.story.scenes : []);
 
     if (scenesArray.length === 0) {
       throw new Error('Canonical JSON script must contain at least one scene in "scenes" array.');
     }
 
     scenesArray.forEach((sc: any, index: number) => {
-      const sceneNumber = typeof sc.sceneNumber === 'number' ? sc.sceneNumber : index + 1;
+      const parsedSceneNumber = Number(sc.sceneNumber ?? sc.number);
+      const sceneNumber = Number.isFinite(parsedSceneNumber) && parsedSceneNumber > 0 ? parsedSceneNumber : index + 1;
       const sceneTitle = sc.title || `Scene ${sceneNumber}`;
       const location = sc.location || sceneTitle;
       const locationId = PromptSynthesizer.generateLocationId(location);
       const timeOfDay = sc.timeOfDay || 'Day';
-      const durationSeconds = parseDurationSeconds(sc.durationSeconds || sc.duration || sc.length) || 15;
+      const durationSeconds = parseDurationSeconds(sc.durationSeconds || sc.duration || sc.length) ||
+        (Number.isFinite(Number(sc.durationMs)) && Number(sc.durationMs) > 0 ? Number(sc.durationMs) / 1000 : 15);
       const cameraDirection = typeof sc.camera === 'string'
         ? sc.camera
         : sc.camera?.direction || sc.camera?.movement || sc.camera?.angle || sc.cameraDirection || '';
-      let narration = sc.narration || '';
+      let narration = typeof sc.narration === 'string' ? sc.narration : (sc.narration?.text || '');
 
       const sceneCharNames = new Set<string>();
 
       // 1. Process charactersPresent (strictly reject undeclared characters)
-      if (Array.isArray(sc.charactersPresent)) {
-        for (const cp of sc.charactersPresent) {
+      const canonicalCharactersPresent = Array.isArray(sc.charactersPresent)
+        ? sc.charactersPresent
+        : (typeof sc.charactersPresent === 'string' ? splitMetadataValues(sc.charactersPresent) : []);
+      if (canonicalCharactersPresent.length > 0) {
+        for (const cp of canonicalCharactersPresent) {
           const res = resolveDeclaredCharacter(cp);
           if (res.unresolved) {
             if (res.rawName && !isReservedMetadataKey(res.rawName)) {
@@ -1377,14 +1382,17 @@ export class IntelligentScriptParser {
 
       // 2. Process dialogue (strictly rejects undeclared speakers and invalid characterIds)
       const dialogueLines: ParsedDialogueLine[] = [];
-      if (Array.isArray(sc.dialogue)) {
-        for (const dlg of sc.dialogue) {
+      const canonicalDialogue = Array.isArray(sc.dialogue)
+        ? sc.dialogue
+        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : []));
+      if (canonicalDialogue.length > 0) {
+        for (const dlg of canonicalDialogue) {
           const preservedId = typeof dlg.id === 'string' && dlg.id.trim() ? dlg.id.trim() : randomUUID();
           const explicitCharacterId = typeof dlg.characterId === 'string' ? dlg.characterId.trim() : '';
           const explicitInstanceId = typeof dlg.characterInstanceId === 'string' && dlg.characterInstanceId.trim()
             ? dlg.characterInstanceId.trim()
             : undefined;
-          const speakerRaw = (dlg.speakerKey || dlg.characterName || dlg.speaker || '').trim();
+          const speakerRaw = String(dlg.speakerKey || dlg.characterName || dlg.speaker || '').trim();
           const isExplicitNarrator =
             dlg.speakerType === 'narrator' ||
             isNarratorSpeaker(speakerRaw);
@@ -1482,11 +1490,11 @@ export class IntelligentScriptParser {
         }
       }
 
-      // 3. Process characterActions (reject undeclared actors)
+      // 3. Process ordered character action beats (reject undeclared actors).
       const characterActions: Array<{ characterName: string; action: string; description?: string }> = [];
       if (Array.isArray(sc.characterActions)) {
         for (const act of sc.characterActions) {
-          const actorRaw = (act.characterKey || act.characterName || act.actor || '').trim();
+          const actorRaw = String(act.characterKey || act.characterName || act.actor || '').trim();
           const res = resolveDeclaredCharacter(actorRaw);
           if (res.unresolved || res.speakerType === 'narrator' || !res.name || isReservedMetadataKey(res.name)) {
             warnings.push({
@@ -1498,12 +1506,16 @@ export class IntelligentScriptParser {
             continue;
           }
           sceneCharNames.add(res.name);
-          const normAction = normalizeAnimationAction(act.action || 'idle');
-          characterActions.push({
-            characterName: res.name,
-            action: normAction.action,
-            description: act.description || act.action,
-          });
+          const rawAction = String(act.action || act.description || 'idle');
+          const sequence = parseCharacterActionSequence(rawAction, sceneNumber);
+          if (sequence.warning) warnings.push(sequence.warning);
+          for (const step of sequence.steps) {
+            characterActions.push({
+              characterName: res.name,
+              action: step.action,
+              description: act.description || step.description || rawAction,
+            });
+          }
         }
       }
 
