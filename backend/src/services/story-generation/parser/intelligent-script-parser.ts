@@ -62,7 +62,102 @@ function appendNarrationText(existing: string, value: string): string {
   return existing ? `${existing.trim()} ${cleanText}` : cleanText;
 }
 
-export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'wave', 'jump', 'point'] as const;
+
+function splitMetadataValues(value: string): string[] {
+  return (value || '')
+    .split(/[,;|\n]+/)
+    .map((item) => item.trim().replace(/^[-*•]+\s*/, '').replace(/[.।]+$/, '').trim())
+    .filter(Boolean);
+}
+
+function parseDurationSeconds(raw: string | number | undefined): number | undefined {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : undefined;
+  if (!raw) return undefined;
+  const normalized = String(raw)
+    .replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)))
+    .trim()
+    .toLowerCase();
+  if (!normalized) return undefined;
+  const clock = normalized.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/);
+  if (clock) {
+    const hours = Number(clock[1] || 0);
+    const minutes = Number(clock[2] || 0);
+    const seconds = Number(clock[3] || 0);
+    const fraction = clock[4] ? Number('0.' + clock[4]) : 0;
+    const total = hours * 3600 + minutes * 60 + seconds + fraction;
+    return total > 0 ? total : undefined;
+  }
+  const unitPattern = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|घंटे?|मिनट|mins?|minutes?|सेकंड|secs?|seconds?)?/giu;
+  const matches = [...normalized.matchAll(unitPattern)];
+  if (matches.length > 1 || (matches.length === 1 && matches[0][2])) {
+    let total = 0;
+    for (const match of matches) {
+      const amount = Number(match[1]);
+      const unit = (match[2] || 's').toLowerCase();
+      if (unit.startsWith('h') || unit.startsWith('घंट')) total += amount * 3600;
+      else if (unit.startsWith('m') || unit === 'मिनट') total += amount * 60;
+      else total += amount;
+    }
+    return total > 0 ? total : undefined;
+  }
+  const numeric = Number(normalized.replace(/s(ec(ond)?)?$/i, '').trim());
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : undefined;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+}
+
+function extractCanonicalJson(raw: string): any | null {
+  const trimmed = (raw || '').replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return null;
+  const fenced = trimmed.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i);
+  const candidate = (fenced?.[1] || trimmed).trim();
+  if (!candidate.startsWith('{')) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+  for (let index = 0; index < candidate.length; index += 1) {
+    const char = candidate[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        end = index + 1;
+        break;
+      }
+    }
+  }
+  if (end < 0) {
+    const error = new Error('Invalid JSON script format: object is not closed');
+    (error as any).code = 'INVALID_JSON_SCRIPT';
+    throw error;
+  }
+  try {
+    return JSON.parse(candidate.slice(0, end));
+  } catch (err: any) {
+    const error = new Error('Invalid JSON script format: ' + (err && err.message ? err.message : 'invalid JSON'));
+    (error as any).code = 'INVALID_JSON_SCRIPT';
+    throw error;
+  }
+}
+
+function inferSocialAspectRatio(platform?: string): string | undefined {
+  const normalized = normalizeSpeakerLabel(platform || '').replace(/[_-]+/g, ' ');
+  if (/youtube|long form|landscape|horizontal/.test(normalized)) return '16:9';
+  if (/reel|shorts|tiktok|stories|vertical/.test(normalized)) return '9:16';
+  return undefined;
+}
+
+export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'turn', 'wave', 'jump', 'point'] as const;
 export type SupportedAnimationAction = (typeof SUPPORTED_ANIMATION_ACTIONS)[number];
 
 /**
@@ -81,7 +176,15 @@ export function normalizeAnimationAction(
   const matchesEnglish = (re: RegExp) => re.test(clean);
   const matchesHindi = (patterns: string[]) => patterns.some((p) => clean.includes(p));
 
-  // 1. Point / Directional gestures
+  // 1. Directional turns (supported by the vector preview and export engines)
+  if (
+    matchesEnglish(/\b(turn|turns|turning|turnaround|spin|spins|spinning|rotate|rotates|rotating|face|faces|facing)\b/i) ||
+    matchesHindi(['मुड़ता', 'मुड़ती', 'मुड़ते', 'घूमता', 'घूमती', 'घूमते', 'पीछे मुड़', 'सामने मुड़'])
+  ) {
+    return { action: 'turn' };
+  }
+
+  // 2. Point / Directional gestures
   // Hindi: इशारा करता है, इशारा करती है, इशारा, दिखाता है, निर्देश देता है, उंगली से इशारा
   // English: point, points, pointing, indicate, indicates, direct, directs, show, shows, gesture toward
   if (
@@ -91,7 +194,7 @@ export function normalizeAnimationAction(
     return { action: 'point' };
   }
 
-  // 2. Walk synonyms (including run, move forward, step forward)
+  // 3. Walk synonyms (including run, move forward, step forward)
   // Hindi: आगे चलता है, आगे बढ़ती है, आगे बढ़ता है, आगे बढ़ते हैं, चलता है, चलती है, चलते हैं, दौड़ता है, दौड़ती है, दौड़ते हैं, भागता है
   // English: walk, walks, walking, run, runs, running, move, moves, approach, march, stroll, step, enter
   if (
@@ -101,7 +204,7 @@ export function normalizeAnimationAction(
     return { action: 'walk' };
   }
 
-  // 3. Wave synonyms
+  // 4. Wave synonyms
   // Hindi: हाथ हिलाता है, हाथ हिलाती है, हाथ हिलाते हैं, हाथ हिलाकर, हाथ हिला, अभिवादन
   // English: wave, waves, waving, greet, greets, hello, salute, salutes, beckon, beckons
   if (
@@ -111,7 +214,7 @@ export function normalizeAnimationAction(
     return { action: 'wave' };
   }
 
-  // 4. Jump synonyms
+  // 5. Jump synonyms
   // Hindi: ऊपर कूदता है, ऊपर कूदती है, ऊपर कूदते हैं, ऊपर उछलता है, कूदता है, कूदती है, कूदते हैं, कूदता, उछलता है, उछलती है
   // English: jump, jumps, jumping, hop, hops, hopping, bounce, bounces, leap, leaps, skip, skips
   if (
@@ -121,7 +224,7 @@ export function normalizeAnimationAction(
     return { action: 'jump' };
   }
 
-  // 5. Idle / Neutral synonyms
+  // 6. Idle / Neutral synonyms
   // Hindi: शांत, खड़ा है, खड़ी है, खड़े हैं, बैठा है, बैठती है, मुस्कुराता है, मुस्कुराती है, चारों ओर देखता है, देखता है
   // English: idle, idles, neutral, wait, waits, stand, stands, listen, speaks, talks, sits, look, looks, looks around, observe, rests, smiles, smile, floats
   if (
@@ -134,10 +237,10 @@ export function normalizeAnimationAction(
   // Unsupported action: fallback to 'idle', preserve original in description, emit actionable warning
   const warning: ScriptWarning = {
     code: 'UNSUPPORTED_ACTION',
-    message: `Action "${rawAction.trim()}" is not in the supported animation vocabulary (idle, walk, wave, jump, point). Defaulted to "idle".`,
+    message: `Action "${rawAction.trim()}" is not in the supported animation vocabulary (idle, walk, turn, wave, jump, point). Defaulted to "idle".`,
     severity: 'warning',
     line: line || 1,
-    suggestion: `Supported animation actions are: idle, walk, wave, jump, point. The original action text is preserved in the description.`,
+    suggestion: `Supported animation actions are: idle, walk, turn, wave, jump, point. The original action text is preserved in the description.`,
   };
   return { action: 'idle', warning };
 }
@@ -176,6 +279,9 @@ export interface ParseScriptOptions {
   genre?: string;
   look?: Partial<ProjectLookDNA>;
   existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string }>;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
 }
 
 export class IntelligentScriptParser {
