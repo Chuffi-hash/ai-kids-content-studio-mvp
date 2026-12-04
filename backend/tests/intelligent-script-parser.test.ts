@@ -583,3 +583,49 @@ test('Ambiguous cast aliases are reported and never guessed', async () => {
   assert.ok(ir.warnings.some((warning) => warning.code === 'AMBIGUOUS_SPEAKER_ALIAS'));
 });
 
+
+
+
+test('One shared action sentence is attributed to every declared character in a coordinated subject', () => {
+  const ir = StoryImporterService.parseIntelligentScript([
+    '# Title: The Bridge',
+    'Language: English',
+    '## Characters',
+    '- Pip: A bear cub',
+    '- Maya: A fox',
+    '## Scene 1: The Bridge',
+    'Pip and Maya run across the bridge.',
+  ].join('\n'));
+
+  assert.deepEqual(
+    ir.scenes[0].characterActions.map((action) => action.characterName).sort(),
+    ['Maya', 'Pip'],
+  );
+  assert.deepEqual(ir.scenes[0].characterActions.map((action) => action.action), ['walk', 'walk']);
+});
+
+test('Import-and-persist parser route uses the same canonical JSON semantics as draft import', () => {
+  const structured = StoryImporterService.parseRawStoryText(JSON.stringify({
+    story: { title: 'One Parser Path', language: 'English', platform: 'Instagram Reels', targetDurationSeconds: 18 },
+    characters: [
+      { name: 'Pip', aliases: ['Pippin'], description: 'A bear cub' },
+      { name: 'Maya', description: 'A fox' },
+    ],
+    scenes: [{
+      sceneNumber: '1',
+      title: 'The Bridge',
+      durationSeconds: 18,
+      charactersPresent: 'Pippin, Maya',
+      dialogue: [{ speaker: 'Pippin', text: 'This is the way!' }],
+      characterActions: [{ actor: 'Pip', action: 'walks forward, turns toward the camera, then waves' }],
+    }],
+  }), { language: 'English' });
+
+  assert.equal(structured.aspectRatio, '9:16');
+  assert.deepEqual(
+    structured.scenes[0].characterActions.map((action) => action.action),
+    ['walk', 'turn', 'wave'],
+  );
+  assert.equal(structured.scenes[0].dialogue[0].characterName, 'Pip');
+});
+
