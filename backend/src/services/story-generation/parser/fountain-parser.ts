@@ -40,16 +40,16 @@ const REGEX_FORCED_SCENE_HEADING = /^\.([A-Za-z0-9\u0900-\u097F].*)$/;
 const REGEX_MARKDOWN_SCENE_HEADING = /^#{1,4}\s*(?:\*{1,2})?(?:(?:(\d+|[०-९]+)\.\s*)?(?:Scene|दृश्य)\s*(\d+|[०-९]+)?[:\s—–-]*)(.*?)(?:\*{1,2})?$/i;
 const REGEX_TEXT_SCENE_HEADING = /^(?:\*{1,2})?(?:(?:(\d+|[०-९]+)\.\s*)?(?:Scene|दृश्य)\s*(\d+|[०-९]+)?[:\s—–-]*)(.*?)(?:\*{1,2})?$/i;
 const REGEX_HEADING_NUMBER_HASH = /#([a-zA-Z0-9\-.]+)#\s*$/;
-const REGEX_DURATION_IN_HEADING = /\((\d+)\s*(?:s|sec|secs|seconds|सेकंड)\)/i;
+const REGEX_DURATION_IN_HEADING = /\((\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds|सेकंड)\)/i;
 
-const REGEX_TITLE_ENTRY = /^\s*(?:\*{1,2})?([A-Za-z0-9 \-_]+?)(?:\*{1,2})?\s*:\s*(.*?)\s*$/;
+const REGEX_TITLE_ENTRY = /^\s*(?:\*{1,2})?([\p{L}\p{N} \-_]+?)(?:\*{1,2})?\s*:\s*(.*?)\s*$/u;
 const REGEX_PARENTHETICAL = /^\s*\((.*)\)\s*$/;
 const REGEX_FORCED_CHARACTER = /^\s*@([A-Za-z0-9\u0900-\u097F\s\-_]+?)(?:\s*\((.*?)\))?\s*$/;
 const REGEX_ALL_CAPS_CHARACTER = /^([A-Z0-9\u0900-\u097F][A-Z0-9\u0900-\u097F\s\-_\.']{1,40})(?:\s*\((.*?)\))?(?:\s*\^\s*)?$/;
 const REGEX_PRODUCTION_DIALOGUE_LINE = /^(\*{0,2})([A-Za-z0-9\u0900-\u097F\s\-_]+?)(?:\s+(?:dialogue|speech|लाइन))?(?:\s*[\(—–-]\s*(.*?)\s*[\)]|\s*—\s*(.*?))?\1\s*:\s*["“']?(.*?)["”']?\s*$/i;
 
-const REGEX_PRODUCTION_INSTRUCTION = /^\s*(?:\*{1,2})?([A-Za-z0-9\u0900-\u097F\s\-_]+?)(?:\*{1,2})?\s*:\s*(?:\*{1,2})?(.*?)(?:\*{1,2})?$/;
-const REGEX_TRANSITION = /^\s*(?:([A-Z\s]+TO:)|(>\s*[^<]+))\s*$/;
+const REGEX_PRODUCTION_INSTRUCTION = /^\s*(?:\*{1,2})?([\p{L}\p{N}\s\-_]+?)(?:\*{1,2})?\s*:\s*(?:\*{1,2})?(.*?)(?:\*{1,2})?$/u;
+const REGEX_TRANSITION = /^\s*(?:(?:[A-Z][A-Z\s]*(?:TO:|OUT\.?|IN\.?|TO BLACK\.?))|(?:>\s*[^<]+))\s*$/i;
 
 export interface FountainParserResult {
   nodes: FountainNode[];
@@ -342,7 +342,7 @@ export class FountainParser {
         text: cleanTitle || `Scene ${sceneNum || lineNum}`,
         raw: rawLine,
         range,
-        durationHintSeconds: durMatch ? parseInt(durMatch[1], 10) : undefined,
+        durationHintSeconds: durMatch ? Number(durMatch[1]) : undefined,
       };
     }
 
