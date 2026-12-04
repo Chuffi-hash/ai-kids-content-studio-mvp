@@ -124,6 +124,59 @@ Earth: ठंड बहुत बढ़ गई है दोस्तों! (Em
   assert.ok(sc.suggestedOverlays.some((o) => o.type === 'snowfall' || o.type === 'fog_mist'));
 });
 
+test('Script Importer - Extends scenes to contain narration and all dialogue before the next scene', async () => {
+  const testStoryId = `story-speech-window-${randomUUID().slice(0, 8)}`;
+  await createStory({ id: randomUUID(), storyId: testStoryId, title: 'Speech Window Test', targetDuration: 30 });
+
+  const longNarration = Array.from({ length: 90 }, (_, index) => `narrationword${index}`).join(' ');
+  try {
+    const saved = await StoryImporterService.importDraftScenesToStory({
+      storyId: testStoryId,
+      importMode: 'replace',
+      language: 'English',
+      scenes: [
+        {
+          sceneNumber: 1,
+          title: 'Long narration and dialogue',
+          durationSeconds: 12,
+          visualPrompt: 'A quiet storybook forest',
+          narration: longNarration,
+          dialogue: [
+            { characterName: 'Pip', text: 'The first character line begins after the narration.' },
+            { characterName: 'Pip', text: 'The second character line must also remain inside this scene.' },
+          ],
+          characterActions: [],
+          suggestedOverlays: [],
+        },
+        {
+          sceneNumber: 2,
+          title: 'Dialogue only',
+          durationSeconds: 10,
+          visualPrompt: 'A sunny storybook clearing',
+          narration: '',
+          dialogue: [{ characterName: 'Pip', text: 'This line should start near the beginning, not five seconds late.' }],
+          characterActions: [],
+          suggestedOverlays: [],
+        },
+      ],
+    });
+
+    assert.equal(saved.length, 2);
+    const first = saved[0];
+    const second = saved[1];
+    const dialogue = (first.animationData as any).dialogueLines as Array<{ startMs: number; durationMs: number }>;
+    const lastDialogueEnd = Math.max(...dialogue.map((line) => line.startMs + line.durationMs));
+    assert.ok(first.endMs - first.startMs >= lastDialogueEnd + 1000, 'First scene must contain the last dialogue with tail room');
+    assert.equal(second.startMs, first.endMs, 'Second scene must begin after the expanded first scene');
+
+    const dialogueOnly = (second.animationData as any).dialogueLines[0];
+    assert.ok(dialogueOnly.startMs <= 1000, 'Dialogue-only scene must not inherit the empty-narration estimate');
+    assert.ok(dialogueOnly.startMs + dialogueOnly.durationMs <= second.endMs - second.startMs);
+  } finally {
+    await deleteStory(testStoryId);
+  }
+});
+
 test('Script Importer - Save draft scenes to story without auto-generating media', async () => {
   const testStoryId = `story-import-test-${randomUUID().slice(0, 8)}`;
 

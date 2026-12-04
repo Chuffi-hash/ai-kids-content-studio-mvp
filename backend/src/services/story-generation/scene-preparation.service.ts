@@ -220,7 +220,9 @@ export class ScenePreparationService {
       });
 
       // 3. Map structured dialogue and facial expression cues with sequential timing
-      const speechDurationMs = estimateSpeechDurationMs(sc.narration);
+      const speechDurationMs = sc.narration && sc.narration.trim()
+        ? estimateSpeechDurationMs(sc.narration)
+        : 0;
       let currentDialogueStartMs = speechDurationMs > 0 ? speechDurationMs + 600 : 500;
       const dialogueLines: SceneDialogue[] = [];
       const expressionCues: ExpressionCue[] = [];

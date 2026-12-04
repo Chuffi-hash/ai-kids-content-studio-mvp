@@ -37,7 +37,7 @@ import {
   CHARACTER_PRESETS,
   DEFAULT_APPEARANCE,
 } from '../animation/templates/custom-character-rig.js';
-import { estimateSpeechDurationMs } from '../timing/timing.service.js';
+import { calculateSceneDurationForSpeech, estimateSpeechDurationMs } from '../timing/timing.service.js';
 import { generateVisemeCues } from '../audio-generation/viseme-generator.js';
 import {
   resolveEffectiveLanguage,
@@ -906,10 +906,9 @@ export class StoryImporterService {
         const sceneNum = startNumber + i;
         const order = startOrder + i;
         const durationSeconds = draft.durationSeconds || 10;
-        const durationMs = Math.max(2000, durationSeconds * 1000);
+        let durationMs = Math.max(2000, durationSeconds * 1000);
         const startMs = runningTimeMs;
-        const endMs = startMs + durationMs;
-        runningTimeMs = endMs;
+        let endMs = startMs + durationMs;
 
         // Identify scene characters
         const sceneCharRecords: any[] = [];
@@ -1031,7 +1030,8 @@ export class StoryImporterService {
         });
 
         // Build sequential dialogue lines and expression cues
-        const speechDurationMs = estimateSpeechDurationMs(draft.narration);
+        const hasNarration = Boolean(draft.narration && draft.narration.trim());
+        const speechDurationMs = hasNarration ? estimateSpeechDurationMs(draft.narration) : 0;
         let curDiagStartMs = speechDurationMs > 0 ? speechDurationMs + 500 : 500;
         const dialogueLines: SceneDialogue[] = [];
         const expressionCues: ExpressionCue[] = [];
@@ -1140,6 +1140,12 @@ export class StoryImporterService {
 
           curDiagStartMs += lineDurationMs + 400;
         }
+
+        // Expand this scene to contain the full narration/dialogue timeline before
+        // assigning the next scene's start. The dialogue offsets remain unchanged.
+        durationMs = calculateSceneDurationForSpeech(durationMs, speechDurationMs, dialogueLines);
+        endMs = startMs + durationMs;
+        runningTimeMs = endMs;
 
         // Build EducationalOverlays from suggested overlays
         const overlays: EducationalOverlay[] = [];

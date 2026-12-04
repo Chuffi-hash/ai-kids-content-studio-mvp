@@ -43,6 +43,28 @@ export function estimateSpeechDurationMs(
 }
 
 /**
+ * Returns the minimum duration needed to contain narration and every dialogue line.
+ * Dialogue offsets are scene-relative and are intentionally preserved; this only
+ * extends the scene window so later scenes can be moved after the full speech.
+ */
+export function calculateSceneDurationForSpeech(
+  currentDurationMs: number,
+  narrationDurationMs: number,
+  dialogueLines: ReadonlyArray<{ startMs?: number; durationMs?: number }>,
+): number {
+  const safeCurrent = Number.isFinite(currentDurationMs) ? Math.max(MIN_SCENE_DURATION_MS, Math.round(currentDurationMs)) : MIN_SCENE_DURATION_MS;
+  const safeNarration = Number.isFinite(narrationDurationMs) ? Math.max(0, Math.round(narrationDurationMs)) : 0;
+  const narrationRequired = safeNarration > 0 ? safeNarration + 1500 : 0;
+  const dialogueEnd = dialogueLines.reduce((latest, line) => {
+    const start = Number.isFinite(line.startMs) ? Math.max(0, Number(line.startMs)) : 0;
+    const duration = Number.isFinite(line.durationMs) ? Math.max(0, Number(line.durationMs)) : 0;
+    return Math.max(latest, start + duration);
+  }, 0);
+  const dialogueRequired = dialogueEnd > 0 ? dialogueEnd + 1000 : 0;
+  return Math.max(safeCurrent, narrationRequired, dialogueRequired);
+}
+
+/**
  * Validates scene timing against narration duration.
  */
 export function validateSceneTiming(scene: {
