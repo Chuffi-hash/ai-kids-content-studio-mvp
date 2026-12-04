@@ -431,7 +431,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
               return (
                 <div
                   key={scene.sceneId}
-                  className={`ed-asset-item-card ${isSelected ? 'selected' : ''} ${isDragging ? 'dragging' : ''} ${isDragOver ? 'drag-over' : ''}`}
+                  className={`ed-asset-item-card ${isSelected ? 'selected' : ''} ${selectedSceneIds.includes(scene.sceneId) ? 'bulk-selected' : ''} ${isDragging ? 'dragging' : ''} ${isDragOver ? 'drag-over' : ''}`}
                   onClick={() => onSelectScene(scene.sceneId)}
                   draggable={true}
                   onDragStart={(e) => {
