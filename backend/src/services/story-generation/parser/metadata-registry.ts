@@ -330,7 +330,7 @@ const METADATA_LABEL_DICTIONARY: Record<string, MetadataCategory> = {
   'subtitle style': 'subtitle_style',
   'caption style': 'subtitle_style',
   'subtitle': 'on_screen_text',
-  'subtitles': 'on_screen_text',
+  
   'pacing': 'pacing',
   'edit pacing': 'pacing',
   'rhythm': 'pacing',
