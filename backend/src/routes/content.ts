@@ -565,6 +565,20 @@ contentRouter.get("/story/:storyId", async (req, res) => {
                 status: latestImage.status,
               }
             : null,
+          images: images.map((image: any) => ({
+            id: image.id,
+            sceneId: image.sceneId,
+            provider: image.provider,
+            model: image.model,
+            prompt: image.prompt,
+            storageKey: image.storageKey,
+            imageUrl: image.imageUrl,
+            width: image.width,
+            height: image.height,
+            status: image.status,
+            createdAt: image.createdAt,
+          })),
+          backgroundVersions: scene.backgroundVersions || [],
         };
       }),
     );
