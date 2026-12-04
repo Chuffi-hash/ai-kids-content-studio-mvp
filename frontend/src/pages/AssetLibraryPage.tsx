@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmModal } from '../components/common/ConfirmModal';
-import { getStoryAssetFolders, createStoryAssetFolder, updateStoryAssetFolder, deleteStoryAssetFolder, moveStoryAssetToFolder, deleteStoryAssets, StoryAssetFolder } from '../services/asset-folders.service';
+import { getStoryAssetFolders, createStoryAssetFolder, updateStoryAssetFolder, deleteStoryAssetFolder, moveStoryAssetToFolder, deleteStoryAssets, moveStoryAssetsToFolder, StoryAssetFolder } from '../services/asset-folders.service';
 import { getAllStories, getStoryAssetBundle, Story } from '../services/story.service';
 import type { EditorCharacter, EditorScene, EditorStory } from '../types/editor';
 import './asset-library.css';
@@ -355,13 +355,11 @@ export default function AssetLibraryPage() {
     try {
       setIsMovingAssets(true);
       setError(null);
-      for (const asset of selected) {
-        await moveStoryAssetToFolder(selectedStoryId, {
-          assetType: asset.assetType,
-          assetId: asset.assetId,
-          folderId,
-        });
-      }
+      await moveStoryAssetsToFolder(
+        selectedStoryId,
+        selected.map((asset) => ({ assetType: asset.assetType, assetId: asset.assetId })),
+        folderId,
+      );
       await reloadFolders();
       setSelectedAssetKeys([]);
       setActiveLocation(folderId ? { kind: 'folder', folderId } : { kind: 'all' });
