@@ -539,6 +539,73 @@ export function normalizeAnimationAction(
  * Estimates scene duration based on language speech cadence, narration vs dialogue,
  * turn-taking pauses, and character action requirements.
  */
+function applyShortFormProductionChecks(
+  scenes: ParsedScene[],
+  platform: string,
+  hookValue: string,
+  ctaValue: string,
+  warnings: ScriptWarning[],
+): { hook: string; callToAction: string } {
+  const shortFormPlatform = /reel|shorts|tiktok|instagram|stories|spotlight/i.test(platform || '');
+  let hook = (hookValue || '').trim();
+  let callToAction = (ctaValue || '').trim();
+  if (!shortFormPlatform || scenes.length === 0) return { hook, callToAction };
+
+  const openingScene = scenes[0];
+  const closingScene = scenes[scenes.length - 1];
+  const openingText = [...(openingScene.captions || []), ...(openingScene.onScreenText || [])];
+  if (!hook && openingText.length > 0) hook = openingText[0].trim();
+
+  // A global hook is not merely metadata: make it available as an editable opening caption.
+  if (hook && !(openingScene.captions || []).some((caption) => caption.trim() === hook)) {
+    openingScene.captions = [hook, ...(openingScene.captions || [])];
+  }
+  if (!hook) {
+    warnings.push({
+      code: 'MISSING_SHORT_FORM_HOOK',
+      message: 'A hook was not specified for the opening of this ' + platform + ' video.',
+      line: openingScene.sceneNumber || 1,
+      severity: 'warning',
+      suggestion: 'Add a curiosity gap, surprising visual, or strong first line that can land in the first 1–3 seconds.',
+    });
+  }
+
+  if (!callToAction) {
+    const existingClosingPrompt = (closingScene.onScreenText || []).find((text) =>
+      /\\b(follow|subscribe|comment|share|save|watch more|try it|tell us)\\b/i.test(text),
+    );
+    if (existingClosingPrompt) callToAction = existingClosingPrompt.trim();
+  }
+  // Keep the CTA on the final scene where it can be timed and edited with the ending.
+  if (callToAction && !(closingScene.onScreenText || []).some((text) => text.trim() === callToAction)) {
+    closingScene.onScreenText = [...(closingScene.onScreenText || []), callToAction];
+  }
+  if (!callToAction) {
+    warnings.push({
+      code: 'MISSING_CALL_TO_ACTION',
+      message: 'No closing call-to-action was specified for this short-form video.',
+      line: closingScene.sceneNumber || scenes.length,
+      severity: 'info',
+      suggestion: 'Add a brief, relevant CTA; do not force one into educational or story moments where it harms the ending.',
+    });
+  }
+
+  const hasReadableText = scenes.some((scene) =>
+    (scene.captions || []).length > 0 || (scene.onScreenText || []).length > 0,
+  );
+  if (!hasReadableText) {
+    warnings.push({
+      code: 'MISSING_SHORT_FORM_CAPTIONS',
+      message: 'This short-form script has no caption or on-screen text beats.',
+      line: openingScene.sceneNumber || 1,
+      severity: 'info',
+      suggestion: 'Add concise captions for key spoken beats so the story remains understandable when viewers watch without sound.',
+    });
+  }
+
+  return { hook, callToAction };
+}
+
 export function estimateSceneDuration(options: {
   narration: string;
   dialogueLines: Array<{ text: string }>;
@@ -1296,25 +1363,7 @@ export class IntelligentScriptParser {
     const calculatedTotalDuration = parsedScenes.reduce((acc, s) => acc + s.durationSeconds, 0);
 
     const effectiveTargetDuration = targetDurationSeconds || calculatedTotalDuration;
-    const shortFormPlatform = /reel|shorts|tiktok|instagram|stories|spotlight/i.test(platform);
-    if (shortFormPlatform && !hook && parsedScenes.length > 0) {
-      warnings.push({
-        code: 'MISSING_SHORT_FORM_HOOK',
-        message: `A hook was not specified for the opening of this ${platform} video.`,
-        line: 1,
-        severity: 'warning',
-        suggestion: 'Add a Hook or Opening Hook line that creates a clear curiosity gap in the first 1–3 seconds.',
-      });
-    }
-    if (shortFormPlatform && !callToAction) {
-      warnings.push({
-        code: 'MISSING_CALL_TO_ACTION',
-        message: 'No closing call-to-action was specified for this short-form video.',
-        line: 1,
-        severity: 'info',
-        suggestion: 'Add a brief, relevant CTA; do not force one into educational or story moments where it harms the ending.',
-      });
-    }
+    ({ hook, callToAction } = applyShortFormProductionChecks(parsedScenes, platform, hook, callToAction, warnings));
 
     return {
       title,
@@ -1362,8 +1411,8 @@ export class IntelligentScriptParser {
     const aspectRatio = options.aspectRatio || storyObj.aspectRatio || storyObj.aspect_ratio ||
       json.aspectRatio || inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
     const targetAudience = options.targetAudience || storyObj.targetAudience || json.targetAudience || '';
-    const hook = storyObj.hook || storyObj.openingHook || json.hook || '';
-    const callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
+    let hook = storyObj.hook || storyObj.openingHook || json.hook || '';
+    let callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
     const genre = options.genre || storyObj.genre || json.genre || 'Educational';
     const logline = storyObj.logline || storyObj.synopsis || json.logline || '';
     const lesson = storyObj.lesson || storyObj.moral || json.lesson || '';
@@ -1829,6 +1878,7 @@ export class IntelligentScriptParser {
     });
 
     if (targetDurationSeconds <= 0) targetDurationSeconds = parsedScenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
+    ({ hook, callToAction } = applyShortFormProductionChecks(parsedScenes, platform, hook, callToAction, warnings));
 
     const bibles: ProjectBibles = {
       characters: {},
