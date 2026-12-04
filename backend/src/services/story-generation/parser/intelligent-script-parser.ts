@@ -505,6 +505,7 @@ export class IntelligentScriptParser {
       let narration = '';
       let sceneSummary = '';
       let cameraDirection = group.intExt ? `${group.intExt} ${group.headingText}` : '';
+      let sceneTimeOfDay = group.timeOfDay || '';
       let sceneTransition = '';
       let sceneWeather = '';
       let sceneLighting = '';
@@ -547,7 +548,7 @@ export class IntelligentScriptParser {
             canonicalLocName = PromptSynthesizer.normalizeLocationName(pi.value) || pi.value.trim();
             locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
           } else if (pi.key === 'time_of_day') {
-            group.timeOfDay = pi.value.trim();
+            sceneTimeOfDay = pi.value.trim();
           } else if (pi.key === 'camera_direction') {
             cameraDirection = pi.value.trim();
           } else if (pi.key === 'transition') {
@@ -1366,7 +1367,7 @@ export class IntelligentScriptParser {
 
       // Auto-associate characters mentioned in scene narration, title, or visual direction if no explicit dialogue/presence was found
       if (sceneCharacterNames.size === 0 && declaredCharacters.length > 0) {
-        const fullSceneText = `${titleClean} ${narration} ${visualPrompt}`;
+        const fullSceneText = `${titleClean} ${visualPrompt} ${characterActions.map((action) => action.description || action.action).join(' ')}`;
         for (const decChar of declaredCharacters) {
           if (!decChar.name || decChar.name.length < 2) continue;
           const escapedName = decChar.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1377,17 +1378,16 @@ export class IntelligentScriptParser {
         }
       }
 
-      // Fallback character action if none specified for this scene
+      // When the scene explicitly stages characters but gives no action, preserve
+      // every character in the scene with an idle pose; never pick an arbitrary first speaker.
       if (characterActions.length === 0) {
-        const sceneChars = Array.from(sceneCharacterNames);
-        if (sceneChars.length > 0) {
+        for (const sceneCharacter of sceneCharacterNames) {
           characterActions.push({
-            characterName: sceneChars[0],
+            characterName: sceneCharacter,
             action: 'idle',
-            description: 'Default scene idle pose',
+            description: 'Default scene idle pose (no explicit action supplied)',
           });
         }
-        // If pure narrator scene with no characters present, characterActions remains empty []
       }
 
       // 5. Run Production Breakdown Extractor with Scene Characters ONLY
@@ -1405,20 +1405,27 @@ export class IntelligentScriptParser {
       const suggestedOverlays = ProductionBreakdownExtractor.mapVfxToStudioOverlays(breakdown.vfx);
 
       // 6. Synthesize background prompt with Look DNA
+      const effectiveSceneTime = sceneTimeOfDay || breakdown.lighting.timeOfDay || 'DAY';
+      const effectiveVisualStyle = titlePage['visual style'] || titlePage['art style'] || options.visualStyle || options.look?.format;
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt: visualPrompt,
         sceneTitle: titleClean,
         locationName: canonicalLocName,
-        timeOfDay: breakdown.lighting.timeOfDay,
-        look: options.look,
+        timeOfDay: effectiveSceneTime,
+        cameraDirection: cameraDirection || undefined,
+        aspectRatio,
+        visualStyle: effectiveVisualStyle,
+        look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       });
 
       parsedScenes.push({
         sceneNumber,
         title: titleClean,
+        slugline: group.headingText,
+        intExt: group.intExt,
         location: canonicalLocName,
         locationId,
-        timeOfDay: breakdown.lighting.timeOfDay,
+        timeOfDay: effectiveSceneTime,
         durationSeconds: sceneDuration,
         durationConfidence,
         visualPrompt: finalPrompt,
@@ -1426,6 +1433,15 @@ export class IntelligentScriptParser {
         dialogue: dialogueLines,
         characterActions,
         charactersPresent: Array.from(sceneCharacterNames),
+        cameraDirection: cameraDirection || undefined,
+        transition: sceneTransition || undefined,
+        soundEffects,
+        musicCues,
+        captions,
+        onScreenText,
+        weather: sceneWeather || undefined,
+        lighting: sceneLighting || breakdown.lighting.description || breakdown.lighting.timeOfDay,
+        sceneNotes,
         breakdown,
         suggestedOverlays,
         shots: breakdown.shots.map((s) => ({ num: s.num, size: s.size, move: s.move, desc: s.desc || '' })),
@@ -1467,16 +1483,66 @@ export class IntelligentScriptParser {
       locations: parsedScenes.map((s) => ({ name: s.location, id: s.locationId, desc: s.visualPrompt })),
     });
 
+    // Honour a requested short-form runtime by distributing the remaining time
+    // across estimated scenes only. Explicit per-scene durations remain untouched.
+    if (targetDurationSeconds && parsedScenes.length > 0) {
+      const explicitDuration = parsedScenes
+        .filter((scene) => scene.durationConfidence === 'explicit')
+        .reduce((sum, scene) => sum + scene.durationSeconds, 0);
+      const estimatedScenes = parsedScenes.filter((scene) => scene.durationConfidence === 'estimated');
+      const remaining = targetDurationSeconds - explicitDuration;
+      if (estimatedScenes.length > 0 && remaining >= estimatedScenes.length * 3) {
+        const weightTotal = estimatedScenes.reduce((sum, scene) => sum + Math.max(1, scene.durationSeconds), 0);
+        let assigned = 0;
+        estimatedScenes.forEach((scene, index) => {
+          const allocation = index === estimatedScenes.length - 1
+            ? remaining - assigned
+            : Math.max(3, Math.floor(remaining * Math.max(1, scene.durationSeconds) / weightTotal));
+          scene.durationSeconds = allocation;
+          assigned += allocation;
+        });
+      } else if (remaining < 0 || (estimatedScenes.length > 0 && remaining < estimatedScenes.length * 3)) {
+        warnings.push({
+          code: 'TARGET_DURATION_CONFLICT',
+          message: `The explicit scene timings do not leave enough time to fit the requested ${targetDurationSeconds}s target without making scenes too short.`,
+          line: 1,
+          severity: 'warning',
+          suggestion: 'Reduce explicit scene durations or increase the target runtime. Explicit scene timings were preserved.',
+        });
+      }
+    }
+
     const calculatedTotalDuration = parsedScenes.reduce((acc, s) => acc + s.durationSeconds, 0);
+
+    const effectiveTargetDuration = targetDurationSeconds || calculatedTotalDuration;
+    const shortFormPlatform = /reel|shorts|tiktok|instagram|youtube shorts/i.test(platform);
+    if (shortFormPlatform && !hook && parsedScenes.length > 0) {
+      warnings.push({
+        code: 'MISSING_SHORT_FORM_HOOK',
+        message: `A hook was not specified for the opening of this ${platform} video.`,
+        line: 1,
+        severity: 'warning',
+        suggestion: 'Add a Hook or Opening Hook line that creates a clear curiosity gap in the first 1–3 seconds.',
+      });
+    }
+    if (shortFormPlatform && !callToAction) {
+      warnings.push({
+        code: 'MISSING_CALL_TO_ACTION',
+        message: 'No closing call-to-action was specified for this short-form video.',
+        line: 1,
+        severity: 'info',
+        suggestion: 'Add a brief, relevant CTA; do not force one into educational or story moments where it harms the ending.',
+      });
+    }
 
     return {
       title,
-      targetDurationSeconds: targetDurationSeconds || calculatedTotalDuration,
+      targetDurationSeconds: effectiveTargetDuration,
       language,
       logline,
       lesson,
       genre,
-      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}) },
+      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       bibles,
       characters: declaredCharacters,
       scenes: parsedScenes,
@@ -1484,7 +1550,12 @@ export class IntelligentScriptParser {
       originalText: text,
       schemaVersion: '1.0',
       globalContinuity,
-      endScreen: endScreenText ? { text: endScreenText } : undefined,
+      endScreen: endScreenText || callToAction ? { text: endScreenText || callToAction, cta: callToAction || undefined } : undefined,
+      platform: platform || undefined,
+      aspectRatio,
+      targetAudience: targetAudience || undefined,
+      hook: hook || undefined,
+      callToAction: callToAction || undefined,
     };
   }
 
