@@ -5,6 +5,7 @@ import fs from "fs";
 import { contentRouter } from "./routes/content.js";
 import { productionRouter } from "./routes/production.js";
 import { characterRouter } from "./routes/characters.js";
+import { assetFoldersRouter } from "./routes/asset-folders.js";
 import { characterStudioRouter } from "./routes/character-studio.js";
 import { backgroundStudioRouter } from "./routes/background-studio.js";
 import { sceneDirectorRouter } from "./routes/scene-director.js";
@@ -61,6 +62,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/content", contentRouter);
 app.use("/api/production", productionRouter);
 app.use("/api/characters", characterRouter);
+app.use("/api/assets", assetFoldersRouter);
 app.use("/api/character-studio", characterStudioRouter);
 app.use("/api/background-studio", backgroundStudioRouter);
 app.use("/api/scene-director", sceneDirectorRouter);
