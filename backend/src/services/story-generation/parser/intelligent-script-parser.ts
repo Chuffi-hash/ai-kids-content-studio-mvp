@@ -412,6 +412,8 @@ export class IntelligentScriptParser {
       headingText: string;
       sceneNumber?: number;
       durationHint?: number;
+      intExt?: 'INT' | 'EXT' | 'INT/EXT';
+      timeOfDay?: string;
       nodes: typeof nodes;
       startLine: number;
     }
@@ -429,6 +431,8 @@ export class IntelligentScriptParser {
           headingText: headingNode.location || headingNode.text,
           sceneNumber: headingNode.sceneNumber,
           durationHint: headingNode.durationHintSeconds,
+          intExt: headingNode.intExt,
+          timeOfDay: headingNode.timeOfDay,
           nodes: [],
           startLine: node.range.start.line,
         };
