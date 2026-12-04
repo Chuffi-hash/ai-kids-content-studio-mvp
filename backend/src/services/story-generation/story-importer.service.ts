@@ -68,6 +68,9 @@ export interface StoryImportInput {
   visualStyle?: string;
   topic?: string;
   ageGroup?: string;
+  targetDurationSeconds?: number;
+  desiredDurationSeconds?: number;
+  existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
   format?: AspectRatioType;
 }
 
@@ -225,6 +228,10 @@ export class StoryImporterService {
       platform?: string;
       aspectRatio?: string;
       targetAudience?: string;
+      targetDuration?: number;
+      targetDurationSeconds?: number;
+      desiredDurationSeconds?: number;
+      existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
     }
   ): StructuredStory {
     const text = (rawText || '').trim();
@@ -253,6 +260,9 @@ export class StoryImporterService {
       genre: input.genre,
       visualStyle: input.visualStyle,
       ageGroup: input.ageGroup,
+      targetDurationSeconds: input.targetDurationSeconds,
+      desiredDurationSeconds: input.desiredDurationSeconds,
+      existingCharacters: input.existingCharacters,
       platform: input.platform,
       aspectRatio: input.aspectRatio,
       targetAudience: input.targetAudience || input.ageGroup,
