@@ -862,7 +862,7 @@ export default function StoryDetailPage() {
       setSelectedOverlayId(null);
       setSelectedDialogueId(null);
       triggerDebouncedSave(recalculated);
-      showEditorNotice('success', `Deleted ${ids.length} scene${ids.length === 1 ? '' : 's'}.`);
+      showEditorNotice('info', `Deleted ${ids.length} scene${ids.length === 1 ? '' : 's'}.`);
     } catch (err: any) {
       console.error('Failed to bulk delete scenes:', err);
       showEditorNotice('error', err.message || 'Failed to delete selected scenes');
