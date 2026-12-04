@@ -148,6 +148,7 @@ export interface EditorStory {
   scenes: EditorScene[];
   flowProjectId?: string | null;
   originalScript?: string | null;
+  visualBible?: any;
   productionStage?: string | null;
   shots?: CinematicShot[];
 }
@@ -231,12 +232,25 @@ export interface ScriptWarning {
 export interface DraftStoryboardScene {
   sceneNumber: number;
   title: string;
+  summary?: string;
+  timeOfDay?: string;
   durationSeconds: number;
   visualPrompt: string;
   narration: string;
   dialogue: DraftDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
+  cameraDirection?: string;
+  aspectRatio?: string;
+  transition?: string;
+  soundEffects?: string[];
+  musicCues?: string[];
+  captions?: string[];
+  onScreenText?: string[];
+  weather?: string;
+  lighting?: string;
+  sceneNotes?: string[];
+  pacing?: string;
   suggestedOverlays: DraftOverlayItem[];
   breakdown?: any;
   shots?: any[];
@@ -263,9 +277,20 @@ export interface DraftStoryboardResult {
     role?: string;
     voice?: string;
     description?: string;
+    aliases?: string[];
   }>;
   scenes: DraftStoryboardScene[];
   look?: any;
+  bibles?: any;
+  globalContinuity?: Record<string, any>;
+  endScreen?: { text?: string; cta?: string; durationSeconds?: number };
   warnings?: ScriptWarning[];
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
+  genre?: string;
+  hook?: string;
+  callToAction?: string;
+  originalScript?: string;
 }
 
