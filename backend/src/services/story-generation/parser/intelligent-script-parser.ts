@@ -555,14 +555,15 @@ export class IntelligentScriptParser {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
-      if (line.match(/^##?\s*(?:Characters|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)/i)) {
+      const isCastHeader = /^(?:#{1,2}\s*)?(?:Characters?|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)\s*:?[\s]*$/i.test(line);
+      if (isCastHeader) {
         inCharBlock = true;
         continue;
       }
       if (inCharBlock) {
         if (
-          (line.startsWith('#') && !line.match(/^##?\s*(?:Characters|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)/i)) ||
-          line.match(/^(?:Scene\s+\d+|दृश्य\s+[०-९\d]+)/i)
+          (line.startsWith('#') && !isCastHeader) ||
+          line.match(/^(?:Scene\s+\d+|दृश्य\s+[०-९\d]+|INT\.?\s|EXT\.?\s|INT\s*\/\s*EXT)/i)
         ) {
           inCharBlock = false;
         } else {
