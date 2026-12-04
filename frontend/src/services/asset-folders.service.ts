@@ -90,14 +90,22 @@ export async function deleteStoryAssets(
   return readJson(response, 'Failed to remove selected project assets');
 }
 
-export async function moveStoryAssetToFolder(
+export async function moveStoryAssetsToFolder(
   storyId: string,
-  input: { assetType: string; assetId: string; folderId: string | null },
+  items: Array<{ assetType: string; assetId: string }>,
+  folderId: string | null,
 ): Promise<void> {
   const response = await fetch(`${getApiUrl()}/api/assets/stories/${encodeURIComponent(storyId)}/folder-items`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ items, folderId }),
   });
-  await readJson<{ success: boolean }>(response, 'Failed to move asset');
+  await readJson<{ success: boolean; updatedCount: number }>(response, 'Failed to move selected assets');
+}
+
+export async function moveStoryAssetToFolder(
+  storyId: string,
+  input: { assetType: string; assetId: string; folderId: string | null },
+): Promise<void> {
+  await moveStoryAssetsToFolder(storyId, [{ assetType: input.assetType, assetId: input.assetId }], input.folderId);
 }
