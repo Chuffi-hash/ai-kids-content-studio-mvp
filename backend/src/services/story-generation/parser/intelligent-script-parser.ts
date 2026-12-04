@@ -173,7 +173,7 @@ export function parseCharacterActionSequence(
   collect('jump', /\b(?:jump(?:s|ed|ing)?|hop(?:s|ped|ping)?|bounc(?:e|es|ed|ing)|leap(?:s|ed|ing)?|skip(?:s|ped|ping)?)\b/gi);
   collect('wave', /\b(?:wave(?:s|d|ing)?|greet(?:s|ed|ing)?|salut(?:e|es|ed|ing)|beckon(?:s|ed|ing)?)\b/gi);
   collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gestur(?:e|es)\s+toward(?:s)?)\b/gi);
-  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?|look(?:s|ed|ing)?|watch(?:es|ed|ing)?|listen(?:s|ed|ing)?)\b/gi);
+  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?)\b/gi);
 
   collect('turn', /(?:मुड़(?:ता|ती|ते|कर|करके)?|घूम(?:ता|ती|ते|कर|करके)?|चेहरा घुमा(?:ता|ती|ते)?|पीछे मुड़|सामने मुड़)/gu);
   collect('walk', /(?:चल(?:ता|ती|ते|ना|कर|करके|रहा|रही|रहे)?|दौड़(?:ता|ती|ते|कर|करके)?|भाग(?:ता|ती|ते|कर|करके)?|आगे बढ़(?:ता|ती|ते|कर|करके)?|कदम बढ़ा(?:ता|ती|ते)?|चढ़(?:ता|ती|ते|कर)?|तैर(?:ता|ती|ते|कर)?|उड़(?:ता|ती|ते|कर)?|रेंग(?:ता|ती|ते|कर)?|पीछे हट(?:ता|ती|ते)?)/gu);
@@ -593,9 +593,13 @@ function applyShortFormProductionChecks(
   const openingText = [...(openingScene.captions || []), ...(openingScene.onScreenText || [])];
   if (!hook && openingText.length > 0) hook = openingText[0].trim();
 
-  // A global hook is not merely metadata: make it available as an editable opening caption.
-  if (hook && !(openingScene.captions || []).some((caption) => caption.trim() === hook)) {
-    openingScene.captions = [hook, ...(openingScene.captions || [])];
+  // A global hook is separate from authored scene captions and remains editable as opening screen text.
+  if (
+    hook &&
+    !(openingScene.captions || []).some((caption) => caption.trim() === hook) &&
+    !(openingScene.onScreenText || []).some((text) => text.trim() === hook)
+  ) {
+    openingScene.onScreenText = [hook, ...(openingScene.onScreenText || [])];
   }
   if (!hook) {
     warnings.push({
