@@ -1620,67 +1620,124 @@ export class IntelligentScriptParser {
   }
 
   /**
-   * Serializes a Storyboard Intermediate Representation to Fountain screenplay format.
+   * Serializes the full storyboard IR to Fountain without dropping production metadata.
    */
   public static serializeToFountain(ir: StoryboardIntermediateRepresentation | any): string {
     const lines: string[] = [];
     lines.push(`Title: ${ir.title}`);
     lines.push(`Language: ${ir.language}`);
     lines.push(`Target Duration: ${ir.targetDurationSeconds}s`);
+    if (ir.platform) lines.push(`Platform: ${ir.platform}`);
+    if (ir.aspectRatio) lines.push(`Aspect Ratio: ${ir.aspectRatio}`);
+    if (ir.targetAudience) lines.push(`Target Audience: ${ir.targetAudience}`);
+    if (ir.hook) lines.push(`Hook: ${ir.hook}`);
     if (ir.logline) lines.push(`Logline: ${ir.logline}`);
     if (ir.lesson) lines.push(`Lesson: ${ir.lesson}`);
+    if (ir.callToAction) lines.push(`Call To Action: ${ir.callToAction}`);
+
+    if (ir.characters?.length) {
+      lines.push('', '## Characters');
+      for (const character of ir.characters) {
+        lines.push(`- ${character.name}${character.role ? ` (${character.role})` : ''}: ${character.description || character.desc || ''}`);
+      }
+    }
     lines.push('');
 
-    for (const scene of ir.scenes) {
-      lines.push(`.SCENE ${scene.sceneNumber}: ${scene.title.toUpperCase()} (${scene.durationSeconds}s)`);
-      if (scene.visualPrompt) lines.push(`[[ Background: ${scene.visualPrompt} ]]`);
+    for (const scene of ir.scenes || []) {
+      lines.push(`.SCENE ${scene.sceneNumber}: ${(scene.slugline || scene.title).toUpperCase()} (${scene.durationSeconds}s)`);
+      if (scene.summary) lines.push(`Summary: ${scene.summary}`);
+      if (scene.location) lines.push(`Location: ${scene.location}`);
+      if (scene.timeOfDay) lines.push(`Time Of Day: ${scene.timeOfDay}`);
+      if (scene.cameraDirection) lines.push(`Camera Direction: ${scene.cameraDirection}`);
+      if (scene.transition) lines.push(`Transition: ${scene.transition}`);
+      if (scene.visualPrompt) lines.push(`Background: ${scene.visualPrompt}`);
+      if (scene.weather) lines.push(`Weather: ${scene.weather}`);
+      if (scene.lighting) lines.push(`Lighting: ${scene.lighting}`);
+      if (scene.pacing) lines.push(`Pacing: ${scene.pacing}`);
+      for (const value of scene.captions || []) lines.push(`Caption: ${value}`);
+      for (const value of scene.onScreenText || []) lines.push(`On Screen Text: ${value}`);
+      for (const value of scene.soundEffects || []) lines.push(`Sound Effects: ${value}`);
+      for (const value of scene.musicCues || []) lines.push(`Music: ${value}`);
+      for (const value of scene.sceneNotes || []) lines.push(`Scene Notes: ${value}`);
       if (scene.narration) lines.push(`NARRATOR\n${scene.narration}`);
 
-      for (const d of scene.dialogue) {
-        lines.push('');
-        lines.push(d.characterName.toUpperCase());
-        if (d.emotion) lines.push(`(${d.emotion})`);
-        lines.push(d.text);
+      for (const action of scene.characterActions || []) {
+        if (action.characterName) {
+          lines.push(`Character Action (${action.characterName}): ${action.description || action.action}`);
+        }
       }
 
-      if (scene.suggestedOverlays && scene.suggestedOverlays.length > 0) {
+      for (const dialogue of scene.dialogue || []) {
         lines.push('');
-        lines.push(`[[ Effects: ${scene.suggestedOverlays.map((o: any) => o.type).join(', ')} ]]`);
+        lines.push(dialogue.speakerType === 'narrator' ? 'NARRATOR' : dialogue.characterName.toUpperCase());
+        if (dialogue.emotion) lines.push(`(${dialogue.emotion})`);
+        if (dialogue.expression) lines.push(`Facial Expression: ${dialogue.expression}`);
+        lines.push(dialogue.text);
+      }
+      if (scene.suggestedOverlays?.length) {
+        lines.push(`Effects: ${scene.suggestedOverlays.map((overlay: any) => overlay.type).join(', ')}`);
       }
       lines.push('');
     }
-
     return lines.join('\n');
   }
 
   /**
-   * Serializes a Storyboard Intermediate Representation to clean production Markdown.
+   * Serializes the full storyboard IR to Markdown without dropping production metadata.
    */
   public static serializeToMarkdown(ir: StoryboardIntermediateRepresentation | any): string {
     const lines: string[] = [];
     lines.push(`# ${ir.title}`);
     lines.push(`Language: ${ir.language}`);
     lines.push(`Target Duration: ${ir.targetDurationSeconds}s`);
+    if (ir.platform) lines.push(`Platform: ${ir.platform}`);
+    if (ir.aspectRatio) lines.push(`Aspect Ratio: ${ir.aspectRatio}`);
+    if (ir.targetAudience) lines.push(`Target Audience: ${ir.targetAudience}`);
+    if (ir.hook) lines.push(`Hook: ${ir.hook}`);
     if (ir.logline) lines.push(`Logline: ${ir.logline}`);
     if (ir.lesson) lines.push(`Lesson: ${ir.lesson}`);
+    if (ir.callToAction) lines.push(`Call To Action: ${ir.callToAction}`);
+
+    if (ir.characters?.length) {
+      lines.push('', '## Characters');
+      for (const character of ir.characters) {
+        lines.push(`- ${character.name}${character.role ? ` (${character.role})` : ''}: ${character.description || character.desc || ''}`);
+      }
+    }
     lines.push('');
 
-    for (const scene of ir.scenes) {
+    for (const scene of ir.scenes || []) {
       lines.push(`## Scene ${scene.sceneNumber}: ${scene.title} (${scene.durationSeconds}s)`);
+      if (scene.summary) lines.push(`Summary: ${scene.summary}`);
+      if (scene.location) lines.push(`Location: ${scene.location}`);
+      if (scene.timeOfDay) lines.push(`Time Of Day: ${scene.timeOfDay}`);
+      if (scene.cameraDirection) lines.push(`Camera Direction: ${scene.cameraDirection}`);
+      if (scene.transition) lines.push(`Transition: ${scene.transition}`);
       if (scene.visualPrompt) lines.push(`Visual: ${scene.visualPrompt}`);
+      if (scene.weather) lines.push(`Weather: ${scene.weather}`);
+      if (scene.lighting) lines.push(`Lighting: ${scene.lighting}`);
+      if (scene.pacing) lines.push(`Pacing: ${scene.pacing}`);
+      for (const value of scene.captions || []) lines.push(`Caption: ${value}`);
+      for (const value of scene.onScreenText || []) lines.push(`On Screen Text: ${value}`);
+      for (const value of scene.soundEffects || []) lines.push(`Sound Effects: ${value}`);
+      for (const value of scene.musicCues || []) lines.push(`Music: ${value}`);
+      for (const value of scene.sceneNotes || []) lines.push(`Scene Notes: ${value}`);
       if (scene.narration) lines.push(`Narration: ${scene.narration}`);
 
-      for (const d of scene.dialogue) {
-        const emo = d.emotion ? ` (${d.emotion})` : '';
-        lines.push(`${d.characterName}${emo}: "${d.text}"`);
+      for (const action of scene.characterActions || []) {
+        if (action.characterName) lines.push(`Character Action (${action.characterName}): ${action.description || action.action}`);
       }
-
-      if (scene.suggestedOverlays && scene.suggestedOverlays.length > 0) {
-        lines.push(`Effects: ${scene.suggestedOverlays.map((o: any) => o.type).join(', ')}`);
+      for (const dialogue of scene.dialogue || []) {
+        const speaker = dialogue.speakerType === 'narrator' ? 'Narrator' : dialogue.characterName;
+        const emotion = dialogue.emotion ? ` (${dialogue.emotion})` : '';
+        lines.push(`${speaker}${emotion}: "${dialogue.text}"`);
+      }
+      if (scene.suggestedOverlays?.length) {
+        lines.push(`Effects: ${scene.suggestedOverlays.map((overlay: any) => overlay.type).join(', ')}`);
       }
       lines.push('');
     }
-
     return lines.join('\n');
   }
+
 }
