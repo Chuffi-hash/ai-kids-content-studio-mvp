@@ -543,7 +543,7 @@ export class FountainParser {
     // 5. Production Dialogue Line (inline speech or block-style header):
     // e.g. "Earth dialogue — surprised, playful: नमस्ते नन्हे दोस्तों!" or "**Earth Dialogue — surprised, playful:**" or "Earth: नमस्ते!" or "**Earth (happy):**"
     const dlgMatch = trimmed.match(
-      /^(?:\*{1,2})?([\p{L}\p{N}\s\-_'.’]+?)(?:\s+(?:dialogue|speech|लाइन|संवाद))?(?:\s*[\(—–-]\s*(.*?)\s*[\)]|\s*[-—–]\s*(.*?))?(?::\*{1,2}|\*{1,2}:|:)\s*["“']?(.*?)["”']?\s*$/iu
+      /^(?:\*{1,2})?([^:\r\n]+?)(?:\s+(?:dialogue|speech|लाइन|संवाद))?(?:\s*\((.*?)\)\s*|\s*[-—–]\s*(.*?))?(?::\*{1,2}|\*{1,2}:|:)\s*["“']?(.*?)["”']?\s*$/i
     );
     if (dlgMatch) {
       const rawSpeaker = dlgMatch[1]
