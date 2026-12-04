@@ -629,3 +629,90 @@ test('Import-and-persist parser route uses the same canonical JSON semantics as 
   assert.equal(structured.scenes[0].dialogue[0].characterName, 'Pip');
 });
 
+
+
+test('Cast aliases stay separate from character descriptions and resolve in coordinated scene presence', async () => {
+  const { IntelligentScriptParser, parseCharacterRosterEntry } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const entry = parseCharacterRosterEntry('1. Pip (Protagonist; aka Pippin): A curious bear cub');
+  assert.equal(entry?.name, 'Pip');
+  assert.deepEqual(entry?.aliases, ['Pippin']);
+  assert.equal(entry?.description, 'A curious bear cub');
+
+  const ir = IntelligentScriptParser.parse([
+    '# Title: The Secret Garden',
+    'Language: English',
+    'CAST:',
+    '- Pip (Protagonist; aka Pippin): A curious bear cub',
+    '- Maya (aka May): A clever fox',
+    '',
+    '## Scene 1: The Garden Gate',
+    'Characters Present: Pippin and Maya',
+    'Pippin: I found the hidden gate!',
+    'May: Let us open it together.',
+    'Pip runs to the gate. Maya watches the lock.',
+  ].join('\n'));
+
+  assert.deepEqual(ir.characters.map((character) => character.name), ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].charactersPresent, ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].dialogue.map((line) => line.characterName), ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].characterActions.map((action) => action.characterName), ['Pip', 'Maya']);
+  assert.equal(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'), false);
+});
+
+test('Eye tracking is not misclassified as walking and gaze verbs remain explicit idle beats', async () => {
+  const { parseCharacterActionSequence } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const tracking = parseCharacterActionSequence('Earth follows a falling leaf with her eyes and points toward the colorful trees');
+  assert.deepEqual(tracking.steps.map((step) => step.action), ['point']);
+
+  const gaze = parseCharacterActionSequence('looks around, watches the clouds and points toward the river');
+  assert.deepEqual(gaze.steps.map((step) => step.action), ['idle', 'idle', 'point']);
+});
+
+test('Canonical JSON supports nested casts, speaker objects, text dialogue, string actions, and reel hook/CTA placement', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(JSON.stringify({
+    schemaVersion: '1.0',
+    story: {
+      title: 'The Two Friends',
+      language: 'English',
+      platform: 'Instagram Reels',
+      targetDurationSeconds: 24,
+      hook: 'Wait until you see what they find!',
+      callToAction: 'Comment which friend was braver.',
+      characters: [
+        { id: 'pip-id', characterKey: 'pip', name: 'Pip', aliases: ['Pippin'], species: 'bear', description: 'A curious bear cub' },
+        { id: 'maya-id', characterKey: 'maya', name: 'Maya', aliases: ['May'], species: 'fox', description: 'A clever fox' },
+      ],
+    },
+    scenes: [{
+      sceneNumber: '1',
+      title: 'The Hidden Gate',
+      durationMs: 9000,
+      charactersPresent: 'Pippin and Maya',
+      narration: { text: 'The friends discover a tiny gate in the garden.' },
+      dialogue: [
+        { speaker: { key: 'pippin', type: 'character' }, text: 'Look at this little door!' },
+        'May: It must lead somewhere magical.',
+      ],
+      characterActions: 'Pip walks to the gate, turns toward the camera, then waves.',
+      captions: 'A secret is hiding in the garden!',
+      soundEffects: ['soft wind', 'magical chime'],
+      musicCues: 'gentle adventure music',
+      onScreenText: ['A tiny door. A huge mystery.'],
+    }],
+  }));
+
+  assert.equal(ir.title, 'The Two Friends');
+  assert.equal(ir.aspectRatio, '9:16');
+  assert.deepEqual(ir.characters.map((character) => character.name), ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].charactersPresent, ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].dialogue.map((line) => line.characterName), ['Pip', 'Maya']);
+  assert.deepEqual(ir.scenes[0].characterActions.map((action) => action.action), ['walk', 'turn', 'wave']);
+  assert.equal(ir.scenes[0].durationSeconds, 9);
+  assert.ok(ir.scenes[0].captions.includes('Wait until you see what they find!'));
+  assert.ok(ir.scenes[0].onScreenText.includes('Comment which friend was braver.'));
+  assert.ok(ir.scenes[0].soundEffects.includes('soft wind'));
+  assert.ok(ir.scenes[0].musicCues.includes('gentle adventure music'));
+  assert.equal(ir.warnings.some((warning) => warning.code === 'MISSING_SHORT_FORM_HOOK'), false);
+  assert.equal(ir.warnings.some((warning) => warning.code === 'MISSING_CALL_TO_ACTION'), false);
+});
