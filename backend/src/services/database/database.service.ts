@@ -1992,5 +1992,151 @@ export async function isStoryAssetFolder(storyId: string, folderId: string) {
   return rows.length > 0;
 }
 
+
+export async function deleteStoryAssets(
+  storyId: string,
+  assets: Array<{ assetType: string; assetId: string }>,
+) {
+  const uniqueAssets = Array.from(
+    new Map(
+      assets
+        .filter((asset) => asset && typeof asset.assetId === "string" && asset.assetId.trim())
+        .map((asset) => [`${asset.assetType}:${asset.assetId.trim()}`, {
+          assetType: asset.assetType,
+          assetId: asset.assetId.trim(),
+        }]),
+    ).values(),
+  );
+  if (uniqueAssets.length === 0) return { deletedCount: 0, assets: [] as typeof uniqueAssets };
+
+  const allowedTypes = new Set(["character", "scene", "background", "video", "audio"]);
+  if (uniqueAssets.some((asset) => !allowedTypes.has(asset.assetType))) {
+    throw new Error("One or more asset types cannot be removed from a project");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const story = await tx.story.findUnique({ where: { storyId }, select: { storyId: true } });
+    if (!story) throw new Error("Story not found");
+
+    const characterIds = uniqueAssets.filter((asset) => asset.assetType === "character").map((asset) => asset.assetId);
+    const linkedCharacters = characterIds.length
+      ? await tx.storyCharacter.findMany({
+          where: { storyId, characterId: { in: characterIds } },
+          select: { characterId: true },
+        })
+      : [];
+    if (linkedCharacters.length !== characterIds.length) {
+      throw new Error("One or more selected characters are not linked to this story");
+    }
+
+    const sceneRelatedAssets = uniqueAssets.filter((asset) => asset.assetType !== "character");
+    const sceneIds = Array.from(new Set(sceneRelatedAssets.map((asset) => asset.assetId)));
+    const scenes = sceneIds.length
+      ? await tx.scene.findMany({
+          where: { storyId, sceneId: { in: sceneIds }, deletedAt: null },
+        })
+      : [];
+    if (scenes.length !== sceneIds.length) {
+      throw new Error("One or more selected scene assets are missing, already deleted, or belong to another story");
+    }
+    const sceneById = new Map(scenes.map((scene) => [scene.sceneId, scene]));
+
+    for (const asset of uniqueAssets) {
+      if (asset.assetType === "scene") continue;
+      const scene = sceneById.get(asset.assetId);
+      if (!scene) continue;
+      if (asset.assetType === "background") {
+        const existingAnimationData =
+          typeof scene.animationData === "object" && scene.animationData !== null
+            ? scene.animationData as Record<string, any>
+            : {};
+        const currentBackground =
+          typeof existingAnimationData.background === "object" && existingAnimationData.background !== null
+            ? existingAnimationData.background
+            : {};
+        await tx.scene.update({
+          where: { sceneId: scene.sceneId },
+          data: {
+            imageUrl: null,
+            animationData: {
+              ...existingAnimationData,
+              background: { ...currentBackground, imageUrl: null, removed: true },
+            },
+          },
+        });
+      } else if (asset.assetType === "video") {
+        if (!scene.videoUrl) throw new Error(`Video asset for ${scene.title} is no longer available`);
+        await tx.scene.update({ where: { sceneId: scene.sceneId }, data: { videoUrl: null } });
+      } else if (asset.assetType === "audio") {
+        if (!scene.audioUrl) throw new Error(`Audio asset for ${scene.title} is no longer available`);
+        await tx.scene.update({ where: { sceneId: scene.sceneId }, data: { audioUrl: null } });
+      }
+    }
+
+    if (characterIds.length > 0) {
+      await tx.storyCharacter.deleteMany({
+        where: { storyId, characterId: { in: characterIds } },
+      });
+    }
+
+    const sceneAssetIds = uniqueAssets
+      .filter((asset) => asset.assetType === "scene")
+      .map((asset) => asset.assetId);
+    if (sceneAssetIds.length > 0) {
+      await tx.scene.updateMany({
+        where: { storyId, sceneId: { in: sceneAssetIds }, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+
+      const remaining = await tx.scene.findMany({
+        where: { storyId, deletedAt: null },
+        orderBy: [{ order: "asc" }, { number: "asc" }],
+      });
+      let currentStartMs = 0;
+      for (let index = 0; index < remaining.length; index += 1) {
+        const scene = remaining[index];
+        const duration = scene.endMs > scene.startMs
+          ? scene.endMs - scene.startMs
+          : scene.estimatedDurationMs || 5000;
+        await tx.scene.update({
+          where: { sceneId: scene.sceneId },
+          data: {
+            order: index + 1,
+            number: index + 1,
+            startMs: currentStartMs,
+            endMs: currentStartMs + duration,
+          },
+        });
+        currentStartMs += duration;
+      }
+    }
+
+    const folderItemClauses = uniqueAssets.map((asset) => ({
+      "assetType": asset.assetType,
+      "assetId": asset.assetId,
+    }));
+    for (const item of folderItemClauses) {
+      await tx.$executeRawUnsafe(
+        'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+        storyId,
+        item.assetType,
+        item.assetId,
+      );
+    }
+    for (const sceneId of sceneAssetIds) {
+      for (const assetType of ["background", "video", "audio"]) {
+        await tx.$executeRawUnsafe(
+          'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+          storyId,
+          assetType,
+          sceneId,
+        );
+      }
+    }
+
+    return { deletedCount: uniqueAssets.length, assets: uniqueAssets };
+  });
+}
+
 export { prisma };
 export default prisma;
