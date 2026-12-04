@@ -405,100 +405,11 @@ export class ScenePreparationService {
       const animationClips: AnimationClip[] = [];
 
       characterInstances.forEach((inst) => {
-        const charName = (inst.name || '').toLowerCase();
-        const charAction = (sc.characterActions || []).find(
-          (a) => a.characterName.trim().toLowerCase() === charName
+        const charName = (inst.name || '').trim().toLocaleLowerCase();
+        const characterSteps = (sc.characterActions || []).filter(
+          (action) => action.characterName.trim().toLocaleLowerCase() === charName,
         );
-        const actionText = charAction
-          ? [charAction.action, charAction.pose, charAction.description]
-              .filter(Boolean)
-              .join(' ')
-              .toLowerCase()
-          : '';
-        let nextStartMs = 0;
-        let clipIndex = 0;
-
-        const isWalk = /\b(walk|walking|walks)\b/.test(actionText);
-        const isTurn = /\b(turn|turning|turns|turnaround|turn around)\b/.test(actionText);
-        const isWave = /\b(wave|waving|waves)\b/.test(actionText);
-        const isJump = /\b(jump|jumping|jumps)\b/.test(actionText);
-        const isPoint = /\b(point|pointing|points)\b/.test(actionText);
-
-        if (isWalk) {
-          const walkLeft = /\b(left|leftward|to the left)\b/.test(actionText);
-          const startX = inst.x + (walkLeft ? 120 : -120);
-          const endX = inst.x;
-          const walkDurationMs = Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3000);
-          const motionPath: MotionPath = {
-            startX,
-            startY: inst.y,
-            endX,
-            endY: inst.y,
-            easing: 'easeInOut',
-          };
-          animationClips.push({
-            clipId: `clip-${inst.instanceId}-walk`,
-            instanceId: inst.instanceId,
-            action: 'walk',
-            startMs: nextStartMs,
-            durationMs: walkDurationMs,
-            loop: false,
-            speedMultiplier: 1,
-            motionMode: 'motion_path',
-            motionPath,
-            facingDirection: walkLeft ? 'left' : 'right',
-          });
-          clipIndex += 1;
-          nextStartMs += walkDurationMs + 120;
-        }
-
-        if (isTurn) {
-          let targetDirection: CharacterFacingDirection = 'back';
-          const turnIndex = actionText.indexOf('turn');
-          const turnContext = turnIndex >= 0 ? actionText.slice(turnIndex) : actionText;
-          if (['camera', 'front', 'toward me', 'towards me', 'toward the viewer', 'towards the viewer'].some((term) => turnContext.includes(term))) {
-            targetDirection = 'front';
-          } else if (turnContext.includes('left')) {
-            targetDirection = 'left';
-          } else if (turnContext.includes('right')) {
-            targetDirection = 'right';
-          } else if (['back', 'away', 'around', 'behind'].some((term) => turnContext.includes(term))) {
-            targetDirection = 'back';
-          }
-          const turnDurationMs = 1600;
-          animationClips.push({
-            clipId: `clip-${inst.instanceId}-turn`,
-            instanceId: inst.instanceId,
-            action: 'turn',
-            startMs: nextStartMs,
-            durationMs: turnDurationMs,
-            loop: false,
-            facingDirection: targetDirection,
-          });
-          clipIndex += 1;
-          nextStartMs += turnDurationMs + 100;
-        }
-
-        const finishingAction: SupportedActionType | undefined = isWave
-          ? 'wave'
-          : isJump
-            ? 'jump'
-            : isPoint
-              ? 'point'
-              : undefined;
-        if (finishingAction) {
-          animationClips.push({
-            clipId: `clip-${inst.instanceId}-${finishingAction}`,
-            instanceId: inst.instanceId,
-            action: finishingAction,
-            startMs: nextStartMs,
-            durationMs: Math.max(900, finalDurationMs - nextStartMs),
-            loop: true,
-          });
-          clipIndex += 1;
-        }
-
-        if (clipIndex === 0) {
+        if (characterSteps.length === 0) {
           animationClips.push({
             clipId: `clip-${inst.instanceId}-idle`,
             instanceId: inst.instanceId,
@@ -507,7 +418,111 @@ export class ScenePreparationService {
             durationMs: finalDurationMs,
             loop: true,
           });
+          return;
         }
+
+        let nextStartMs = 0;
+        const isCompoundSequence = characterSteps.length > 1;
+        const compoundActionDuration = Math.max(
+          750,
+          Math.min(1800, Math.floor((finalDurationMs * 0.72) / characterSteps.length)),
+        );
+
+        characterSteps.forEach((step, index) => {
+          const actionText = [step.action, step.pose, step.description]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          const isFinalStep = index === characterSteps.length - 1;
+          const action = step.action as SupportedActionType;
+          const clipId = `clip-${inst.instanceId}-${index + 1}-${action}`;
+          const boundedRemainingMs = Math.max(500, finalDurationMs - nextStartMs);
+
+          if (action === 'walk') {
+            const walkLeft = /\\b(left|leftward|to the left|west)\\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(actionText);
+            const walkRight = /\\b(right|rightward|to the right|east)\\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(actionText);
+            const direction = walkLeft ? -1 : walkRight ? 1 : -1;
+            const walkDurationMs = isCompoundSequence
+              ? Math.min(compoundActionDuration, boundedRemainingMs)
+              : Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3000);
+            const motionPath: MotionPath = {
+              startX: inst.x - (direction * 120),
+              startY: inst.y,
+              endX: inst.x,
+              endY: inst.y,
+              easing: 'easeInOut',
+            };
+            animationClips.push({
+              clipId,
+              instanceId: inst.instanceId,
+              action: 'walk',
+              startMs: nextStartMs,
+              durationMs: walkDurationMs,
+              loop: false,
+              speedMultiplier: 1,
+              motionMode: 'motion_path',
+              motionPath,
+              facingDirection: walkLeft ? 'left' : 'right',
+            });
+            nextStartMs += walkDurationMs + 100;
+            return;
+          }
+
+          if (action === 'turn') {
+            let targetDirection: CharacterFacingDirection = 'back';
+            const turnIndex = actionText.search(/\\b(turn|turnaround|spin|rotate|face)\\b|(?:मुड़|घूम)/u);
+            const turnContext = turnIndex >= 0 ? actionText.slice(turnIndex) : actionText;
+            if (/\\b(camera|front|toward me|towards me|toward the viewer|towards the viewer|face me)\\b|(?:सामने|मेरी ओर|कैमरे की ओर)/u.test(turnContext)) {
+              targetDirection = 'front';
+            } else if (/\\b(left|leftward)\\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(turnContext)) {
+              targetDirection = 'left';
+            } else if (/\\b(right|rightward)\\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(turnContext)) {
+              targetDirection = 'right';
+            } else if (/\\b(back|away|around|behind)\\b|(?:पीछे|वापस)/u.test(turnContext)) {
+              targetDirection = 'back';
+            }
+            const turnDurationMs = Math.min(isCompoundSequence ? compoundActionDuration : 1600, boundedRemainingMs);
+            animationClips.push({
+              clipId,
+              instanceId: inst.instanceId,
+              action: 'turn',
+              startMs: nextStartMs,
+              durationMs: turnDurationMs,
+              loop: false,
+              facingDirection: targetDirection,
+            });
+            nextStartMs += turnDurationMs + 80;
+            return;
+          }
+
+          if (action === 'wave' || action === 'jump' || action === 'point' || action === 'idle') {
+            const defaultDurationMs = action === 'jump' ? 1100 : action === 'wave' ? 1200 : 1000;
+            const durationMs = isFinalStep
+              ? Math.max(700, boundedRemainingMs)
+              : Math.min(compoundActionDuration, defaultDurationMs, boundedRemainingMs);
+            animationClips.push({
+              clipId,
+              instanceId: inst.instanceId,
+              action,
+              startMs: nextStartMs,
+              durationMs,
+              loop: isFinalStep && (action === 'wave' || action === 'point' || action === 'idle'),
+            });
+            nextStartMs += durationMs + 60;
+            return;
+          }
+
+          // Unknown legacy action values are not silently discarded.
+          animationClips.push({
+            clipId,
+            instanceId: inst.instanceId,
+            action: 'idle',
+            startMs: nextStartMs,
+            durationMs: Math.max(700, boundedRemainingMs),
+            loop: true,
+          });
+          nextStartMs += boundedRemainingMs;
+        });
       });
 
       // 6. Construct full VectorSceneData
