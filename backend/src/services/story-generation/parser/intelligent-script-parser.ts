@@ -56,6 +56,182 @@ function isNarratorSpeaker(value: string): boolean {
     NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
 }
 
+
+interface ParsedRosterEntry {
+  name: string;
+  aliases: string[];
+  role?: string;
+  description?: string;
+}
+
+function normalizeCharacterKey(value: string): string {
+  return normalizeSpeakerLabel(value)
+    .replace(/[’'´]/g, '')
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Accepts bullet, numbered, colon, em-dash and pipe-delimited cast entries. */
+export function parseCharacterRosterEntry(rawLine: string): ParsedRosterEntry | null {
+  const line = (rawLine || '').trim().replace(/^(?:[-*•]\s*|\d+[.)]\s*)/, '').trim();
+  if (!line || /^[-_=|•\s]+$/.test(line)) return null;
+
+  let head = line;
+  let description = '';
+  const separator = line.match(/^(.+?)(?::\s+|\s+[—–]\s+|\s+\|\s+|\s+-\s+)(.+)$/u);
+  if (separator) {
+    head = separator[1].trim();
+    description = separator[2].trim();
+  }
+
+  const parenthetical = head.match(/^(.+?)\s*\(([^()]*)\)\s*$/u);
+  const parentheticalText = parenthetical?.[2]?.trim() || '';
+  let rawName = (parenthetical?.[1] || head).trim();
+  const inlineAlias = rawName.match(/^(.+?)\s+(?:aka|a\.k\.a\.|alias)\s+(.+)$/i);
+  if (inlineAlias) rawName = inlineAlias[1].trim();
+
+  const cleanName = cleanSpeakerName(rawName) || rawName;
+  if (
+    !cleanName || cleanName.length > 60 ||
+    isReservedMetadataKey(cleanName) ||
+    isNonCharacterProductionLabel(cleanName) ||
+    looksLikeProductionInstruction(cleanName) ||
+    /^(?:name|character|role|species|description|voice|aliases?|pronouns|age)$/i.test(cleanName) ||
+    isNarratorSpeaker(cleanName)
+  ) return null;
+
+  const aliasText = [parentheticalText, description, inlineAlias?.[2] || ''].join(' ');
+  const aliasMatch = aliasText.match(/(?:aka|a\.k\.a\.|aliases?|also known as|उर्फ)\s*[:=]?\s*([^.;|]+)/i);
+  const aliases = aliasMatch
+    ? aliasMatch[1].split(/[,/]+/).map((alias) => alias.trim()).filter(Boolean)
+    : [];
+  const roleMatch = parentheticalText.match(/\b(protagonist|antagonist|supporting|sidekick|villain|hero|heroine|friend|narrator|main character)\b/i);
+  const role = roleMatch?.[1] || (parentheticalText && !/aka|alias|उर्फ/i.test(parentheticalText) ? parentheticalText : undefined);
+  const cleanDescription = description.replace(/(?:aka|a\.k\.a\.|aliases?|also known as|उर्फ)\s*[:=]?\s*[^.;|]+/i, '').trim();
+
+  return {
+    name: cleanName,
+    aliases: Array.from(new Set(aliases.map((alias) => cleanSpeakerName(alias) || alias))),
+    role: role || 'protagonist',
+    description: cleanDescription || undefined,
+  };
+}
+
+function resolveRosterMatch<T extends { name: string; aliases?: string[] }>(
+  rawName: string,
+  roster: T[] | undefined,
+): { match?: T; ambiguous: boolean } {
+  if (!rawName || !roster?.length) return { ambiguous: false };
+  const cleaned = cleanSpeakerName(rawName) || rawName;
+  const keys = Array.from(new Set([normalizeCharacterKey(rawName), normalizeCharacterKey(cleaned)]));
+  const exact = roster.filter((entry) => keys.includes(normalizeCharacterKey(entry.name)));
+  if (exact.length === 1) return { match: exact[0], ambiguous: false };
+  if (exact.length > 1) return { ambiguous: true };
+  const aliasMatches = roster.filter((entry) =>
+    (entry.aliases || []).some((alias) => keys.includes(normalizeCharacterKey(alias))),
+  );
+  return aliasMatches.length === 1
+    ? { match: aliasMatches[0], ambiguous: false }
+    : { ambiguous: aliasMatches.length > 1 };
+}
+
+export interface ParsedCharacterActionStep {
+  action: SupportedAnimationAction;
+  description: string;
+}
+
+/** Extracts ordered beats from compound directions instead of collapsing them to one verb. */
+export function parseCharacterActionSequence(
+  rawAction: string,
+  line?: number,
+): { steps: ParsedCharacterActionStep[]; warning?: ScriptWarning } {
+  const source = (rawAction || '').normalize('NFC').trim();
+  const clean = source.toLowerCase();
+  if (!clean) return { steps: [] };
+
+  const matches: Array<{ index: number; end: number; action: SupportedAnimationAction }> = [];
+  const collect = (action: SupportedAnimationAction, pattern: RegExp) => {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(clean))) {
+      matches.push({ index: match.index, end: match.index + match[0].length, action });
+      if (!match[0].length) pattern.lastIndex += 1;
+    }
+  };
+
+  collect('turn', /\b(?:turn(?:s|ed|ing)?|turnaround|spin(?:s|ning)?|rotat(?:e|es|ed|ing))\b/gi);
+  collect('walk', /\b(?:walk(?:s|ed|ing)?|run(?:s|ning)?|mov(?:e|es|ed|ing)|approach(?:es|ed|ing)?|march(?:es|ed|ing)?|stroll(?:s|ed|ing)?|step(?:s|ped|ping)?|enter(?:s|ed|ing)?|exit(?:s|ed|ing)?|leave(?:s|d|ing)?|crawl(?:s|ed|ing)?|dash(?:es|ed|ing)?|sprint(?:s|ed|ing)?|chase(?:s|d|ing)?|follow(?:s|ed|ing)?)\b/gi);
+  collect('jump', /\b(?:jump(?:s|ed|ing)?|hop(?:s|ped|ping)?|bounc(?:e|es|ed|ing)|leap(?:s|ed|ing)?|skip(?:s|ped|ping)?)\b/gi);
+  collect('wave', /\b(?:wave(?:s|d|ing)?|greet(?:s|ed|ing)?|salut(?:e|es|ed|ing)|beckon(?:s|ed|ing)?)\b/gi);
+  collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gesture\s+toward(?:s)?)\b/gi);
+  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?|smil(?:e|es|ed|ing)|look(?:s|ed|ing)?|watch(?:es|ed|ing)?|listen(?:s|ed|ing)?|rest(?:s|ed|ing)?)\b/gi);
+
+  collect('turn', /(?:मुड़(?:ता|ती|ते|कर|करके)?|घूम(?:ता|ती|ते|कर|करके)?|पीछे मुड़|सामने मुड़)/gu);
+  collect('walk', /(?:चल(?:ता|ती|ते|ना|कर|करके|रहा|रही|रहे)?|दौड़(?:ता|ती|ते|कर|करके)?|भाग(?:ता|ती|ते|कर|करके)?|आगे बढ़(?:ता|ती|ते|कर|करके)?|कदम बढ़ा(?:ता|ती|ते)?)/gu);
+  collect('jump', /(?:कूद(?:ता|ती|ते|कर|करके)?|उछल(?:ता|ती|ते|कर|करके)?)/gu);
+  collect('wave', /(?:हाथ हिला(?:ता|ती|ते|कर|करके)?|लहरा(?:ता|ती|ते|कर|करके)?|अभिवादन)/gu);
+  collect('point', /(?:इशारा(?:\s+कर(?:ता|ती|ते))?|दिखा(?:ता|ती|ते)?|संकेत(?:\s+कर(?:ता|ती|ते))?)/gu);
+  collect('idle', /(?:बैठ(?:ता|ती|ते|कर)?|खड़ा|खड़ी|खड़े|मुस्कुरा(?:ता|ती|ते|कर)?|देख(?:ता|ती|ते)?)/gu);
+
+  for (let index = matches.length - 1; index >= 0; index -= 1) {
+    const item = matches[index];
+    if (item.action === 'turn' && /^\s*(?:on|off|up|down)\b/i.test(clean.slice(item.end))) matches.splice(index, 1);
+  }
+  matches.sort((a, b) => a.index - b.index || a.end - b.end);
+  const unique: typeof matches = [];
+  for (const item of matches) {
+    const previous = unique[unique.length - 1];
+    if (previous && previous.action === item.action && item.index <= previous.end + 5) continue;
+    if (previous && item.index < previous.end && item.action !== previous.action) continue;
+    unique.push(item);
+  }
+
+  if (unique.length === 0) {
+    const normalized = normalizeAnimationAction(source, line);
+    return { steps: [{ action: normalized.action, description: source }], warning: normalized.warning };
+  }
+  const steps = unique.map((item, index) => {
+    const end = unique[index + 1]?.index ?? source.length;
+    let description = source.slice(item.index, end).trim();
+    description = description
+      .replace(/^[,;:—–-]\s*/, '')
+      .replace(/\s*(?:,\s*)?(?:and then|then|and|followed by|before|after|और फिर|फिर|और)\s*$/i, '')
+      .trim();
+    return { action: item.action, description: description || source };
+  });
+  return { steps };
+}
+
+function parseActorPrefixedAction(
+  rawText: string,
+  roster: Array<{ name: string; aliases?: string[] }>,
+): Array<{ actor: string; actionText: string }> {
+  const results: Array<{ actor: string; actionText: string }> = [];
+  const sentences = (rawText || '').split(/(?<=[.!?।])\s+|\n+/).map((item) => item.trim()).filter(Boolean);
+  const orderedRoster = [...roster].sort((a, b) => b.name.length - a.name.length);
+  for (const sentence of sentences) {
+    const candidate = sentence.replace(/^(?:meanwhile|suddenly|then|at that moment|इसके बाद|तभी|फिर)[,\s:—-]+/i, '');
+    let matched: { name: string; aliases?: string[] } | undefined;
+    let remainder = '';
+    for (const character of orderedRoster) {
+      for (const name of [character.name, ...(character.aliases || [])].sort((a, b) => b.length - a.length)) {
+        const prefix = new RegExp('^' + escapeRegExp(name) + '(?=$|[\\s,:—–-])', 'iu');
+        const match = candidate.match(prefix);
+        if (match) {
+          matched = character;
+          remainder = candidate.slice(match[0].length).replace(/^[\\s,:—–-]+/, '').trim();
+          break;
+        }
+      }
+      if (matched) break;
+    }
+    if (matched && remainder) results.push({ actor: matched.name, actionText: remainder });
+  }
+  return results;
+}
+
+
 function appendNarrationText(existing: string, value: string): string {
   const cleanText = (value || '').trim();
   if (!cleanText) return existing;
@@ -152,8 +328,8 @@ function extractCanonicalJson(raw: string): any | null {
 
 function inferSocialAspectRatio(platform?: string): string | undefined {
   const normalized = normalizeSpeakerLabel(platform || '').replace(/[_-]+/g, ' ');
-  if (/youtube|long form|landscape|horizontal/.test(normalized)) return '16:9';
-  if (/reel|shorts|tiktok|stories|vertical/.test(normalized)) return '9:16';
+  if (/youtube\s*(?:long form|full video)|long form|landscape|horizontal/.test(normalized)) return '16:9';
+  if (/instagram|reel|shorts|tiktok|stories|spotlight|vertical/.test(normalized)) return '9:16';
   return undefined;
 }
 
@@ -278,7 +454,7 @@ export interface ParseScriptOptions {
   visualStyle?: string;
   genre?: string;
   look?: Partial<ProjectLookDNA>;
-  existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string }>;
+  existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
   platform?: string;
   aspectRatio?: string;
   targetAudience?: string;
@@ -365,7 +541,15 @@ export class IntelligentScriptParser {
     }
 
     // 2. Identify Character Declarations if present in script
-    const declaredCharacters: Array<{ id?: string; name: string; description?: string; role?: string; voice?: string; species?: string }> = [];
+    const declaredCharacters: Array<{
+      id?: string;
+      name: string;
+      description?: string;
+      role?: string;
+      voice?: string;
+      species?: string;
+      aliases?: string[];
+    }> = [];
     const lines = text.split(/\r?\n/);
     let inCharBlock = false;
 
@@ -378,29 +562,25 @@ export class IntelligentScriptParser {
       if (inCharBlock) {
         if (
           (line.startsWith('#') && !line.match(/^##?\s*(?:Characters|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)/i)) ||
-          line.match(/^Scene\s+\d+/i) ||
-          line.match(/^दृश्य\s+\d+/i)
+          line.match(/^(?:Scene\s+\d+|दृश्य\s+[०-९\d]+)/i)
         ) {
           inCharBlock = false;
-        } else if (line.startsWith('-') || line.startsWith('*') || line.startsWith('•')) {
-          const charLine = line.replace(/^[-*•\s]+/, '');
-          const match = charLine.match(/^([\p{L}\p{N}\s_.'’-]+?)(?:\s*\((.*?)\))?:\s*(.*)$/u);
-          if (match) {
-            const rawName = match[1].trim();
-            const charName = cleanSpeakerName(rawName);
-            if (
-              !charName ||
-              isReservedMetadataKey(charName) ||
-              isNonCharacterProductionLabel(charName) ||
-              looksLikeProductionInstruction(charName) ||
-              charName.toLowerCase() === 'narrator'
-            ) {
-              continue;
-            }
-            const role = match[2] ? match[2].trim() : 'protagonist';
-            const desc = match[3].trim();
-            if (!declaredCharacters.some((c) => c.name.toLowerCase() === charName.toLowerCase())) {
-              declaredCharacters.push({ name: charName, role, description: desc });
+        } else {
+          const entry = parseCharacterRosterEntry(line);
+          if (entry) {
+            const existing = declaredCharacters.find(
+              (character) => normalizeCharacterKey(character.name) === normalizeCharacterKey(entry.name),
+            );
+            if (existing) {
+              existing.aliases = Array.from(new Set([...(existing.aliases || []), ...entry.aliases]));
+              existing.description = existing.description || entry.description;
+            } else {
+              declaredCharacters.push({
+                name: entry.name,
+                role: entry.role,
+                description: entry.description,
+                aliases: entry.aliases,
+              });
             }
           }
         }
@@ -677,13 +857,15 @@ export class IntelligentScriptParser {
             if (actor && actor.toLowerCase() !== 'narrator' && !isReservedMetadataKey(actor)) {
               sceneCharacterNames.add(actor);
               storyCharacterNames.add(actor);
-              const norm = normalizeAnimationAction(actionText, node.range.start.line);
-              if (norm.warning) warnings.push(norm.warning);
-              characterActions.push({
-                characterName: actor,
-                action: norm.action,
-                description: pi.value,
-              });
+              const sequence = parseCharacterActionSequence(actionText, node.range.start.line);
+              if (sequence.warning) warnings.push(sequence.warning);
+              for (const step of sequence.steps) {
+                characterActions.push({
+                  characterName: actor,
+                  action: step.action,
+                  description: step.description || actionText,
+                });
+              }
             }
           } else if (pi.key === 'speaking_emotion') {
             const emo = pi.value.trim();
@@ -753,14 +935,36 @@ export class IntelligentScriptParser {
         } else if (node.type === 'transition') {
           sceneTransition = (node as any).text || (node as any).raw || sceneTransition;
         } else if (node.type === 'action') {
-          // If no narration yet, and this looks like real narration (not a production instruction)
           const raw = (node.raw || node.text || '').trim();
           const isMetadataOrInstruction =
             /^(?:Effects|Visual|Action|Character Action|Suggested|Facial Expression|Suggested Facial|Suggested Emotion|Camera|Shot|Caption|Background|Transition|Note|Director)/i.test(raw) ||
             /^(?:प्रभाव|दृश्य|क्रिया|अभिनय|भाव|चेहरे के भाव|कैप्शन|पृष्ठभूमि)/u.test(raw) ||
             /^(?:[A-Za-z\s]+(?:\s*(?:->|➔|-->|—>)\s*[A-Za-z\s]+)+)\.?$/i.test(raw);
-          if (!narration && !isMetadataOrInstruction) {
-            narration = node.text;
+          if (!isMetadataOrInstruction && raw) {
+            const actionRoster = [
+              ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
+              ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
+            ];
+            const actorActions = parseActorPrefixedAction(raw, actionRoster);
+            if (actorActions.length > 0) {
+              for (const actorAction of actorActions) {
+                sceneCharacterNames.add(actorAction.actor);
+                storyCharacterNames.add(actorAction.actor);
+                const sequence = parseCharacterActionSequence(actorAction.actionText, node.range.start.line);
+                if (sequence.warning) warnings.push(sequence.warning);
+                for (const step of sequence.steps) {
+                  characterActions.push({
+                    characterName: actorAction.actor,
+                    action: step.action,
+                    description: step.description || actorAction.actionText,
+                  });
+                }
+              }
+            } else {
+              // Free prose remains narration. Append every paragraph rather than dropping
+              // all action/narration nodes after the first one.
+              narration = appendNarrationText(narration, node.text);
+            }
           }
         }
       }
@@ -878,8 +1082,8 @@ export class IntelligentScriptParser {
       ) {
         continue;
       }
-      const existing = options.existingCharacters?.find((c) => c.name.toLowerCase() === charName.toLowerCase());
-      if (!declaredCharacters.some((c) => c.name.toLowerCase() === charName.toLowerCase())) {
+      const existing = resolveRosterMatch(charName, options.existingCharacters).match;
+      if (!declaredCharacters.some((c) => normalizeCharacterKey(c.name) === normalizeCharacterKey(charName))) {
         declaredCharacters.push({
           id: existing?.id,
           name: charName,
@@ -1496,7 +1700,7 @@ export class IntelligentScriptParser {
     sourceRange?: SourceRange;
     language: string;
     declaredCharacters: Array<{ name: string; voice?: string }>;
-    existingCharacters?: Array<{ id?: string; name: string; voice?: string }>;
+    existingCharacters?: Array<{ id?: string; name: string; voice?: string; aliases?: string[] }>;
     dialogueLines: ParsedDialogueLine[];
     sceneCharacterNames: Set<string>;
     storyCharacterNames: Set<string>;
@@ -1587,9 +1791,22 @@ export class IntelligentScriptParser {
       return;
     }
 
-    const declaredMatch = declaredCharacters.find((c) => normalizeSpeakerLabel(c.name) === normalizedSpeaker);
-    const existingMatch = existingCharacters?.find((c) => normalizeSpeakerLabel(c.name) === normalizedSpeaker);
+    const declaredResolution = resolveRosterMatch(trimmedSpeaker, declaredCharacters);
+    const existingResolution = resolveRosterMatch(trimmedSpeaker, existingCharacters);
+    const declaredMatch = declaredResolution.match;
+    const existingMatch = existingResolution.match;
     const hasRoster = declaredCharacters.length > 0 || (existingCharacters?.length ?? 0) > 0;
+
+    if (declaredResolution.ambiguous || existingResolution.ambiguous) {
+      warnings.push({
+        code: 'AMBIGUOUS_SPEAKER_ALIAS',
+        message: 'Line ' + line + ': Speaker alias "' + trimmedSpeaker + '" matches more than one character.',
+        line,
+        severity: 'error',
+        suggestion: 'Use the canonical character name or make aliases unique in the cast roster.',
+      });
+      return;
+    }
 
     if (hasRoster && !declaredMatch && !existingMatch) {
       warnings.push({
