@@ -102,7 +102,7 @@ export function parseCharacterRosterEntry(rawLine: string): ParsedRosterEntry | 
   ) return null;
 
   const aliasText = [parentheticalText, description, inlineAlias?.[2] || ''].join(' ');
-  const aliasMatch = aliasText.match(/(?:aka|a\.k\.a\.|aliases?|also known as|उर्फ)\s*[:=]?\s*([^.;|]+)/i);
+  const aliasMatch = aliasText.match(/(?:aka|a\.k\.a\.|aliases?|also known as|उर्फ)\s*[:=]?\s*([^.;|)]+)/i);
   const aliases = aliasMatch
     ? aliasMatch[1].split(/[,/]+/).map((alias) => alias.trim()).filter(Boolean)
     : [];
@@ -164,8 +164,8 @@ export function parseCharacterActionSequence(
   collect('walk', /\b(?:walk(?:s|ed|ing)?|run(?:s|ning)?|mov(?:e|es|ed|ing)|approach(?:es|ed|ing)?|march(?:es|ed|ing)?|stroll(?:s|ed|ing)?|step(?:s|ped|ping)?|enter(?:s|ed|ing)?|exit(?:s|ed|ing)?|leave(?:s|d|ing)?|crawl(?:s|ed|ing)?|climb(?:s|ed|ing)?|swim(?:s|ming)?|fly|flies|flew|flying|sneak(?:s|ed|ing)?|retreat(?:s|ed|ing)?|shuffle(?:s|d|ing)?|slide(?:s|d|ing)?|sprint(?:s|ed|ing)?|dash(?:es|ed|ing)?|dive(?:s|d|ing)?|duck(?:s|ed|ing)?|chase(?:s|d|ing)?|follow(?:s|ed|ing)?)\b/gi);
   collect('jump', /\b(?:jump(?:s|ed|ing)?|hop(?:s|ped|ping)?|bounc(?:e|es|ed|ing)|leap(?:s|ed|ing)?|skip(?:s|ped|ping)?)\b/gi);
   collect('wave', /\b(?:wave(?:s|d|ing)?|greet(?:s|ed|ing)?|salut(?:e|es|ed|ing)|beckon(?:s|ed|ing)?)\b/gi);
-  collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gesture\s+toward(?:s)?)\b/gi);
-  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?|smil(?:e|es|ed|ing)|look(?:s|ed|ing)?|watch(?:es|ed|ing)?|listen(?:s|ed|ing)?|rest(?:s|ed|ing)?)\b/gi);
+  collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gestur(?:e|es)\s+toward(?:s)?)\b/gi);
+  collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?)\b/gi);
 
   collect('turn', /(?:मुड़(?:ता|ती|ते|कर|करके)?|घूम(?:ता|ती|ते|कर|करके)?|चेहरा घुमा(?:ता|ती|ते)?|पीछे मुड़|सामने मुड़)/gu);
   collect('walk', /(?:चल(?:ता|ती|ते|ना|कर|करके|रहा|रही|रहे)?|दौड़(?:ता|ती|ते|कर|करके)?|भाग(?:ता|ती|ते|कर|करके)?|आगे बढ़(?:ता|ती|ते|कर|करके)?|कदम बढ़ा(?:ता|ती|ते)?|चढ़(?:ता|ती|ते|कर)?|तैर(?:ता|ती|ते|कर)?|उड़(?:ता|ती|ते|कर)?|रेंग(?:ता|ती|ते|कर)?|पीछे हट(?:ता|ती|ते)?)/gu);
@@ -548,25 +548,26 @@ export class IntelligentScriptParser {
 
     // 1. Extract Global Metadata (Title, Target Duration, Language, Logline, Lesson)
     let title = options.defaultTitle || titlePage['title'] || '';
-    const firstSceneLine = text.split(/\\r?\\n/).findIndex((line) =>
-      /^\\s*(?:#{1,4}\\s*(?:Scene|दृश्य)\\s*\\d*|(?:INT|EXT|EST|INT\\.?\\/EXT)\\b)/i.test(line.trim()),
+    const headerLines = text.split(/\r?\n/);
+    const firstSceneLine = headerLines.findIndex((line) =>
+      /^\s*(?:#{1,4}\s*(?:Scene|दृश्य)\s*\d*|(?:INT|EXT|EST|INT\.?\/EXT)\b)/i.test(line.trim()),
     );
     const globalMetadata: Record<string, string> = {};
-    const headerLines = text.split(/\\r?\\n/).slice(0, firstSceneLine >= 0 ? firstSceneLine : undefined);
-    for (const headerLine of headerLines) {
-      const match = headerLine.trim().match(/^(?:\\*{1,2})?([\\p{L}\\p{N} _-]+?)(?:\\*{1,2})?\\s*:\\s*(.+)$/u);
+    const scopedHeaderLines = headerLines.slice(0, firstSceneLine >= 0 ? firstSceneLine : undefined);
+    const supportedGlobalKeys = new Set([
+      'title', 'language', 'platform', 'target platform', 'aspect ratio', 'video ratio',
+      'target audience', 'audience', 'target duration', 'duration', 'hook', 'opening hook',
+      'opening line', 'call to action', 'cta', 'outro', 'logline', 'synopsis', 'lesson',
+      'moral', 'genre',
+    ]);
+    for (const headerLine of scopedHeaderLines) {
+      const match = headerLine.trim().match(/^(?:\*{1,2})?([\p{L}\p{N} _-]+?)(?:\*{1,2})?\s*:\s*(.+)$/u);
       if (!match) continue;
       const key = match[1].trim().toLowerCase().replace(/[_-]+/g, ' ');
-      const supportedKeys = new Set([
-        'title', 'language', 'platform', 'target platform', 'aspect ratio', 'video ratio',
-        'target audience', 'audience', 'target duration', 'duration', 'hook', 'opening hook',
-        'opening line', 'call to action', 'cta', 'outro', 'logline', 'synopsis', 'lesson',
-        'moral', 'genre',
-      ]);
-      if (supportedKeys.has(key) && !globalMetadata[key]) globalMetadata[key] = match[2].trim();
+      if (supportedGlobalKeys.has(key) && !globalMetadata[key]) globalMetadata[key] = match[2].trim();
     }
     const globalValue = (key: string) => titlePage[key] || globalMetadata[key];
-    if (!titlePage['title'] && globalMetadata.title) titlePage['title'] = globalMetadata.title;
+        if (!titlePage['title'] && globalMetadata.title) titlePage['title'] = globalMetadata.title;
     let language = options.language || globalValue('language') || 'Hindi';
     const effectiveOptionDuration = [options.targetDurationSeconds, options.desiredDurationSeconds, options.targetDuration]
       .find((duration) => typeof duration === 'number' && Number.isFinite(duration) && duration > 0);
