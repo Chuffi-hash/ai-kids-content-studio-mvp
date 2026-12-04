@@ -297,18 +297,11 @@ export class IntelligentScriptParser {
   public static parse(rawText: string, options: ParseScriptOptions = {}): StoryboardIntermediateRepresentation {
     const text = (rawText || '').trim();
 
-    // 0. Canonical JSON Script Detection
-    if (text.startsWith('{') && text.endsWith('}')) {
-      try {
-        const parsedJson = JSON.parse(text);
-        if (parsedJson && (parsedJson.schemaVersion || parsedJson.story || Array.isArray(parsedJson.scenes))) {
-          return IntelligentScriptParser.parseCanonicalJson(parsedJson, options);
-        }
-      } catch (err: any) {
-        const syntaxErr = new Error(`Invalid JSON script format: ${err.message}`);
-        (syntaxErr as any).code = 'INVALID_JSON_SCRIPT';
-        throw syntaxErr;
-      }
+    // 0. Canonical JSON detection accepts plain JSON and fenced JSON without
+    // mistaking braces inside JSON strings for the end of the document.
+    const parsedJson = extractCanonicalJson(text);
+    if (parsedJson && (parsedJson.schemaVersion || parsedJson.story || Array.isArray(parsedJson.scenes))) {
+      return IntelligentScriptParser.parseCanonicalJson(parsedJson, options);
     }
 
     const warnings: ScriptWarning[] = [];
@@ -322,15 +315,18 @@ export class IntelligentScriptParser {
     // 1. Extract Global Metadata (Title, Target Duration, Language, Logline, Lesson)
     let title = options.defaultTitle || titlePage['title'] || '';
     let language = options.language || titlePage['language'] || 'Hindi';
-    const titleDurationRaw = parseInt(
-      titlePage['target duration'] || titlePage['target_duration'] || titlePage['duration'] || '',
-      10
+    const effectiveOptionDuration = [options.targetDurationSeconds, options.desiredDurationSeconds, options.targetDuration]
+      .find((duration) => typeof duration === 'number' && Number.isFinite(duration) && duration > 0);
+    let targetDurationSeconds = effectiveOptionDuration || parseDurationSeconds(
+      titlePage['target duration'] || titlePage['target_duration'] || titlePage['duration'],
     );
-    const validTitleDuration = Number.isFinite(titleDurationRaw) && titleDurationRaw > 0 ? titleDurationRaw : undefined;
-    const effectiveOptionDuration = [options.targetDurationSeconds, options.desiredDurationSeconds, options.targetDuration].find(
-      (d) => typeof d === 'number' && Number.isFinite(d) && d > 0
-    );
-    let targetDurationSeconds = effectiveOptionDuration || validTitleDuration;
+    const platform = options.platform || titlePage['platform'] || titlePage['target platform'] || '';
+    const aspectRatio = options.aspectRatio || titlePage['aspect ratio'] || titlePage['video ratio'] ||
+      inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
+    const targetAudience = options.targetAudience || titlePage['target audience'] || titlePage['audience'] || '';
+    let hook = titlePage['hook'] || titlePage['opening hook'] || titlePage['opening line'] || '';
+    let callToAction = titlePage['call to action'] || titlePage['cta'] || titlePage['outro'] || '';
+    const subtitleStyle = titlePage['subtitle style'] || titlePage['caption style'] || '';
     let logline = titlePage['logline'] || titlePage['synopsis'] || '';
     let lesson = titlePage['lesson'] || titlePage['moral'] || '';
     
