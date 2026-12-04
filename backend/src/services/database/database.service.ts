@@ -2050,6 +2050,10 @@ export async function deleteStoryAssets(
           typeof scene.animationData === "object" && scene.animationData !== null
             ? scene.animationData as Record<string, any>
             : {};
+        const activeBackgroundUrl = existingAnimationData.background?.imageUrl || scene.imageUrl;
+        if (!activeBackgroundUrl) {
+          throw new Error(`Background asset for ${scene.title} is no longer available`);
+        }
         const currentBackground =
           typeof existingAnimationData.background === "object" && existingAnimationData.background !== null
             ? existingAnimationData.background
@@ -2077,12 +2081,19 @@ export async function deleteStoryAssets(
       await tx.storyCharacter.deleteMany({
         where: { storyId, characterId: { in: characterIds } },
       });
+      await tx.flowCharacterMapping.deleteMany({
+        where: { storyId, characterId: { in: characterIds } },
+      });
     }
 
     const sceneAssetIds = uniqueAssets
       .filter((asset) => asset.assetType === "scene")
       .map((asset) => asset.assetId);
     if (sceneAssetIds.length > 0) {
+      const activeSceneCount = await tx.scene.count({ where: { storyId, deletedAt: null } });
+      if (activeSceneCount - sceneAssetIds.length < 1) {
+        throw new Error("A project must retain at least one scene. Select fewer scenes and try again.");
+      }
       await tx.scene.updateMany({
         where: { storyId, sceneId: { in: sceneAssetIds }, deletedAt: null },
         data: { deletedAt: new Date() },
