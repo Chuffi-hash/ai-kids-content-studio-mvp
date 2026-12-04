@@ -607,14 +607,20 @@ export class IntelligentScriptParser {
             globalContinuity[pi.key] = pi.value;
           } else if (pi.key === 'character_action') {
             let actor = (pi.actor || pi.metadata?.characterName || pi.metadata?.actor || '').trim();
-            if (/^(?:character|पात्र|char|action|क्रिया|अभिनय)$/i.test(actor)) {
-              actor = '';
-            }
+            if (/^(?:character|पात्र|char|action|क्रिया|अभिनय)$/i.test(actor)) actor = '';
             let actionText = pi.value.trim();
 
-            // If actor was not parsed in label, check if value starts with a known character name:
+            const knownCharacterNames = Array.from(new Set([
+              ...declaredCharacters.map((character) => character.name),
+              ...Array.from(sceneCharacterNames),
+              ...Array.from(storyCharacterNames),
+              ...(options.existingCharacters || []).map((character) => character.name),
+            ])).sort((left, right) => right.length - left.length);
+
+            // A value may carry its actor as a prefix: "Pip turns around".
             if (!actor) {
-, 'iu');
+              for (const knownName of knownCharacterNames) {
+                const prefixRegex = new RegExp(`^${escapeRegExp(knownName)}\\s+(.*)$`, 'iu');
                 const match = actionText.match(prefixRegex);
                 if (match) {
                   actor = knownName;
@@ -624,12 +630,7 @@ export class IntelligentScriptParser {
               }
             }
 
-            const knownCharacterNames = Array.from(new Set([
-              ...declaredCharacters.map((character) => character.name),
-              ...Array.from(sceneCharacterNames),
-              ...Array.from(storyCharacterNames),
-              ...(options.existingCharacters || []).map((character) => character.name),
-            ]));
+            // Canonicalize explicit actor names against the cast and reject typos.
             if (actor && knownCharacterNames.length > 0) {
               const canonicalActor = knownCharacterNames.find(
                 (name) => name.toLocaleLowerCase() === actor.toLocaleLowerCase(),
@@ -650,9 +651,8 @@ export class IntelligentScriptParser {
               }
             }
 
+            // Infer an actor only when the scene itself has one unambiguous character.
             if (!actor) {
-              // Infer only from the visual cast for this scene. A global cast list
-              // with several characters is not enough to safely guess the actor.
               const candidates = sceneCharacterNames.size > 0
                 ? Array.from(sceneCharacterNames)
                 : declaredCharacters.length === 1
