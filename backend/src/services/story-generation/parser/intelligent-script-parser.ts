@@ -1571,17 +1571,21 @@ export class IntelligentScriptParser {
     }
 
     const storyObj = json.story || {};
-    const title = options.defaultTitle || storyObj.title || 'Untitled Story';
-    const language = options.language || storyObj.language || 'Hindi';
-    const targetDurationSeconds =
-      options.targetDurationSeconds ||
-      options.desiredDurationSeconds ||
-      options.targetDuration ||
-      storyObj.targetDurationSeconds ||
-      60;
-    const genre = options.genre || storyObj.genre || 'Educational';
-    const logline = storyObj.logline || storyObj.synopsis || '';
-    const lesson = storyObj.lesson || storyObj.moral || '';
+    const title = options.defaultTitle || storyObj.title || json.title || 'Untitled Story';
+    const language = options.language || storyObj.language || json.language || 'Hindi';
+    const rawTargetDuration =
+      options.targetDurationSeconds || options.desiredDurationSeconds || options.targetDuration ||
+      storyObj.targetDurationSeconds || storyObj.targetDuration || json.targetDurationSeconds;
+    const targetDurationSeconds = parseDurationSeconds(rawTargetDuration) || 60;
+    const platform = options.platform || storyObj.platform || json.platform || '';
+    const aspectRatio = options.aspectRatio || storyObj.aspectRatio || storyObj.aspect_ratio ||
+      json.aspectRatio || inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
+    const targetAudience = options.targetAudience || storyObj.targetAudience || json.targetAudience || '';
+    const hook = storyObj.hook || storyObj.openingHook || json.hook || '';
+    const callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
+    const genre = options.genre || storyObj.genre || json.genre || 'Educational';
+    const logline = storyObj.logline || storyObj.synopsis || json.logline || '';
+    const lesson = storyObj.lesson || storyObj.moral || json.lesson || '';
     const warnings: ScriptWarning[] = [];
 
     // Characters map
@@ -1693,7 +1697,10 @@ export class IntelligentScriptParser {
       const location = sc.location || sceneTitle;
       const locationId = PromptSynthesizer.generateLocationId(location);
       const timeOfDay = sc.timeOfDay || 'Day';
-      const durationSeconds = typeof sc.durationSeconds === 'number' ? sc.durationSeconds : 15;
+      const durationSeconds = parseDurationSeconds(sc.durationSeconds || sc.duration || sc.length) || 15;
+      const cameraDirection = typeof sc.camera === 'string'
+        ? sc.camera
+        : sc.camera?.direction || sc.camera?.movement || sc.camera?.angle || sc.cameraDirection || '';
       let narration = sc.narration || '';
 
       const sceneCharNames = new Set<string>();
@@ -1721,7 +1728,7 @@ export class IntelligentScriptParser {
 
       // Auto-associate characters mentioned in scene narration or title if not explicitly provided
       if (sceneCharNames.size === 0 && declaredCharacters.length > 0) {
-        const fullSceneText = `${sceneTitle} ${narration} ${sc.background?.prompt || sc.visualPrompt || ''}`;
+        const fullSceneText = `${sceneTitle} ${sc.background?.prompt || sc.visualPrompt || ''} ${Array.isArray(sc.characterActions) ? sc.characterActions.map((a: any) => a.description || a.action || '').join(' ') : ''}`;
         for (const decChar of declaredCharacters) {
           if (!decChar.name || decChar.name.length < 2) continue;
           const escapedName = decChar.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1879,14 +1886,17 @@ export class IntelligentScriptParser {
           ? sc.background.prompt || ''
           : typeof sc.background === 'string'
             ? sc.background
-            : '';
+            : sc.visualPrompt || sc.visualDescription || '';
 
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt,
         sceneTitle,
         locationName: location,
         timeOfDay,
-        look: options.look,
+        cameraDirection: cameraDirection || undefined,
+        aspectRatio,
+        visualStyle: storyObj.visualStyle || json.visualStyle || options.look?.format,
+        look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       });
 
       // Breakdown
@@ -1897,7 +1907,11 @@ export class IntelligentScriptParser {
         narration,
         dialogueTexts: dialogueLines.map((d) => d.text),
         actionTexts: characterActions.map((a) => a.description || a.action),
-        explicitEffects: Array.isArray(sc.soundEffects) ? sc.soundEffects : [],
+        explicitEffects: [
+          ...(Array.isArray(sc.effects) ? sc.effects : []),
+          ...(Array.isArray(sc.soundEffects) ? sc.soundEffects : []),
+          ...(Array.isArray(sc.visualEffects) ? sc.visualEffects : []),
+        ],
         characterNames: Array.from(sceneCharNames),
       });
 
@@ -1908,23 +1922,34 @@ export class IntelligentScriptParser {
       const shots = breakdown.shots.map((s) => ({
         num: s.num,
         size: typeof cameraObj === 'object' && cameraObj.perspective ? cameraObj.perspective : s.size,
-        move: typeof cameraObj === 'object' && cameraObj.movement ? cameraObj.movement : s.move,
+        move: typeof cameraObj === 'object' && cameraObj.movement ? cameraObj.movement : (cameraDirection || s.move),
         desc: s.desc || '',
       }));
 
       parsedScenes.push({
         sceneNumber,
         title: sceneTitle,
+        slugline: sc.slugline,
+        intExt: sc.intExt,
         location,
         locationId,
         timeOfDay,
         durationSeconds,
-        durationConfidence: 'explicit',
+        durationConfidence: sc.durationSeconds || sc.duration ? 'explicit' : 'estimated',
         visualPrompt: finalPrompt,
         narration,
         dialogue: dialogueLines,
         characterActions,
         charactersPresent: Array.from(sceneCharNames),
+        cameraDirection: cameraDirection || undefined,
+        transition: sc.transition || sc.transitionOut || undefined,
+        soundEffects: Array.isArray(sc.soundEffects) ? sc.soundEffects : [],
+        musicCues: Array.isArray(sc.musicCues) ? sc.musicCues : (sc.music ? [sc.music] : []),
+        captions: Array.isArray(sc.captions) ? sc.captions : (sc.openingCaption ? [sc.openingCaption] : []),
+        onScreenText: Array.isArray(sc.onScreenText) ? sc.onScreenText : (sc.subtitles ? [sc.subtitles] : []),
+        weather: sc.weather || undefined,
+        lighting: sc.lighting || undefined,
+        sceneNotes: Array.isArray(sc.notes) ? sc.notes : (sc.notes ? [sc.notes] : []),
         breakdown,
         suggestedOverlays,
         shots,
@@ -1953,7 +1978,7 @@ export class IntelligentScriptParser {
       logline,
       lesson,
       genre,
-      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}) },
+      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       bibles,
       characters: declaredCharacters,
       scenes: parsedScenes,
@@ -1962,6 +1987,11 @@ export class IntelligentScriptParser {
       schemaVersion: json.schemaVersion || '1.0',
       globalContinuity: json.globalContinuity,
       endScreen: json.endScreen,
+      platform: platform || undefined,
+      aspectRatio,
+      targetAudience: targetAudience || undefined,
+      hook: hook || undefined,
+      callToAction: callToAction || undefined,
     };
   }
 
