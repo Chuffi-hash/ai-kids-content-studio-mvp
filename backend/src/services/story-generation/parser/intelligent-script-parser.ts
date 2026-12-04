@@ -167,8 +167,8 @@ export function parseCharacterActionSequence(
   collect('point', /\b(?:point(?:s|ed|ing)?|indicat(?:e|es|ed|ing)|show(?:s|ed|ing)|aim(?:s|ed|ing)|gesture\s+toward(?:s)?)\b/gi);
   collect('idle', /\b(?:sit(?:s|ting)?|stand(?:s|ing)?|kneel(?:s|ed|ing)?|bow(?:s|ed|ing)?|smil(?:e|es|ed|ing)|look(?:s|ed|ing)?|watch(?:es|ed|ing)?|listen(?:s|ed|ing)?|rest(?:s|ed|ing)?)\b/gi);
 
-  collect('turn', /(?:मुड़(?:ता|ती|ते|कर|करके)?|घूम(?:ता|ती|ते|कर|करके)?|पीछे मुड़|सामने मुड़)/gu);
-  collect('walk', /(?:चल(?:ता|ती|ते|ना|कर|करके|रहा|रही|रहे)?|दौड़(?:ता|ती|ते|कर|करके)?|भाग(?:ता|ती|ते|कर|करके)?|आगे बढ़(?:ता|ती|ते|कर|करके)?|कदम बढ़ा(?:ता|ती|ते)?)/gu);
+  collect('turn', /(?:मुड़(?:ता|ती|ते|कर|करके)?|घूम(?:ता|ती|ते|कर|करके)?|चेहरा घुमा(?:ता|ती|ते)?|पीछे मुड़|सामने मुड़)/gu);
+  collect('walk', /(?:चल(?:ता|ती|ते|ना|कर|करके|रहा|रही|रहे)?|दौड़(?:ता|ती|ते|कर|करके)?|भाग(?:ता|ती|ते|कर|करके)?|आगे बढ़(?:ता|ती|ते|कर|करके)?|कदम बढ़ा(?:ता|ती|ते)?|चढ़(?:ता|ती|ते|कर)?|तैर(?:ता|ती|ते|कर)?|उड़(?:ता|ती|ते|कर)?|रेंग(?:ता|ती|ते|कर)?|पीछे हट(?:ता|ती|ते)?)/gu);
   collect('jump', /(?:कूद(?:ता|ती|ते|कर|करके)?|उछल(?:ता|ती|ते|कर|करके)?)/gu);
   collect('wave', /(?:हाथ हिला(?:ता|ती|ते|कर|करके)?|लहरा(?:ता|ती|ते|कर|करके)?|अभिवादन)/gu);
   collect('point', /(?:इशारा(?:\s+कर(?:ता|ती|ते))?|दिखा(?:ता|ती|ते)?|संकेत(?:\s+कर(?:ता|ती|ते))?)/gu);
@@ -375,7 +375,7 @@ export function normalizeAnimationAction(
   // English: walk, walks, walking, run, runs, running, move, moves, approach, march, stroll, step, enter
   if (
     matchesEnglish(/\b(walk|walks|walking|move|moves|moving|run|runs|running|approach|approaches|approaching|march|marches|marching|stroll|strolls|strolling|step|steps|stepping|enter|enters|entering)\b/i) ||
-    matchesHindi(['आगे चलता', 'आगे चलती', 'आगे चलते', 'आगे बढ़ता', 'आगे बढ़ती', 'आगे बढ़ते', 'चलता है', 'चलती है', 'चलते हैं', 'चल रहा', 'चलता', 'चलती', 'दौड़ता है', 'दौड़ती है', 'दौड़ते हैं', 'दौड़ता', 'दौड़ती', 'भागता', 'कदम बढ़ाता'])
+    matchesHindi(['आगे चलता', 'आगे चलती', 'आगे चलते', 'आगे बढ़ता', 'आगे बढ़ती', 'आगे बढ़ते', 'चलता है', 'चलती है', 'चलते हैं', 'चल रहा', 'चलता', 'चलती', 'दौड़ता है', 'दौड़ती है', 'दौड़ते हैं', 'दौड़ता', 'दौड़ती', 'भागता', 'कदम बढ़ाता', 'चढ़ता है', 'चढ़ती है', 'चढ़ते हैं', 'तैरता', 'तैरती', 'उड़ता', 'उड़ती', 'रेंगता', 'रेंगती', 'पीछे हटता', 'पीछे हटती'])
   ) {
     return { action: 'walk' };
   }
@@ -1145,7 +1145,7 @@ export class IntelligentScriptParser {
     const calculatedTotalDuration = parsedScenes.reduce((acc, s) => acc + s.durationSeconds, 0);
 
     const effectiveTargetDuration = targetDurationSeconds || calculatedTotalDuration;
-    const shortFormPlatform = /reel|shorts|tiktok|instagram|youtube shorts/i.test(platform);
+    const shortFormPlatform = /reel|shorts|tiktok|instagram|stories|spotlight/i.test(platform);
     if (shortFormPlatform && !hook && parsedScenes.length > 0) {
       warnings.push({
         code: 'MISSING_SHORT_FORM_HOOK',
