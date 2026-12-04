@@ -253,21 +253,28 @@ function parseActorPrefixedAction(
     const prefix = candidate.slice(0, distinctOccurrences[0].start).trim();
     if (prefix && !allowedPrefixes.test(prefix)) continue;
 
+    const groupedActors: string[] = [];
     for (let index = 0; index < distinctOccurrences.length; index += 1) {
       const current = distinctOccurrences[index];
       const next = distinctOccurrences[index + 1];
       let actionText = candidate.slice(current.end, next?.start ?? candidate.length).trim();
       actionText = actionText
-        .replace(/^(?:and then|then|and|while|as|और फिर|फिर|और)\s+/i, '')
+        .replace(/^(?:and then|then|and|while|as|और फिर|फिर|और|with|alongside)\s+/i, '')
         .replace(/\s+(?:and then|then|and|while|as|before|after|और फिर|फिर|और)$/i, '')
         .replace(/^[,;:—–-]\s*/, '')
         .trim();
-      if (!actionText) continue;
+      if (!actionText || /^(?:and|with|alongside|और)$/i.test(actionText)) {
+        groupedActors.push(current.actor);
+        continue;
+      }
 
       const actionSequence = parseCharacterActionSequence(actionText);
       // Ordinary prose that merely mentions a character is not an animation instruction.
       if (actionSequence.warning) continue;
-      results.push({ actor: current.actor, actionText });
+      for (const actor of [...groupedActors, current.actor]) {
+        results.push({ actor, actionText });
+      }
+      groupedActors.length = 0;
     }
   }
   return results;
