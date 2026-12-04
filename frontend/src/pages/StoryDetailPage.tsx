@@ -12,7 +12,7 @@ import * as editorService from '../services/editor.service';
 import { generateScenes } from '../services/content.service';
 import { generateCharacterReferenceImage } from '../services/character.service';
 import { autoDirectStory } from '../services/studio.service';
-import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit } from '../utils/timingEngine';
+import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit, extendScenesToFitSpeech } from '../utils/timingEngine';
 import { EditorAudioManager } from '../utils/editorAudioManager';
 import { TopToolbar } from '../components/editor/TopToolbar';
 import { SidebarNavigation, SidebarSection } from '../components/editor/SidebarNavigation';
@@ -133,6 +133,7 @@ export default function StoryDetailPage() {
   const saveGenerationRef = useRef<number>(0);
   const activeStoryLoadRef = useRef<number>(0);
   const isInitialMountRef = useRef<boolean>(true);
+  const pendingSpeechRepairRef = useRef<boolean>(false);
   const lastTickRef = useRef<number>(performance.now());
   const animationFrameRef = useRef<number | null>(null);
   const latestScenesRef = useRef<EditorScene[]>(scenes);
@@ -177,10 +178,18 @@ export default function StoryDetailPage() {
       const loadedStory = await editorService.fetchEditorStory(storyId);
       if (requestId !== activeStoryLoadRef.current) return;
 
-      // Ensure scenes have contiguous timeline timing
+      // Repair legacy imported scenes whose narration/dialogue extends beyond the
+      // stored visual scene window, then reflow later scenes without changing speech offsets.
       const rawScenes = loadedStory.scenes || [];
-      const orderedScenes = rawScenes.length > 0
-        ? recalculateContiguousTimeline(rawScenes)
+      const speechAwareScenes = rawScenes.length > 0 ? extendScenesToFitSpeech(rawScenes) : [];
+      const hasSpeechWindowRepair = rawScenes.some((scene, index) => {
+        const rawDuration = Math.max(0, scene.endMs - scene.startMs);
+        const repairedDuration = Math.max(0, speechAwareScenes[index].endMs - speechAwareScenes[index].startMs);
+        return repairedDuration > rawDuration + 1;
+      });
+      if (hasSpeechWindowRepair) pendingSpeechRepairRef.current = true;
+      const orderedScenes = speechAwareScenes.length > 0
+        ? recalculateContiguousTimeline(speechAwareScenes)
         : [];
 
       setStory(loadedStory);
@@ -374,6 +383,13 @@ export default function StoryDetailPage() {
     },
     [storyId]
   );
+
+  // Persist a one-time repair for existing stories after they are loaded into state.
+  useEffect(() => {
+    if (!pendingSpeechRepairRef.current || isLoading || scenes.length === 0) return;
+    pendingSpeechRepairRef.current = false;
+    triggerDebouncedSave(scenes);
+  }, [scenes, isLoading, triggerDebouncedSave]);
 
   // Manual save retry handler
   const handleRetrySave = () => {

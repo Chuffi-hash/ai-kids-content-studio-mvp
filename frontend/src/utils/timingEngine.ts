@@ -25,6 +25,68 @@ export function estimateSpeechDurationMs(
 }
 
 /**
+ * Repairs legacy scene windows that end before their narration/dialogue clips.
+ * Speech offsets are relative to each owning scene and are never rewritten.
+ * The following scenes are shifted after the expanded scene, preserving order.
+ */
+export function extendScenesToFitSpeech(scenes: EditorScene[]): EditorScene[] {
+  let cursor = 0;
+  return scenes.map((scene, index) => {
+    const currentDuration = Math.max(
+      MIN_SCENE_DURATION_MS,
+      Number.isFinite(scene.endMs - scene.startMs) ? scene.endMs - scene.startMs : 0,
+      Number.isFinite(scene.estimatedDurationMs) ? Number(scene.estimatedDurationMs) : 0,
+    );
+    const animationData = scene.animationData as any;
+    const speechSchedule = animationData?.speechSchedule;
+    const scheduledItems = Array.isArray(speechSchedule?.items) ? speechSchedule.items : [];
+    let requiredSpeechEndMs = 0;
+
+    if (scheduledItems.length > 0) {
+      requiredSpeechEndMs = scheduledItems.reduce((latest: number, item: any) => {
+        const start = Number.isFinite(item?.startMs) ? Math.max(0, item.startMs) : 0;
+        const explicitEnd = Number.isFinite(item?.endMs) ? item.endMs : undefined;
+        const duration = Number.isFinite(item?.durationMs) ? Math.max(0, item.durationMs) : 0;
+        return Math.max(latest, explicitEnd ?? (start + duration));
+      }, 0) + 600;
+    } else {
+      const hasNarration = Boolean(scene.narration && scene.narration.trim());
+      if (hasNarration) {
+        const narrationDuration = Number.isFinite(scene.actualAudioDurationMs) && Number(scene.actualAudioDurationMs) > 0
+          ? Number(scene.actualAudioDurationMs)
+          : estimateSpeechDurationMs(scene.narration);
+        const narrationStart = Number.isFinite(animationData?.narrationStartMs)
+          ? Math.max(0, animationData.narrationStartMs)
+          : 250;
+        requiredSpeechEndMs = Math.max(requiredSpeechEndMs, narrationStart + narrationDuration + 600);
+      }
+
+      const dialogueLines = Array.isArray(animationData?.dialogueLines) ? animationData.dialogueLines : [];
+      const latestDialogueEnd = dialogueLines.reduce((latest: number, line: any) => {
+        const start = Number.isFinite(line?.startMs) ? Math.max(0, line.startMs) : 0;
+        const duration = Number.isFinite(line?.durationMs) ? Math.max(0, line.durationMs) : 0;
+        return Math.max(latest, start + duration);
+      }, 0);
+      requiredSpeechEndMs = Math.max(requiredSpeechEndMs, latestDialogueEnd > 0 ? latestDialogueEnd + 1000 : 0);
+    }
+
+    const durationMs = Math.max(currentDuration, requiredSpeechEndMs);
+    const startMs = cursor;
+    const endMs = startMs + durationMs;
+    cursor = endMs;
+
+    return {
+      ...scene,
+      order: index + 1,
+      number: index + 1,
+      startMs,
+      endMs,
+      estimatedDurationMs: durationMs,
+    };
+  });
+}
+
+/**
  * Formats milliseconds as MM:SS.mmm
  */
 export function formatTimeMs(ms: number): string {

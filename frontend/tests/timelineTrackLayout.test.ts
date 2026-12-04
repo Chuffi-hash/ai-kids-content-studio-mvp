@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isNarratorDialogue, partitionDialogueLines } from '../src/utils/timelineTrackLayout.js';
+import { extendScenesToFitSpeech } from '../src/utils/timingEngine.js';
 import { evaluateCharacterPose, interpolateFacingDirection } from '../src/utils/animationEngine.js';
 
 test('explicit narrator speaker type is assigned to the narration track', () => {
@@ -32,6 +33,35 @@ test('dialogue lines are partitioned without changing their order or identity', 
 
   assert.deepEqual(result.characterLines.map((line) => line.id), ['character-1']);
   assert.deepEqual(result.narratorLines.map((line) => line.id), ['narrator-1', 'narrator-2']);
+});
+
+test('legacy scene timing expands to fit the last dialogue and shifts following scenes', () => {
+  const scenes: any[] = [
+    {
+      sceneId: 'long-speech', number: 1, order: 1, startMs: 0, endMs: 20000, estimatedDurationMs: 20000,
+      narration: 'This is a long narration that takes much longer than the visual scene currently allows.',
+      actualAudioDurationMs: 35800,
+      animationData: { dialogueLines: [{ startMs: 36300, durationMs: 9000, text: 'Long character dialogue' }] },
+    },
+    {
+      sceneId: 'next-scene', number: 2, order: 2, startMs: 20000, endMs: 30000, estimatedDurationMs: 10000,
+      narration: '', animationData: { dialogueLines: [] },
+    },
+  ];
+
+  const repaired = extendScenesToFitSpeech(scenes);
+  assert.equal(repaired[0].startMs, 0);
+  assert.ok(repaired[0].endMs >= 36300 + 9000 + 1000);
+  assert.equal(repaired[1].startMs, repaired[0].endMs);
+  assert.equal(repaired[1].endMs - repaired[1].startMs, 10000);
+});
+
+test('dialogue-only scenes do not receive an invented five-second narration window', () => {
+  const repaired = extendScenesToFitSpeech([{
+    sceneId: 'dialogue-only', number: 1, order: 1, startMs: 0, endMs: 5000, estimatedDurationMs: 5000,
+    narration: '', animationData: { dialogueLines: [{ startMs: 500, durationMs: 2200, text: 'Hello there' }] },
+  } as any]);
+  assert.equal(repaired[0].endMs, 5000);
 });
 
 test('dialogue intervals are visually clamped to their owning scene', async () => {
