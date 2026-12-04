@@ -33,7 +33,14 @@ export type MetadataCategory =
   | 'time_of_day'
   | 'weather'
   | 'lighting'
-  | 'on_screen_text';
+  | 'on_screen_text'
+  | 'platform'
+  | 'aspect_ratio'
+  | 'target_audience'
+  | 'hook'
+  | 'call_to_action'
+  | 'subtitle_style'
+  | 'pacing';
 
 /**
  * Normalizes a raw key or label:
@@ -296,6 +303,38 @@ const METADATA_LABEL_DICTIONARY: Record<string, MetadataCategory> = {
   'moral': 'lesson',
   'शिक्षा': 'lesson',
   'सीख': 'lesson',
+
+  // Social video platforms, aspect ratios and short-form story beats
+  'platform': 'platform',
+  'target platform': 'platform',
+  'publishing platform': 'platform',
+  'social platform': 'platform',
+  'प्लेटफॉर्म': 'platform',
+  'मंच': 'platform',
+  'aspect ratio': 'aspect_ratio',
+  'video ratio': 'aspect_ratio',
+  'frame ratio': 'aspect_ratio',
+  'अनुपात': 'aspect_ratio',
+  'target audience': 'target_audience',
+  'audience': 'target_audience',
+  'दर्शक': 'target_audience',
+  'hook': 'hook',
+  'opening hook': 'hook',
+  'first second hook': 'hook',
+  'पहला हुक': 'hook',
+  'call to action': 'call_to_action',
+  'call-to-action': 'call_to_action',
+  'cta': 'call_to_action',
+  'subscribe prompt': 'call_to_action',
+  'कार्यवाही का आह्वान': 'call_to_action',
+  'subtitle style': 'subtitle_style',
+  'caption style': 'subtitle_style',
+  'subtitle': 'on_screen_text',
+  'subtitles': 'on_screen_text',
+  'pacing': 'pacing',
+  'edit pacing': 'pacing',
+  'rhythm': 'pacing',
+  'गति': 'pacing',
 
   // Dialogue
   'dialogue': 'dialogue',
