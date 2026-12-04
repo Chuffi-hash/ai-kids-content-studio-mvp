@@ -133,6 +133,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   const [selectedSceneIds, setSelectedSceneIds] = useState<string[]>([]);
   const [showSceneDeleteConfirm, setShowSceneDeleteConfirm] = useState(false);
   const [isDeletingScenes, setIsDeletingScenes] = useState(false);
+  const [sceneDeleteError, setSceneDeleteError] = useState<string | null>(null);
 
   const tabContentRef = useRef<HTMLDivElement | null>(null);
   const allScenesSelected = scenes.length > 0 && scenes.every((scene) => selectedSceneIds.includes(scene.sceneId));
@@ -162,6 +163,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
     if (selectedSceneIds.length === 0 || isDeletingScenes) return;
     try {
       setIsDeletingScenes(true);
+      setSceneDeleteError(null);
       if (onDeleteScenes) {
         await onDeleteScenes(selectedSceneIds);
       } else {
@@ -169,6 +171,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
       }
       setSelectedSceneIds([]);
       setShowSceneDeleteConfirm(false);
+    } catch (error: any) {
+      setSceneDeleteError(error?.message || 'Failed to delete selected scenes');
     } finally {
       setIsDeletingScenes(false);
     }
@@ -399,6 +403,13 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                     </button>
                   </>
                 )}
+              </div>
+            )}
+
+            {sceneDeleteError && (
+              <div className="ed-scene-delete-error" role="alert">
+                {sceneDeleteError}
+                <button type="button" onClick={() => setSceneDeleteError(null)} aria-label="Dismiss scene deletion error">×</button>
               </div>
             )}
 
