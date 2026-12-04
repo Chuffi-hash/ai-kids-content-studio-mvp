@@ -83,10 +83,6 @@ export default function CharactersPage() {
     );
   }
 
-  const allFilteredSelected =
-    filteredCharacters.length > 0 &&
-    filteredCharacters.every((character) => selectedCharacterIds.includes(character.id));
-
   function toggleAllFilteredCharacters() {
     const visibleIds = filteredCharacters.map((character) => character.id);
     setSelectedCharacterIds((current) => {
@@ -267,6 +263,10 @@ export default function CharactersPage() {
     return matchesSearch && matchesSpecies && matchesPersonality;
   });
 
+  const allFilteredSelected =
+    filteredCharacters.length > 0 &&
+    filteredCharacters.every((character) => selectedCharacterIds.includes(character.id));
+
   return (
     <div className="character-library">
       <CharacterLibraryHeader
@@ -374,7 +374,8 @@ export default function CharactersPage() {
         confirmText="Delete"
         cancelText="Cancel"
         onConfirm={confirmDeleteCharacter}
-        onCancel={() => setDeleteConfirm(null)}
+        onCancel={() => !isDeleting && setDeleteConfirm(null)}
+        isLoading={isDeleting}
       />
 
       <ConfirmModal
