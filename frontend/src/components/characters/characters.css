@@ -700,3 +700,53 @@ body.theme-light .btn-ai-studio:hover {
   min-height: 32px;
 }
 
+.character-selection-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin: 0 0 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.character-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.character-select-all input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.character-selection-count {
+  margin-left: auto;
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.character-selection-toolbar .btn {
+  min-height: 32px;
+}
+
+@media (max-width: 640px) {
+  .character-selection-count {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .character-selection-toolbar .btn {
+    flex: 1;
+  }
+}
