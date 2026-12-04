@@ -382,7 +382,6 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
 // Commit reviewed/edited draft storyboard scenes into existing story without auto-generating media
 contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
   try {
-    const { storyId } = req.params;
     const {
       scenes,
       importMode = "replace",
@@ -392,6 +391,21 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       targetDuration,
       desiredDurationSeconds,
       language,
+      platform,
+      aspectRatio,
+      targetAudience,
+      hook,
+      callToAction,
+      logline,
+      lesson,
+      genre,
+      visualStyle,
+      ageGroup,
+      originalScript,
+      look,
+      bibles,
+      globalContinuity,
+      endScreen,
     } = req.body;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
@@ -410,6 +424,21 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       title,
       targetDurationSeconds: effectiveDuration,
       language: language || "Hindi",
+      platform,
+      aspectRatio,
+      targetAudience,
+      hook,
+      callToAction,
+      logline,
+      lesson,
+      genre,
+      visualStyle,
+      ageGroup,
+      originalScript,
+      look,
+      bibles,
+      globalContinuity,
+      endScreen,
     });
 
     return res.json({
