@@ -1635,6 +1635,7 @@ export class IntelligentScriptParser {
         role: c.role,
         voice: c.voice,
         description: c.description,
+        aliases: c.aliases || [],
       })),
       scenes: ir.scenes.map((s) => ({
         sceneNumber: s.sceneNumber,
