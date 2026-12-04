@@ -2093,14 +2093,21 @@ export async function deleteStoryAssets(
           typeof scene.animationData === "object" && scene.animationData !== null
             ? scene.animationData as Record<string, any>
             : {};
-        const activeBackgroundUrl = existingAnimationData.background?.imageUrl || scene.imageUrl;
-        if (!activeBackgroundUrl) {
-          throw new Error(`Background asset for ${scene.title} is no longer available`);
-        }
         const currentBackground =
           typeof existingAnimationData.background === "object" && existingAnimationData.background !== null
             ? existingAnimationData.background
             : {};
+        const latestStoredImage = await tx.image.findFirst({
+          where: { sceneId: scene.sceneId },
+          orderBy: { createdAt: "desc" },
+          select: { imageUrl: true },
+        });
+        const activeBackgroundUrl = currentBackground.removed
+          ? null
+          : currentBackground.imageUrl || scene.imageUrl || latestStoredImage?.imageUrl;
+        if (!activeBackgroundUrl) {
+          throw new Error(`Background asset for ${scene.title} is no longer available`);
+        }
         await tx.scene.update({
           where: { sceneId: scene.sceneId },
           data: {
