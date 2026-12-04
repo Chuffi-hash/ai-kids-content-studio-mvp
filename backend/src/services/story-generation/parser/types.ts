@@ -193,6 +193,7 @@ export interface ParsedScene {
   weather?: string;
   lighting?: string;
   sceneNotes?: string[];
+  pacing?: string;
   breakdown: ProductionBreakdown;
   suggestedOverlays: Array<{ id: string; type: string; label: string; color?: string }>;
   shots: Array<{ num: number; size: string; move: string; desc: string }>;
