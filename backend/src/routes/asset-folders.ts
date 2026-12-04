@@ -34,7 +34,13 @@ async function assetBelongsToStory(storyId: string, assetType: string, assetId: 
       if (assetType === "audio") return Boolean(scene.audioUrl);
       if (assetType === "background") {
         const animationBackground = (scene.animationData as any)?.background?.imageUrl;
-        return Boolean(scene.imageUrl || animationBackground || (scene.versions || []).some((version: any) => version.imageUrl));
+        const sceneImages = await getImagesBySceneId(scene.sceneId);
+        return Boolean(
+          scene.imageUrl ||
+          animationBackground ||
+          (scene.versions || []).some((version: any) => version.imageUrl) ||
+          sceneImages.some((image: any) => image.imageUrl),
+        );
       }
       return true;
     }
