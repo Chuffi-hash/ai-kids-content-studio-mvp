@@ -1195,11 +1195,23 @@ export class IntelligentScriptParser {
             /^(?:प्रभाव|दृश्य|क्रिया|अभिनय|भाव|चेहरे के भाव|कैप्शन|पृष्ठभूमि)/u.test(raw) ||
             /^(?:[A-Za-z\s]+(?:\s*(?:->|➔|-->|—>)\s*[A-Za-z\s]+)+)\.?$/i.test(raw);
           if (!isMetadataOrInstruction && raw) {
-            const actionRoster = [
+            const actionRosterCandidates = [
               ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
               ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
               ...Array.from(sceneCharacterNames).map((name) => ({ name, aliases: [] as string[] })),
             ];
+            const actionRosterByName = new Map<string, { name: string; aliases?: string[] }>();
+            for (const candidate of actionRosterCandidates) {
+              const key = normalizeCharacterKey(candidate.name);
+              if (!key) continue;
+              const existing = actionRosterByName.get(key);
+              if (existing) {
+                existing.aliases = Array.from(new Set([...(existing.aliases || []), ...(candidate.aliases || [])]));
+              } else {
+                actionRosterByName.set(key, { ...candidate });
+              }
+            }
+            const actionRoster = Array.from(actionRosterByName.values());
             const sentences = raw
               .split(/(?<=[.!?।])\\s+|\\n+/)
               .map((sentence) => sentence.trim())
