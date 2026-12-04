@@ -62,7 +62,9 @@ export const ModelName = {
   StoryCharacter: 'StoryCharacter',
   FlowCharacterMapping: 'FlowCharacterMapping',
   FlowCharacterVersion: 'FlowCharacterVersion',
-  GenerationJob: 'GenerationJob'
+  GenerationJob: 'GenerationJob',
+  AssetFolder: 'AssetFolder',
+  AssetFolderItem: 'AssetFolderItem'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -336,6 +338,7 @@ export const GenerationJobScalarFieldEnum = {
   prompt: 'prompt',
   flowProjectId: 'flowProjectId',
   workerJobId: 'workerJobId',
+  idempotencyKey: 'idempotencyKey',
   status: 'status',
   progress: 'progress',
   error: 'error',
@@ -349,6 +352,31 @@ export const GenerationJobScalarFieldEnum = {
 } as const
 
 export type GenerationJobScalarFieldEnum = (typeof GenerationJobScalarFieldEnum)[keyof typeof GenerationJobScalarFieldEnum]
+
+
+export const AssetFolderScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  name: 'name',
+  parentId: 'parentId',
+  sortOrder: 'sortOrder',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AssetFolderScalarFieldEnum = (typeof AssetFolderScalarFieldEnum)[keyof typeof AssetFolderScalarFieldEnum]
+
+
+export const AssetFolderItemScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  folderId: 'folderId',
+  assetType: 'assetType',
+  assetId: 'assetId',
+  createdAt: 'createdAt'
+} as const
+
+export type AssetFolderItemScalarFieldEnum = (typeof AssetFolderItemScalarFieldEnum)[keyof typeof AssetFolderItemScalarFieldEnum]
 
 
 export const SortOrder = {

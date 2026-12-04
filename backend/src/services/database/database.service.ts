@@ -32,6 +32,7 @@ export async function initializeDatabase() {
     await prisma.$queryRaw`SELECT 1`;
     // Verify core schema tables readiness without destructive resets
     await prisma.story.findFirst({ select: { id: true } });
+    await prisma.$queryRawUnsafe('SELECT 1 FROM "AssetFolder" LIMIT 1');
     console.log(
       "[Database] Database initialized with Prisma (PostgreSQL) - Schema verified & connection healthy",
     );
@@ -41,9 +42,9 @@ export async function initializeDatabase() {
       console.warn(
         "[Database] Warning: PostgreSQL database is unreachable at localhost. Please verify that Postgres is running on the configured port.",
       );
-    } else if (err.code === "P2022") {
+    } else if (err.code === "P2022" || err.code === "42P01" || err.meta?.code === "42P01") {
       console.warn(
-        "[Database] Warning: Schema column mismatch detected. Run `npx prisma migrate deploy` to synchronize migrations.",
+        "[Database] Warning: Database schema mismatch or missing table detected. Run `npx prisma migrate deploy` inside backend/ to synchronize migrations.",
       );
     } else {
       console.warn("[Database] Database connection notice:", err.message);

@@ -408,7 +408,9 @@ export const ModelName = {
   StoryCharacter: 'StoryCharacter',
   FlowCharacterMapping: 'FlowCharacterMapping',
   FlowCharacterVersion: 'FlowCharacterVersion',
-  GenerationJob: 'GenerationJob'
+  GenerationJob: 'GenerationJob',
+  AssetFolder: 'AssetFolder',
+  AssetFolderItem: 'AssetFolderItem'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -424,7 +426,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "story" | "scene" | "sceneVersion" | "shot" | "image" | "backgroundImageVersion" | "character" | "integrationCredential" | "storyCharacter" | "flowCharacterMapping" | "flowCharacterVersion" | "generationJob"
+    modelProps: "story" | "scene" | "sceneVersion" | "shot" | "image" | "backgroundImageVersion" | "character" | "integrationCredential" | "storyCharacter" | "flowCharacterMapping" | "flowCharacterVersion" | "generationJob" | "assetFolder" | "assetFolderItem"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1316,6 +1318,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    AssetFolder: {
+      payload: Prisma.$AssetFolderPayload<ExtArgs>
+      fields: Prisma.AssetFolderFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AssetFolderFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AssetFolderFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>
+        }
+        findFirst: {
+          args: Prisma.AssetFolderFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AssetFolderFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>
+        }
+        findMany: {
+          args: Prisma.AssetFolderFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>[]
+        }
+        create: {
+          args: Prisma.AssetFolderCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>
+        }
+        createMany: {
+          args: Prisma.AssetFolderCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AssetFolderCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>[]
+        }
+        delete: {
+          args: Prisma.AssetFolderDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>
+        }
+        update: {
+          args: Prisma.AssetFolderUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>
+        }
+        deleteMany: {
+          args: Prisma.AssetFolderDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AssetFolderUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AssetFolderUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>[]
+        }
+        upsert: {
+          args: Prisma.AssetFolderUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderPayload>
+        }
+        aggregate: {
+          args: Prisma.AssetFolderAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAssetFolder>
+        }
+        groupBy: {
+          args: Prisma.AssetFolderGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AssetFolderGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AssetFolderCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AssetFolderCountAggregateOutputType> | number
+        }
+      }
+    }
+    AssetFolderItem: {
+      payload: Prisma.$AssetFolderItemPayload<ExtArgs>
+      fields: Prisma.AssetFolderItemFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.AssetFolderItemFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.AssetFolderItemFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>
+        }
+        findFirst: {
+          args: Prisma.AssetFolderItemFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.AssetFolderItemFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>
+        }
+        findMany: {
+          args: Prisma.AssetFolderItemFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>[]
+        }
+        create: {
+          args: Prisma.AssetFolderItemCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>
+        }
+        createMany: {
+          args: Prisma.AssetFolderItemCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.AssetFolderItemCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>[]
+        }
+        delete: {
+          args: Prisma.AssetFolderItemDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>
+        }
+        update: {
+          args: Prisma.AssetFolderItemUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>
+        }
+        deleteMany: {
+          args: Prisma.AssetFolderItemDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.AssetFolderItemUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.AssetFolderItemUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>[]
+        }
+        upsert: {
+          args: Prisma.AssetFolderItemUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$AssetFolderItemPayload>
+        }
+        aggregate: {
+          args: Prisma.AssetFolderItemAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateAssetFolderItem>
+        }
+        groupBy: {
+          args: Prisma.AssetFolderItemGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AssetFolderItemGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.AssetFolderItemCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AssetFolderItemCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -1610,6 +1760,7 @@ export const GenerationJobScalarFieldEnum = {
   prompt: 'prompt',
   flowProjectId: 'flowProjectId',
   workerJobId: 'workerJobId',
+  idempotencyKey: 'idempotencyKey',
   status: 'status',
   progress: 'progress',
   error: 'error',
@@ -1623,6 +1774,31 @@ export const GenerationJobScalarFieldEnum = {
 } as const
 
 export type GenerationJobScalarFieldEnum = (typeof GenerationJobScalarFieldEnum)[keyof typeof GenerationJobScalarFieldEnum]
+
+
+export const AssetFolderScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  name: 'name',
+  parentId: 'parentId',
+  sortOrder: 'sortOrder',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type AssetFolderScalarFieldEnum = (typeof AssetFolderScalarFieldEnum)[keyof typeof AssetFolderScalarFieldEnum]
+
+
+export const AssetFolderItemScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  folderId: 'folderId',
+  assetType: 'assetType',
+  assetId: 'assetId',
+  createdAt: 'createdAt'
+} as const
+
+export type AssetFolderItemScalarFieldEnum = (typeof AssetFolderItemScalarFieldEnum)[keyof typeof AssetFolderItemScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -1911,6 +2087,8 @@ export type GlobalOmitConfig = {
   flowCharacterMapping?: Prisma.FlowCharacterMappingOmit
   flowCharacterVersion?: Prisma.FlowCharacterVersionOmit
   generationJob?: Prisma.GenerationJobOmit
+  assetFolder?: Prisma.AssetFolderOmit
+  assetFolderItem?: Prisma.AssetFolderItemOmit
 }
 
 /* Types for Logging */

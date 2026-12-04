@@ -99,3 +99,13 @@ export type FlowCharacterVersion = Prisma.FlowCharacterVersionModel
  * 
  */
 export type GenerationJob = Prisma.GenerationJobModel
+/**
+ * Model AssetFolder
+ * 
+ */
+export type AssetFolder = Prisma.AssetFolderModel
+/**
+ * Model AssetFolderItem
+ * 
+ */
+export type AssetFolderItem = Prisma.AssetFolderItemModel

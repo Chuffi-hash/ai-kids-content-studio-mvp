@@ -48,6 +48,7 @@ export type GenerationJobMinAggregateOutputType = {
   prompt: string | null
   flowProjectId: string | null
   workerJobId: string | null
+  idempotencyKey: string | null
   status: string | null
   progress: number | null
   error: string | null
@@ -71,6 +72,7 @@ export type GenerationJobMaxAggregateOutputType = {
   prompt: string | null
   flowProjectId: string | null
   workerJobId: string | null
+  idempotencyKey: string | null
   status: string | null
   progress: number | null
   error: string | null
@@ -94,6 +96,7 @@ export type GenerationJobCountAggregateOutputType = {
   prompt: number
   flowProjectId: number
   workerJobId: number
+  idempotencyKey: number
   status: number
   progress: number
   error: number
@@ -130,6 +133,7 @@ export type GenerationJobMinAggregateInputType = {
   prompt?: true
   flowProjectId?: true
   workerJobId?: true
+  idempotencyKey?: true
   status?: true
   progress?: true
   error?: true
@@ -153,6 +157,7 @@ export type GenerationJobMaxAggregateInputType = {
   prompt?: true
   flowProjectId?: true
   workerJobId?: true
+  idempotencyKey?: true
   status?: true
   progress?: true
   error?: true
@@ -176,6 +181,7 @@ export type GenerationJobCountAggregateInputType = {
   prompt?: true
   flowProjectId?: true
   workerJobId?: true
+  idempotencyKey?: true
   status?: true
   progress?: true
   error?: true
@@ -287,6 +293,7 @@ export type GenerationJobGroupByOutputType = {
   prompt: string
   flowProjectId: string | null
   workerJobId: string | null
+  idempotencyKey: string | null
   status: string
   progress: number
   error: string | null
@@ -334,6 +341,7 @@ export type GenerationJobWhereInput = {
   prompt?: Prisma.StringFilter<"GenerationJob"> | string
   flowProjectId?: Prisma.StringNullableFilter<"GenerationJob"> | string | null
   workerJobId?: Prisma.StringNullableFilter<"GenerationJob"> | string | null
+  idempotencyKey?: Prisma.StringNullableFilter<"GenerationJob"> | string | null
   status?: Prisma.StringFilter<"GenerationJob"> | string
   progress?: Prisma.IntFilter<"GenerationJob"> | number
   error?: Prisma.StringNullableFilter<"GenerationJob"> | string | null
@@ -358,6 +366,7 @@ export type GenerationJobOrderByWithRelationInput = {
   prompt?: Prisma.SortOrder
   flowProjectId?: Prisma.SortOrderInput | Prisma.SortOrder
   workerJobId?: Prisma.SortOrderInput | Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   progress?: Prisma.SortOrder
   error?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -372,6 +381,7 @@ export type GenerationJobOrderByWithRelationInput = {
 
 export type GenerationJobWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  idempotencyKey?: string
   AND?: Prisma.GenerationJobWhereInput | Prisma.GenerationJobWhereInput[]
   OR?: Prisma.GenerationJobWhereInput[]
   NOT?: Prisma.GenerationJobWhereInput | Prisma.GenerationJobWhereInput[]
@@ -395,7 +405,7 @@ export type GenerationJobWhereUniqueInput = Prisma.AtLeast<{
   createdAt?: Prisma.DateTimeFilter<"GenerationJob"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"GenerationJob"> | Date | string
   completedAt?: Prisma.DateTimeNullableFilter<"GenerationJob"> | Date | string | null
-}, "id">
+}, "id" | "idempotencyKey">
 
 export type GenerationJobOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -409,6 +419,7 @@ export type GenerationJobOrderByWithAggregationInput = {
   prompt?: Prisma.SortOrder
   flowProjectId?: Prisma.SortOrderInput | Prisma.SortOrder
   workerJobId?: Prisma.SortOrderInput | Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   progress?: Prisma.SortOrder
   error?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -441,6 +452,7 @@ export type GenerationJobScalarWhereWithAggregatesInput = {
   prompt?: Prisma.StringWithAggregatesFilter<"GenerationJob"> | string
   flowProjectId?: Prisma.StringNullableWithAggregatesFilter<"GenerationJob"> | string | null
   workerJobId?: Prisma.StringNullableWithAggregatesFilter<"GenerationJob"> | string | null
+  idempotencyKey?: Prisma.StringNullableWithAggregatesFilter<"GenerationJob"> | string | null
   status?: Prisma.StringWithAggregatesFilter<"GenerationJob"> | string
   progress?: Prisma.IntWithAggregatesFilter<"GenerationJob"> | number
   error?: Prisma.StringNullableWithAggregatesFilter<"GenerationJob"> | string | null
@@ -465,6 +477,7 @@ export type GenerationJobCreateInput = {
   prompt: string
   flowProjectId?: string | null
   workerJobId?: string | null
+  idempotencyKey?: string | null
   status?: string
   progress?: number
   error?: string | null
@@ -489,6 +502,7 @@ export type GenerationJobUncheckedCreateInput = {
   prompt: string
   flowProjectId?: string | null
   workerJobId?: string | null
+  idempotencyKey?: string | null
   status?: string
   progress?: number
   error?: string | null
@@ -513,6 +527,7 @@ export type GenerationJobUpdateInput = {
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
   flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workerJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
   progress?: Prisma.IntFieldUpdateOperationsInput | number
   error?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -537,6 +552,7 @@ export type GenerationJobUncheckedUpdateInput = {
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
   flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workerJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
   progress?: Prisma.IntFieldUpdateOperationsInput | number
   error?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -561,6 +577,7 @@ export type GenerationJobCreateManyInput = {
   prompt: string
   flowProjectId?: string | null
   workerJobId?: string | null
+  idempotencyKey?: string | null
   status?: string
   progress?: number
   error?: string | null
@@ -585,6 +602,7 @@ export type GenerationJobUpdateManyMutationInput = {
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
   flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workerJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
   progress?: Prisma.IntFieldUpdateOperationsInput | number
   error?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -609,6 +627,7 @@ export type GenerationJobUncheckedUpdateManyInput = {
   prompt?: Prisma.StringFieldUpdateOperationsInput | string
   flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   workerJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.StringFieldUpdateOperationsInput | string
   progress?: Prisma.IntFieldUpdateOperationsInput | number
   error?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -633,6 +652,7 @@ export type GenerationJobCountOrderByAggregateInput = {
   prompt?: Prisma.SortOrder
   flowProjectId?: Prisma.SortOrder
   workerJobId?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
   status?: Prisma.SortOrder
   progress?: Prisma.SortOrder
   error?: Prisma.SortOrder
@@ -662,6 +682,7 @@ export type GenerationJobMaxOrderByAggregateInput = {
   prompt?: Prisma.SortOrder
   flowProjectId?: Prisma.SortOrder
   workerJobId?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
   status?: Prisma.SortOrder
   progress?: Prisma.SortOrder
   error?: Prisma.SortOrder
@@ -685,6 +706,7 @@ export type GenerationJobMinOrderByAggregateInput = {
   prompt?: Prisma.SortOrder
   flowProjectId?: Prisma.SortOrder
   workerJobId?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
   status?: Prisma.SortOrder
   progress?: Prisma.SortOrder
   error?: Prisma.SortOrder
@@ -715,6 +737,7 @@ export type GenerationJobSelect<ExtArgs extends runtime.Types.Extensions.Interna
   prompt?: boolean
   flowProjectId?: boolean
   workerJobId?: boolean
+  idempotencyKey?: boolean
   status?: boolean
   progress?: boolean
   error?: boolean
@@ -739,6 +762,7 @@ export type GenerationJobSelectCreateManyAndReturn<ExtArgs extends runtime.Types
   prompt?: boolean
   flowProjectId?: boolean
   workerJobId?: boolean
+  idempotencyKey?: boolean
   status?: boolean
   progress?: boolean
   error?: boolean
@@ -763,6 +787,7 @@ export type GenerationJobSelectUpdateManyAndReturn<ExtArgs extends runtime.Types
   prompt?: boolean
   flowProjectId?: boolean
   workerJobId?: boolean
+  idempotencyKey?: boolean
   status?: boolean
   progress?: boolean
   error?: boolean
@@ -787,6 +812,7 @@ export type GenerationJobSelectScalar = {
   prompt?: boolean
   flowProjectId?: boolean
   workerJobId?: boolean
+  idempotencyKey?: boolean
   status?: boolean
   progress?: boolean
   error?: boolean
@@ -799,7 +825,7 @@ export type GenerationJobSelectScalar = {
   completedAt?: boolean
 }
 
-export type GenerationJobOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "storyId" | "sceneId" | "characterId" | "provider" | "model" | "targetType" | "assetType" | "prompt" | "flowProjectId" | "workerJobId" | "status" | "progress" | "error" | "resultAssetId" | "resultUrl" | "metadata" | "retryCount" | "createdAt" | "updatedAt" | "completedAt", ExtArgs["result"]["generationJob"]>
+export type GenerationJobOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "storyId" | "sceneId" | "characterId" | "provider" | "model" | "targetType" | "assetType" | "prompt" | "flowProjectId" | "workerJobId" | "idempotencyKey" | "status" | "progress" | "error" | "resultAssetId" | "resultUrl" | "metadata" | "retryCount" | "createdAt" | "updatedAt" | "completedAt", ExtArgs["result"]["generationJob"]>
 
 export type $GenerationJobPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "GenerationJob"
@@ -816,6 +842,7 @@ export type $GenerationJobPayload<ExtArgs extends runtime.Types.Extensions.Inter
     prompt: string
     flowProjectId: string | null
     workerJobId: string | null
+    idempotencyKey: string | null
     status: string
     progress: number
     error: string | null
@@ -1260,6 +1287,7 @@ export interface GenerationJobFieldRefs {
   readonly prompt: Prisma.FieldRef<"GenerationJob", 'String'>
   readonly flowProjectId: Prisma.FieldRef<"GenerationJob", 'String'>
   readonly workerJobId: Prisma.FieldRef<"GenerationJob", 'String'>
+  readonly idempotencyKey: Prisma.FieldRef<"GenerationJob", 'String'>
   readonly status: Prisma.FieldRef<"GenerationJob", 'String'>
   readonly progress: Prisma.FieldRef<"GenerationJob", 'Int'>
   readonly error: Prisma.FieldRef<"GenerationJob", 'String'>

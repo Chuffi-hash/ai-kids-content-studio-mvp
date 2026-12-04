@@ -312,6 +312,8 @@ export type StoryWhereInput = {
   storyCharacters?: Prisma.StoryCharacterListRelationFilter
   shots?: Prisma.ShotListRelationFilter
   flowCharacterMappings?: Prisma.FlowCharacterMappingListRelationFilter
+  assetFolders?: Prisma.AssetFolderListRelationFilter
+  assetFolderItems?: Prisma.AssetFolderItemListRelationFilter
 }
 
 export type StoryOrderByWithRelationInput = {
@@ -336,6 +338,8 @@ export type StoryOrderByWithRelationInput = {
   storyCharacters?: Prisma.StoryCharacterOrderByRelationAggregateInput
   shots?: Prisma.ShotOrderByRelationAggregateInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingOrderByRelationAggregateInput
+  assetFolders?: Prisma.AssetFolderOrderByRelationAggregateInput
+  assetFolderItems?: Prisma.AssetFolderItemOrderByRelationAggregateInput
 }
 
 export type StoryWhereUniqueInput = Prisma.AtLeast<{
@@ -363,6 +367,8 @@ export type StoryWhereUniqueInput = Prisma.AtLeast<{
   storyCharacters?: Prisma.StoryCharacterListRelationFilter
   shots?: Prisma.ShotListRelationFilter
   flowCharacterMappings?: Prisma.FlowCharacterMappingListRelationFilter
+  assetFolders?: Prisma.AssetFolderListRelationFilter
+  assetFolderItems?: Prisma.AssetFolderItemListRelationFilter
 }, "id" | "storyId">
 
 export type StoryOrderByWithAggregationInput = {
@@ -435,6 +441,8 @@ export type StoryCreateInput = {
   storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateInput = {
@@ -459,6 +467,8 @@ export type StoryUncheckedCreateInput = {
   storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUpdateInput = {
@@ -483,6 +493,8 @@ export type StoryUpdateInput = {
   storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateInput = {
@@ -507,6 +519,8 @@ export type StoryUncheckedUpdateInput = {
   storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryCreateManyInput = {
@@ -716,6 +730,34 @@ export type StoryUpdateOneRequiredWithoutFlowCharacterMappingsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.StoryUpdateToOneWithWhereWithoutFlowCharacterMappingsInput, Prisma.StoryUpdateWithoutFlowCharacterMappingsInput>, Prisma.StoryUncheckedUpdateWithoutFlowCharacterMappingsInput>
 }
 
+export type StoryCreateNestedOneWithoutAssetFoldersInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutAssetFoldersInput, Prisma.StoryUncheckedCreateWithoutAssetFoldersInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutAssetFoldersInput
+  connect?: Prisma.StoryWhereUniqueInput
+}
+
+export type StoryUpdateOneRequiredWithoutAssetFoldersNestedInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutAssetFoldersInput, Prisma.StoryUncheckedCreateWithoutAssetFoldersInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutAssetFoldersInput
+  upsert?: Prisma.StoryUpsertWithoutAssetFoldersInput
+  connect?: Prisma.StoryWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.StoryUpdateToOneWithWhereWithoutAssetFoldersInput, Prisma.StoryUpdateWithoutAssetFoldersInput>, Prisma.StoryUncheckedUpdateWithoutAssetFoldersInput>
+}
+
+export type StoryCreateNestedOneWithoutAssetFolderItemsInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutAssetFolderItemsInput, Prisma.StoryUncheckedCreateWithoutAssetFolderItemsInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutAssetFolderItemsInput
+  connect?: Prisma.StoryWhereUniqueInput
+}
+
+export type StoryUpdateOneRequiredWithoutAssetFolderItemsNestedInput = {
+  create?: Prisma.XOR<Prisma.StoryCreateWithoutAssetFolderItemsInput, Prisma.StoryUncheckedCreateWithoutAssetFolderItemsInput>
+  connectOrCreate?: Prisma.StoryCreateOrConnectWithoutAssetFolderItemsInput
+  upsert?: Prisma.StoryUpsertWithoutAssetFolderItemsInput
+  connect?: Prisma.StoryWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.StoryUpdateToOneWithWhereWithoutAssetFolderItemsInput, Prisma.StoryUpdateWithoutAssetFolderItemsInput>, Prisma.StoryUncheckedUpdateWithoutAssetFolderItemsInput>
+}
+
 export type StoryCreateWithoutScenesInput = {
   id?: string
   storyId: string
@@ -737,6 +779,8 @@ export type StoryCreateWithoutScenesInput = {
   storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateWithoutScenesInput = {
@@ -760,6 +804,8 @@ export type StoryUncheckedCreateWithoutScenesInput = {
   storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryCreateOrConnectWithoutScenesInput = {
@@ -799,6 +845,8 @@ export type StoryUpdateWithoutScenesInput = {
   storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateWithoutScenesInput = {
@@ -822,6 +870,8 @@ export type StoryUncheckedUpdateWithoutScenesInput = {
   storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryCreateWithoutShotsInput = {
@@ -845,6 +895,8 @@ export type StoryCreateWithoutShotsInput = {
   scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
   storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateWithoutShotsInput = {
@@ -868,6 +920,8 @@ export type StoryUncheckedCreateWithoutShotsInput = {
   scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
   storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryCreateOrConnectWithoutShotsInput = {
@@ -907,6 +961,8 @@ export type StoryUpdateWithoutShotsInput = {
   scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
   storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateWithoutShotsInput = {
@@ -930,6 +986,8 @@ export type StoryUncheckedUpdateWithoutShotsInput = {
   scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
   storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryCreateWithoutStoryCharactersInput = {
@@ -953,6 +1011,8 @@ export type StoryCreateWithoutStoryCharactersInput = {
   scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateWithoutStoryCharactersInput = {
@@ -976,6 +1036,8 @@ export type StoryUncheckedCreateWithoutStoryCharactersInput = {
   scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryCreateOrConnectWithoutStoryCharactersInput = {
@@ -1015,6 +1077,8 @@ export type StoryUpdateWithoutStoryCharactersInput = {
   scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateWithoutStoryCharactersInput = {
@@ -1038,6 +1102,8 @@ export type StoryUncheckedUpdateWithoutStoryCharactersInput = {
   scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
   flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryCreateWithoutFlowCharacterMappingsInput = {
@@ -1061,6 +1127,8 @@ export type StoryCreateWithoutFlowCharacterMappingsInput = {
   scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
   storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemCreateNestedManyWithoutStoryInput
 }
 
 export type StoryUncheckedCreateWithoutFlowCharacterMappingsInput = {
@@ -1084,6 +1152,8 @@ export type StoryUncheckedCreateWithoutFlowCharacterMappingsInput = {
   scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
   storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
   shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutStoryInput
 }
 
 export type StoryCreateOrConnectWithoutFlowCharacterMappingsInput = {
@@ -1123,6 +1193,8 @@ export type StoryUpdateWithoutFlowCharacterMappingsInput = {
   scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
   storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUpdateManyWithoutStoryNestedInput
 }
 
 export type StoryUncheckedUpdateWithoutFlowCharacterMappingsInput = {
@@ -1146,6 +1218,240 @@ export type StoryUncheckedUpdateWithoutFlowCharacterMappingsInput = {
   scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
   storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
   shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryCreateWithoutAssetFoldersInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemCreateNestedManyWithoutStoryInput
+}
+
+export type StoryUncheckedCreateWithoutAssetFoldersInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutStoryInput
+}
+
+export type StoryCreateOrConnectWithoutAssetFoldersInput = {
+  where: Prisma.StoryWhereUniqueInput
+  create: Prisma.XOR<Prisma.StoryCreateWithoutAssetFoldersInput, Prisma.StoryUncheckedCreateWithoutAssetFoldersInput>
+}
+
+export type StoryUpsertWithoutAssetFoldersInput = {
+  update: Prisma.XOR<Prisma.StoryUpdateWithoutAssetFoldersInput, Prisma.StoryUncheckedUpdateWithoutAssetFoldersInput>
+  create: Prisma.XOR<Prisma.StoryCreateWithoutAssetFoldersInput, Prisma.StoryUncheckedCreateWithoutAssetFoldersInput>
+  where?: Prisma.StoryWhereInput
+}
+
+export type StoryUpdateToOneWithWhereWithoutAssetFoldersInput = {
+  where?: Prisma.StoryWhereInput
+  data: Prisma.XOR<Prisma.StoryUpdateWithoutAssetFoldersInput, Prisma.StoryUncheckedUpdateWithoutAssetFoldersInput>
+}
+
+export type StoryUpdateWithoutAssetFoldersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryUncheckedUpdateWithoutAssetFoldersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolderItems?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryCreateWithoutAssetFolderItemsInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderCreateNestedManyWithoutStoryInput
+}
+
+export type StoryUncheckedCreateWithoutAssetFolderItemsInput = {
+  id?: string
+  storyId: string
+  title: string
+  logline: string
+  lesson: string
+  topic?: string | null
+  ageGroup?: string | null
+  audience?: string | null
+  genre?: string | null
+  visualStyle?: string | null
+  targetDuration?: number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: string | null
+  originalScript?: string | null
+  productionStage?: string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  scenes?: Prisma.SceneUncheckedCreateNestedManyWithoutStoryInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedCreateNestedManyWithoutStoryInput
+  shots?: Prisma.ShotUncheckedCreateNestedManyWithoutStoryInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedCreateNestedManyWithoutStoryInput
+  assetFolders?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutStoryInput
+}
+
+export type StoryCreateOrConnectWithoutAssetFolderItemsInput = {
+  where: Prisma.StoryWhereUniqueInput
+  create: Prisma.XOR<Prisma.StoryCreateWithoutAssetFolderItemsInput, Prisma.StoryUncheckedCreateWithoutAssetFolderItemsInput>
+}
+
+export type StoryUpsertWithoutAssetFolderItemsInput = {
+  update: Prisma.XOR<Prisma.StoryUpdateWithoutAssetFolderItemsInput, Prisma.StoryUncheckedUpdateWithoutAssetFolderItemsInput>
+  create: Prisma.XOR<Prisma.StoryCreateWithoutAssetFolderItemsInput, Prisma.StoryUncheckedCreateWithoutAssetFolderItemsInput>
+  where?: Prisma.StoryWhereInput
+}
+
+export type StoryUpdateToOneWithWhereWithoutAssetFolderItemsInput = {
+  where?: Prisma.StoryWhereInput
+  data: Prisma.XOR<Prisma.StoryUpdateWithoutAssetFolderItemsInput, Prisma.StoryUncheckedUpdateWithoutAssetFolderItemsInput>
+}
+
+export type StoryUpdateWithoutAssetFolderItemsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUpdateManyWithoutStoryNestedInput
+}
+
+export type StoryUncheckedUpdateWithoutAssetFolderItemsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  logline?: Prisma.StringFieldUpdateOperationsInput | string
+  lesson?: Prisma.StringFieldUpdateOperationsInput | string
+  topic?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ageGroup?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  audience?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  genre?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visualStyle?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  targetDuration?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  visualBible?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  flowProjectId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  originalScript?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  productionStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  scenes?: Prisma.SceneUncheckedUpdateManyWithoutStoryNestedInput
+  storyCharacters?: Prisma.StoryCharacterUncheckedUpdateManyWithoutStoryNestedInput
+  shots?: Prisma.ShotUncheckedUpdateManyWithoutStoryNestedInput
+  flowCharacterMappings?: Prisma.FlowCharacterMappingUncheckedUpdateManyWithoutStoryNestedInput
+  assetFolders?: Prisma.AssetFolderUncheckedUpdateManyWithoutStoryNestedInput
 }
 
 
@@ -1158,6 +1464,8 @@ export type StoryCountOutputType = {
   storyCharacters: number
   shots: number
   flowCharacterMappings: number
+  assetFolders: number
+  assetFolderItems: number
 }
 
 export type StoryCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1165,6 +1473,8 @@ export type StoryCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.
   storyCharacters?: boolean | StoryCountOutputTypeCountStoryCharactersArgs
   shots?: boolean | StoryCountOutputTypeCountShotsArgs
   flowCharacterMappings?: boolean | StoryCountOutputTypeCountFlowCharacterMappingsArgs
+  assetFolders?: boolean | StoryCountOutputTypeCountAssetFoldersArgs
+  assetFolderItems?: boolean | StoryCountOutputTypeCountAssetFolderItemsArgs
 }
 
 /**
@@ -1205,6 +1515,20 @@ export type StoryCountOutputTypeCountFlowCharacterMappingsArgs<ExtArgs extends r
   where?: Prisma.FlowCharacterMappingWhereInput
 }
 
+/**
+ * StoryCountOutputType without action
+ */
+export type StoryCountOutputTypeCountAssetFoldersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.AssetFolderWhereInput
+}
+
+/**
+ * StoryCountOutputType without action
+ */
+export type StoryCountOutputTypeCountAssetFolderItemsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.AssetFolderItemWhereInput
+}
+
 
 export type StorySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1228,6 +1552,8 @@ export type StorySelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   storyCharacters?: boolean | Prisma.Story$storyCharactersArgs<ExtArgs>
   shots?: boolean | Prisma.Story$shotsArgs<ExtArgs>
   flowCharacterMappings?: boolean | Prisma.Story$flowCharacterMappingsArgs<ExtArgs>
+  assetFolders?: boolean | Prisma.Story$assetFoldersArgs<ExtArgs>
+  assetFolderItems?: boolean | Prisma.Story$assetFolderItemsArgs<ExtArgs>
   _count?: boolean | Prisma.StoryCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["story"]>
 
@@ -1297,6 +1623,8 @@ export type StoryInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs =
   storyCharacters?: boolean | Prisma.Story$storyCharactersArgs<ExtArgs>
   shots?: boolean | Prisma.Story$shotsArgs<ExtArgs>
   flowCharacterMappings?: boolean | Prisma.Story$flowCharacterMappingsArgs<ExtArgs>
+  assetFolders?: boolean | Prisma.Story$assetFoldersArgs<ExtArgs>
+  assetFolderItems?: boolean | Prisma.Story$assetFolderItemsArgs<ExtArgs>
   _count?: boolean | Prisma.StoryCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type StoryIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -1309,6 +1637,8 @@ export type $StoryPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     storyCharacters: Prisma.$StoryCharacterPayload<ExtArgs>[]
     shots: Prisma.$ShotPayload<ExtArgs>[]
     flowCharacterMappings: Prisma.$FlowCharacterMappingPayload<ExtArgs>[]
+    assetFolders: Prisma.$AssetFolderPayload<ExtArgs>[]
+    assetFolderItems: Prisma.$AssetFolderItemPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1726,6 +2056,8 @@ export interface Prisma__StoryClient<T, Null = never, ExtArgs extends runtime.Ty
   storyCharacters<T extends Prisma.Story$storyCharactersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$storyCharactersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$StoryCharacterPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   shots<T extends Prisma.Story$shotsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$shotsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ShotPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   flowCharacterMappings<T extends Prisma.Story$flowCharacterMappingsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$flowCharacterMappingsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$FlowCharacterMappingPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  assetFolders<T extends Prisma.Story$assetFoldersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$assetFoldersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssetFolderPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  assetFolderItems<T extends Prisma.Story$assetFolderItemsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Story$assetFolderItemsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssetFolderItemPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2258,6 +2590,54 @@ export type Story$flowCharacterMappingsArgs<ExtArgs extends runtime.Types.Extens
   take?: number
   skip?: number
   distinct?: Prisma.FlowCharacterMappingScalarFieldEnum | Prisma.FlowCharacterMappingScalarFieldEnum[]
+}
+
+/**
+ * Story.assetFolders
+ */
+export type Story$assetFoldersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AssetFolder
+   */
+  select?: Prisma.AssetFolderSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AssetFolder
+   */
+  omit?: Prisma.AssetFolderOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AssetFolderInclude<ExtArgs> | null
+  where?: Prisma.AssetFolderWhereInput
+  orderBy?: Prisma.AssetFolderOrderByWithRelationInput | Prisma.AssetFolderOrderByWithRelationInput[]
+  cursor?: Prisma.AssetFolderWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.AssetFolderScalarFieldEnum | Prisma.AssetFolderScalarFieldEnum[]
+}
+
+/**
+ * Story.assetFolderItems
+ */
+export type Story$assetFolderItemsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the AssetFolderItem
+   */
+  select?: Prisma.AssetFolderItemSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the AssetFolderItem
+   */
+  omit?: Prisma.AssetFolderItemOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.AssetFolderItemInclude<ExtArgs> | null
+  where?: Prisma.AssetFolderItemWhereInput
+  orderBy?: Prisma.AssetFolderItemOrderByWithRelationInput | Prisma.AssetFolderItemOrderByWithRelationInput[]
+  cursor?: Prisma.AssetFolderItemWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.AssetFolderItemScalarFieldEnum | Prisma.AssetFolderItemScalarFieldEnum[]
 }
 
 /**
