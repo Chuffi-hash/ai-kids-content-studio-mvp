@@ -441,7 +441,7 @@ export class ScenePreparationService {
           if (action === 'walk') {
             const walkLeft = /\\b(left|leftward|to the left|west)\\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(actionText);
             const walkRight = /\\b(right|rightward|to the right|east)\\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(actionText);
-            const direction = walkLeft ? -1 : walkRight ? 1 : -1;
+            const direction = walkLeft ? -1 : 1;
             const walkDurationMs = isCompoundSequence
               ? Math.min(compoundActionDuration, boundedRemainingMs)
               : Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3000);
