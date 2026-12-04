@@ -62,6 +62,7 @@ export interface StructuredScene {
   /** Characters present visually, including characters without dialogue in this scene. */
   charactersPresent?: string[];
   cameraDirection?: string;
+  aspectRatio?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom' | string;
   transition?: string;
   soundEffects?: string[];
   musicCues?: string[];
