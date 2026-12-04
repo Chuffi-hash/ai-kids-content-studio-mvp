@@ -1357,7 +1357,7 @@ export class IntelligentScriptParser {
     const rawTargetDuration =
       options.targetDurationSeconds || options.desiredDurationSeconds || options.targetDuration ||
       storyObj.targetDurationSeconds || storyObj.targetDuration || json.targetDurationSeconds;
-    const targetDurationSeconds = parseDurationSeconds(rawTargetDuration) || 60;
+    let targetDurationSeconds = parseDurationSeconds(rawTargetDuration) || 0;
     const platform = options.platform || storyObj.platform || json.platform || '';
     const aspectRatio = options.aspectRatio || storyObj.aspectRatio || storyObj.aspect_ratio ||
       json.aspectRatio || inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
@@ -1504,16 +1504,19 @@ export class IntelligentScriptParser {
     scenesArray.forEach((sc: any, index: number) => {
       const parsedSceneNumber = Number(sc.sceneNumber ?? sc.number);
       const sceneNumber = Number.isFinite(parsedSceneNumber) && parsedSceneNumber > 0 ? parsedSceneNumber : index + 1;
-      const sceneTitle = sc.title || `Scene ${sceneNumber}`;
-      const location = sc.location || sceneTitle;
+      const sceneTitle = sc.title || sc.heading || sc.name || `Scene ${sceneNumber}`;
+      const location = sc.location || sc.place || sceneTitle;
       const locationId = PromptSynthesizer.generateLocationId(location);
       const timeOfDay = sc.timeOfDay || 'Day';
-      const durationSeconds = parseDurationSeconds(sc.durationSeconds || sc.duration || sc.length) ||
-        (Number.isFinite(Number(sc.durationMs)) && Number(sc.durationMs) > 0 ? Number(sc.durationMs) / 1000 : 15);
+      const rawDurationSeconds = sc.durationSeconds ?? sc.duration ?? sc.length;
+      const rawDurationMs = Number(sc.durationMs ?? sc.estimatedDurationMs);
+      let durationSeconds = parseDurationSeconds(rawDurationSeconds) ||
+        (Number.isFinite(rawDurationMs) && rawDurationMs > 0 ? rawDurationMs / 1000 : 0);
+      let durationConfidence: 'explicit' | 'estimated' = durationSeconds > 0 ? 'explicit' : 'estimated';
       const cameraDirection = typeof sc.camera === 'string'
         ? sc.camera
         : sc.camera?.direction || sc.camera?.movement || sc.camera?.angle || sc.cameraDirection || '';
-      let narration = typeof sc.narration === 'string' ? sc.narration : (sc.narration?.text || '');
+      let narration = typeof sc.narration === 'string' ? sc.narration : (sc.narration?.text || sc.voiceOver || sc.voiceover || sc.voiceOverText || '');
 
       const sceneCharNames = new Set<string>();
 
@@ -1652,33 +1655,79 @@ export class IntelligentScriptParser {
       }
       // 3. Process ordered character action beats (reject undeclared actors).
       const characterActions: Array<{ characterName: string; action: string; description?: string }> = [];
-      if (Array.isArray(sc.characterActions)) {
-        for (const act of sc.characterActions) {
-          const actorRaw = String(act.characterKey || act.characterName || act.actor || '').trim();
-          const res = resolveDeclaredCharacter(actorRaw);
-          if (res.unresolved || res.speakerType === 'narrator' || !res.name || isReservedMetadataKey(res.name)) {
-            warnings.push({
-              code: 'UNRESOLVED_SPEAKER',
-              message: `Scene ${sceneNumber}: characterAction references undeclared character "${actorRaw}".`,
-              line: sceneNumber,
-              severity: 'error',
-            });
-            continue;
+      const rawCharacterActions = Array.isArray(sc.characterActions)
+        ? sc.characterActions
+        : (Array.isArray(sc.actions)
+          ? sc.actions
+          : (typeof sc.characterActions === 'string' ? [sc.characterActions] : (typeof sc.actions === 'string' ? [sc.actions] : [])));
+      const processCanonicalAction = (actorValue: unknown, actionValue: unknown, descriptionValue?: unknown) => {
+        const rawAction = String(actionValue || descriptionValue || '').trim();
+        if (!rawAction) return;
+        let actorRaw = String(actorValue || '').trim();
+
+        if (!actorRaw) {
+          const inferredActors = parseActorPrefixedAction(
+            rawAction,
+            canonicalRoster,
+          );
+          if (inferredActors.length > 0) {
+            for (const inferred of inferredActors) {
+              processCanonicalAction(inferred.actor, inferred.actionText, descriptionValue);
+            }
+            return;
           }
-          sceneCharNames.add(res.name);
-          const rawAction = String(act.action || act.description || 'idle');
-          const sequence = parseCharacterActionSequence(rawAction, sceneNumber);
-          if (sequence.warning) warnings.push(sequence.warning);
-          for (const step of sequence.steps) {
-            characterActions.push({
-              characterName: res.name,
-              action: step.action,
-              description: act.description || step.description || rawAction,
+          if (sceneCharNames.size === 1) {
+            actorRaw = Array.from(sceneCharNames)[0];
+          } else {
+            warnings.push({
+              code: 'UNRESOLVED_ACTION_ACTOR',
+              message: 'Scene ' + sceneNumber + ': character action "' + rawAction + '" has no unambiguous actor.',
+              line: sceneNumber,
+              severity: 'warning',
+              suggestion: 'Use an actor field, prefix the action with a cast name, or make the scene character unambiguous.',
             });
+            return;
           }
         }
-      }
 
+        const resolvedActor = resolveDeclaredCharacter(actorRaw);
+        if (resolvedActor.unresolved || resolvedActor.speakerType === 'narrator' || !resolvedActor.name || isReservedMetadataKey(resolvedActor.name)) {
+          warnings.push({
+            code: resolvedActor.ambiguous ? 'AMBIGUOUS_ACTION_ACTOR' : 'UNRESOLVED_ACTION_ACTOR',
+            message: resolvedActor.ambiguous
+              ? 'Scene ' + sceneNumber + ': action actor alias "' + actorRaw + '" matches multiple cast members and was not guessed.'
+              : 'Scene ' + sceneNumber + ': characterAction references undeclared character "' + actorRaw + '".',
+            line: sceneNumber,
+            severity: 'warning',
+            suggestion: resolvedActor.ambiguous ? 'Use the canonical character name or assign a unique alias.' : 'Declare the actor in the cast or use an existing character name.',
+          });
+          return;
+        }
+
+        sceneCharNames.add(resolvedActor.name);
+        const sequence = parseCharacterActionSequence(rawAction, sceneNumber);
+        if (sequence.warning) warnings.push(sequence.warning);
+        for (const step of sequence.steps) {
+          characterActions.push({
+            characterName: resolvedActor.name,
+            action: step.action,
+            description: step.description || String(descriptionValue || rawAction),
+          });
+        }
+      };
+
+      for (const rawAction of rawCharacterActions) {
+        if (typeof rawAction === 'string') {
+          processCanonicalAction(undefined, rawAction);
+          continue;
+        }
+        if (!rawAction || typeof rawAction !== 'object') continue;
+        processCanonicalAction(
+          rawAction.characterKey || rawAction.characterName || rawAction.actor || rawAction.character,
+          rawAction.action || rawAction.actions || rawAction.description || rawAction.pose,
+          rawAction.description,
+        );
+      }
       // If no character action provided for this scene but characters present, add default idle
       if (characterActions.length === 0 && sceneCharNames.size > 0) {
         characterActions.push({
@@ -1688,13 +1737,28 @@ export class IntelligentScriptParser {
         });
       }
 
+      if (durationConfidence === 'estimated') {
+        durationSeconds = estimateSceneDuration({
+          narration,
+          dialogueLines,
+          characterActions,
+          language,
+        });
+        warnings.push({
+          code: 'DURATION_ESTIMATED',
+          message: 'Scene ' + sceneNumber + ' duration was not supplied; estimated at ' + durationSeconds + 's from spoken content and action beats.',
+          line: sceneNumber,
+          severity: 'info',
+        });
+      }
+
       // Background prompt
       const explicitPrompt =
         typeof sc.background === 'object' && sc.background !== null
           ? sc.background.prompt || ''
           : typeof sc.background === 'string'
             ? sc.background
-            : sc.visualPrompt || sc.visualDescription || '';
+            : sc.backgroundPrompt || sc.environmentPrompt || sc.imagePrompt || sc.visualPrompt || sc.visualDescription || '';
 
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt,
@@ -1743,7 +1807,7 @@ export class IntelligentScriptParser {
         locationId,
         timeOfDay,
         durationSeconds,
-        durationConfidence: sc.durationSeconds || sc.duration ? 'explicit' : 'estimated',
+        durationConfidence,
         visualPrompt: finalPrompt,
         narration,
         dialogue: dialogueLines,
@@ -1751,18 +1815,20 @@ export class IntelligentScriptParser {
         charactersPresent: Array.from(sceneCharNames),
         cameraDirection: cameraDirection || undefined,
         transition: sc.transition || sc.transitionOut || undefined,
-        soundEffects: Array.isArray(sc.soundEffects) ? sc.soundEffects : [],
-        musicCues: Array.isArray(sc.musicCues) ? sc.musicCues : (sc.music ? [sc.music] : []),
-        captions: Array.isArray(sc.captions) ? sc.captions : (sc.openingCaption ? [sc.openingCaption] : []),
-        onScreenText: Array.isArray(sc.onScreenText) ? sc.onScreenText : (sc.subtitles ? [sc.subtitles] : []),
+        soundEffects: toStringArray(sc.soundEffects ?? sc.effects ?? sc.sfx),
+        musicCues: toStringArray(sc.musicCues ?? sc.music ?? sc.backgroundMusic),
+        captions: toStringArray(sc.captions ?? sc.openingCaption ?? sc.hook),
+        onScreenText: toStringArray(sc.onScreenText ?? sc.subtitles ?? sc.textOverlays),
         weather: sc.weather || undefined,
         lighting: sc.lighting || undefined,
-        sceneNotes: Array.isArray(sc.notes) ? sc.notes : (sc.notes ? [sc.notes] : []),
+        sceneNotes: toStringArray(sc.sceneNotes ?? sc.notes),
         breakdown,
         suggestedOverlays,
         shots,
       });
     });
+
+    if (targetDurationSeconds <= 0) targetDurationSeconds = parsedScenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
 
     const bibles: ProjectBibles = {
       characters: {},
