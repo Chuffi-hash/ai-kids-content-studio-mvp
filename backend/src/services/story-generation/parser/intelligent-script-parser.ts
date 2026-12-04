@@ -1747,7 +1747,7 @@ export class IntelligentScriptParser {
               ? 'Scene ' + sceneNumber + ': action actor alias "' + actorRaw + '" matches multiple cast members and was not guessed.'
               : 'Scene ' + sceneNumber + ': characterAction references undeclared character "' + actorRaw + '".',
             line: sceneNumber,
-            severity: 'warning',
+            severity: 'error',
             suggestion: resolvedActor.ambiguous ? 'Use the canonical character name or assign a unique alias.' : 'Declare the actor in the cast or use an existing character name.',
           });
           return;
