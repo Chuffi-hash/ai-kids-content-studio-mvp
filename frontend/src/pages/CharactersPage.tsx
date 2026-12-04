@@ -5,6 +5,7 @@ import {
   createCharacter,
   updateCharacter,
   deleteCharacter,
+  deleteCharacters,
   duplicateCharacter,
 } from "../services/character.service";
 import CharacterLibraryHeader from "../components/characters/CharacterLibraryHeader";
@@ -30,6 +31,10 @@ export default function CharactersPage() {
   const [speciesFilter, setSpeciesFilter] = useState("");
   const [personalityFilter, setPersonalityFilter] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
+  const [selectedCharacterIds, setSelectedCharacterIds] = useState<string[]>([]);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,16 +58,58 @@ export default function CharactersPage() {
   }
 
   async function confirmDeleteCharacter() {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || isDeleting) return;
 
     try {
+      setIsDeleting(true);
       setApiError(null);
       await deleteCharacter(deleteConfirm.id);
+      setCharacters((current) => current.filter((character) => character.id !== deleteConfirm.id));
+      setSelectedCharacterIds((current) => current.filter((id) => id !== deleteConfirm.id));
       setDeleteConfirm(null);
-      loadCharacters();
-    } catch (error) {
+    } catch (error: any) {
       console.error("Failed to delete character:", error);
-      setApiError("Failed to delete character. Please try again.");
+      setApiError(error?.message || "Failed to delete character. Please try again.");
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  function toggleCharacterSelection(characterId: string) {
+    setSelectedCharacterIds((current) =>
+      current.includes(characterId)
+        ? current.filter((id) => id !== characterId)
+        : [...current, characterId]
+    );
+  }
+
+  function toggleAllFilteredCharacters() {
+    const visibleIds = filteredCharacters.map((character) => character.id);
+    setSelectedCharacterIds((current) => {
+      if (visibleIds.every((id) => current.includes(id))) {
+        return current.filter((id) => !visibleIds.includes(id));
+      }
+      return Array.from(new Set([...current, ...visibleIds]));
+    });
+  }
+
+  async function confirmBulkDeleteCharacters() {
+    if (selectedCharacterIds.length === 0 || isBulkDeleting) return;
+
+    const idsToDelete = [...selectedCharacterIds];
+    try {
+      setIsBulkDeleting(true);
+      setApiError(null);
+      const result = await deleteCharacters(idsToDelete);
+      const deletedIds = new Set(result.ids || idsToDelete);
+      setCharacters((current) => current.filter((character) => !deletedIds.has(character.id)));
+      setSelectedCharacterIds((current) => current.filter((id) => !deletedIds.has(id)));
+      setShowBulkDeleteConfirm(false);
+    } catch (error: any) {
+      console.error("Failed to bulk delete characters:", error);
+      setApiError(error?.message || "Failed to delete selected characters. Please try again.");
+    } finally {
+      setIsBulkDeleting(false);
     }
   }
 
@@ -216,6 +263,10 @@ export default function CharactersPage() {
     return matchesSearch && matchesSpecies && matchesPersonality;
   });
 
+  const allFilteredSelected =
+    filteredCharacters.length > 0 &&
+    filteredCharacters.every((character) => selectedCharacterIds.includes(character.id));
+
   return (
     <div className="character-library">
       <CharacterLibraryHeader
@@ -235,6 +286,39 @@ export default function CharactersPage() {
         onClearFilters={handleClearFilters}
         hasActiveFilters={hasActiveFilters}
       />
+
+      {!loading && filteredCharacters.length > 0 && (
+        <div className="character-selection-toolbar">
+          <label className="character-select-all">
+            <input
+              type="checkbox"
+              checked={allFilteredSelected}
+              onChange={toggleAllFilteredCharacters}
+              aria-label="Select all visible characters"
+            />
+            <span>Select all visible</span>
+          </label>
+          {selectedCharacterIds.length > 0 && (
+            <>
+              <span className="character-selection-count">{selectedCharacterIds.length} selected</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSelectedCharacterIds([])}
+              >
+                Clear selection
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={() => setShowBulkDeleteConfirm(true)}
+              >
+                Delete selected ({selectedCharacterIds.length})
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {apiError && (
         <div className="api-error">
@@ -257,6 +341,8 @@ export default function CharactersPage() {
           onOpenStudio={(char) => handleOpenStudio(char)}
           onDuplicate={(char) => handleDuplicateCharacter(char.id)}
           onDelete={handleDeleteCharacter}
+          selectedCharacterIds={selectedCharacterIds}
+          onToggleSelect={toggleCharacterSelection}
         />
       )}
 
@@ -288,7 +374,19 @@ export default function CharactersPage() {
         confirmText="Delete"
         cancelText="Cancel"
         onConfirm={confirmDeleteCharacter}
-        onCancel={() => setDeleteConfirm(null)}
+        onCancel={() => !isDeleting && setDeleteConfirm(null)}
+        isLoading={isDeleting}
+      />
+
+      <ConfirmModal
+        isOpen={showBulkDeleteConfirm}
+        title={`Delete ${selectedCharacterIds.length} characters?`}
+        message={`This permanently deletes ${selectedCharacterIds.length} selected character records and removes them from every story that uses them. Their generated character records cannot be restored.`}
+        confirmText={isBulkDeleting ? "Deleting..." : `Delete ${selectedCharacterIds.length} characters`}
+        cancelText="Keep characters"
+        onConfirm={confirmBulkDeleteCharacters}
+        onCancel={() => !isBulkDeleting && setShowBulkDeleteConfirm(false)}
+        isLoading={isBulkDeleting}
       />
     </div>
   );

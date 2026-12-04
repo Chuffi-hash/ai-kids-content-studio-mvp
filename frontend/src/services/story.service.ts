@@ -1,4 +1,5 @@
 import { getApiUrl } from '../utils/urlHelper';
+import type { EditorStory } from '../types/editor';
 
 export interface Story {
   id: string;
@@ -66,6 +67,16 @@ export async function getAllStories(): Promise<Story[]> {
     throw new Error('Failed to fetch stories');
   }
   
+  return response.json();
+}
+
+export async function getStoryAssetBundle(storyId: string): Promise<EditorStory> {
+  const API_URL = getApiUrl();
+  const response = await fetch(`${API_URL}/api/content/story/${encodeURIComponent(storyId)}`);
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to load story assets');
+  }
   return response.json();
 }
 

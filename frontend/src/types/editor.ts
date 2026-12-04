@@ -107,6 +107,16 @@ export interface EditorScene {
     height: number;
     status: string;
   } | null;
+  images?: Array<{
+    id: string;
+    imageUrl: string;
+    width: number;
+    height: number;
+    status: string;
+    prompt?: string;
+    createdAt?: string;
+  }>;
+
   deletedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;

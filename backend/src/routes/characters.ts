@@ -5,6 +5,7 @@ import {
   createCharacter,
   getCharacterByName,
   deleteCharacter,
+  deleteCharacters,
   updateCharacter,
   CharacterConflictError,
 } from "../services/database/database.service.js";
@@ -300,6 +301,25 @@ characterRouter.put("/:id/voice", async (req, res) => {
   } catch (error: any) {
     console.error(error);
     return res.status(500).json({ message: "Failed to update character voice" });
+  }
+});
+
+// DELETE multiple characters in one transaction.
+characterRouter.delete("/", async (req, res) => {
+  try {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200) {
+      return res.status(400).json({ message: "ids must be an array containing between 1 and 200 character IDs" });
+    }
+    if (ids.some((id: unknown) => typeof id !== "string" || !id.trim())) {
+      return res.status(400).json({ message: "Every character ID must be a non-empty string" });
+    }
+
+    const result = await deleteCharacters(ids);
+    return res.json({ success: true, ...result });
+  } catch (error: any) {
+    console.error("[Characters] Bulk deletion failed:", error);
+    return res.status(400).json({ message: error.message || "Failed to delete selected characters" });
   }
 });
 

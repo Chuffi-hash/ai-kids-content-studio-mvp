@@ -105,6 +105,25 @@ export async function deleteCharacter(id: string): Promise<void> {
   }
 }
 
+export async function deleteCharacters(ids: string[]): Promise<{ success: boolean; deletedCount: number; ids: string[] }> {
+  const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    throw new Error('Select at least one character to delete');
+  }
+
+  const API_URL = getApiUrl();
+  const response = await fetch(`${API_URL}/api/characters`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: uniqueIds }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.message || 'Failed to delete selected characters');
+  }
+  return payload;
+}
+
 export async function generateCharacterReferenceImage(id: string): Promise<{
   success: boolean;
   referenceImageUrl: string;

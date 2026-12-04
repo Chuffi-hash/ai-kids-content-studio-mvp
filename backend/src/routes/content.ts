@@ -29,6 +29,7 @@ import {
   deleteStory,
   updateScene,
   deleteScene,
+  deleteScenesForStory,
   restoreScene,
   updateCharacter,
   updateStoryMetadata,
@@ -546,6 +547,8 @@ contentRouter.get("/story/:storyId", async (req, res) => {
           actualAudioDurationMs: scene.actualAudioDurationMs || null,
           generationError: scene.generationError || null,
           animationData: scene.animationData || null,
+          activeBackgroundVersion: scene.activeBackgroundVersion ?? null,
+          backgroundVersions: scene.backgroundVersions || [],
           versions: scene.versions || [],
           deletedAt: scene.deletedAt || null,
           createdAt: scene.createdAt,
@@ -564,6 +567,20 @@ contentRouter.get("/story/:storyId", async (req, res) => {
                 status: latestImage.status,
               }
             : null,
+          images: images.map((image: any) => ({
+            id: image.id,
+            sceneId: image.sceneId,
+            provider: image.provider,
+            model: image.model,
+            prompt: image.prompt,
+            storageKey: image.storageKey,
+            imageUrl: image.imageUrl,
+            width: image.width,
+            height: image.height,
+            status: image.status,
+            createdAt: image.createdAt,
+          })),
+          backgroundVersions: scene.backgroundVersions || [],
         };
       }),
     );
@@ -1508,6 +1525,25 @@ contentRouter.get("/music/tracks", async (req, res) => {
   } catch (error: any) {
     console.error("[Content] Failed to list music tracks:", error);
     return res.status(500).json({ message: "Failed to list music tracks" });
+  }
+});
+
+contentRouter.delete("/story/:storyId/scenes/bulk-delete", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const sceneIds = req.body?.sceneIds;
+    if (!Array.isArray(sceneIds) || sceneIds.length === 0 || sceneIds.length > 200) {
+      return res.status(400).json({ message: "sceneIds must contain between 1 and 200 scene IDs" });
+    }
+    if (sceneIds.some((sceneId: unknown) => typeof sceneId !== "string" || !sceneId.trim())) {
+      return res.status(400).json({ message: "Every scene ID must be a non-empty string" });
+    }
+
+    const result = await deleteScenesForStory(storyId, sceneIds);
+    return res.json({ success: true, ...result });
+  } catch (error: any) {
+    console.error("[Content] Bulk scene deletion failed:", error);
+    return res.status(400).json({ message: error.message || "Failed to delete selected scenes" });
   }
 });
 
