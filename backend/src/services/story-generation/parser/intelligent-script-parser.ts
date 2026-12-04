@@ -1518,29 +1518,33 @@ export class IntelligentScriptParser {
       const sceneCharNames = new Set<string>();
 
       // 1. Process charactersPresent (strictly reject undeclared characters)
+      const canonicalRoster = [
+        ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
+        ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
+      ];
       const canonicalCharactersPresent = Array.isArray(sc.charactersPresent)
-        ? sc.charactersPresent
-        : (typeof sc.charactersPresent === 'string' ? splitMetadataValues(sc.charactersPresent) : []);
+        ? sc.charactersPresent.map((value: any) => typeof value === 'string' ? value : String(value?.name || value?.characterName || value?.key || '')).filter(Boolean)
+        : (typeof sc.charactersPresent === 'string' ? splitCharacterReferences(sc.charactersPresent, canonicalRoster) : []);
       if (canonicalCharactersPresent.length > 0) {
         for (const cp of canonicalCharactersPresent) {
           const res = resolveDeclaredCharacter(cp);
           if (res.unresolved) {
             if (res.rawName && !isReservedMetadataKey(res.rawName)) {
               warnings.push({
-                code: 'UNRESOLVED_SPEAKER',
-                message: `Scene ${sceneNumber}: charactersPresent references undeclared character "${res.rawName}".`,
+                code: res.ambiguous ? 'AMBIGUOUS_SPEAKER_ALIAS' : 'UNRESOLVED_SPEAKER',
+                message: res.ambiguous
+                  ? 'Scene ' + sceneNumber + ': charactersPresent alias "' + res.rawName + '" matches multiple cast members and was not guessed.'
+                  : 'Scene ' + sceneNumber + ': charactersPresent references undeclared character "' + res.rawName + '".',
                 line: sceneNumber,
                 severity: 'error',
+                suggestion: res.ambiguous ? 'Use a canonical character name or assign unique aliases.' : undefined,
               });
             }
             continue;
           }
-          if (res.speakerType !== 'narrator' && res.name) {
-            sceneCharNames.add(res.name);
-          }
+          if (res.speakerType !== 'narrator' && res.name) sceneCharNames.add(res.name);
         }
       }
-
       // Auto-associate characters mentioned in scene narration or title if not explicitly provided
       if (sceneCharNames.size === 0 && declaredCharacters.length > 0) {
         const fullSceneText = `${sceneTitle} ${sc.background?.prompt || sc.visualPrompt || ''} ${Array.isArray(sc.characterActions) ? sc.characterActions.map((a: any) => a.description || a.action || '').join(' ') : ''}`;
@@ -1556,26 +1560,35 @@ export class IntelligentScriptParser {
 
       // 2. Process dialogue (strictly rejects undeclared speakers and invalid characterIds)
       const dialogueLines: ParsedDialogueLine[] = [];
-      const canonicalDialogue = Array.isArray(sc.dialogue)
+      const rawDialogue = Array.isArray(sc.dialogue)
         ? sc.dialogue
-        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : []));
+        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof sc.dialogue === 'string' ? sc.dialogue.split(/\\r?\\n/).filter((line: string) => line.trim()) : [])));
+      const canonicalDialogue = rawDialogue.map((rawLine: any) => {
+        if (typeof rawLine !== 'string') return rawLine || {};
+        const match = rawLine.match(/^\\s*([^:：]+?)\\s*[:：]\\s*(.+)$/u);
+        return match ? { speaker: match[1].trim(), text: match[2].trim() } : { text: rawLine };
+      });
       if (canonicalDialogue.length > 0) {
         for (const dlg of canonicalDialogue) {
+          const speakerObject = dlg.speaker && typeof dlg.speaker === 'object' ? dlg.speaker : {};
           const preservedId = typeof dlg.id === 'string' && dlg.id.trim() ? dlg.id.trim() : randomUUID();
-          const explicitCharacterId = typeof dlg.characterId === 'string' ? dlg.characterId.trim() : '';
-          const explicitInstanceId = typeof dlg.characterInstanceId === 'string' && dlg.characterInstanceId.trim()
-            ? dlg.characterInstanceId.trim()
-            : undefined;
-          const speakerRaw = String(dlg.speakerKey || dlg.characterName || dlg.speaker || '').trim();
-          const isExplicitNarrator =
-            dlg.speakerType === 'narrator' ||
-            isNarratorSpeaker(speakerRaw);
+          const explicitCharacterId = String(dlg.characterId || dlg.character_id || dlg.speakerId || speakerObject.characterId || speakerObject.id || '').trim();
+          const explicitInstanceId = String(dlg.characterInstanceId || dlg.instanceId || '').trim() || undefined;
+          const speakerRaw = String(dlg.speakerKey || dlg.characterName || (typeof dlg.speaker === 'string' ? dlg.speaker : '') || speakerObject.name || speakerObject.key || speakerObject.characterName || dlg.actor || '').trim();
+          const dialogueText = dlg.text ?? dlg.speech ?? dlg.content ?? dlg.line ?? '';
+          const textValue = typeof dialogueText === 'string' ? dialogueText.trim() : '';
+          const declaredSpeakerType = String(dlg.speakerType || dlg.speaker_type || speakerObject.type || '').toLowerCase();
+          const isExplicitNarrator = declaredSpeakerType === 'narrator' || isNarratorSpeaker(speakerRaw);
 
+          if (!textValue) {
+            warnings.push({ code: 'EMPTY_DIALOGUE_TEXT', message: 'Scene ' + sceneNumber + ': empty dialogue line was ignored.', line: sceneNumber, severity: 'warning' });
+            continue;
+          }
           if (isExplicitNarrator) {
             if (explicitCharacterId || explicitInstanceId) {
               warnings.push({
                 code: 'INVALID_CHARACTER_ID',
-                message: `Scene ${sceneNumber}: Narrator dialogue cannot reference characterId/characterInstanceId.`,
+                message: 'Scene ' + sceneNumber + ': Narrator dialogue cannot reference characterId/characterInstanceId.',
                 line: sceneNumber,
                 severity: 'error',
               });
@@ -1585,10 +1598,10 @@ export class IntelligentScriptParser {
               id: preservedId,
               speakerType: 'narrator',
               characterName: 'Narrator',
-              text: dlg.text || '',
-              lang: dlg.lang,
+              text: textValue,
+              lang: dlg.lang || dlg.language,
               emotion: dlg.emotion || 'cheerful',
-              expression: dlg.expression,
+              expression: dlg.expression || dlg.facialExpression,
               speakingDirection: dlg.speakingDirection,
               voice: dlg.voice || IntelligentScriptParser.resolveDefaultVoice('Narrator', language),
             });
@@ -1596,74 +1609,47 @@ export class IntelligentScriptParser {
           }
 
           if (explicitCharacterId) {
-            const matchedById =
-              idToCharMap.get(explicitCharacterId) ||
-              options.existingCharacters?.find((c) => c.id === explicitCharacterId);
+            const matchedById = idToCharMap.get(explicitCharacterId) || options.existingCharacters?.find((character) => character.id === explicitCharacterId);
             if (!matchedById) {
-              warnings.push({
-                code: 'INVALID_CHARACTER_ID',
-                message: `Scene ${sceneNumber}: Dialogue references unknown characterId "${explicitCharacterId}".`,
-                line: sceneNumber,
-                severity: 'error',
-              });
+              warnings.push({ code: 'INVALID_CHARACTER_ID', message: 'Scene ' + sceneNumber + ': Dialogue references unknown characterId "' + explicitCharacterId + '".', line: sceneNumber, severity: 'error' });
               continue;
             }
             sceneCharNames.add(matchedById.name);
             dialogueLines.push({
-              id: preservedId,
-              speakerType: 'character',
-              characterId: explicitCharacterId,
-              characterInstanceId: explicitInstanceId,
-              characterName: matchedById.name,
-              text: dlg.text || '',
-              lang: dlg.lang,
-              emotion: dlg.emotion || 'cheerful',
-              expression: dlg.expression,
-              speakingDirection: dlg.speakingDirection,
-              voice: dlg.voice || matchedById.voice || IntelligentScriptParser.resolveDefaultVoice(matchedById.name, language),
+              id: preservedId, speakerType: 'character', characterId: explicitCharacterId, characterInstanceId: explicitInstanceId,
+              characterName: matchedById.name, text: textValue, lang: dlg.lang || dlg.language,
+              emotion: dlg.emotion || 'cheerful', expression: dlg.expression || dlg.facialExpression,
+              speakingDirection: dlg.speakingDirection, voice: dlg.voice || matchedById.voice || IntelligentScriptParser.resolveDefaultVoice(matchedById.name, language),
             });
             continue;
           }
 
           if (!speakerRaw) {
-            warnings.push({
-              code: 'UNRESOLVED_SPEAKER',
-              message: `Scene ${sceneNumber}: Dialogue line is missing an explicit speaker.`,
-              line: sceneNumber,
-              severity: 'error',
-            });
-            narration = appendNarrationText(narration, typeof dlg.text === 'string' ? dlg.text : '');
+            warnings.push({ code: 'UNRESOLVED_SPEAKER', message: 'Scene ' + sceneNumber + ': Dialogue line is missing an explicit speaker.', line: sceneNumber, severity: 'error' });
+            narration = appendNarrationText(narration, textValue);
             continue;
           }
-
           const res = resolveDeclaredCharacter(speakerRaw);
           if (res.unresolved || !res.name || isReservedMetadataKey(res.name)) {
             warnings.push({
-              code: 'UNRESOLVED_SPEAKER',
-              message: `Scene ${sceneNumber}: Speaker "${speakerRaw}" is not declared in the characters roster.`,
-              line: sceneNumber,
-              severity: 'error',
+              code: res.ambiguous ? 'AMBIGUOUS_SPEAKER_ALIAS' : 'UNRESOLVED_SPEAKER',
+              message: res.ambiguous
+                ? 'Scene ' + sceneNumber + ': Speaker alias "' + speakerRaw + '" matches multiple cast members and was not guessed.'
+                : 'Scene ' + sceneNumber + ': Speaker "' + speakerRaw + '" is not declared in the characters roster.',
+              line: sceneNumber, severity: 'error',
+              suggestion: res.ambiguous ? 'Use the canonical character name or assign a unique alias.' : undefined,
             });
             continue;
           }
-
           sceneCharNames.add(res.name);
           dialogueLines.push({
-            id: preservedId,
-            speakerType: 'character',
-            characterId: res.id,
-            characterInstanceId: explicitInstanceId,
-            characterName: res.name,
-            text: dlg.text || '',
-            lang: dlg.lang,
-            emotion: dlg.emotion || 'cheerful',
-            expression: dlg.expression,
-            speakingDirection: dlg.speakingDirection,
-            voice: dlg.voice || res.voice,
+            id: preservedId, speakerType: 'character', characterId: res.id, characterInstanceId: explicitInstanceId,
+            characterName: res.name, text: textValue, lang: dlg.lang || dlg.language,
+            emotion: dlg.emotion || 'cheerful', expression: dlg.expression || dlg.facialExpression,
+            speakingDirection: dlg.speakingDirection, voice: dlg.voice || res.voice,
           });
         }
       }
-
       // 3. Process ordered character action beats (reject undeclared actors).
       const characterActions: Array<{ characterName: string; action: string; description?: string }> = [];
       if (Array.isArray(sc.characterActions)) {
