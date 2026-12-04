@@ -58,6 +58,9 @@ import { isNonCharacterProductionLabel, looksLikeProductionInstruction } from '.
 
 export interface StoryImportInput {
   rawText: string;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
   title?: string;
   language?: string;
   genre?: string;
@@ -97,6 +100,15 @@ export interface DraftStoryboardScene {
   dialogue: DraftDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
+  cameraDirection?: string;
+  transition?: string;
+  soundEffects?: string[];
+  musicCues?: string[];
+  captions?: string[];
+  onScreenText?: string[];
+  weather?: string;
+  lighting?: string;
+  sceneNotes?: string[];
   suggestedOverlays: DraftOverlayItem[];
   breakdown?: ProductionBreakdown;
   shots?: any[];
@@ -119,6 +131,11 @@ export interface DraftStoryboardResult {
   scenes: DraftStoryboardScene[];
   look?: ProjectLookDNA;
   warnings?: ScriptWarning[];
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
+  hook?: string;
+  callToAction?: string;
 }
 
 export interface ImportDraftScenesInput {
@@ -129,6 +146,9 @@ export interface ImportDraftScenesInput {
   title?: string;
   targetDurationSeconds?: number;
   language?: string;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
 }
 
 export interface CreateStoryFromDraftInput {
@@ -585,6 +605,9 @@ export class StoryImporterService {
       targetDurationSeconds?: number;
       desiredDurationSeconds?: number;
       genre?: string;
+      platform?: string;
+      aspectRatio?: string;
+      targetAudience?: string;
       existingCharacters?: Array<{ id: string; name: string; species?: string }>;
     }
   ): DraftStoryboardResult {
@@ -604,6 +627,9 @@ export class StoryImporterService {
       targetDurationSeconds: effectiveDuration,
       existingCharacters: options?.existingCharacters,
       genre: options?.genre,
+      platform: options?.platform,
+      aspectRatio: options?.aspectRatio,
+      targetAudience: options?.targetAudience,
     });
 
     return IntelligentScriptParser.adaptIRToDraftStoryboardResult(ir);
