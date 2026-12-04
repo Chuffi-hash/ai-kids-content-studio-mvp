@@ -382,6 +382,7 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
 // Commit reviewed/edited draft storyboard scenes into existing story without auto-generating media
 contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
   try {
+    const { storyId } = req.params;
     const {
       scenes,
       importMode = "replace",
