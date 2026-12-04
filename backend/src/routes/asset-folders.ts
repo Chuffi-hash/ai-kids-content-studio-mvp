@@ -154,7 +154,7 @@ assetFoldersRouter.delete("/stories/:storyId/assets", async (req, res) => {
     }
     if (assets.some((asset: any) =>
       !asset ||
-      !["character", "scene", "background", "video", "audio"].includes(asset.assetType) ||
+      !["character", "scene", "image", "background", "video", "audio"].includes(asset.assetType) ||
       typeof asset.assetId !== "string" ||
       !asset.assetId.trim()
     )) {
