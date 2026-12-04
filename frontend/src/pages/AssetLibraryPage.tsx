@@ -62,12 +62,14 @@ function buildProjectAssets(story: EditorStory): ProjectAsset[] {
       scene,
     });
 
-    const backgroundUrl =
-      scene.imageUrl ||
-      scene.animationData?.background?.imageUrl ||
-      scene.image?.imageUrl ||
-      scene.backgroundVersions?.find((version: any) => version?.imageUrl)?.imageUrl ||
-      null;
+    const backgroundRemoved = scene.animationData?.background?.removed === true;
+    const backgroundUrl = backgroundRemoved
+      ? null
+      : scene.imageUrl ||
+        scene.animationData?.background?.imageUrl ||
+        scene.image?.imageUrl ||
+        scene.backgroundVersions?.find((version: any) => version?.imageUrl)?.imageUrl ||
+        null;
     if (backgroundUrl) {
       assets.push({
         key: `background:${scene.sceneId}`,
