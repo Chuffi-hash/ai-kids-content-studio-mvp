@@ -3984,13 +3984,22 @@ body.theme-light .ed-bg-picker-caption {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0 0 9px;
-  padding: 8px 9px;
-  border: 1px solid var(--ed-border);
+  min-height: 30px;
+  margin: 0 0 8px;
+  padding: 2px 11px;
+  border: 1px solid transparent;
   border-radius: 7px;
-  background: var(--ed-surface);
+  background: transparent;
   color: var(--ed-text-muted);
   font-size: 11px;
+  transition: background .14s ease, border-color .14s ease;
+}
+
+.ed-scene-selection-toolbar.has-selection {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  border-color: var(--ed-accent);
+  background: var(--ed-accent-soft, rgba(139, 92, 246, .1));
 }
 
 .ed-scene-selection-toolbar label {
@@ -6031,4 +6040,143 @@ body.theme-light .ed-timeline-container {
     height: clamp(220px, 31vh, 300px);
     min-height: 195px;
   }
+}
+
+/* ============================================================
+   Timeline consistency pass
+   One lane grid: 48px tracks, 36px clips inset 6px, sentence-case
+   track labels. Must stay in sync with TL_* constants in Timeline.tsx.
+   ============================================================ */
+.ed-timeline-container .ed-track-header {
+  gap: 8px;
+  padding: 0 6px 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.2;
+}
+
+.ed-timeline-container .ed-track-header > svg {
+  flex-shrink: 0;
+  color: var(--tl-text-3);
+}
+
+.ed-timeline-container .ed-track-header:hover > svg {
+  color: var(--tl-text);
+}
+
+.ed-timeline-container .ed-track-header .ed-tl-track-name {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ed-timeline-container .ed-track-header .ed-tl-mini-btn {
+  opacity: .55;
+  transition: opacity .12s ease, background .12s ease, color .12s ease;
+}
+
+.ed-timeline-container .ed-track-header:hover .ed-tl-mini-btn,
+.ed-timeline-container .ed-track-header .ed-tl-mini-btn.is-active {
+  opacity: 1;
+}
+
+.ed-timeline-container .ed-tl-tracks-kicker {
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+/* Fixed single-lane tracks share one height (narration/dialogue are sized inline). */
+.ed-timeline-container .ed-track-header.track-visuals,
+.ed-timeline-container .ed-track-row.track-visuals,
+.ed-timeline-container .ed-track-header.track-rig,
+.ed-timeline-container .ed-track-row.track-rig,
+.ed-timeline-container .ed-track-header.track-overlays,
+.ed-timeline-container .ed-track-row.track-overlays,
+.ed-timeline-container .ed-track-header.track-soundtrack,
+.ed-timeline-container .ed-track-row.track-soundtrack,
+.ed-timeline-container .ed-track-header.track-branding,
+.ed-timeline-container .ed-track-row.track-branding {
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
+}
+
+.ed-timeline-container .ed-track-header.track-narration,
+.ed-timeline-container .ed-track-header.track-dialogue {
+  align-items: flex-start;
+  padding-top: 15px;
+}
+
+/* Every clip: 36px tall, 6px from the lane top, same radius and type. */
+.ed-timeline-container .ed-clip.ed-tl-clip-v,
+.ed-timeline-container .ed-char-block.ed-tl-clip-r,
+.ed-timeline-container .ed-music-block.ed-tl-clip-m,
+.ed-timeline-container .ed-overlay-group-badge.ed-tl-clip-o {
+  top: 6px;
+  bottom: auto;
+  height: 36px;
+  transform: none;
+}
+
+.ed-timeline-container .ed-clip.ed-tl-clip-v,
+.ed-timeline-container .ed-char-block.ed-tl-clip-r,
+.ed-timeline-container .ed-audio-block.ed-tl-clip-n,
+.ed-timeline-container .ed-dialogue-block.ed-tl-clip-dlg,
+.ed-timeline-container .ed-overlay-block.ed-tl-clip-o,
+.ed-timeline-container .ed-overlay-group-badge.ed-tl-clip-o,
+.ed-timeline-container .ed-music-block.ed-tl-clip-m,
+.ed-timeline-container .ed-branding-clip.ed-tl-clip-b {
+  box-sizing: border-box;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.ed-timeline-container .ed-clip.ed-tl-clip-v .ed-clip-thumb {
+  width: 40px;
+  border-radius: 5px 0 0 5px;
+}
+
+/* Waveform / flatline sit neatly inside the 36px narration pill. */
+.ed-timeline-container .ed-audio-block.ed-tl-clip-n {
+  padding: 3px 8px;
+  gap: 1px;
+}
+
+.ed-timeline-container .ed-audio-block.ed-tl-clip-n .ed-tl-waveform {
+  height: 11px;
+}
+
+.ed-timeline-container .ed-audio-block.ed-tl-clip-n .ed-tl-flatline {
+  margin: 3px 0 1px;
+}
+
+/* Status chips inside clips share one look. */
+.ed-timeline-container .ed-tl-chip-dur,
+.ed-timeline-container .ed-tl-viseme-pill,
+.ed-timeline-container .ed-clip.ed-tl-clip-v .ed-clip-badge {
+  height: 16px;
+  padding: 0 6px;
+  font-size: 9.5px;
+  line-height: 16px;
+  border-radius: 999px;
+}
+
+/* Transition handle: smaller and centred on the cut, so it doesn't cover clip text. */
+.ed-timeline-container .ed-tl-transition-btn {
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 2px solid var(--tl-ln-bg);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .25);
+}
+
+/* Playhead pill: keep it readable at 0:00 instead of half-hidden under the headers. */
+.ed-timeline-container .ed-playhead-pill {
+  min-width: 44px;
+  padding: 1px 6px;
+  font-size: 10px;
 }

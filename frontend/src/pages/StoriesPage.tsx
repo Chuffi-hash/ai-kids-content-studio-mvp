@@ -1,10 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import StoryCard from "../components/story/StoryCard";
 import { getAllStories, deleteStory, Story } from "../services/story.service";
 import { ConfirmModal } from "../components/common/ConfirmModal";
-import { SearchIcon, CloseIcon, SparklesIcon, BookOpenIcon } from "../components/common/Icons";
+import { Pagination, usePagination } from "../components/common/Pagination";
+import { SearchIcon, CloseIcon, SparklesIcon, BookOpenIcon, TrashIcon } from "../components/common/Icons";
 import "../components/story/stories-library.css";
+
+const STORIES_PER_PAGE = 12;
 
 export default function StoriesPage() {
   const navigate = useNavigate();
@@ -16,6 +19,9 @@ export default function StoriesPage() {
   const [visualStyleFilter, setVisualStyleFilter] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState<{ storyId: string; title: string } | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
   useEffect(() => {
     loadStories();
@@ -49,10 +55,32 @@ export default function StoriesPage() {
       await deleteStory(deleteConfirm.storyId);
       setDeleteConfirm(null);
       setStories((prev) => prev.filter((s) => s.storyId !== deleteConfirm.storyId));
+      setSelectedIds((prev) => prev.filter((id) => id !== deleteConfirm.storyId));
     } catch (error) {
       console.error("Failed to delete story:", error);
       setApiError("Failed to delete story. Please try again.");
     }
+  }
+
+  async function confirmBulkDelete() {
+    if (selectedIds.length === 0) return;
+    setIsBulkDeleting(true);
+    setApiError(null);
+    const ids = [...selectedIds];
+    const results = await Promise.allSettled(ids.map((id) => deleteStory(id)));
+    const deleted = ids.filter((_, i) => results[i].status === "fulfilled");
+    const failed = ids.length - deleted.length;
+    setStories((prev) => prev.filter((s) => !deleted.includes(s.storyId)));
+    setSelectedIds((prev) => prev.filter((id) => !deleted.includes(id)));
+    setIsBulkDeleting(false);
+    setBulkDeleteOpen(false);
+    if (failed > 0) {
+      setApiError(`Failed to delete ${failed} ${failed === 1 ? "story" : "stories"}. Please try again.`);
+    }
+  }
+
+  function toggleSelected(storyId: string) {
+    setSelectedIds((prev) => prev.includes(storyId) ? prev.filter((id) => id !== storyId) : [...prev, storyId]);
   }
 
   function handleClearFilters() {
@@ -66,7 +94,7 @@ export default function StoriesPage() {
     searchQuery || audienceFilter || genreFilter || visualStyleFilter,
   );
 
-  const filteredStories = stories.filter((story) => {
+  const filteredStories = useMemo(() => stories.filter((story) => {
     const matchesSearch =
       story.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       story.logline.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -86,7 +114,23 @@ export default function StoriesPage() {
     return (
       matchesSearch && matchesAudience && matchesGenre && matchesVisualStyle
     );
-  });
+  }), [stories, searchQuery, audienceFilter, genreFilter, visualStyleFilter]);
+
+  const { page, setPage, pageCount, pageItems } = usePagination(
+    filteredStories,
+    STORIES_PER_PAGE,
+    `${searchQuery}|${audienceFilter}|${genreFilter}|${visualStyleFilter}`,
+  );
+
+  const allFilteredSelected =
+    filteredStories.length > 0 && filteredStories.every((s) => selectedIds.includes(s.storyId));
+
+  function toggleSelectAll() {
+    const ids = filteredStories.map((s) => s.storyId);
+    setSelectedIds((prev) => allFilteredSelected
+      ? prev.filter((id) => !ids.includes(id))
+      : Array.from(new Set([...prev, ...ids])));
+  }
 
   return (
     <div className="stories-page">
@@ -202,16 +246,22 @@ export default function StoriesPage() {
           <option>3D</option>
         </select>
 
-        {hasActiveFilters && (
-          <div className="toolbar-actions">
+        <div className="toolbar-actions">
+          {hasActiveFilters && (
             <button
-              className="btn btn-secondary btn-sm"
+              className="btn btn-ghost btn-sm"
               onClick={handleClearFilters}
             >
               Clear filters
             </button>
-          </div>
-        )}
+          )}
+          {!loading && filteredStories.length > 0 && (
+            <label className="stories-select-all" title="Select every story matching the current filters">
+              <input type="checkbox" checked={allFilteredSelected} onChange={toggleSelectAll} />
+              <span>Select all</span>
+            </label>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -285,16 +335,53 @@ export default function StoriesPage() {
           </div>
         </div>
       ) : (
-        <div className="stories-grid">
-          {filteredStories.map((story) => (
-            <StoryCard 
-              key={story.id} 
-              story={story} 
-              onOpen={handleOpenStory}
-              onDelete={handleDeleteStory}
+        <>
+          <div className="stories-grid">
+            {pageItems.map((story) => (
+              <StoryCard
+                key={story.id}
+                story={story}
+                onOpen={handleOpenStory}
+                onDelete={handleDeleteStory}
+                selected={selectedIds.includes(story.storyId)}
+                onToggleSelect={toggleSelected}
+              />
+            ))}
+          </div>
+          <div className={`stories-footer ${selectedIds.length > 0 ? "has-selection" : ""}`}>
+            {selectedIds.length > 0 && (
+              <div className="stories-footer-selection" role="status">
+                <span className="stories-selection-count">
+                  <strong>{selectedIds.length}</strong> selected
+                </span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedIds([])}>
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={isBulkDeleting}
+                  onClick={() => setBulkDeleteOpen(true)}
+                >
+                  <TrashIcon size={14} />
+                  <span>{isBulkDeleting ? "Deleting…" : "Delete"}</span>
+                </button>
+              </div>
+            )}
+            <Pagination
+              className="stories-pagination"
+              page={page}
+              pageCount={pageCount}
+              totalItems={filteredStories.length}
+              pageSize={STORIES_PER_PAGE}
+              itemLabel="stories"
+              onPageChange={(next) => {
+                setPage(next);
+                document.querySelector(".stories-page")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
             />
-          ))}
-        </div>
+          </div>
+        </>
       )}
 
       <ConfirmModal
@@ -305,6 +392,17 @@ export default function StoriesPage() {
         cancelText="Cancel"
         onConfirm={confirmDeleteStory}
         onCancel={() => setDeleteConfirm(null)}
+      />
+
+      <ConfirmModal
+        isOpen={bulkDeleteOpen}
+        title="Delete Stories"
+        message={`Delete ${selectedIds.length} selected ${selectedIds.length === 1 ? "story" : "stories"}? This action cannot be undone.`}
+        confirmText="Delete"
+        isLoading={isBulkDeleting}
+        cancelText="Cancel"
+        onConfirm={confirmBulkDelete}
+        onCancel={() => !isBulkDeleting && setBulkDeleteOpen(false)}
       />
     </div>
   );

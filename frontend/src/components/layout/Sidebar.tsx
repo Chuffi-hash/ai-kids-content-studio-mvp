@@ -3,9 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import {
   SparklesIcon,
   BookOpenIcon,
-  UsersIcon,
   FilmIcon,
-  ImageIcon,
   LayersIcon,
   ChevronDownIcon,
 } from "../common/Icons";
@@ -16,6 +14,7 @@ interface SimpleNavItem {
   label: string;
   icon: React.ReactNode;
   path: string;
+  isActive?: boolean;
 }
 
 interface DropdownChild {
@@ -51,15 +50,7 @@ export default function Sidebar() {
     location.pathname === "/google-flow" ||
     location.pathname.startsWith("/integrations/");
 
-  const [assetDropdownOpen, setAssetDropdownOpen] = useState(isAnyAssetActive);
   const [integrationsDropdownOpen, setIntegrationsDropdownOpen] = useState(isFlowActive);
-
-  // Automatically expand if navigated into any asset or integration page
-  useEffect(() => {
-    if (isAnyAssetActive) {
-      setAssetDropdownOpen(true);
-    }
-  }, [location.pathname, isAnyAssetActive]);
 
   useEffect(() => {
     if (isFlowActive) {
@@ -81,27 +72,11 @@ export default function Sidebar() {
       path: "/stories",
     },
     {
-      type: "dropdown",
+      type: "link",
       label: "Asset Library",
       icon: <LayersIcon size={17} />,
-      basePath: "/assets",
-      children: [
-        {
-          label: "All Assets",
-          icon: <LayersIcon size={15} />,
-          path: "/assets",
-        },
-        {
-          label: "Characters",
-          icon: <UsersIcon size={15} />,
-          path: "/characters",
-        },
-        {
-          label: "Backgrounds",
-          icon: <ImageIcon size={15} />,
-          path: "/backgrounds",
-        },
-      ],
+      path: "/assets",
+      isActive: isAnyAssetActive,
     },
     {
       type: "link",
@@ -139,7 +114,7 @@ export default function Sidebar() {
       <nav>
         {navEntries.map((entry) => {
           if (entry.type === "link") {
-            const isActive = location.pathname === entry.path;
+            const isActive = entry.isActive ?? location.pathname === entry.path;
             return (
               <button
                 key={entry.path}
@@ -153,15 +128,12 @@ export default function Sidebar() {
             );
           }
 
-          // Dropdown nav item (Asset Library or Integrations)
-          const isAssetGroup = entry.basePath === "/assets";
-          const isDropdownOpen = isAssetGroup ? assetDropdownOpen : integrationsDropdownOpen;
-          const setIsDropdownOpen = isAssetGroup ? setAssetDropdownOpen : setIntegrationsDropdownOpen;
+          // Dropdown nav item (Integrations)
+          const isDropdownOpen = integrationsDropdownOpen;
+          const setIsDropdownOpen = setIntegrationsDropdownOpen;
 
-          const isDropdownParentDirectActive = isAssetGroup
-            ? isAssetsActive && !isCharactersActive && !isBackgroundsActive
-            : isFlowActive;
-          const isAnyChildActive = isAssetGroup ? isAnyAssetActive : isFlowActive;
+          const isDropdownParentDirectActive = isFlowActive;
+          const isAnyChildActive = isFlowActive;
 
           return (
             <div key={entry.basePath} className="nav-dropdown-group">

@@ -31,6 +31,7 @@ import {
   VolumeHighIcon,
   VolumeMuteIcon,
   LayersIcon,
+  UsersIcon,
 } from '../common/Icons';
 import {
   TimelineToolbar,
@@ -47,6 +48,13 @@ import {
   formatTimelineClock,
   getSpeakerBadgePalette,
 } from './TimelineVisualParts';
+
+// Shared lane geometry: every track is 48px tall and every clip is a 36px
+// pill inset 6px from the lane top, so all rows read as one consistent grid.
+const TL_TRACK_H = 48;
+const TL_CLIP_H = 36;
+const TL_CLIP_INSET = 6;
+const TL_LANE_PITCH = TL_CLIP_H + TL_CLIP_INSET;
 
 const TRACK_HEADER_WIDTH_PX = 184;
 
@@ -434,8 +442,8 @@ export const Timeline: React.FC<TimelineProps> = ({
   const visibleDialogueLaneCount = isDialogueExpanded
     ? packedDialogues.totalLanes
     : Math.min(2, packedDialogues.totalLanes);
-  const dialogueTrackHeight = Math.max(48, visibleDialogueLaneCount * 32 + 6);
-  const narrationTrackHeight = Math.max(48, packedNarration.totalLanes * 44 + 6);
+  const dialogueTrackHeight = Math.max(TL_TRACK_H, visibleDialogueLaneCount * TL_LANE_PITCH + TL_CLIP_INSET);
+  const narrationTrackHeight = Math.max(TL_TRACK_H, packedNarration.totalLanes * TL_LANE_PITCH + TL_CLIP_INSET);
 
   // Compact non-stacking overlay clustering: groups overlapping effects into a single badge
   const overlayClusters = React.useMemo<OverlayCluster[]>(() => {
@@ -560,7 +568,7 @@ export const Timeline: React.FC<TimelineProps> = ({
   }, [overlayClusters]);
 
 
-  const overlayTrackHeight = 44;
+  const overlayTrackHeight = TL_TRACK_H;
 
   // Zoom controls
   const handleZoomIn = () => setPxPerSec((prev) => Math.min(160, Math.round(prev * 1.3)));
@@ -1299,11 +1307,8 @@ export const Timeline: React.FC<TimelineProps> = ({
             }}
           >
             <b className="ed-tl-track-accent" style={{ background: '#f472b6' }} aria-hidden="true" />
-            <span className="ed-tl-speaker-av" style={{ background: '#f472b6' }} aria-hidden="true">D</span>
-            <div className="ed-tl-track-stack">
-              <span className="ed-tl-track-sub">CHARACTER</span>
-              <span className="ed-tl-track-name">Dialogue</span>
-            </div>
+            <UsersIcon size={14} />
+            <span className="ed-tl-track-name" title="Character dialogue">Dialogue</span>
             <span className="ed-tl-spacer" />
             {packedDialogues.totalLanes > 1 && (
               <button
@@ -1502,6 +1507,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           >
             <div
               className="ed-playhead-head"
+              style={{ transform: playheadPx < 24 ? `translateX(-${Math.max(0, playheadPx)}px)` : undefined }}
               onMouseDown={handlePlayheadMouseDown}
               title={`Playhead: ${formatTimeMs(playheadMs)}`}
             >
@@ -1741,7 +1747,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               const minClipWidthPx = Math.min(28, sceneWidthPx);
               const leftPx = Math.min(Math.max(msToPx(startMs), sceneStartPx), Math.max(sceneStartPx, sceneEndPx - minClipWidthPx));
               const widthPx = Math.max(1, Math.min(Math.max(minClipWidthPx, msToPx(durationMs)), sceneEndPx - leftPx));
-              const topPx = 4 + lane * 44;
+              const topPx = TL_CLIP_INSET + lane * TL_LANE_PITCH;
 
               if (item.kind === 'dialogue') {
                 const dlg = item.dialogue;
@@ -1774,7 +1780,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                       left: `${leftPx}px`,
                       width: `${widthPx}px`,
                       top: `${topPx}px`,
-                      height: '38px',
+                      height: `${TL_CLIP_H}px`,
                       boxSizing: 'border-box',
                     }}
                     onMouseDown={(e) => handleDialogueMouseDown(e, scene, dlg.id)}
@@ -1873,7 +1879,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                     left: `${leftPx}px`,
                     width: `${Math.max(20, widthPx)}px`,
                     top: `${topPx}px`,
-                    height: '38px',
+                    height: `${TL_CLIP_H}px`,
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1985,7 +1991,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               );
               const hasAudio = Boolean(dlg.audioUrl);
               const visemeCount = dlg.visemeCues?.length || 0;
-              const topPx = 3 + lane * 32;
+              const topPx = TL_CLIP_INSET + lane * TL_LANE_PITCH;
               const palette = getSpeakerBadgePalette(dlg.characterName);
               const dlgTiming = evaluateDialogueTimingStatus(dlg);
               const dlgTag = hasAudio
@@ -2001,7 +2007,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                     left: `${leftPx}px`,
                     width: `${widthPx}px`,
                     top: `${topPx}px`,
-                    height: '28px',
+                    height: `${TL_CLIP_H}px`,
                     zIndex: isSelected ? 5 : 2,
                     boxSizing: 'border-box',
                   }}
@@ -2164,8 +2170,8 @@ export const Timeline: React.FC<TimelineProps> = ({
                     left: `${leftPx}px`,
                     width: `${Math.max(26, widthPx)}px`,
                     position: 'absolute',
-                    top: '8px',
-                    height: '28px',
+                    top: `${TL_CLIP_INSET}px`,
+                    height: `${TL_CLIP_H}px`,
                     zIndex: isSelected ? 5 : 2,
                     boxSizing: 'border-box',
                   }}
@@ -2271,8 +2277,8 @@ export const Timeline: React.FC<TimelineProps> = ({
                   position: 'absolute',
                   left: `${msToPx(branding.startTimeMs || 0)}px`,
                   width: `${Math.max(40, msToPx(branding.alwaysVisible ? totalDurationMs : Math.max(1000, (branding.endTimeMs || totalDurationMs) - (branding.startTimeMs || 0))))}px`,
-                  height: '30px',
-                  top: '5px',
+                  height: `${TL_CLIP_H}px`,
+                  top: `${TL_CLIP_INSET}px`,
                 }}
                 onClick={(e) => {
                   e.stopPropagation();

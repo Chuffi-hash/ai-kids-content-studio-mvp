@@ -378,7 +378,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
             </div>
 
             {scenes.length > 0 && onDeleteScenes && (
-              <div className="ed-scene-selection-toolbar">
+              <div className={`ed-scene-selection-toolbar ${selectedSceneIds.length > 0 ? 'has-selection' : ''}`}>
                 <label>
                   <input
                     type="checkbox"

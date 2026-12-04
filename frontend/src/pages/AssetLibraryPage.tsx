@@ -1,10 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmModal } from '../components/common/ConfirmModal';
+import { Pagination, usePagination } from '../components/common/Pagination';
+import { SearchIcon } from '../components/common/Icons';
 import { getStoryAssetFolders, createStoryAssetFolder, updateStoryAssetFolder, deleteStoryAssetFolder, moveStoryAssetToFolder, deleteStoryAssets, moveStoryAssetsToFolder, StoryAssetFolder } from '../services/asset-folders.service';
 import { getAllStories, getStoryAssetBundle, Story } from '../services/story.service';
 import type { EditorCharacter, EditorScene, EditorStory } from '../types/editor';
 import './asset-library.css';
+
+const ASSETS_PER_PAGE = 20;
 
 type AssetCategory = 'characters' | 'scenes' | 'backgrounds' | 'videos' | 'audio';
 type ActiveLocation = { kind: 'all' } | { kind: 'category'; category: AssetCategory } | { kind: 'folder'; folderId: string };
@@ -181,6 +185,8 @@ export default function AssetLibraryPage() {
   const [loadingProject, setLoadingProject] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [storySearch, setStorySearch] = useState('');
+  const assetBodyRef = useRef<HTMLDivElement>(null);
   const [activeLocation, setActiveLocation] = useState<ActiveLocation>({ kind: 'all' });
   const [expandedFolders, setExpandedFolders] = useState<string[]>([]);
   const [selectedAssetKeys, setSelectedAssetKeys] = useState<string[]>([]);
@@ -269,6 +275,13 @@ export default function AssetLibraryPage() {
     });
   }, [assets, folderAssignments, activeLocation, search]);
 
+  const {
+    page: assetPage,
+    setPage: setAssetPage,
+    pageCount: assetPageCount,
+    pageItems: pagedAssets,
+  } = usePagination(visibleAssets, ASSETS_PER_PAGE, `${selectedStoryId}|${JSON.stringify(activeLocation)}|${search}`);
+
   const categoryCounts = useMemo(() => {
     const counts: Record<AssetCategory, number> = {
       characters: 0, scenes: 0, backgrounds: 0, videos: 0, audio: 0,
@@ -279,6 +292,14 @@ export default function AssetLibraryPage() {
     }
     return counts;
   }, [assets, folderAssignments]);
+
+  const filteredStories = useMemo(() => {
+    const query = storySearch.trim().toLowerCase();
+    if (!query) return stories;
+    return stories.filter((story) =>
+      (story.title || '').toLowerCase().includes(query) ||
+      story.storyId.toLowerCase().includes(query));
+  }, [stories, storySearch]);
 
   const selectedStory = stories.find((story) => story.storyId === selectedStoryId) || null;
   const allVisibleSelected = visibleAssets.length > 0 && visibleAssets.every((asset) => selectedAssetKeys.includes(asset.key));
@@ -552,9 +573,28 @@ export default function AssetLibraryPage() {
       ) : (
         <div className="asset-explorer">
           <aside className="asset-explorer-sidebar">
+            <div className="asset-project-panel">
+              <div className="asset-project-panel-header">
+                <div className="asset-tree-section-label">
+                  STORY PROJECTS
+                  <span className="asset-tree-section-count">{stories.length}</span>
+                </div>
+                <div className="asset-search asset-story-search">
+                  <SearchIcon size={14} className="asset-search-icon" />
+                  <input
+                    type="search"
+                    value={storySearch}
+                    onChange={(event) => setStorySearch(event.target.value)}
+                    placeholder="Search stories…"
+                    aria-label="Search story projects"
+                  />
+                </div>
+              </div>
             <div className="asset-project-list">
-              <div className="asset-tree-section-label">STORY PROJECTS</div>
-              {stories.map((story) => (
+              {filteredStories.length === 0 && (
+                <p className="asset-folder-empty">No stories match “{storySearch}”.</p>
+              )}
+              {filteredStories.map((story) => (
                 <button
                   type="button"
                   key={story.storyId}
@@ -568,6 +608,7 @@ export default function AssetLibraryPage() {
                   </span>
                 </button>
               ))}
+            </div>
             </div>
 
             {selectedStory && (
@@ -618,11 +659,12 @@ export default function AssetLibraryPage() {
           </aside>
 
           <main className="asset-explorer-main">
+            <div className="asset-explorer-top">
             <div className="asset-project-heading">
               <div>
                 <div className="asset-library-eyebrow">PROJECT ID</div>
                 <h2>{selectedStory?.title || 'Project assets'}</h2>
-                <code>{selectedStoryId}</code>
+                <code className="asset-project-id">{selectedStoryId}</code>
               </div>
               <button type="button" className="btn btn-primary" onClick={() => { setFolderName(''); setFolderDialog('create'); }}>
                 ＋ New folder
@@ -636,13 +678,25 @@ export default function AssetLibraryPage() {
             ) : (
               <>
                 <div className="asset-explorer-toolbar">
-                  <input
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search this project’s assets…"
-                    aria-label="Search project assets"
-                  />
-                  <span>{visibleAssets.length} items</span>
+                  <div className="asset-search">
+                    <SearchIcon size={15} className="asset-search-icon" />
+                    <input
+                      type="search"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      placeholder="Search this project’s assets…"
+                      aria-label="Search project assets"
+                    />
+                  </div>
+                  {visibleAssets.length > 0 && (
+                    <label className="asset-select-visible">
+                      <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisibleAssets} />
+                      <span>Select all</span>
+                    </label>
+                  )}
+                  <span className="asset-explorer-count">
+                    {visibleAssets.length} {visibleAssets.length === 1 ? 'item' : 'items'}
+                  </span>
                 </div>
 
                 {selectedAssetKeys.length > 0 && (
@@ -668,7 +722,13 @@ export default function AssetLibraryPage() {
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedAssetKeys([])}>Clear</button>
                   </div>
                 )}
+              </>
+            )}
+            </div>
 
+            {!loadingProject && storyBundle && (
+              <>
+                <div className="asset-explorer-body" ref={assetBodyRef}>
                 {visibleAssets.length === 0 ? (
                   <div className="asset-library-empty-inline">
                     <span>No assets in this location.</span>
@@ -676,12 +736,8 @@ export default function AssetLibraryPage() {
                   </div>
                 ) : (
                   <>
-                    <label className="asset-select-visible">
-                      <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisibleAssets} />
-                      <span>Select all visible assets</span>
-                    </label>
                     <div className="asset-card-grid">
-                      {visibleAssets.map((asset) => (
+                      {pagedAssets.map((asset) => (
                         <article
                           key={asset.key}
                           className={`asset-card ${selectedAssetKeys.includes(asset.key) ? 'selected' : ''}`}
@@ -725,6 +781,22 @@ export default function AssetLibraryPage() {
                       ))}
                     </div>
                   </>
+                )}
+                </div>
+                {visibleAssets.length > 0 && (
+                  <div className="asset-explorer-footer">
+                    <Pagination
+                      className="asset-pagination"
+                      page={assetPage}
+                      pageCount={assetPageCount}
+                      totalItems={visibleAssets.length}
+                      pageSize={ASSETS_PER_PAGE}
+                      onPageChange={(next) => {
+                        setAssetPage(next);
+                        assetBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    />
+                  </div>
                 )}
               </>
             )}

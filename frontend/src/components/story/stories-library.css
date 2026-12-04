@@ -47,6 +47,8 @@
 }
 
 .stories-toolbar .toolbar-search .search-icon {
+  display: block;
+  z-index: 1;
   position: absolute;
   left: 12px;
   top: 50%;
@@ -55,8 +57,10 @@
   pointer-events: none;
 }
 
-.stories-toolbar .toolbar-search input {
-  padding-left: 36px;
+/* Extra :not() chain beats the global input rule in styles/forms.css */
+.stories-toolbar .toolbar-search input:not([type="checkbox"]):not([type="radio"]) {
+  width: 100%;
+  padding: 0 12px 0 36px;
   height: 38px;
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
@@ -67,6 +71,10 @@
 
 .stories-toolbar .toolbar-search input::placeholder {
   color: var(--color-text-muted);
+}
+
+.stories-toolbar .toolbar-search:focus-within .search-icon {
+  color: var(--color-accent);
 }
 
 .stories-toolbar .toolbar-search input:focus {
@@ -281,5 +289,138 @@
   .stories-toolbar .toolbar-actions {
     margin-left: 0;
     width: 100%;
+  }
+}
+
+/* ---------------------- Selection & pagination ---------------------- */
+.stories-toolbar .toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.stories-toolbar label.stories-select-all {
+  height: 38px;
+  align-self: center !important;
+  padding: 0 12px !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted) !important;
+  box-sizing: border-box;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: none;
+  transition: border-color .14s ease;
+}
+
+.stories-toolbar label.stories-select-all:hover {
+  border-color: var(--color-border-focus) !important;
+}
+
+.story-card.selected {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+.story-card-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.story-card-title-row .story-card-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.story-card-title-row label.story-card-select {
+  align-self: flex-start !important;
+  margin-top: 2px !important;
+  opacity: 0;
+  transition: opacity .14s ease;
+}
+
+.story-card:hover label.story-card-select,
+.story-card.selected label.story-card-select,
+.stories-page:has(.stories-footer.has-selection) label.story-card-select,
+label.story-card-select:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .story-card-title-row label.story-card-select {
+    opacity: 1;
+  }
+}
+
+/* Footer pinned to the bottom of the viewport while the grid scrolls. */
+.stories-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 20px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--color-surface);
+  box-shadow: 0 -6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.stories-footer.has-selection {
+  border-color: var(--color-accent);
+}
+
+.stories-footer-selection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 16px;
+  border-right: 1px solid var(--color-border);
+}
+
+.stories-selection-count {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.stories-selection-count strong {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.stories-footer-selection .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stories-footer .stories-pagination {
+  flex: 1 1 auto;
+  padding: 0;
+}
+
+.stories-footer .stories-pagination .pagination-controls {
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .stories-footer-selection {
+    width: 100%;
+    padding-right: 0;
+    border-right: 0;
+  }
+
+  .stories-toolbar .toolbar-actions {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
   }
 }
