@@ -182,7 +182,11 @@ export function parseCharacterActionSequence(
   const unique: typeof matches = [];
   for (const item of matches) {
     const previous = unique[unique.length - 1];
+    const between = previous ? clean.slice(previous.end, item.index) : '';
     if (previous && previous.action === item.action && item.index <= previous.end + 5) continue;
+    // "turns around to face the camera" describes one turn; "turns away, then faces back"
+    // contains two separate beats and is deliberately preserved.
+    if (previous && previous.action === 'turn' && item.action === 'turn' && /\bto\s+$/i.test(between)) continue;
     if (previous && item.index < previous.end && item.action !== previous.action) continue;
     unique.push(item);
   }
