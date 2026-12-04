@@ -2161,9 +2161,13 @@ export async function deleteStoryAssets(
         if (dialogueSceneId !== scene.sceneId || !dialogueId) {
           throw new Error("Dialogue audio asset does not match its scene");
         }
+        // Re-read the row for each selected dialogue clip so removing multiple
+        // clips from one scene never overwrites earlier removals with stale JSON.
+        const currentScene = await tx.scene.findUnique({ where: { sceneId: scene.sceneId } });
+        if (!currentScene) throw new Error("Scene not found while removing dialogue audio");
         const animationData =
-          typeof scene.animationData === "object" && scene.animationData !== null
-            ? scene.animationData as Record<string, any>
+          typeof currentScene.animationData === "object" && currentScene.animationData !== null
+            ? currentScene.animationData as Record<string, any>
             : {};
         const dialogueLines = Array.isArray(animationData.dialogueLines)
           ? animationData.dialogueLines
