@@ -73,6 +73,23 @@ export async function deleteStoryAssetFolder(storyId: string, folderId: string):
   await readJson<{ success: boolean }>(response, 'Failed to delete folder');
 }
 
+export async function deleteStoryAssets(
+  storyId: string,
+  assets: Array<{ assetType: string; assetId: string }>,
+): Promise<{ success: boolean; deletedCount: number; assets: Array<{ assetType: string; assetId: string }> }> {
+  const uniqueAssets = Array.from(new Map(
+    assets.map((asset) => [`${asset.assetType}:${asset.assetId}`, asset]),
+  ).values());
+  if (!uniqueAssets.length) throw new Error('Select at least one project asset to remove');
+
+  const response = await fetch(`${getApiUrl()}/api/assets/stories/${encodeURIComponent(storyId)}/assets`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ assets: uniqueAssets }),
+  });
+  return readJson(response, 'Failed to remove selected project assets');
+}
+
 export async function moveStoryAssetToFolder(
   storyId: string,
   input: { assetType: string; assetId: string; folderId: string | null },
