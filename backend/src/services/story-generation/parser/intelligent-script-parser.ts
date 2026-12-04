@@ -320,10 +320,10 @@ export class IntelligentScriptParser {
     let targetDurationSeconds = effectiveOptionDuration || parseDurationSeconds(
       titlePage['target duration'] || titlePage['target_duration'] || titlePage['duration'],
     );
-    const platform = options.platform || titlePage['platform'] || titlePage['target platform'] || '';
-    const aspectRatio = options.aspectRatio || titlePage['aspect ratio'] || titlePage['video ratio'] ||
+    let platform = options.platform || titlePage['platform'] || titlePage['target platform'] || '';
+    let aspectRatio = options.aspectRatio || titlePage['aspect ratio'] || titlePage['video ratio'] ||
       inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
-    const targetAudience = options.targetAudience || titlePage['target audience'] || titlePage['audience'] || '';
+    let targetAudience = options.targetAudience || titlePage['target audience'] || titlePage['audience'] || '';
     let hook = titlePage['hook'] || titlePage['opening hook'] || titlePage['opening line'] || '';
     let callToAction = titlePage['call to action'] || titlePage['cta'] || titlePage['outro'] || '';
     const subtitleStyle = titlePage['subtitle style'] || titlePage['caption style'] || '';
@@ -581,11 +581,17 @@ export class IntelligentScriptParser {
           } else if (pi.key === 'subtitle_style') {
             globalContinuity.subtitleStyle = pi.value.trim();
           } else if (pi.key === 'platform') {
-            globalContinuity.platform = pi.value.trim();
+            platform = platform || pi.value.trim();
+            if (!options.aspectRatio && !titlePage['aspect ratio'] && !titlePage['video ratio']) {
+              aspectRatio = inferSocialAspectRatio(platform) || aspectRatio;
+            }
+            globalContinuity.platform = platform;
           } else if (pi.key === 'aspect_ratio') {
-            globalContinuity.aspectRatio = pi.value.trim();
+            aspectRatio = pi.value.trim() || aspectRatio;
+            globalContinuity.aspectRatio = aspectRatio;
           } else if (pi.key === 'target_audience') {
-            globalContinuity.targetAudience = pi.value.trim();
+            targetAudience = targetAudience || pi.value.trim();
+            globalContinuity.targetAudience = targetAudience;
           } else if (pi.key === 'characters_present') {
             const tokens = splitMetadataValues(pi.value);
             for (const t of tokens) {
@@ -826,6 +832,7 @@ export class IntelligentScriptParser {
         weather: sceneWeather || undefined,
         lighting: sceneLighting || breakdown.lighting.description || breakdown.lighting.timeOfDay,
         sceneNotes,
+        pacing: scenePacing || undefined,
         breakdown,
         suggestedOverlays,
         shots: breakdown.shots.map((s) => ({ num: s.num, size: s.size, move: s.move, desc: s.desc || '' })),
