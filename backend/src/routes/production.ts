@@ -207,20 +207,41 @@ productionRouter.post('/scenes/:sceneId/video', async (req, res) => {
       });
     }
 
-    // Determine clip duration
-    let clipDuration = duration;
-    if (!clipDuration || typeof clipDuration !== 'number') {
-      if (scene.endMs > scene.startMs) {
-        clipDuration = (scene.endMs - scene.startMs) / 1000;
-      } else if (scene.estimatedDurationMs) {
-        clipDuration = scene.estimatedDurationMs / 1000;
-      } else {
-        clipDuration = 4;
-      }
+    if (!['ffmpeg', 'ai', 'gemini'].includes(String(workflow))) {
+      return res.status(400).json({ message: 'workflow must be ffmpeg, ai, or gemini' });
     }
-    clipDuration = Math.max(1.5, Math.min(60, clipDuration));
 
-    console.log(`[Production] Generating scene video clip for ${scene.sceneId} (${workflow}), duration: ${clipDuration}s, image: ${imageUrl || 'none'}`);
+    // Resolve scene-clip settings from the same project configuration used by export.
+    const story = scene.storyId ? await getStoryByStoryId(scene.storyId) : null;
+    const productionConfig = resolveVideoProductionConfig({
+      visualStyle: story?.visualStyle,
+      visualBible: (story?.visualBible || {}) as Record<string, any>,
+    });
+    const renderSettings = productionConfig.renderSettings;
+    const resolution = typeof req.body.resolution === 'string' && req.body.resolution.trim()
+      ? req.body.resolution.trim()
+      : `${renderSettings.width}x${renderSettings.height}`;
+    const fps = req.body.fps === undefined ? renderSettings.fps : Number(req.body.fps);
+
+    if (!/^(?:720p|1080p|16:9|9:16|1:1|4:5|\\d{2,5}\\s*[x×]\\s*\\d{2,5})$/i.test(resolution)) {
+      return res.status(400).json({ message: 'resolution must be 720p, 1080p, a supported aspect ratio, or WIDTHxHEIGHT' });
+    }
+    if (!Number.isInteger(fps) || fps < 1 || fps > 60) {
+      return res.status(400).json({ message: 'fps must be an integer between 1 and 60' });
+    }
+
+    // Use the requested duration only when it is a valid positive number.
+    const sceneDuration = scene.endMs > scene.startMs
+      ? (scene.endMs - scene.startMs) / 1000
+      : (scene.estimatedDurationMs && scene.estimatedDurationMs > 0
+        ? scene.estimatedDurationMs / 1000
+        : 4);
+    const requestedDuration = typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+      ? duration
+      : sceneDuration;
+    const clipDuration = Math.max(1.5, Math.min(60, requestedDuration));
+
+    console.log(`[Production] Generating scene video clip for ${scene.sceneId} (${workflow}), duration: ${clipDuration}s, resolution: ${resolution}, fps: ${fps}, image: ${imageUrl || 'none'}`);
 
     const provider = getVideoGenerationProvider(workflow);
     const service = new VideoGenerationService(provider);
@@ -231,6 +252,9 @@ productionRouter.post('/scenes/:sceneId/video', async (req, res) => {
       duration: clipDuration,
       audioUrl: scene.audioUrl || undefined,
       cameraDirection: scene.cameraDirection || undefined,
+      cameraMovement: (scene as any).cameraMovement || undefined,
+      resolution,
+      fps,
       workflow,
     });
 
