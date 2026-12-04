@@ -505,6 +505,7 @@ export class IntelligentScriptParser {
       let narration = '';
       let sceneSummary = '';
       let cameraDirection = group.intExt ? `${group.intExt} ${group.headingText}` : '';
+      let sceneTimeOfDay = group.timeOfDay || '';
       let sceneTransition = '';
       let sceneWeather = '';
       let sceneLighting = '';
@@ -547,7 +548,7 @@ export class IntelligentScriptParser {
             canonicalLocName = PromptSynthesizer.normalizeLocationName(pi.value) || pi.value.trim();
             locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
           } else if (pi.key === 'time_of_day') {
-            group.timeOfDay = pi.value.trim();
+            sceneTimeOfDay = pi.value.trim();
           } else if (pi.key === 'camera_direction') {
             cameraDirection = pi.value.trim();
           } else if (pi.key === 'transition') {
