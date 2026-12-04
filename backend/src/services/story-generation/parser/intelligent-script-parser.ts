@@ -218,7 +218,21 @@ export function parseCharacterActionSequence(
 
   if (unique.length === 0) {
     const normalized = normalizeAnimationAction(source, line);
-    return { steps: [{ action: normalized.action, description: source }], warning: normalized.warning };
+    const unsupportedActionPattern = /\\b(?:hug(?:s|ged|ging)?|embrac(?:e|es|ed|ing)|kiss(?:es|ed|ing)?|grab(?:s|bed|bing)?|hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|pick\\s+up|push(?:es|ed|ing)?|pull(?:s|ed|ing)?|dance(?:s|d|ing)?|clap(?:s|ped|ping)?|laugh(?:s|ed|ing)?|cry(?:ies|ied|ing)?|shiver(?:s|ed|ing)?|fall(?:s|ing)?|fell|slip(?:s|ped|ping)?|throw(?:s|ing)?|threw|catch(?:es|ing)?|caught)\\b/iu;
+    const unsupportedMatch = clean.match(unsupportedActionPattern);
+    if (!unsupportedMatch || normalized.warning) {
+      return { steps: [{ action: normalized.action, description: source }], warning: normalized.warning };
+    }
+    return {
+      steps: [{ action: normalized.action, description: source }],
+      warning: {
+        code: 'UNSUPPORTED_ACTION',
+        message: 'Action "' + unsupportedMatch[0] + '" is not yet a standalone animation in the current character rig. The script wording is preserved, but this interaction will need an editor animation override.',
+        severity: 'warning',
+        line: line || 1,
+        suggestion: 'Keep the supported walk/turn/wave/jump/point beats, then add a dedicated interaction animation for the unsupported action.',
+      },
+    };
   }
   const steps = unique.map((item, index) => {
     const end = unique[index + 1]?.index ?? source.length;
@@ -229,7 +243,18 @@ export function parseCharacterActionSequence(
       .trim();
     return { action: item.action, description: description || source };
   });
-  return { steps };
+  const unsupportedActionPattern = /\\b(?:hug(?:s|ged|ging)?|embrac(?:e|es|ed|ing)|kiss(?:es|ed|ing)?|grab(?:s|bed|bing)?|hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|pick\\s+up|push(?:es|ed|ing)?|pull(?:s|ed|ing)?|dance(?:s|d|ing)?|clap(?:s|ped|ping)?|laugh(?:s|ed|ing)?|cry(?:ies|ied|ing)?|shiver(?:s|ed|ing)?|fall(?:s|ing)?|fell|slip(?:s|ped|ping)?|throw(?:s|ing)?|threw|catch(?:es|ing)?|caught)\\b/iu;
+  const unsupportedMatch = clean.match(unsupportedActionPattern);
+  const warning: ScriptWarning | undefined = unsupportedMatch
+    ? {
+        code: 'UNSUPPORTED_ACTION',
+        message: 'Action "' + unsupportedMatch[0] + '" is not yet a standalone animation in the current character rig. The script wording is preserved, but this interaction will need an editor animation override.',
+        severity: 'warning',
+        line: line || 1,
+        suggestion: 'Keep the supported walk/turn/wave/jump/point beats, then add a dedicated interaction animation for the unsupported action.',
+      }
+    : undefined;
+  return { steps, warning };
 }
 
 function parseActorPrefixedAction(
@@ -464,6 +489,10 @@ export function normalizeAnimationAction(
   // Helper to check English with word boundaries and Hindi without ASCII \b
   const matchesEnglish = (re: RegExp) => re.test(clean);
   const matchesHindi = (patterns: string[]) => patterns.some((p) => clean.includes(p));
+
+  if (/\\bfollow(?:s|ed|ing)?\\b.{0,80}\\bwith\\s+(?:his|her|its|their)\\s+eyes\\b/i.test(clean)) {
+    return { action: 'idle' };
+  }
 
   // 1. Directional turns (supported by the vector preview and export engines)
   if (
