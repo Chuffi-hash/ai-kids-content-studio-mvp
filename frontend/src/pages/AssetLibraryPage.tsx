@@ -8,7 +8,7 @@ import './asset-library.css';
 
 type AssetCategory = 'characters' | 'scenes' | 'backgrounds' | 'videos' | 'audio';
 type ActiveLocation = { kind: 'all' } | { kind: 'category'; category: AssetCategory } | { kind: 'folder'; folderId: string };
-type AssetKind = 'character' | 'scene' | 'background' | 'video' | 'audio';
+type AssetKind = 'character' | 'scene' | 'image' | 'background' | 'video' | 'audio';
 
 interface ProjectAsset {
   key: string;
@@ -62,6 +62,40 @@ function buildProjectAssets(story: EditorStory): ProjectAsset[] {
       scene,
     });
 
+    // Keep older generated scene images available as individual assets, without
+    // duplicating the active background image already represented below.
+    for (const image of scene.images || []) {
+      if (!image.imageUrl || image.id === scene.image?.id) continue;
+      assets.push({
+        key: `image:scene:${scene.sceneId}:${image.id}`,
+        assetType: 'image',
+        assetId: `scene-image:${scene.sceneId}:${image.id}`,
+        category: 'backgrounds',
+        title: `Scene ${scene.number} image version`,
+        subtitle: image.prompt || scene.title,
+        url: image.imageUrl,
+        sceneId: scene.sceneId,
+        storyId: story.storyId,
+        scene,
+      });
+    }
+
+    for (const version of scene.backgroundVersions || []) {
+      if (!version?.imageUrl || Number(version.version) === Number(scene.activeBackgroundVersion)) continue;
+      assets.push({
+        key: `image:background-version:${scene.sceneId}:${version.version}`,
+        assetType: 'image',
+        assetId: `background-version:${scene.sceneId}:${version.version}`,
+        category: 'backgrounds',
+        title: `Scene ${scene.number} background v${version.version}`,
+        subtitle: version.prompt || scene.title,
+        url: version.imageUrl,
+        sceneId: scene.sceneId,
+        storyId: story.storyId,
+        scene,
+      });
+    }
+
     const backgroundRemoved = scene.animationData?.background?.removed === true;
     const backgroundUrl = backgroundRemoved
       ? null
@@ -107,6 +141,22 @@ function buildProjectAssets(story: EditorStory): ProjectAsset[] {
         title: `Scene ${scene.number} narration audio`,
         subtitle: scene.title,
         url: scene.audioUrl,
+        sceneId: scene.sceneId,
+        storyId: story.storyId,
+        scene,
+      });
+    }
+
+    for (const line of scene.animationData?.dialogueLines || []) {
+      if (!line.audioUrl) continue;
+      assets.push({
+        key: `audio:dialogue:${scene.sceneId}:${line.id}`,
+        assetType: 'audio',
+        assetId: `dialogue:${scene.sceneId}:${line.id}`,
+        category: 'audio',
+        title: `${line.speakerType === 'narrator' ? 'Narrator' : line.characterName || 'Character'} voice · Scene ${scene.number}`,
+        subtitle: line.text || scene.title,
+        url: line.audioUrl,
         sceneId: scene.sceneId,
         storyId: story.storyId,
         scene,
