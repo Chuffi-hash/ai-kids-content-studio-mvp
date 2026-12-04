@@ -221,13 +221,14 @@ test('Script Importer - Save draft scenes to story without auto-generating media
     assert.ok(sc.animationData.dialogueLines[0].visemeCues.length > 0, 'Viseme cues must be generated');
   }
 
-  // Verify contiguous timeline
+  // Explicit parser scene durations remain the requested minimum. Draft import may
+  // extend a scene when its estimated speech cannot fit, and must ripple later scenes.
   assert.strictEqual(savedScenes[0].startMs, 0);
-  assert.strictEqual(savedScenes[0].endMs, 15000);
-  assert.strictEqual(savedScenes[1].startMs, 15000);
-  assert.strictEqual(savedScenes[1].endMs, 30000);
-  assert.strictEqual(savedScenes[2].startMs, 30000);
-  assert.strictEqual(savedScenes[2].endMs, 45000);
+  assert.ok(savedScenes[0].endMs >= 15000);
+  assert.strictEqual(savedScenes[1].startMs, savedScenes[0].endMs);
+  assert.ok(savedScenes[1].endMs >= savedScenes[1].startMs + 15000);
+  assert.strictEqual(savedScenes[2].startMs, savedScenes[1].endMs);
+  assert.ok(savedScenes[2].endMs >= savedScenes[2].startMs + 15000);
 
   // 2. Test append mode
   const extraScene = {
