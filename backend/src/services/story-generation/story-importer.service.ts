@@ -95,6 +95,7 @@ export interface DraftStoryboardScene {
   sceneNumber: number;
   title: string;
   summary?: string;
+  timeOfDay?: string;
   durationSeconds: number;
   visualPrompt: string;
   narration: string;
@@ -437,7 +438,7 @@ export class StoryImporterService {
    */
   private static parseMarkdownOrTextStory(
     text: string,
-    options?: { language?: string; defaultTitle?: string; genre?: string; visualStyle?: string; ageGroup?: string }
+    options?: { language?: string; defaultTitle?: string; genre?: string; visualStyle?: string; ageGroup?: string; platform?: string; aspectRatio?: string; targetAudience?: string }
   ): StructuredStory {
     const draft = this.parseScriptForDraft(text, {
       language: options?.language,
