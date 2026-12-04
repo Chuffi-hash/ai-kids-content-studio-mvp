@@ -547,6 +547,8 @@ contentRouter.get("/story/:storyId", async (req, res) => {
           actualAudioDurationMs: scene.actualAudioDurationMs || null,
           generationError: scene.generationError || null,
           animationData: scene.animationData || null,
+          activeBackgroundVersion: scene.activeBackgroundVersion ?? null,
+          backgroundVersions: scene.backgroundVersions || [],
           versions: scene.versions || [],
           deletedAt: scene.deletedAt || null,
           createdAt: scene.createdAt,
