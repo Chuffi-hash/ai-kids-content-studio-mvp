@@ -556,7 +556,7 @@ export function normalizeAnimationAction(
   // Hindi: शांत, खड़ा है, खड़ी है, खड़े हैं, बैठा है, बैठती है, मुस्कुराता है, मुस्कुराती है, चारों ओर देखता है, देखता है
   // English: idle, idles, neutral, wait, waits, stand, stands, listen, speaks, talks, sits, look, looks, looks around, observe, rests, smiles, smile, floats
   if (
-    matchesEnglish(/\b(idle|idles|neutral|wait|waits|waiting|stand|stands|standing|listen|listens|listening|speak|speaks|speaking|talk|talks|talking|sit|sits|sitting|look|looks|looking|looks\s+around|looking\s+around|observe|observes|observing|rest|rests|resting|smile|smiles|smiling|float|floats|floating)\b/i) ||
+    matchesEnglish(/\b(idle|idles|neutral|wait|waits|waiting|stand|stands|standing|listen|listens|listening|speak|speaks|speaking|talk|talks|talking|sit|sits|sitting|look|looks|looking|looks\s+around|looking\s+around|watch|watches|watched|watching|observe|observes|observing|rest|rests|resting|smile|smiles|smiling|float|floats|floating)\b/i) ||
     matchesHindi(['खड़ा है', 'खड़ी है', 'खड़े हैं', 'खड़ा', 'खड़ी', 'बैठा है', 'बैठी है', 'बैठता', 'मुस्कुराता है', 'मुस्कुराती है', 'मुस्कुराते हैं', 'मुस्कुराता', 'मुस्कुराती', 'चारों ओर देखता है', 'चारों ओर देखती है', 'चारों ओर देखता', 'चारों तरफ देखता', 'देखता है', 'देखती है', 'देखता', 'शांत'])
   ) {
     return { action: 'idle' };
@@ -594,14 +594,6 @@ function applyShortFormProductionChecks(
   const openingText = [...(openingScene.captions || []), ...(openingScene.onScreenText || [])];
   if (!hook && openingText.length > 0) hook = openingText[0].trim();
 
-  // A global hook is separate from authored scene captions and remains editable as opening screen text.
-  if (
-    hook &&
-    !(openingScene.captions || []).some((caption) => caption.trim() === hook) &&
-    !(openingScene.onScreenText || []).some((text) => text.trim() === hook)
-  ) {
-    openingScene.onScreenText = [hook, ...(openingScene.onScreenText || [])];
-  }
   if (!hook) {
     warnings.push({
       code: 'MISSING_SHORT_FORM_HOOK',
@@ -617,10 +609,6 @@ function applyShortFormProductionChecks(
       /\b(follow|subscribe|comment|share|save|watch more|try it|tell us)\b/i.test(text),
     );
     if (existingClosingPrompt) callToAction = existingClosingPrompt.trim();
-  }
-  // Keep the CTA on the final scene where it can be timed and edited with the ending.
-  if (callToAction && !(closingScene.onScreenText || []).some((text) => text.trim() === callToAction)) {
-    closingScene.onScreenText = [...(closingScene.onScreenText || []), callToAction];
   }
   if (!callToAction) {
     warnings.push({
