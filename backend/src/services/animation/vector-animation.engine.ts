@@ -265,6 +265,23 @@ export interface VectorSceneData {
   dialogueLines?: SceneDialogue[];
   overlays?: EducationalOverlay[];
   characterPerformances?: Record<string, CharacterPerformanceOverride>;
+  productionMetadata?: {
+    platform?: string;
+    aspectRatio?: AspectRatioType | string;
+    hook?: string;
+    callToAction?: string;
+    targetAudience?: string;
+    transition?: string;
+    soundEffects?: string[];
+    musicCues?: string[];
+    captions?: string[];
+    onScreenText?: string[];
+    weather?: string;
+    lighting?: string;
+    sceneNotes?: string[];
+    pacing?: string;
+    subtitleStyle?: string;
+  };
 }
 
 export interface CameraTransformOptions {
