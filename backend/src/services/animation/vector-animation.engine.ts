@@ -267,6 +267,7 @@ export interface VectorSceneData {
   characterPerformances?: Record<string, CharacterPerformanceOverride>;
   productionMetadata?: {
     platform?: string;
+    cameraDirection?: string;
     aspectRatio?: AspectRatioType | string;
     hook?: string;
     callToAction?: string;
