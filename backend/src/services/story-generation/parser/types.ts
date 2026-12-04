@@ -171,6 +171,7 @@ export interface ParsedDialogueLine {
 export interface ParsedScene {
   sceneNumber: number;
   title: string;
+  summary?: string;
   slugline?: string;
   intExt?: 'INT' | 'EXT' | 'INT/EXT';
   location: string;
