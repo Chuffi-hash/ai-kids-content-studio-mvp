@@ -18,37 +18,58 @@ export const assetFoldersRouter = Router();
 const ASSET_TYPES = new Set(["character", "scene", "image", "background", "video", "audio"]);
 
 async function assetBelongsToStory(storyId: string, assetType: string, assetId: string): Promise<boolean> {
+  const scenes = assetType === "character"
+    ? []
+    : await getScenesByStoryId(storyId, true);
+
   switch (assetType) {
     case "character": {
       const characters = await getCharactersByStoryId(storyId);
       return characters.some((character: any) => character.id === assetId);
     }
-    case "scene":
+    case "scene": {
+      return scenes.some((scene: any) => scene.sceneId === assetId && !scene.deletedAt);
+    }
     case "background":
-    case "video":
-    case "audio": {
-      const scenes = await getScenesByStoryId(storyId, true);
-      const scene = scenes.find((item: any) => item.sceneId === assetId);
+    case "video": {
+      const scene = scenes.find((item: any) => item.sceneId === assetId && !item.deletedAt);
       if (!scene) return false;
       if (assetType === "video") return Boolean(scene.videoUrl);
-      if (assetType === "audio") return Boolean(scene.audioUrl);
-      if (assetType === "background") {
-        const animationBackground = (scene.animationData as any)?.background?.imageUrl;
-        const sceneImages = await getImagesBySceneId(scene.sceneId);
-        return Boolean(
-          scene.imageUrl ||
-          animationBackground ||
-          (scene.versions || []).some((version: any) => version.imageUrl) ||
-          sceneImages.some((image: any) => image.imageUrl),
+      const animationBackground = (scene.animationData as any)?.background?.imageUrl;
+      const sceneImages = await getImagesBySceneId(scene.sceneId);
+      return Boolean(
+        scene.imageUrl ||
+        animationBackground ||
+        (scene.versions || []).some((version: any) => version.imageUrl) ||
+        sceneImages.some((image: any) => image.imageUrl),
+      );
+    }
+    case "audio": {
+      if (assetId.startsWith("dialogue:")) {
+        const [, sceneId, dialogueId] = assetId.split(":");
+        if (!sceneId || !dialogueId) return false;
+        const scene = scenes.find((item: any) => item.sceneId === sceneId && !item.deletedAt);
+        const dialogueLines = (scene?.animationData as any)?.dialogueLines;
+        return Array.isArray(dialogueLines) && dialogueLines.some(
+          (line: any) => line.id === dialogueId && Boolean(line.audioUrl),
         );
       }
-      return true;
+      const scene = scenes.find((item: any) => item.sceneId === assetId && !item.deletedAt);
+      return Boolean(scene?.audioUrl);
     }
     case "image": {
-      const scenes = await getScenesByStoryId(storyId, true);
-      for (const scene of scenes) {
-        const images = await getImagesBySceneId(scene.sceneId);
-        if (images.some((image: any) => image.id === assetId)) return true;
+      const [kind, sceneId, assetRef] = assetId.split(":");
+      if (!sceneId || !assetRef) return false;
+      const scene = scenes.find((item: any) => item.sceneId === sceneId && !item.deletedAt);
+      if (!scene) return false;
+      if (kind === "scene-image") {
+        const images = await getImagesBySceneId(sceneId);
+        return images.some((image: any) => image.id === assetRef && Boolean(image.imageUrl));
+      }
+      if (kind === "background-version") {
+        return (scene.backgroundVersions || []).some(
+          (version: any) => String(version.version) === assetRef && Boolean(version.imageUrl),
+        );
       }
       return false;
     }
