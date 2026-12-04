@@ -4,6 +4,7 @@ import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
 import { fetchMusicTracks, uploadAudioFile, MusicTrackInfo } from '../../services/editor.service';
 import { Character, getAllCharacters } from '../../services/character.service';
+import { ConfirmModal } from '../common/ConfirmModal';
 import {
   ClapperboardIcon,
   UsersIcon,
@@ -33,6 +34,7 @@ interface LeftAssetPanelProps {
   onAddScene: () => void;
   onDuplicateScene: (sceneId: string) => void;
   onDeleteScene: (sceneId: string) => void;
+  onDeleteScenes?: (sceneIds: string[]) => Promise<void>;
   onMoveScene?: (sceneId: string, direction: 'up' | 'down') => void;
   onReorderScene?: (fromIndex: number, toIndex: number) => void;
   onOpenCharacterBuilder?: () => void;
@@ -74,6 +76,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   onAddScene,
   onDuplicateScene,
   onDeleteScene,
+  onDeleteScenes,
   onMoveScene,
   onReorderScene,
   onOpenCharacterBuilder,
@@ -127,8 +130,50 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   const [draggedSceneIdx, setDraggedSceneIdx] = useState<number | null>(null);
   const [dragOverSceneIdx, setDragOverSceneIdx] = useState<number | null>(null);
   const [regeneratingSceneId, setRegeneratingSceneId] = useState<string | null>(null);
+  const [selectedSceneIds, setSelectedSceneIds] = useState<string[]>([]);
+  const [showSceneDeleteConfirm, setShowSceneDeleteConfirm] = useState(false);
+  const [isDeletingScenes, setIsDeletingScenes] = useState(false);
 
   const tabContentRef = useRef<HTMLDivElement | null>(null);
+  const allScenesSelected = scenes.length > 0 && scenes.every((scene) => selectedSceneIds.includes(scene.sceneId));
+
+  useEffect(() => {
+    const validIds = new Set(scenes.map((scene) => scene.sceneId));
+    setSelectedSceneIds((current) => {
+      const next = current.filter((id) => validIds.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [scenes]);
+
+  function toggleSceneSelection(sceneId: string) {
+    setSelectedSceneIds((current) => current.includes(sceneId)
+      ? current.filter((id) => id !== sceneId)
+      : [...current, sceneId]);
+  }
+
+  function toggleAllSceneSelection() {
+    const visibleIds = scenes.map((scene) => scene.sceneId);
+    setSelectedSceneIds((current) => visibleIds.every((id) => current.includes(id))
+      ? current.filter((id) => !visibleIds.includes(id))
+      : Array.from(new Set([...current, ...visibleIds])));
+  }
+
+  async function confirmDeleteSelectedScenes() {
+    if (selectedSceneIds.length === 0 || isDeletingScenes) return;
+    try {
+      setIsDeletingScenes(true);
+      if (onDeleteScenes) {
+        await onDeleteScenes(selectedSceneIds);
+      } else {
+        for (const sceneId of selectedSceneIds) await onDeleteScene(sceneId);
+      }
+      setSelectedSceneIds([]);
+      setShowSceneDeleteConfirm(false);
+    } finally {
+      setIsDeletingScenes(false);
+    }
+  }
+
 
   // Load library characters for 2D custom rig insertion
   useEffect(() => {
@@ -328,6 +373,35 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
               </div>
             </div>
 
+            {scenes.length > 0 && onDeleteScenes && (
+              <div className="ed-scene-selection-toolbar">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={allScenesSelected}
+                    onChange={toggleAllSceneSelection}
+                    aria-label="Select all scenes"
+                  />
+                  <span>Select all</span>
+                </label>
+                {selectedSceneIds.length > 0 && (
+                  <>
+                    <strong>{selectedSceneIds.length} selected</strong>
+                    <button
+                      type="button"
+                      className="ed-scene-bulk-delete"
+                      onClick={() => setShowSceneDeleteConfirm(true)}
+                    >
+                      <TrashIcon size={12} /> Delete selected
+                    </button>
+                    <button type="button" className="ed-scene-clear-selection" onClick={() => setSelectedSceneIds([])}>
+                      Clear
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
             {scenes.length === 0 && (
               <div className="ed-character-empty" style={{ textAlign: 'center', padding: '20px 12px' }}>
                 <p style={{ margin: '0 0 10px' }}>No scenes in this story yet.</p>
@@ -384,6 +458,20 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                     setDragOverSceneIdx(null);
                   }}
                 >
+                  {onDeleteScenes && (
+                    <label
+                      className="ed-scene-card-checkbox"
+                      title={selectedSceneIds.includes(scene.sceneId) ? 'Deselect scene' : 'Select scene'}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedSceneIds.includes(scene.sceneId)}
+                        onChange={() => toggleSceneSelection(scene.sceneId)}
+                        aria-label={`Select ${scene.title}`}
+                      />
+                    </label>
+                  )}
                   <div
                     className="ed-asset-drag-handle"
                     title="Drag to reorder scene"
@@ -452,7 +540,14 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                       <button
                         type="button"
                         className="ed-icon-btn"
-                        onClick={() => onDeleteScene(scene.sceneId)}
+                        onClick={() => {
+                          if (onDeleteScenes) {
+                            setSelectedSceneIds([scene.sceneId]);
+                            setShowSceneDeleteConfirm(true);
+                          } else {
+                            onDeleteScene(scene.sceneId);
+                          }
+                        }}
                         title="Delete Scene"
                         style={{ width: '22px', height: '22px', fontSize: '11px', color: '#f87171', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                       >
@@ -1123,6 +1218,16 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
           </>
         )}
       </div>
+      <ConfirmModal
+        isOpen={showSceneDeleteConfirm}
+        title={selectedSceneIds.length > 1 ? `Delete ${selectedSceneIds.length} scenes?` : 'Delete scene?'}
+        message={`Delete ${selectedSceneIds.length} selected scene${selectedSceneIds.length === 1 ? '' : 's'} from this story? Scene assets and versions will remain in project history. At least one scene must remain in a story.`}
+        confirmText={isDeletingScenes ? 'Deleting…' : `Delete ${selectedSceneIds.length} scene${selectedSceneIds.length === 1 ? '' : 's'}`}
+        cancelText="Cancel"
+        onConfirm={confirmDeleteSelectedScenes}
+        onCancel={() => !isDeletingScenes && setShowSceneDeleteConfirm(false)}
+        isLoading={isDeletingScenes}
+      />
     </aside>
   );
 };
