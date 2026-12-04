@@ -260,8 +260,9 @@ test('Script Importer - Save draft scenes to story without auto-generating media
   assert.strictEqual(appendedScenes.length, 4, 'Must now have 4 scenes');
   const sc4 = appendedScenes.find((s) => s.title === 'Spring Blooms');
   assert.ok(sc4);
-  assert.strictEqual(sc4?.startMs, 45000, 'Appended scene must start where scene 3 ended');
-  assert.strictEqual(sc4?.endMs, 57000, 'Appended scene endMs must be startMs + 12000');
+  const previousSceneEndMs = Math.max(...savedScenes.map((scene) => scene.endMs));
+  assert.strictEqual(sc4?.startMs, previousSceneEndMs, 'Appended scene must start at the actual end of the previous timeline, including any speech-driven scene extensions');
+  assert.strictEqual(sc4?.endMs, (sc4?.startMs || 0) + 12000, 'Appended scene endMs must be startMs + 12000');
 
   // Verify story title was updated
   const updatedStory = await getStoryByStoryId(testStoryId);
