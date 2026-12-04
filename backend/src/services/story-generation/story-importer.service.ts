@@ -343,7 +343,16 @@ export class StoryImporterService {
    */
   private static normalizeParsedJsonStory(
     parsed: any,
-    options?: { language?: string; defaultTitle?: string; genre?: string; visualStyle?: string; ageGroup?: string }
+    options?: {
+      language?: string;
+      defaultTitle?: string;
+      genre?: string;
+      visualStyle?: string;
+      ageGroup?: string;
+      platform?: string;
+      aspectRatio?: string;
+      targetAudience?: string;
+    }
   ): StructuredStory {
     const characters: StructuredCharacter[] = Array.isArray(parsed.characters)
       ? parsed.characters.map((c: any) => ({
@@ -387,7 +396,18 @@ export class StoryImporterService {
           : Array.isArray(s.characters)
             ? s.characters.map((value: any) => typeof value === 'string' ? value : value?.name).filter(Boolean)
             : [],
-        durationSeconds: s.durationSeconds || Math.max(4, Math.round((s.narration?.length || 20) / 12)),
+        cameraDirection: typeof s.camera === 'string'
+          ? s.camera
+          : s.camera?.direction || s.camera?.movement || s.camera?.angle || s.cameraDirection,
+        transition: s.transition || s.transitionOut,
+        soundEffects: Array.isArray(s.soundEffects) ? s.soundEffects : [],
+        musicCues: Array.isArray(s.musicCues) ? s.musicCues : (s.music ? [s.music] : []),
+        captions: Array.isArray(s.captions) ? s.captions : (s.openingCaption ? [s.openingCaption] : []),
+        onScreenText: Array.isArray(s.onScreenText) ? s.onScreenText : (s.subtitles ? [s.subtitles] : []),
+        weather: s.weather,
+        lighting: s.lighting,
+        sceneNotes: Array.isArray(s.notes) ? s.notes : (s.notes ? [s.notes] : []),
+        durationSeconds: Number(s.durationSeconds) || Math.max(4, Math.round((s.narration?.length || 20) / 12)),
       };
     });
 
@@ -395,11 +415,15 @@ export class StoryImporterService {
       title: parsed.title || options?.defaultTitle || 'Imported Story',
       logline: parsed.logline || parsed.topic || 'A wonderful educational story for young learners.',
       lesson: parsed.lesson || 'Understanding our beautiful world.',
-      targetAudience: parsed.targetAudience || options?.ageGroup || '4-7 years',
+      targetAudience: parsed.targetAudience || options?.targetAudience || options?.ageGroup || '4-7 years',
       genre: parsed.genre || options?.genre || 'Educational',
       estimatedDurationSeconds: scenes.reduce((acc, s) => acc + s.durationSeconds, 0),
       characters,
       scenes,
+      platform: parsed.platform || options?.platform,
+      aspectRatio: parsed.aspectRatio || parsed.aspect_ratio || options?.aspectRatio,
+      hook: parsed.hook || parsed.openingHook,
+      callToAction: parsed.callToAction || parsed.cta,
     };
   }
 
