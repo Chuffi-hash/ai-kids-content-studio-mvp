@@ -424,7 +424,7 @@ export class FountainParser {
     // - "**Earth Character Action:** waves happily"
     // - "कृष्ण क्रिया: बांसुरी बजाते हैं"
     // - "क्रिया (राधा): नृत्य करती है"
-    const actionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:character\s+)?(?:action(?:s)?|क्रिया|अभिनय)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/i;
+    const actionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:character\s+)?(?:action(?:s)?|क्रिया|अभिनय)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
     const actionMatch = trimmed.match(actionPattern);
     if (actionMatch) {
       let actor = (actionMatch[1] || actionMatch[2] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
@@ -450,7 +450,7 @@ export class FountainParser {
     }
 
     // 2. Speaking Emotion
-    const emotionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:speaking\s+)?(?:emotion(?:s)?|भाव|बोलने का भाव)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/i;
+    const emotionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:speaking\s+)?(?:emotion(?:s)?|भाव|बोलने का भाव)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
     const emotionMatch = trimmed.match(emotionPattern);
     if (emotionMatch) {
       let actor = (emotionMatch[1] || emotionMatch[2] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
@@ -475,7 +475,7 @@ export class FountainParser {
     }
 
     // 3. Facial Expression
-    const expressionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:facial\s+)?(?:expression(?:s)?|चेहरे के भाव|अभिव्यक्ति)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/i;
+    const expressionPattern = /^(?:\*{1,2})?(?:([\p{L}\p{N}\s\-_'.’]+?)\s+)?(?:suggested\s+)?(?:facial\s+)?(?:expression(?:s)?|चेहरे के भाव|अभिव्यक्ति)(?:\s*[\(—–-]\s*([\p{L}\p{N}\s\-_'.’]+?)\s*[\)])?(?::\*{1,2}|\*{1,2}:|:)\s*(.*)$/iu;
     const exprMatch = trimmed.match(expressionPattern);
     if (exprMatch) {
       let actor = (exprMatch[1] || exprMatch[2] || '').replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
