@@ -94,6 +94,7 @@ export interface DraftOverlayItem {
 export interface DraftStoryboardScene {
   sceneNumber: number;
   title: string;
+  summary?: string;
   durationSeconds: number;
   visualPrompt: string;
   narration: string;
@@ -458,7 +459,7 @@ export class StoryImporterService {
     const structuredScenes: StructuredScene[] = draft.scenes.map((s) => ({
       sceneNumber: s.sceneNumber,
       title: s.title,
-      summary: s.visualPrompt || s.title,
+      summary: s.summary || s.visualPrompt || s.title,
       visualDescription: s.visualPrompt,
       location: s.breakdown?.locations?.[0] || 'Landscape',
       timeOfDay: s.timeOfDay || 'Day',
