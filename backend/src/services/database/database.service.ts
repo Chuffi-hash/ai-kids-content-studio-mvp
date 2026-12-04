@@ -1983,6 +1983,49 @@ export async function setStoryAssetFolderItem(
   return rows[0];
 }
 
+export async function setStoryAssetFolderItems(
+  storyId: string,
+  items: Array<{ assetType: string; assetId: string }>,
+  folderId: string | null,
+) {
+  const uniqueItems = Array.from(new Map(
+    items.map((item) => [`${item.assetType}:${item.assetId}`, item]),
+  ).values());
+  if (uniqueItems.length === 0) return { updatedCount: 0 };
+
+  return prisma.$transaction(async (tx) => {
+    if (folderId) {
+      const folders = await tx.$queryRawUnsafe<any[]>(
+        'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
+        folderId,
+        storyId,
+      );
+      if (!folders.length) throw new Error("Destination folder not found in this story");
+    }
+
+    for (const item of uniqueItems) {
+      if (folderId) {
+        await tx.$executeRawUnsafe(
+          'INSERT INTO "AssetFolderItem" ("id", "storyId", "folderId", "assetType", "assetId", "createdAt") VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT ("storyId", "assetType", "assetId") DO UPDATE SET "folderId" = EXCLUDED."folderId"',
+          randomUUID(),
+          storyId,
+          folderId,
+          item.assetType,
+          item.assetId,
+        );
+      } else {
+        await tx.$executeRawUnsafe(
+          'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" = $3',
+          storyId,
+          item.assetType,
+          item.assetId,
+        );
+      }
+    }
+    return { updatedCount: uniqueItems.length };
+  });
+}
+
 export async function isStoryAssetFolder(storyId: string, folderId: string) {
   const rows = await prisma.$queryRawUnsafe<any[]>(
     'SELECT "id" FROM "AssetFolder" WHERE "id" = $1 AND "storyId" = $2 LIMIT 1',
