@@ -397,12 +397,37 @@ export default function AssetLibraryPage() {
     }
   }
 
+  function getFolderPath(folderId: string): string {
+    const pathSegments: string[] = [];
+    const visited = new Set<string>();
+    let current = folders.find((folder) => folder.id === folderId);
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id);
+      pathSegments.unshift(current.name);
+      current = current.parentId ? folders.find((folder) => folder.id === current?.parentId) : undefined;
+    }
+    return pathSegments.join(' / ');
+  }
+
   function renderFolderTree(parentId: string | null, depth: number): React.ReactNode {
     return getFolderChildren(folders, parentId).map((folder) => {
       const childFolders = getFolderChildren(folders, folder.id);
       const isExpanded = expandedFolders.includes(folder.id);
       const isSelected = activeLocation.kind === 'folder' && activeLocation.folderId === folder.id;
-      const folderAssetCount = assets.filter((asset) => folderAssignments[`${asset.assetType}:${asset.assetId}`] === folder.id).length;
+      const descendantFolderIds = new Set<string>([folder.id]);
+      let foundDescendant = true;
+      while (foundDescendant) {
+        foundDescendant = false;
+        for (const candidate of folders) {
+          if (candidate.parentId && descendantFolderIds.has(candidate.parentId) && !descendantFolderIds.has(candidate.id)) {
+            descendantFolderIds.add(candidate.id);
+            foundDescendant = true;
+          }
+        }
+      }
+      const folderAssetCount = assets.filter((asset) =>
+        descendantFolderIds.has(folderAssignments[`${asset.assetType}:${asset.assetId}`] || '')
+      ).length;
       return (
         <React.Fragment key={folder.id}>
           <div
@@ -576,7 +601,7 @@ export default function AssetLibraryPage() {
                     <select value={moveTarget} onChange={(event) => setMoveTarget(event.target.value)} aria-label="Move selected assets to folder">
                       <option value="">Remove from custom folders</option>
                       {folders.map((folder) => (
-                        <option key={folder.id} value={folder.id}>{folder.name}</option>
+                        <option key={folder.id} value={folder.id}>{getFolderPath(folder.id)}</option>
                       ))}
                     </select>
                     <button type="button" className="btn btn-primary btn-sm" disabled={isMovingAssets} onClick={moveSelectedAssets}>
