@@ -384,7 +384,7 @@ export class IntelligentScriptParser {
           inCharBlock = false;
         } else if (line.startsWith('-') || line.startsWith('*') || line.startsWith('•')) {
           const charLine = line.replace(/^[-*•\s]+/, '');
-          const match = charLine.match(/^([\p{L}\p{N}\s\-_.’']+?)(?:\s*\((.*?)\))?:\s*(.*)$/u);
+          const match = charLine.match(/^([\p{L}\p{N}\s_.'’-]+?)(?:\s*\((.*?)\))?:\s*(.*)$/u);
           if (match) {
             const rawName = match[1].trim();
             const charName = cleanSpeakerName(rawName);
