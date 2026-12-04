@@ -548,21 +548,40 @@ export class IntelligentScriptParser {
 
     // 1. Extract Global Metadata (Title, Target Duration, Language, Logline, Lesson)
     let title = options.defaultTitle || titlePage['title'] || '';
-    let language = options.language || titlePage['language'] || 'Hindi';
+    const firstSceneLine = text.split(/\\r?\\n/).findIndex((line) =>
+      /^\\s*(?:#{1,4}\\s*(?:Scene|दृश्य)\\s*\\d*|(?:INT|EXT|EST|INT\\.?\\/EXT)\\b)/i.test(line.trim()),
+    );
+    const globalMetadata: Record<string, string> = {};
+    const headerLines = text.split(/\\r?\\n/).slice(0, firstSceneLine >= 0 ? firstSceneLine : undefined);
+    for (const headerLine of headerLines) {
+      const match = headerLine.trim().match(/^(?:\\*{1,2})?([\\p{L}\\p{N} _-]+?)(?:\\*{1,2})?\\s*:\\s*(.+)$/u);
+      if (!match) continue;
+      const key = match[1].trim().toLowerCase().replace(/[_-]+/g, ' ');
+      const supportedKeys = new Set([
+        'title', 'language', 'platform', 'target platform', 'aspect ratio', 'video ratio',
+        'target audience', 'audience', 'target duration', 'duration', 'hook', 'opening hook',
+        'opening line', 'call to action', 'cta', 'outro', 'logline', 'synopsis', 'lesson',
+        'moral', 'genre',
+      ]);
+      if (supportedKeys.has(key) && !globalMetadata[key]) globalMetadata[key] = match[2].trim();
+    }
+    const globalValue = (key: string) => titlePage[key] || globalMetadata[key];
+    if (!titlePage['title'] && globalMetadata.title) titlePage['title'] = globalMetadata.title;
+    let language = options.language || globalValue('language') || 'Hindi';
     const effectiveOptionDuration = [options.targetDurationSeconds, options.desiredDurationSeconds, options.targetDuration]
       .find((duration) => typeof duration === 'number' && Number.isFinite(duration) && duration > 0);
     let targetDurationSeconds = effectiveOptionDuration || parseDurationSeconds(
-      titlePage['target duration'] || titlePage['target_duration'] || titlePage['duration'],
+      globalValue('target duration') || globalValue('duration'),
     );
-    let platform = options.platform || titlePage['platform'] || titlePage['target platform'] || '';
-    let aspectRatio = options.aspectRatio || titlePage['aspect ratio'] || titlePage['video ratio'] ||
+    let platform = options.platform || globalValue('platform') || globalValue('target platform') || '';
+    let aspectRatio = options.aspectRatio || globalValue('aspect ratio') || globalValue('video ratio') ||
       inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
-    let targetAudience = options.targetAudience || titlePage['target audience'] || titlePage['audience'] || '';
-    let hook = titlePage['hook'] || titlePage['opening hook'] || titlePage['opening line'] || '';
-    let callToAction = titlePage['call to action'] || titlePage['cta'] || titlePage['outro'] || '';
+    let targetAudience = options.targetAudience || globalValue('target audience') || globalValue('audience') || '';
+    let hook = globalValue('hook') || globalValue('opening hook') || globalValue('opening line') || '';
+    let callToAction = globalValue('call to action') || globalValue('cta') || globalValue('outro') || '';
     const subtitleStyle = titlePage['subtitle style'] || titlePage['caption style'] || '';
-    let logline = titlePage['logline'] || titlePage['synopsis'] || '';
-    let lesson = titlePage['lesson'] || titlePage['moral'] || '';
+    let logline = globalValue('logline') || globalValue('synopsis') || '';
+    let lesson = globalValue('lesson') || globalValue('moral') || '';
     
     // Auto-detect genre if not explicitly provided
     let genre = options.genre || titlePage['genre'];
