@@ -1456,7 +1456,7 @@ export class IntelligentScriptParser {
     const resolveDeclaredCharacter = (
       keyOrName: string
     ): { id?: string; name: string; voice: string; speakerType?: 'character' | 'narrator'; unresolved?: boolean; ambiguous?: boolean; rawName?: string } => {
-      const cleaned = (keyOrName || '').replace(/^[-*•\\d.)\\s]+/, '').trim();
+      const cleaned = (keyOrName || '').replace(/^[-*•\d.)\s]+/, '').trim();
       const lower = normalizeCharacterKey(cleaned);
       if (!cleaned) {
         return { name: '', voice: '', unresolved: true, rawName: '' };
@@ -1565,10 +1565,10 @@ export class IntelligentScriptParser {
       const dialogueLines: ParsedDialogueLine[] = [];
       const rawDialogue = Array.isArray(sc.dialogue)
         ? sc.dialogue
-        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof sc.dialogue === 'string' ? sc.dialogue.split(/\\r?\\n/).filter((line: string) => line.trim()) : [])));
+        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof sc.dialogue === 'string' ? sc.dialogue.split(/\r?\n/).filter((line: string) => line.trim()) : [])));
       const canonicalDialogue = rawDialogue.map((rawLine: any) => {
         if (typeof rawLine !== 'string') return rawLine || {};
-        const match = rawLine.match(/^\\s*([^:：]+?)\\s*[:：]\\s*(.+)$/u);
+        const match = rawLine.match(/^\s*([^:：]+?)\s*[:：]\s*(.+)$/u);
         return match ? { speaker: match[1].trim(), text: match[2].trim() } : { text: rawLine };
       });
       if (canonicalDialogue.length > 0) {
