@@ -333,6 +333,11 @@ function toStringArray(value: unknown): string[] {
   return typeof value === 'string' && value.trim() ? [value.trim()] : [];
 }
 
+function toMetadataList(value: unknown): string[] {
+  if (Array.isArray(value)) return toStringArray(value);
+  return typeof value === 'string' ? splitMetadataValues(value) : [];
+}
+
 function splitCharacterReferences(
   value: string,
   roster?: Array<{ name: string; aliases?: string[] }>,
@@ -1464,7 +1469,7 @@ export class IntelligentScriptParser {
       }
     }
 
-    const canonicalCharacters = Array.isArray(json.characters)
+    const canonicalCharacters = Array.isArray(json.characters) && json.characters.length > 0
       ? json.characters
       : (Array.isArray(storyObj.characters) ? storyObj.characters : (Array.isArray(json.cast) ? json.cast : []));
     for (const ch of canonicalCharacters) {
@@ -1574,7 +1579,7 @@ export class IntelligentScriptParser {
         ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
       ];
       const canonicalCharactersPresent = Array.isArray(sc.charactersPresent)
-        ? sc.charactersPresent.map((value: any) => typeof value === 'string' ? value : String(value?.name || value?.characterName || value?.key || '')).filter(Boolean)
+        ? sc.charactersPresent.map((value: any) => typeof value === 'string' ? value : String(value?.name || value?.characterName || value?.key || value?.characterKey || value?.id || value?.characterId || '')).filter(Boolean)
         : (typeof sc.charactersPresent === 'string' ? splitCharacterReferences(sc.charactersPresent, canonicalRoster) : []);
       if (canonicalCharactersPresent.length > 0) {
         for (const cp of canonicalCharactersPresent) {
@@ -1613,7 +1618,7 @@ export class IntelligentScriptParser {
       const dialogueLines: ParsedDialogueLine[] = [];
       const rawDialogue = Array.isArray(sc.dialogue)
         ? sc.dialogue
-        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof sc.dialogue === 'string' ? sc.dialogue.split(/\r?\n/).filter((line: string) => line.trim()) : [])));
+        : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof (sc.dialogue ?? sc.dialogues ?? sc.lines) === 'string' ? String(sc.dialogue ?? sc.dialogues ?? sc.lines).split(/\r?\n/).filter((line: string) => line.trim()) : [])));
       const canonicalDialogue = rawDialogue.map((rawLine: any) => {
         if (typeof rawLine !== 'string') return rawLine || {};
         const match = rawLine.match(/^\s*([^:：]+?)\s*[:：]\s*(.+)$/u);
@@ -1863,20 +1868,55 @@ export class IntelligentScriptParser {
         charactersPresent: Array.from(sceneCharNames),
         cameraDirection: cameraDirection || undefined,
         transition: sc.transition || sc.transitionOut || undefined,
-        soundEffects: toStringArray(sc.soundEffects ?? sc.effects ?? sc.sfx),
-        musicCues: toStringArray(sc.musicCues ?? sc.music ?? sc.backgroundMusic),
+        soundEffects: toMetadataList(sc.soundEffects ?? sc.effects ?? sc.sfx),
+        musicCues: toMetadataList(sc.musicCues ?? sc.music ?? sc.backgroundMusic),
         captions: toStringArray(sc.captions ?? sc.openingCaption ?? sc.hook),
         onScreenText: toStringArray(sc.onScreenText ?? sc.subtitles ?? sc.textOverlays),
         weather: sc.weather || undefined,
         lighting: sc.lighting || undefined,
-        sceneNotes: toStringArray(sc.sceneNotes ?? sc.notes),
+        sceneNotes: toMetadataList(sc.sceneNotes ?? sc.notes),
         breakdown,
         suggestedOverlays,
         shots,
       });
     });
 
-    if (targetDurationSeconds <= 0) targetDurationSeconds = parsedScenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
+    if (targetDurationSeconds > 0 && parsedScenes.length > 0) {
+      const explicitDuration = parsedScenes
+        .filter((scene) => scene.durationConfidence === 'explicit')
+        .reduce((sum, scene) => sum + scene.durationSeconds, 0);
+      const estimatedScenes = parsedScenes.filter((scene) => scene.durationConfidence === 'estimated');
+      const remaining = targetDurationSeconds - explicitDuration;
+      if (estimatedScenes.length > 0 && remaining >= estimatedScenes.length * 3) {
+        const weightTotal = estimatedScenes.reduce((sum, scene) => sum + Math.max(1, scene.durationSeconds), 0);
+        let assigned = 0;
+        estimatedScenes.forEach((scene, index) => {
+          const allocation = index === estimatedScenes.length - 1
+            ? remaining - assigned
+            : Math.max(3, Math.floor(remaining * Math.max(1, scene.durationSeconds) / weightTotal));
+          scene.durationSeconds = allocation;
+          assigned += allocation;
+        });
+      } else if (remaining < 0 || (estimatedScenes.length > 0 && remaining < estimatedScenes.length * 3)) {
+        warnings.push({
+          code: 'TARGET_DURATION_CONFLICT',
+          message: 'Explicit scene timings do not leave enough time to fit the requested ' + targetDurationSeconds + 's target without making scenes too short.',
+          line: 1,
+          severity: 'warning',
+          suggestion: 'Reduce explicit scene durations or increase the target runtime. Explicit scene timings were preserved.',
+        });
+      } else if (estimatedScenes.length === 0 && remaining >= 3) {
+        warnings.push({
+          code: 'TARGET_DURATION_UNDERFILLED',
+          message: 'The explicit scenes total ' + explicitDuration + 's, shorter than the requested ' + targetDurationSeconds + 's target.',
+          line: 1,
+          severity: 'info',
+          suggestion: 'Add another scene or increase scene durations; explicit timings were preserved.',
+        });
+      }
+    } else {
+      targetDurationSeconds = parsedScenes.reduce((sum, scene) => sum + scene.durationSeconds, 0);
+    }
     ({ hook, callToAction } = applyShortFormProductionChecks(parsedScenes, platform, hook, callToAction, warnings));
 
     const bibles: ProjectBibles = {
