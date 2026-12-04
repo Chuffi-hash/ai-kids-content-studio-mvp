@@ -323,6 +323,37 @@ function splitMetadataValues(value: string): string[] {
     .filter(Boolean);
 }
 
+function toStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return typeof value === 'string' && value.trim() ? [value.trim()] : [];
+}
+
+function splitCharacterReferences(
+  value: string,
+  roster?: Array<{ name: string; aliases?: string[] }>,
+): string[] {
+  const result: string[] = [];
+  for (const segment of splitMetadataValues(value)) {
+    const wholeMatch = resolveRosterMatch(segment, roster);
+    if (wholeMatch.match || wholeMatch.ambiguous) {
+      result.push(segment);
+      continue;
+    }
+    result.push(
+      ...segment
+        .split(/\s*(?:&|\+|\band\b|\bwith\b|और|एवं|तथा)\s*/iu)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    );
+  }
+  return Array.from(new Set(result));
+}
+
 function parseDurationSeconds(raw: string | number | undefined): number | undefined {
   if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : undefined;
   if (!raw) return undefined;
@@ -574,11 +605,11 @@ export class IntelligentScriptParser {
     // 1. Extract Global Metadata (Title, Target Duration, Language, Logline, Lesson)
     let title = options.defaultTitle || titlePage['title'] || '';
     const headerLines = text.split(/\r?\n/);
-    const firstSceneLine = headerLines.findIndex((line) =>
-      /^\s*(?:#{1,4}\s*(?:Scene|दृश्य)\s*\d*|(?:INT|EXT|EST|INT\.?\/EXT)\b)/i.test(line.trim()),
-    );
+    const firstSceneNode = nodes.find((node) => node.type === 'scene_heading');
+    const firstContentNode = nodes.find((node) => node.type !== 'title_entry');
+    const metadataBoundaryLine = firstSceneNode?.range.start.line ?? firstContentNode?.range.start.line;
     const globalMetadata: Record<string, string> = {};
-    const scopedHeaderLines = headerLines.slice(0, firstSceneLine >= 0 ? firstSceneLine : undefined);
+    const scopedHeaderLines = headerLines.slice(0, metadataBoundaryLine ? Math.max(0, metadataBoundaryLine - 1) : undefined);
     const supportedGlobalKeys = new Set([
       'title', 'language', 'platform', 'target platform', 'aspect ratio', 'video ratio',
       'target audience', 'audience', 'target duration', 'duration', 'hook', 'opening hook',
@@ -878,13 +909,29 @@ export class IntelligentScriptParser {
             targetAudience = targetAudience || pi.value.trim();
             globalContinuity.targetAudience = targetAudience;
           } else if (pi.key === 'characters_present') {
-            const tokens = splitMetadataValues(pi.value);
-            for (const t of tokens) {
-              const cleaned = t.replace(/^[-*•]\s*/, '').trim();
-              if (cleaned && !isReservedMetadataKey(cleaned) && cleaned.toLowerCase() !== 'narrator' && cleaned !== 'सूत्रधार' && cleaned !== 'कथावाचक') {
-                sceneCharacterNames.add(cleaned);
-                storyCharacterNames.add(cleaned);
+            const roster = [
+              ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
+              ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
+            ];
+            const tokens = splitCharacterReferences(pi.value, roster);
+            for (const token of tokens) {
+              const cleaned = token.replace(/^[-*•]\\s*/, '').trim();
+              if (!cleaned || isReservedMetadataKey(cleaned) || isNarratorSpeaker(cleaned)) continue;
+              const resolved = resolveRosterMatch(cleaned, roster);
+              if (resolved.ambiguous) {
+                warnings.push({
+                  code: 'AMBIGUOUS_SPEAKER_ALIAS',
+                  message: 'Scene ' + sceneNumber + ': character reference "' + cleaned + '" matches more than one cast member and was not guessed.',
+                  line: node.range.start.line,
+                  severity: 'error',
+                  suggestion: 'Use the canonical character name or assign a unique alias in the cast roster.',
+                  sourceContext: pi.raw,
+                });
+                continue;
               }
+              const canonicalName = resolved.match?.name || cleaned;
+              sceneCharacterNames.add(canonicalName);
+              storyCharacterNames.add(canonicalName);
             }
           } else if (pi.key === 'end_screen_text' || pi.key === 'end_screen') {
             endScreenText = endScreenText ? `${endScreenText} ${pi.value}` : pi.value;
