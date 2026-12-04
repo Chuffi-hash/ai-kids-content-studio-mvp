@@ -1289,14 +1289,14 @@ export class IntelligentScriptParser {
       keyOrName: string
     ): { id?: string; name: string; voice: string; speakerType?: 'character' | 'narrator'; unresolved?: boolean; rawName?: string } => {
       const cleaned = (keyOrName || '').replace(/^[-*•\d.)\s]+/, '').trim();
-      const lower = cleaned.toLowerCase();
+      const lower = normalizeCharacterKey(cleaned);
       if (!cleaned) {
         return { name: '', voice: '', unresolved: true, rawName: '' };
       }
       if (isNarratorSpeaker(cleaned)) {
         return { name: 'Narrator', voice: IntelligentScriptParser.resolveDefaultVoice('Narrator', language), speakerType: 'narrator' };
       }
-      const found = keyToCharMap.get(lower);
+      const found = keyToCharMap.get(lower) || keyToCharMap.get(cleaned.toLowerCase().trim());
       if (found) {
         const existingMatch = options.existingCharacters?.find(
           (c) => (found.id && c.id === found.id) || c.name.toLowerCase().trim() === found.name.toLowerCase().trim()
