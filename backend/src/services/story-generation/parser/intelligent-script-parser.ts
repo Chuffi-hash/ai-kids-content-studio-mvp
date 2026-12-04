@@ -673,8 +673,7 @@ export class IntelligentScriptParser {
     let title = options.defaultTitle || titlePage['title'] || '';
     const headerLines = text.split(/\r?\n/);
     const firstSceneNode = nodes.find((node) => node.type === 'scene_heading');
-    const firstContentNode = nodes.find((node) => node.type !== 'title_entry');
-    const metadataBoundaryLine = firstSceneNode?.range.start.line ?? firstContentNode?.range.start.line;
+    const metadataBoundaryLine = firstSceneNode?.range.start.line;
     const globalMetadata: Record<string, string> = {};
     const scopedHeaderLines = headerLines.slice(0, metadataBoundaryLine ? Math.max(0, metadataBoundaryLine - 1) : undefined);
     const supportedGlobalKeys = new Set([
