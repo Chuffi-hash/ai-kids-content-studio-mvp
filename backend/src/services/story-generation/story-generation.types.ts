@@ -61,6 +61,15 @@ export interface StructuredScene {
   characterActions: StructuredCharacterAction[];
   /** Characters present visually, including characters without dialogue in this scene. */
   charactersPresent?: string[];
+  cameraDirection?: string;
+  transition?: string;
+  soundEffects?: string[];
+  musicCues?: string[];
+  captions?: string[];
+  onScreenText?: string[];
+  weather?: string;
+  lighting?: string;
+  sceneNotes?: string[];
   durationSeconds: number;
 }
 
@@ -81,6 +90,10 @@ export interface StructuredStory {
   estimatedDurationSeconds: number;
   characters: StructuredCharacter[];
   scenes: StructuredScene[];
+  platform?: string;
+  aspectRatio?: string;
+  hook?: string;
+  callToAction?: string;
 }
 
 export interface PersistedStoryResult {
