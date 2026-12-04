@@ -110,6 +110,7 @@ export interface DraftStoryboardScene {
   weather?: string;
   lighting?: string;
   sceneNotes?: string[];
+  pacing?: string;
   suggestedOverlays: DraftOverlayItem[];
   breakdown?: ProductionBreakdown;
   shots?: any[];
@@ -408,6 +409,7 @@ export class StoryImporterService {
         weather: s.weather,
         lighting: s.lighting,
         sceneNotes: Array.isArray(s.notes) ? s.notes : (s.notes ? [s.notes] : []),
+        pacing: s.pacing,
         durationSeconds: Number(s.durationSeconds) || Math.max(4, Math.round((s.narration?.length || 20) / 12)),
       };
     });
@@ -486,6 +488,7 @@ export class StoryImporterService {
       weather: s.weather,
       lighting: s.lighting,
       sceneNotes: s.sceneNotes || [],
+      pacing: s.pacing,
       durationSeconds: s.durationSeconds,
     }));
 
