@@ -46,7 +46,7 @@ const REGEX_TITLE_ENTRY = /^\s*(?:\*{1,2})?([\p{L}\p{N} _-]+?)(?:\*{1,2})?\s*:\s
 const REGEX_PARENTHETICAL = /^\s*\((.*)\)\s*$/;
 const REGEX_FORCED_CHARACTER = /^\s*@([\p{L}\p{N}\s_'.’-]+?)(?:\s*\((.*?)\))?\s*$/u;
 const REGEX_ALL_CAPS_CHARACTER = /^([\p{Lu}\p{N}\u0900-\u097F][\p{Lu}\p{N}\u0900-\u097F\s_'.-]{1,40})(?:\s*\((.*?)\))?(?:\s*\^\s*)?$/u;
-const REGEX_PRODUCTION_DIALOGUE_LINE = /^(\*{0,2})([\p{L}\p{N}\s_'.’-]+?)(?:\s+(?:dialogue|speech|लाइन|संवाद))?(?:\s*[\(—–-]\s*(.*?)\s*[\)]|\s*—\s*(.*?))?\1\s*:\s*[\"“']?(.*?)[\"”']?\s*$/iu;
+const REGEX_PRODUCTION_DIALOGUE_LINE = /^(\*{0,2})([\p{L}\p{N}\s_'.’-]+?)(?:\s+(?:dialogue|speech|लाइन|संवाद))?(?:\s*[(—–-]\s*(.*?)\s*[)]|\s*—\s*(.*?))?\1\s*:\s*["“']?(.*?)["”']?\s*$/iu;
 
 const REGEX_PRODUCTION_INSTRUCTION = /^\s*(?:\*{1,2})?([\p{L}\p{N}\s_-]+?)(?:\*{1,2})?\s*:\s*(?:\*{1,2})?(.*?)(?:\*{1,2})?$/u;
 const REGEX_TRANSITION = /^\s*(?:(?:[A-Z][A-Z\s]*(?:TO:|OUT\.?|IN\.?|TO BLACK\.?))|(?:>\s*[^<]+))\s*$/i;
