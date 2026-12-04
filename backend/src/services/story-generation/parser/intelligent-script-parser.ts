@@ -496,13 +496,24 @@ export class IntelligentScriptParser {
         .trim();
       if (!titleClean) titleClean = `Scene ${sceneNumber}`;
 
-      const canonicalLocName = PromptSynthesizer.normalizeLocationName(group.headingText) || titleClean;
-      const locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
+      let canonicalLocName = PromptSynthesizer.normalizeLocationName(group.headingText) || titleClean;
+      let locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
 
       let sceneDuration = group.durationHint || 15;
       let durationConfidence: 'explicit' | 'estimated' = group.durationHint ? 'explicit' : 'estimated';
       let visualPrompt = '';
       let narration = '';
+      let sceneSummary = '';
+      let cameraDirection = group.intExt ? `${group.intExt} ${group.headingText}` : '';
+      let sceneTransition = '';
+      let sceneWeather = '';
+      let sceneLighting = '';
+      let scenePacing = '';
+      const sceneNotes: string[] = [];
+      const captions: string[] = [];
+      const onScreenText: string[] = [];
+      const soundEffects: string[] = [];
+      const musicCues: string[] = [];
       const dialogueLines: ParsedDialogueLine[] = [];
       const characterActions: Array<{ characterName: string; action: string; description?: string }> = [];
       const explicitEffects: string[] = [];
@@ -519,16 +530,64 @@ export class IntelligentScriptParser {
           } else if (pi.key === 'narration') {
             narration = narration ? `${narration} ${pi.value}` : pi.value;
           } else if (pi.key === 'duration') {
-            const durMatch = pi.value.match(/(\d+)/);
-            if (durMatch) {
-              sceneDuration = parseInt(durMatch[1], 10);
+            const parsedDuration = parseDurationSeconds(pi.value);
+            if (parsedDuration) {
+              sceneDuration = parsedDuration;
               durationConfidence = 'explicit';
+            } else {
+              warnings.push({
+                code: 'INVALID_SCENE_DURATION',
+                message: `Scene ${sceneNumber}: could not understand duration "${pi.value}".`,
+                line: node.range.start.line,
+                severity: 'warning',
+                suggestion: 'Use seconds (15s), minutes (1m 20s), or a timecode (00:01:20).',
+              });
             }
+          } else if (pi.key === 'location') {
+            canonicalLocName = PromptSynthesizer.normalizeLocationName(pi.value) || pi.value.trim();
+            locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
+          } else if (pi.key === 'time_of_day') {
+            group.timeOfDay = pi.value.trim();
+          } else if (pi.key === 'camera_direction') {
+            cameraDirection = pi.value.trim();
+          } else if (pi.key === 'transition') {
+            sceneTransition = pi.value.trim();
+          } else if (pi.key === 'weather') {
+            sceneWeather = pi.value.trim();
+          } else if (pi.key === 'lighting') {
+            sceneLighting = pi.value.trim();
+          } else if (pi.key === 'pacing') {
+            scenePacing = pi.value.trim();
+          } else if (pi.key === 'summary') {
+            sceneSummary = pi.value.trim();
+          } else if (pi.key === 'caption') {
+            captions.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'on_screen_text') {
+            onScreenText.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'sound_effects') {
+            soundEffects.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'music') {
+            musicCues.push(...splitMetadataValues(pi.value));
           } else if (pi.key === 'effects') {
-            const tokens = pi.value.split(/[,;]+/).map((s: string) => s.trim()).filter(Boolean);
-            explicitEffects.push(...tokens);
+            explicitEffects.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'hook') {
+            if (!hook) hook = pi.value.trim();
+            captions.push(...(pi.value.trim() ? [pi.value.trim()] : []));
+          } else if (pi.key === 'call_to_action') {
+            if (!callToAction) callToAction = pi.value.trim();
+            onScreenText.push(...(pi.value.trim() ? [pi.value.trim()] : []));
+          } else if (pi.key === 'scene_notes') {
+            sceneNotes.push(pi.value.trim());
+          } else if (pi.key === 'subtitle_style') {
+            globalContinuity.subtitleStyle = pi.value.trim();
+          } else if (pi.key === 'platform') {
+            globalContinuity.platform = pi.value.trim();
+          } else if (pi.key === 'aspect_ratio') {
+            globalContinuity.aspectRatio = pi.value.trim();
+          } else if (pi.key === 'target_audience') {
+            globalContinuity.targetAudience = pi.value.trim();
           } else if (pi.key === 'characters_present') {
-            const tokens = pi.value.split(/[,;\u0964]+/).map((s: string) => s.trim()).filter(Boolean);
+            const tokens = splitMetadataValues(pi.value);
             for (const t of tokens) {
               const cleaned = t.replace(/^[-*•]\s*/, '').trim();
               if (cleaned && !isReservedMetadataKey(cleaned) && cleaned.toLowerCase() !== 'narrator' && cleaned !== 'सूत्रधार' && cleaned !== 'कथावाचक') {
@@ -549,27 +608,650 @@ export class IntelligentScriptParser {
 
             // If actor was not parsed in label, check if value starts with a known character name:
             if (!actor) {
-              const knownNames = [
-                ...declaredCharacters.map((c) => c.name),
+              const knownNames = Array.from(new Set([
+                ...declaredCharacters.map((character) => character.name),
                 ...Array.from(sceneCharacterNames),
                 ...Array.from(storyCharacterNames),
-              ];
-              for (const kn of knownNames) {
-                const prefixRegex = new RegExp(`^${kn}\\s+(.*)$`, 'i');
-                const m = actionText.match(prefixRegex);
-                if (m) {
-                  actor = kn;
-                  actionText = m[1].trim();
+              ]));
+              for (const knownName of knownNames) {
+                const prefixRegex = new RegExp(`^${escapeRegExp(knownName)}\\s+(.*)/**
+ * Intelligent Script Parser: Master Production Script & Storyboard Breakdown Engine.
+ *
+ * Attribution:
+ * - Screenplay parsing patterns adapted under MIT License from screenplay-tools
+ *   (Copyright (c) 2024 Ian Thomas) and screenplay-fountain (Animora Labs).
+ * - Production breakdown and Project Look DNA adapted under Apache 2.0 License from
+ *   ScriptBreak (Copyright (c) 2024 Sam Wasserman / Wasserman Productions).
+ * - Multi-format support: Fountain, Markdown, Plain Text, Production Instructions,
+ *   Devanagari Hindi preservation, and 2D animated rig character coordination.
+ */
+
+import {
+  StoryboardIntermediateRepresentation,
+  ParsedScene,
+  ParsedDialogueLine,
+  ScriptWarning,
+  SourceRange,
+  ProjectLookDNA,
+  ProjectBibles,
+  isReservedMetadataKey,
+} from './types.js';
+import { isNonCharacterProductionLabel, looksLikeProductionInstruction } from './metadata-registry.js';
+import { cleanSpeakerName, type DraftStoryboardResult } from '../story-importer.service.js';
+import { randomUUID } from 'crypto';
+import { FountainParser } from './fountain-parser.js';
+import { ProductionBreakdownExtractor } from './production-breakdown.js';
+import { PromptSynthesizer, DEFAULT_PROJECT_LOOK } from './prompt-synthesizer.js';
+import {
+  resolveEffectiveLanguage,
+  resolveCanonicalVoiceForCharacter,
+} from '../../audio-generation/language-resolver.service.js';
+
+const NARRATOR_SPEAKER_ALIASES = new Set([
+  'narrator', 'narration', 'voiceover', 'voice over', 'vo', 'v.o.',
+  'सूत्रधार', 'कथावाचक', 'वॉइसओवर', 'वॉयस ओवर', 'वाचन',
+]);
+
+const NON_SPEAKER_LABELS = new Set([
+  'suggested', 'facial expression', 'facial expressions',
+  'character action', 'character actions', 'visual prompt',
+  'camera direction', 'opening caption', 'closing caption',
+  'notes', 'director note',
+]);
+
+function normalizeSpeakerLabel(value: string): string {
+  return (value || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function isNarratorSpeaker(value: string): boolean {
+  const normalized = normalizeSpeakerLabel(value);
+  const withoutVoiceOverSuffix = normalized
+    .replace(/\s*\((?:v\.?\s*o\.?|voice\s*over|voiceover)\)\s*$/i, '')
+    .trim();
+  return NARRATOR_SPEAKER_ALIASES.has(normalized) ||
+    NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
+}
+
+function appendNarrationText(existing: string, value: string): string {
+  const cleanText = (value || '').trim();
+  if (!cleanText) return existing;
+  return existing ? `${existing.trim()} ${cleanText}` : cleanText;
+}
+
+
+function splitMetadataValues(value: string): string[] {
+  return (value || '')
+    .split(/[,;|\n]+/)
+    .map((item) => item.trim().replace(/^[-*•]+\s*/, '').replace(/[.।]+$/, '').trim())
+    .filter(Boolean);
+}
+
+function parseDurationSeconds(raw: string | number | undefined): number | undefined {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : undefined;
+  if (!raw) return undefined;
+  const normalized = String(raw)
+    .replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)))
+    .trim()
+    .toLowerCase();
+  if (!normalized) return undefined;
+  const clock = normalized.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/);
+  if (clock) {
+    const hours = Number(clock[1] || 0);
+    const minutes = Number(clock[2] || 0);
+    const seconds = Number(clock[3] || 0);
+    const fraction = clock[4] ? Number('0.' + clock[4]) : 0;
+    const total = hours * 3600 + minutes * 60 + seconds + fraction;
+    return total > 0 ? total : undefined;
+  }
+  const unitPattern = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|घंटे?|मिनट|mins?|minutes?|सेकंड|secs?|seconds?)?/giu;
+  const matches = [...normalized.matchAll(unitPattern)];
+  if (matches.length > 1 || (matches.length === 1 && matches[0][2])) {
+    let total = 0;
+    for (const match of matches) {
+      const amount = Number(match[1]);
+      const unit = (match[2] || 's').toLowerCase();
+      if (unit.startsWith('h') || unit.startsWith('घंट')) total += amount * 3600;
+      else if (unit.startsWith('m') || unit === 'मिनट') total += amount * 60;
+      else total += amount;
+    }
+    return total > 0 ? total : undefined;
+  }
+  const numeric = Number(normalized.replace(/s(ec(ond)?)?$/i, '').trim());
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : undefined;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+}
+
+function extractCanonicalJson(raw: string): any | null {
+  const trimmed = (raw || '').replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return null;
+  const fenced = trimmed.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i);
+  const candidate = (fenced?.[1] || trimmed).trim();
+  if (!candidate.startsWith('{')) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+  for (let index = 0; index < candidate.length; index += 1) {
+    const char = candidate[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        end = index + 1;
+        break;
+      }
+    }
+  }
+  if (end < 0) {
+    const error = new Error('Invalid JSON script format: object is not closed');
+    (error as any).code = 'INVALID_JSON_SCRIPT';
+    throw error;
+  }
+  try {
+    return JSON.parse(candidate.slice(0, end));
+  } catch (err: any) {
+    const error = new Error('Invalid JSON script format: ' + (err && err.message ? err.message : 'invalid JSON'));
+    (error as any).code = 'INVALID_JSON_SCRIPT';
+    throw error;
+  }
+}
+
+function inferSocialAspectRatio(platform?: string): string | undefined {
+  const normalized = normalizeSpeakerLabel(platform || '').replace(/[_-]+/g, ' ');
+  if (/youtube|long form|landscape|horizontal/.test(normalized)) return '16:9';
+  if (/reel|shorts|tiktok|stories|vertical/.test(normalized)) return '9:16';
+  return undefined;
+}
+
+export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'turn', 'wave', 'jump', 'point'] as const;
+export type SupportedAnimationAction = (typeof SUPPORTED_ANIMATION_ACTIONS)[number];
+
+/**
+ * Normalizes an arbitrary character action line into one of the supported 2D vector
+ * animation kinematic states ('idle' | 'walk' | 'wave' | 'jump' | 'point').
+ * If unmapped, defaults to 'idle', preserves the original action description,
+ * and emits an actionable ScriptWarning.
+ */
+export function normalizeAnimationAction(
+  rawAction: string,
+  line?: number
+): { action: SupportedAnimationAction; warning?: ScriptWarning } {
+  const clean = (rawAction || '').normalize('NFC').toLowerCase().trim();
+
+  // Helper to check English with word boundaries and Hindi without ASCII \b
+  const matchesEnglish = (re: RegExp) => re.test(clean);
+  const matchesHindi = (patterns: string[]) => patterns.some((p) => clean.includes(p));
+
+  // 1. Directional turns (supported by the vector preview and export engines)
+  if (
+    matchesEnglish(/\b(turn|turns|turning|turnaround|spin|spins|spinning|rotate|rotates|rotating|face|faces|facing)\b/i) ||
+    matchesHindi(['मुड़ता', 'मुड़ती', 'मुड़ते', 'घूमता', 'घूमती', 'घूमते', 'पीछे मुड़', 'सामने मुड़'])
+  ) {
+    return { action: 'turn' };
+  }
+
+  // 2. Point / Directional gestures
+  // Hindi: इशारा करता है, इशारा करती है, इशारा, दिखाता है, निर्देश देता है, उंगली से इशारा
+  // English: point, points, pointing, indicate, indicates, direct, directs, show, shows, gesture toward
+  if (
+    matchesEnglish(/\b(point|points|pointing|indicate|indicates|indicating|direct|directs|directing|show|shows|showing|aim|aims|aiming|gesture[s]?\s+toward|gesturing\s+toward)\b/i) ||
+    matchesHindi(['इशारा करता', 'इशारा करती', 'इशारा करते', 'इशारा', 'दिखाता', 'दिखाती', 'दिखाते', 'उंगली से इशारा'])
+  ) {
+    return { action: 'point' };
+  }
+
+  // 3. Walk synonyms (including run, move forward, step forward)
+  // Hindi: आगे चलता है, आगे बढ़ती है, आगे बढ़ता है, आगे बढ़ते हैं, चलता है, चलती है, चलते हैं, दौड़ता है, दौड़ती है, दौड़ते हैं, भागता है
+  // English: walk, walks, walking, run, runs, running, move, moves, approach, march, stroll, step, enter
+  if (
+    matchesEnglish(/\b(walk|walks|walking|move|moves|moving|run|runs|running|approach|approaches|approaching|march|marches|marching|stroll|strolls|strolling|step|steps|stepping|enter|enters|entering)\b/i) ||
+    matchesHindi(['आगे चलता', 'आगे चलती', 'आगे चलते', 'आगे बढ़ता', 'आगे बढ़ती', 'आगे बढ़ते', 'चलता है', 'चलती है', 'चलते हैं', 'चल रहा', 'चलता', 'चलती', 'दौड़ता है', 'दौड़ती है', 'दौड़ते हैं', 'दौड़ता', 'दौड़ती', 'भागता', 'कदम बढ़ाता'])
+  ) {
+    return { action: 'walk' };
+  }
+
+  // 4. Wave synonyms
+  // Hindi: हाथ हिलाता है, हाथ हिलाती है, हाथ हिलाते हैं, हाथ हिलाकर, हाथ हिला, अभिवादन
+  // English: wave, waves, waving, greet, greets, hello, salute, salutes, beckon, beckons
+  if (
+    matchesEnglish(/\b(wave|waves|waving|greet|greets|greeting|hello|gesture|gestures|gesturing|salute|salutes|saluting|beckon|beckons|beckoning|bye)\b/i) ||
+    matchesHindi(['हाथ हिलाता', 'हाथ हिलाती', 'हाथ हिलाते', 'हाथ हिलाकर', 'हाथ हिला', 'लहराता', 'अभिवादन'])
+  ) {
+    return { action: 'wave' };
+  }
+
+  // 5. Jump synonyms
+  // Hindi: ऊपर कूदता है, ऊपर कूदती है, ऊपर कूदते हैं, ऊपर उछलता है, कूदता है, कूदती है, कूदते हैं, कूदता, उछलता है, उछलती है
+  // English: jump, jumps, jumping, hop, hops, hopping, bounce, bounces, leap, leaps, skip, skips
+  if (
+    matchesEnglish(/\b(jump|jumps|jumping|hop|hops|hopping|bounce|bounces|bouncing|leap|leaps|leaping|skip|skips|skipping)\b/i) ||
+    matchesHindi(['ऊपर कूदता', 'ऊपर कूदती', 'ऊपर कूदते', 'ऊपर उछलता', 'ऊपर उछलती', 'कूदता है', 'कूदती है', 'कूदते हैं', 'कूदता', 'कूदती', 'उछलता है', 'उछलती है', 'उछलते हैं', 'उछलता', 'उछलती'])
+  ) {
+    return { action: 'jump' };
+  }
+
+  // 6. Idle / Neutral synonyms
+  // Hindi: शांत, खड़ा है, खड़ी है, खड़े हैं, बैठा है, बैठती है, मुस्कुराता है, मुस्कुराती है, चारों ओर देखता है, देखता है
+  // English: idle, idles, neutral, wait, waits, stand, stands, listen, speaks, talks, sits, look, looks, looks around, observe, rests, smiles, smile, floats
+  if (
+    matchesEnglish(/\b(idle|idles|neutral|wait|waits|waiting|stand|stands|standing|listen|listens|listening|speak|speaks|speaking|talk|talks|talking|sit|sits|sitting|look|looks|looking|looks\s+around|looking\s+around|observe|observes|observing|rest|rests|resting|smile|smiles|smiling|float|floats|floating)\b/i) ||
+    matchesHindi(['खड़ा है', 'खड़ी है', 'खड़े हैं', 'खड़ा', 'खड़ी', 'बैठा है', 'बैठी है', 'बैठता', 'मुस्कुराता है', 'मुस्कुराती है', 'मुस्कुराते हैं', 'मुस्कुराता', 'मुस्कुराती', 'चारों ओर देखता है', 'चारों ओर देखती है', 'चारों ओर देखता', 'चारों तरफ देखता', 'देखता है', 'देखती है', 'देखता', 'शांत'])
+  ) {
+    return { action: 'idle' };
+  }
+
+  // Unsupported action: fallback to 'idle', preserve original in description, emit actionable warning
+  const warning: ScriptWarning = {
+    code: 'UNSUPPORTED_ACTION',
+    message: `Action "${rawAction.trim()}" is not in the supported animation vocabulary (idle, walk, turn, wave, jump, point). Defaulted to "idle".`,
+    severity: 'warning',
+    line: line || 1,
+    suggestion: `Supported animation actions are: idle, walk, turn, wave, jump, point. The original action text is preserved in the description.`,
+  };
+  return { action: 'idle', warning };
+}
+
+/**
+ * Estimates scene duration based on language speech cadence, narration vs dialogue,
+ * turn-taking pauses, and character action requirements.
+ */
+export function estimateSceneDuration(options: {
+  narration: string;
+  dialogueLines: Array<{ text: string }>;
+  characterActions: Array<{ action: string }>;
+  language: string;
+}): number {
+  const isHindi = (options.language || '').toLowerCase().includes('hi');
+  const wordsPerSec = isHindi ? 1.9 : 2.2;
+
+  const narrationWords = options.narration ? options.narration.trim().split(/\s+/).filter(Boolean).length : 0;
+  const dialogueWords = options.dialogueLines.reduce((sum, d) => sum + d.text.trim().split(/\s+/).filter(Boolean).length, 0);
+
+  const speechSecs = Math.ceil(narrationWords / wordsPerSec) + Math.ceil(dialogueWords / wordsPerSec);
+  const dialoguePauseSecs = options.dialogueLines.length * 1.5;
+  const actionBufferSecs = options.characterActions.length * 2.5;
+
+  const calculated = Math.ceil(Math.max(speechSecs + dialoguePauseSecs, actionBufferSecs) + 3);
+  return Math.max(12, Math.min(90, calculated));
+}
+
+export interface ParseScriptOptions {
+  language?: string;
+  defaultTitle?: string;
+  targetDuration?: number;
+  targetDurationSeconds?: number;
+  desiredDurationSeconds?: number;
+  visualStyle?: string;
+  genre?: string;
+  look?: Partial<ProjectLookDNA>;
+  existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string }>;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
+}
+
+export class IntelligentScriptParser {
+  /**
+   * Alias for parse()
+   */
+  public static parseScript = IntelligentScriptParser.parse;
+
+  /**
+   * Parses arbitrary scripts (Fountain, Markdown, Plain Text, or Canonical JSON) into a validated
+   * Storyboard Intermediate Representation.
+   */
+  public static parse(rawText: string, options: ParseScriptOptions = {}): StoryboardIntermediateRepresentation {
+    const text = (rawText || '').trim();
+
+    // 0. Canonical JSON detection accepts plain JSON and fenced JSON without
+    // mistaking braces inside JSON strings for the end of the document.
+    const parsedJson = extractCanonicalJson(text);
+    if (parsedJson && (parsedJson.schemaVersion || parsedJson.story || Array.isArray(parsedJson.scenes))) {
+      return IntelligentScriptParser.parseCanonicalJson(parsedJson, options);
+    }
+
+    const warnings: ScriptWarning[] = [];
+
+    const fountainParser = new FountainParser();
+    const { nodes, titlePage, warnings: astWarnings } = fountainParser.parse(text);
+    if (Array.isArray(astWarnings)) {
+      warnings.push(...astWarnings);
+    }
+
+    // 1. Extract Global Metadata (Title, Target Duration, Language, Logline, Lesson)
+    let title = options.defaultTitle || titlePage['title'] || '';
+    let language = options.language || titlePage['language'] || 'Hindi';
+    const effectiveOptionDuration = [options.targetDurationSeconds, options.desiredDurationSeconds, options.targetDuration]
+      .find((duration) => typeof duration === 'number' && Number.isFinite(duration) && duration > 0);
+    let targetDurationSeconds = effectiveOptionDuration || parseDurationSeconds(
+      titlePage['target duration'] || titlePage['target_duration'] || titlePage['duration'],
+    );
+    const platform = options.platform || titlePage['platform'] || titlePage['target platform'] || '';
+    const aspectRatio = options.aspectRatio || titlePage['aspect ratio'] || titlePage['video ratio'] ||
+      inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
+    const targetAudience = options.targetAudience || titlePage['target audience'] || titlePage['audience'] || '';
+    let hook = titlePage['hook'] || titlePage['opening hook'] || titlePage['opening line'] || '';
+    let callToAction = titlePage['call to action'] || titlePage['cta'] || titlePage['outro'] || '';
+    const subtitleStyle = titlePage['subtitle style'] || titlePage['caption style'] || '';
+    let logline = titlePage['logline'] || titlePage['synopsis'] || '';
+    let lesson = titlePage['lesson'] || titlePage['moral'] || '';
+    
+    // Auto-detect genre if not explicitly provided
+    let genre = options.genre || titlePage['genre'];
+    if (!genre || genre === 'Auto') {
+      const lower = text.toLowerCase();
+      if (lower.includes('lullaby') || lower.includes('sleep') || lower.includes('bedtime') || lower.includes('night')) {
+        genre = 'Bedtime';
+      } else if (lower.includes('space') || lower.includes('planet') || lower.includes('rocket') || lower.includes('galaxy') || lower.includes('alien')) {
+        genre = 'Sci-Fi';
+      } else if (lower.includes('magic') || lower.includes('fairy') || lower.includes('wizard') || lower.includes('dragon') || lower.includes('castle')) {
+        genre = 'Fantasy';
+      } else if (lower.includes('funny') || lower.includes('laugh') || lower.includes('silly') || lower.includes('joke')) {
+        genre = 'Comedy';
+      } else if (lower.includes('quest') || lower.includes('treasure') || lower.includes('adventure') || lower.includes('explore')) {
+        genre = 'Adventure';
+      } else if (lower.includes('friend') || lower.includes('together') || lower.includes('help')) {
+        genre = 'Friendship';
+      } else if (lower.includes('season') || lower.includes('earth') || lower.includes('nature') || lower.includes('sun') || lower.includes('rain')) {
+        genre = 'Nature';
+      } else {
+        genre = 'Educational';
+      }
+    }
+
+    // Check first heading if title not found in titlePage
+    if (!title) {
+      const firstHeading = nodes.find((n) => n.raw.startsWith('# ') || n.raw.startsWith('Title:'));
+      if (firstHeading) {
+        title = firstHeading.raw.replace(/^#+\s*(?:Title:\s*)?/, '').replace(/^Title:\s*/i, '').trim();
+      }
+    }
+    if (!title) {
+      title = 'Untitled Story';
+    }
+
+    // 2. Identify Character Declarations if present in script
+    const declaredCharacters: Array<{ id?: string; name: string; description?: string; role?: string; voice?: string; species?: string }> = [];
+    const lines = text.split(/\r?\n/);
+    let inCharBlock = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (line.match(/^##?\s*(?:Characters|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)/i)) {
+        inCharBlock = true;
+        continue;
+      }
+      if (inCharBlock) {
+        if (
+          (line.startsWith('#') && !line.match(/^##?\s*(?:Characters|Cast|Character Roster|पात्र|पात्र परिचय|चरित्र)/i)) ||
+          line.match(/^Scene\s+\d+/i) ||
+          line.match(/^दृश्य\s+\d+/i)
+        ) {
+          inCharBlock = false;
+        } else if (line.startsWith('-') || line.startsWith('*') || line.startsWith('•')) {
+          const charLine = line.replace(/^[-*•\s]+/, '');
+          const match = charLine.match(/^([A-Za-z0-9\u0900-\u097F\s\-_]+?)(?:\s*\((.*?)\))?:\s*(.*)$/);
+          if (match) {
+            const rawName = match[1].trim();
+            const charName = cleanSpeakerName(rawName);
+            if (
+              !charName ||
+              isReservedMetadataKey(charName) ||
+              isNonCharacterProductionLabel(charName) ||
+              looksLikeProductionInstruction(charName) ||
+              charName.toLowerCase() === 'narrator'
+            ) {
+              continue;
+            }
+            const role = match[2] ? match[2].trim() : 'protagonist';
+            const desc = match[3].trim();
+            if (!declaredCharacters.some((c) => c.name.toLowerCase() === charName.toLowerCase())) {
+              declaredCharacters.push({ name: charName, role, description: desc });
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Segment Nodes into Scenes
+    interface RawSceneGroup {
+      headingText: string;
+      sceneNumber?: number;
+      durationHint?: number;
+      intExt?: 'INT' | 'EXT' | 'INT/EXT';
+      timeOfDay?: string;
+      nodes: typeof nodes;
+      startLine: number;
+    }
+
+    const sceneGroups: RawSceneGroup[] = [];
+    let currentGroup: RawSceneGroup | null = null;
+
+    for (const node of nodes) {
+      if (node.type === 'scene_heading') {
+        const headingNode = node as any;
+        if (currentGroup) {
+          sceneGroups.push(currentGroup);
+        }
+        currentGroup = {
+          headingText: headingNode.location || headingNode.text,
+          sceneNumber: headingNode.sceneNumber,
+          durationHint: headingNode.durationHintSeconds,
+          intExt: headingNode.intExt,
+          timeOfDay: headingNode.timeOfDay,
+          nodes: [],
+          startLine: node.range.start.line,
+        };
+      } else {
+        if (!currentGroup) {
+          // Content before first scene heading (e.g. metadata or preamble)
+          continue;
+        }
+        currentGroup.nodes.push(node);
+      }
+    }
+    if (currentGroup) {
+      sceneGroups.push(currentGroup);
+    }
+
+    // Fallback: If no scene headings were detected, treat the entire document as Scene 1
+    if (sceneGroups.length === 0) {
+      sceneGroups.push({
+        headingText: title || 'Scene 1',
+        sceneNumber: 1,
+        nodes: nodes.filter((n) => n.type !== 'title_entry'),
+        startLine: 1,
+      });
+      warnings.push({
+        code: 'NO_SCENE_HEADINGS',
+        message: 'No scene headings (e.g. "Scene 1: ...", "INT. / EXT.") were found. Grouped all content into Scene 1.',
+        line: 1,
+        severity: 'info',
+      });
+    }
+
+    // Check for scene numbering gaps
+    let prevSceneNum = 0;
+    for (const g of sceneGroups) {
+      if (g.sceneNumber !== undefined) {
+        if (prevSceneNum > 0 && g.sceneNumber > prevSceneNum + 1) {
+          warnings.push({
+            code: 'SCENE_NUMBERING_GAP',
+            message: `Scene numbering gap detected: jumped from Scene ${prevSceneNum} to Scene ${g.sceneNumber}.`,
+            line: g.startLine,
+            severity: 'warning',
+            suggestion: 'Verify script scenes to ensure no scene was accidentally omitted.',
+          });
+        }
+        prevSceneNum = g.sceneNumber;
+      }
+    }
+
+    // 4. Build Structured Parsed Scenes
+    const parsedScenes: ParsedScene[] = [];
+    const storyCharacterNames = new Set<string>();
+    const globalContinuity: Record<string, any> = {};
+    let endScreenText = '';
+
+    sceneGroups.forEach((group, index) => {
+      const sceneNumber = group.sceneNumber || index + 1;
+      const sceneCharacterNames = new Set<string>();
+      let titleClean = group.headingText
+        .replace(/^Scene\s*(?:\d+|[०-९]+)[:\s—–-]*/i, '')
+        .replace(/^दृश्य\s*(?:\d+|[०-९]+)[:\s—–-]*/i, '')
+        .trim();
+      if (!titleClean) titleClean = `Scene ${sceneNumber}`;
+
+      let canonicalLocName = PromptSynthesizer.normalizeLocationName(group.headingText) || titleClean;
+      let locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
+
+      let sceneDuration = group.durationHint || 15;
+      let durationConfidence: 'explicit' | 'estimated' = group.durationHint ? 'explicit' : 'estimated';
+      let visualPrompt = '';
+      let narration = '';
+      let sceneSummary = '';
+      let cameraDirection = group.intExt ? `${group.intExt} ${group.headingText}` : '';
+      let sceneTransition = '';
+      let sceneWeather = '';
+      let sceneLighting = '';
+      let scenePacing = '';
+      const sceneNotes: string[] = [];
+      const captions: string[] = [];
+      const onScreenText: string[] = [];
+      const soundEffects: string[] = [];
+      const musicCues: string[] = [];
+      const dialogueLines: ParsedDialogueLine[] = [];
+      const characterActions: Array<{ characterName: string; action: string; description?: string }> = [];
+      const explicitEffects: string[] = [];
+
+      let pendingEmotion: string | undefined;
+      let pendingExpression: string | undefined;
+
+      // Process nodes in this scene
+      for (const node of group.nodes) {
+        if (node.type === 'production_instruction') {
+          const pi = node as any;
+          if (pi.key === 'background_prompt') {
+            visualPrompt = pi.value;
+          } else if (pi.key === 'narration') {
+            narration = narration ? `${narration} ${pi.value}` : pi.value;
+          } else if (pi.key === 'duration') {
+            const parsedDuration = parseDurationSeconds(pi.value);
+            if (parsedDuration) {
+              sceneDuration = parsedDuration;
+              durationConfidence = 'explicit';
+            } else {
+              warnings.push({
+                code: 'INVALID_SCENE_DURATION',
+                message: `Scene ${sceneNumber}: could not understand duration "${pi.value}".`,
+                line: node.range.start.line,
+                severity: 'warning',
+                suggestion: 'Use seconds (15s), minutes (1m 20s), or a timecode (00:01:20).',
+              });
+            }
+          } else if (pi.key === 'location') {
+            canonicalLocName = PromptSynthesizer.normalizeLocationName(pi.value) || pi.value.trim();
+            locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
+          } else if (pi.key === 'time_of_day') {
+            group.timeOfDay = pi.value.trim();
+          } else if (pi.key === 'camera_direction') {
+            cameraDirection = pi.value.trim();
+          } else if (pi.key === 'transition') {
+            sceneTransition = pi.value.trim();
+          } else if (pi.key === 'weather') {
+            sceneWeather = pi.value.trim();
+          } else if (pi.key === 'lighting') {
+            sceneLighting = pi.value.trim();
+          } else if (pi.key === 'pacing') {
+            scenePacing = pi.value.trim();
+          } else if (pi.key === 'summary') {
+            sceneSummary = pi.value.trim();
+          } else if (pi.key === 'caption') {
+            captions.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'on_screen_text') {
+            onScreenText.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'sound_effects') {
+            soundEffects.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'music') {
+            musicCues.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'effects') {
+            explicitEffects.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'hook') {
+            if (!hook) hook = pi.value.trim();
+            captions.push(...(pi.value.trim() ? [pi.value.trim()] : []));
+          } else if (pi.key === 'call_to_action') {
+            if (!callToAction) callToAction = pi.value.trim();
+            onScreenText.push(...(pi.value.trim() ? [pi.value.trim()] : []));
+          } else if (pi.key === 'scene_notes') {
+            sceneNotes.push(pi.value.trim());
+          } else if (pi.key === 'subtitle_style') {
+            globalContinuity.subtitleStyle = pi.value.trim();
+          } else if (pi.key === 'platform') {
+            globalContinuity.platform = pi.value.trim();
+          } else if (pi.key === 'aspect_ratio') {
+            globalContinuity.aspectRatio = pi.value.trim();
+          } else if (pi.key === 'target_audience') {
+            globalContinuity.targetAudience = pi.value.trim();
+          } else if (pi.key === 'characters_present') {
+            const tokens = splitMetadataValues(pi.value);
+            for (const t of tokens) {
+              const cleaned = t.replace(/^[-*•]\s*/, '').trim();
+              if (cleaned && !isReservedMetadataKey(cleaned) && cleaned.toLowerCase() !== 'narrator' && cleaned !== 'सूत्रधार' && cleaned !== 'कथावाचक') {
+                sceneCharacterNames.add(cleaned);
+                storyCharacterNames.add(cleaned);
+              }
+            }
+          } else if (pi.key === 'end_screen_text' || pi.key === 'end_screen') {
+            endScreenText = endScreenText ? `${endScreenText} ${pi.value}` : pi.value;
+          } else if (pi.key === 'character_consistency' || pi.key === 'visual_style') {
+            globalContinuity[pi.key] = pi.value;
+          } else if (pi.key === 'character_action') {
+            let actor = (pi.actor || pi.metadata?.characterName || pi.metadata?.actor || '').trim();
+            if (/^(?:character|पात्र|char|action|क्रिया|अभिनय)$/i.test(actor)) {
+              actor = '';
+            }
+            let actionText = pi.value.trim();
+
+            // If actor was not parsed in label, check if value starts with a known character name:
+            if (!actor) {
+, 'iu');
+                const match = actionText.match(prefixRegex);
+                if (match) {
+                  actor = knownName;
+                  actionText = match[1].trim();
                   break;
                 }
               }
             }
 
-            // If still no actor, check if dialogue lines exist in this scene
-            if (!actor && dialogueLines.length > 0) {
-              actor = dialogueLines[dialogueLines.length - 1].characterName;
-            } else if (!actor && declaredCharacters.length > 0) {
-              actor = declaredCharacters[0].name;
+            if (!actor) {
+              const unambiguousNames = new Set([
+                ...Array.from(sceneCharacterNames),
+                ...declaredCharacters.map((character) => character.name),
+              ]);
+              if (unambiguousNames.size === 1) {
+                actor = Array.from(unambiguousNames)[0];
+              } else {
+                warnings.push({
+                  code: 'UNRESOLVED_ACTION_ACTOR',
+                  message: `Scene ${sceneNumber}: character action "${pi.value}" has no unambiguous actor.`,
+                  line: node.range.start.line,
+                  severity: 'warning',
+                  suggestion: 'Write "Character Action (Character Name): action" or include the character name before the action.',
+                  sourceContext: pi.raw,
+                });
+                sceneNotes.push(`Unassigned character action: ${pi.value}`);
+              }
             }
 
             if (actor && actor.toLowerCase() !== 'narrator' && !isReservedMetadataKey(actor)) {
@@ -602,7 +1284,7 @@ export class IntelligentScriptParser {
             } else {
               pendingExpression = expr;
             }
-          } else if (pi.key === 'dialogue_inline' || false) {
+          } else if (pi.key === 'dialogue_inline') {
             const meta = pi.metadata || {};
             const rawSpeaker = (meta.speaker || pi.actor || '').trim();
             const speechText = meta.speech || pi.value;
