@@ -176,6 +176,7 @@ export interface ParsedScene {
   location: string;
   locationId?: string;
   timeOfDay?: string;
+  aspectRatio?: string;
   durationSeconds: number;
   durationConfidence: 'explicit' | 'estimated';
   visualPrompt: string;
