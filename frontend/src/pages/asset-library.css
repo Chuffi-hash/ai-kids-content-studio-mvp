@@ -1,7 +1,15 @@
 .asset-library-page {
-  width: min(1600px, 100%);
-  margin: 0 auto;
-  padding: 26px 28px 40px;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 20px 24px 22px;
+  overflow: hidden;
   color: var(--color-text);
   box-sizing: border-box;
 }
@@ -15,7 +23,9 @@
 }
 
 .asset-library-header {
-  margin-bottom: 22px;
+  flex: 0 0 auto;
+  min-width: 0;
+  margin-bottom: 0;
 }
 
 .asset-library-header h1 {
@@ -102,8 +112,12 @@
 
 .asset-explorer {
   display: grid;
-  grid-template-columns: minmax(245px, 285px) minmax(0, 1fr);
-  min-height: 610px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(235px, 285px) minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: 13px;
@@ -113,8 +127,15 @@
 
 .asset-explorer-sidebar {
   display: flex;
+  width: 100%;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   border-right: 1px solid var(--color-border);
   background: var(--color-surface-muted);
 }
@@ -122,11 +143,12 @@
 .asset-project-list {
   display: flex;
   min-width: 0;
-  max-height: 245px;
+  max-height: none;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 4px;
   padding: 14px 10px 12px;
-  overflow: auto;
+  overflow: visible;
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -195,12 +217,12 @@
 
 .asset-folder-navigation {
   display: flex;
-  min-height: 0;
-  flex: 1;
+  min-height: auto;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 3px;
   padding: 13px 10px 16px;
-  overflow: auto;
+  overflow: visible;
 }
 
 .asset-tree-row {
@@ -346,9 +368,16 @@
 
 .asset-explorer-main {
   display: flex;
+  width: 100%;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   padding: 20px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   background: var(--color-bg);
 }
 
@@ -690,21 +719,44 @@
     flex: 1;
   }
 
+  .asset-library-page {
+    gap: 12px;
+    padding: 14px 12px 12px;
+  }
+
+  .asset-library-header {
+    align-items: flex-start;
+  }
+
   .asset-explorer {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(150px, 36%) minmax(0, 1fr);
   }
 
   .asset-explorer-sidebar {
+    height: 100%;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
     border-right: 0;
     border-bottom: 1px solid var(--color-border);
   }
 
   .asset-project-list {
-    max-height: 175px;
+    max-height: none;
+    overflow: visible;
   }
 
   .asset-folder-navigation {
-    max-height: 310px;
+    max-height: none;
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .asset-explorer-main {
+    height: 100%;
+    min-height: 0;
+    padding: 12px;
   }
 
   .asset-project-heading > .btn {
@@ -731,5 +783,35 @@
   .asset-selection-toolbar select,
   .asset-selection-toolbar .btn {
     flex: 1 1 100%;
+  }
+}
+
+
+/* Keep both explorer columns pinned to the available app viewport.
+   Scrolling the asset grid must never move the project/folder tree. */
+@media (min-width: 721px) {
+  .asset-library-header {
+    align-items: center;
+  }
+
+  .asset-explorer-sidebar,
+  .asset-explorer-main {
+    align-self: stretch;
+  }
+}
+
+@media (max-height: 680px) {
+  .asset-library-page {
+    gap: 10px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .asset-library-header p {
+    display: none;
+  }
+
+  .asset-explorer-main {
+    padding: 12px;
   }
 }
