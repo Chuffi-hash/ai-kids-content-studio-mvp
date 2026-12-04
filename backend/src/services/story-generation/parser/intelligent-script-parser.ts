@@ -1434,6 +1434,7 @@ export class IntelligentScriptParser {
       scenes: ir.scenes.map((s) => ({
         sceneNumber: s.sceneNumber,
         title: s.title,
+        summary: s.summary || s.title,
         durationSeconds: s.durationSeconds,
         visualPrompt: s.visualPrompt,
         narration: s.narration,
