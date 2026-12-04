@@ -222,6 +222,9 @@ export class StoryImporterService {
       genre?: string;
       visualStyle?: string;
       ageGroup?: string;
+      platform?: string;
+      aspectRatio?: string;
+      targetAudience?: string;
     }
   ): StructuredStory {
     const text = (rawText || '').trim();
@@ -262,6 +265,9 @@ export class StoryImporterService {
       genre: input.genre,
       visualStyle: input.visualStyle,
       ageGroup: input.ageGroup,
+      platform: input.platform,
+      aspectRatio: input.aspectRatio,
+      targetAudience: input.targetAudience || input.ageGroup,
     });
 
     // 1. Resolve Characters & Consistency
@@ -408,6 +414,10 @@ export class StoryImporterService {
     const draft = this.parseScriptForDraft(text, {
       language: options?.language,
       defaultTitle: options?.defaultTitle,
+      genre: options?.genre,
+      platform: options?.platform,
+      aspectRatio: options?.aspectRatio,
+      targetAudience: options?.targetAudience || options?.ageGroup,
     });
 
     const characters: StructuredCharacter[] = draft.characters.map((c) => ({
@@ -423,8 +433,8 @@ export class StoryImporterService {
       title: s.title,
       summary: s.visualPrompt || s.title,
       visualDescription: s.visualPrompt,
-      location: 'Landscape',
-      timeOfDay: 'Day',
+      location: s.breakdown?.locations?.[0] || 'Landscape',
+      timeOfDay: s.timeOfDay || 'Day',
       narration: s.narration || '',
       dialogue: s.dialogue.map((d) => ({
         id: d.id,
@@ -441,6 +451,15 @@ export class StoryImporterService {
       })),
       characterActions: s.characterActions || [],
       charactersPresent: s.charactersPresent || [],
+      cameraDirection: s.cameraDirection,
+      transition: s.transition,
+      soundEffects: s.soundEffects || [],
+      musicCues: s.musicCues || [],
+      captions: s.captions || [],
+      onScreenText: s.onScreenText || [],
+      weather: s.weather,
+      lighting: s.lighting,
+      sceneNotes: s.sceneNotes || [],
       durationSeconds: s.durationSeconds,
     }));
 
@@ -448,11 +467,15 @@ export class StoryImporterService {
       title: draft.title || options?.defaultTitle || 'Imported Story',
       logline: draft.logline || 'An inspiring journey exploring the beauty of nature and seasons.',
       lesson: draft.lesson || 'Understanding our beautiful world.',
-      targetAudience: options?.ageGroup || '4-7 years',
+      targetAudience: draft.targetAudience || options?.targetAudience || options?.ageGroup || '4-7 years',
       genre: options?.genre || 'Educational',
       estimatedDurationSeconds: draft.targetDurationSeconds || structuredScenes.reduce((acc, s) => acc + s.durationSeconds, 0),
       characters,
       scenes: structuredScenes,
+      platform: draft.platform,
+      aspectRatio: draft.aspectRatio,
+      hook: draft.hook,
+      callToAction: draft.callToAction,
     };
   }
 
