@@ -591,7 +591,7 @@ contentRouter.get("/story/:storyId", async (req, res) => {
             status: image.status,
             createdAt: image.createdAt,
           })),
-          backgroundVersions: scene.backgroundVersions || [],
+
         };
       }),
     );
