@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ConfirmModal } from '../components/common/ConfirmModal';
-import { getStoryAssetFolders, createStoryAssetFolder, updateStoryAssetFolder, deleteStoryAssetFolder, moveStoryAssetToFolder, StoryAssetFolder } from '../services/asset-folders.service';
+import { getStoryAssetFolders, createStoryAssetFolder, updateStoryAssetFolder, deleteStoryAssetFolder, moveStoryAssetToFolder, deleteStoryAssets, StoryAssetFolder } from '../services/asset-folders.service';
 import { getAllStories, getStoryAssetBundle, Story } from '../services/story.service';
 import type { EditorCharacter, EditorScene, EditorStory } from '../types/editor';
 import './asset-library.css';
@@ -141,6 +141,8 @@ export default function AssetLibraryPage() {
   const [isSavingFolder, setIsSavingFolder] = useState(false);
   const [isDeletingFolder, setIsDeletingFolder] = useState(false);
   const [isMovingAssets, setIsMovingAssets] = useState(false);
+  const [showDeleteAssetsConfirm, setShowDeleteAssetsConfirm] = useState(false);
+  const [isDeletingAssets, setIsDeletingAssets] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -227,12 +229,7 @@ export default function AssetLibraryPage() {
   }, [assets, folderAssignments]);
 
   const selectedStory = stories.find((story) => story.storyId === selectedStoryId) || null;
-  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId) || null;
   const allVisibleSelected = visibleAssets.length > 0 && visibleAssets.every((asset) => selectedAssetKeys.includes(asset.key));
-
-  function refreshFolderSnapshot(nextFolders?: StoryAssetFolder[]) {
-    if (nextFolders) setFolders(nextFolders);
-  }
 
   async function reloadFolders() {
     if (!selectedStoryId) return;
@@ -372,6 +369,31 @@ export default function AssetLibraryPage() {
       setError(moveError?.message || 'Could not move selected assets');
     } finally {
       setIsMovingAssets(false);
+    }
+  }
+
+  async function confirmDeleteSelectedAssets() {
+    if (!selectedStoryId || selectedAssetKeys.length === 0 || isDeletingAssets) return;
+    const selected = assets.filter((asset) => selectedAssetKeys.includes(asset.key));
+    if (!selected.length) return;
+    try {
+      setIsDeletingAssets(true);
+      setError(null);
+      await deleteStoryAssets(selectedStoryId, selected.map((asset) => ({
+        assetType: asset.assetType,
+        assetId: asset.assetId,
+      })));
+      const [bundle] = await Promise.all([
+        getStoryAssetBundle(selectedStoryId),
+        reloadFolders(),
+      ]);
+      setStoryBundle(bundle);
+      setSelectedAssetKeys([]);
+      setShowDeleteAssetsConfirm(false);
+    } catch (deleteError: any) {
+      setError(deleteError?.message || 'Could not remove selected project assets');
+    } finally {
+      setIsDeletingAssets(false);
     }
   }
 
@@ -560,6 +582,14 @@ export default function AssetLibraryPage() {
                     <button type="button" className="btn btn-primary btn-sm" disabled={isMovingAssets} onClick={moveSelectedAssets}>
                       {isMovingAssets ? 'Moving…' : 'Move selected'}
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      disabled={isDeletingAssets}
+                      onClick={() => setShowDeleteAssetsConfirm(true)}
+                    >
+                      Delete selected
+                    </button>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedAssetKeys([])}>Clear</button>
                   </div>
                 )}
@@ -643,6 +673,17 @@ export default function AssetLibraryPage() {
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={showDeleteAssetsConfirm}
+        title={`Remove ${selectedAssetKeys.length} assets from this project?`}
+        message="Selected scenes will be soft-deleted from this story. Character links will be removed only from this story (the reusable character remains in Character Studio). Selected backgrounds, videos and audio will be detached from their scenes. This does not permanently erase the underlying media files."
+        confirmText={isDeletingAssets ? 'Removing…' : `Remove ${selectedAssetKeys.length} assets`}
+        cancelText="Cancel"
+        onConfirm={confirmDeleteSelectedAssets}
+        onCancel={() => !isDeletingAssets && setShowDeleteAssetsConfirm(false)}
+        isLoading={isDeletingAssets}
+      />
 
       <ConfirmModal
         isOpen={folderToDelete !== null}
