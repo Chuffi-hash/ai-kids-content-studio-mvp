@@ -750,3 +750,21 @@ body.theme-light .btn-ai-studio:hover {
     flex: 1;
   }
 }
+
+.character-card-header {
+  flex-wrap: wrap;
+}
+
+.character-card-header h3 {
+  min-width: 0;
+  flex: 1 1 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+.character-card-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
