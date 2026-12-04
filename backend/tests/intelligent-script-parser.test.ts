@@ -659,13 +659,15 @@ test('Cast aliases stay separate from character descriptions and resolve in coor
   assert.equal(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'), false);
 });
 
-test('Eye tracking is not misclassified as walking and gaze verbs remain explicit idle beats', async () => {
-  const { parseCharacterActionSequence } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+test('Eye tracking is not misclassified as walking and gaze verbs remain neutral fallback actions', async () => {
+  const { parseCharacterActionSequence, normalizeAnimationAction } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
   const tracking = parseCharacterActionSequence('Earth follows a falling leaf with her eyes and points toward the colorful trees');
   assert.deepEqual(tracking.steps.map((step) => step.action), ['point']);
 
   const gaze = parseCharacterActionSequence('looks around, watches the clouds and points toward the river');
-  assert.deepEqual(gaze.steps.map((step) => step.action), ['idle', 'idle', 'point']);
+  assert.deepEqual(gaze.steps.map((step) => step.action), ['point']);
+  assert.equal(normalizeAnimationAction('looks around').action, 'idle');
+  assert.equal(normalizeAnimationAction('watches the clouds').action, 'idle');
 });
 
 test('Canonical JSON supports nested casts, speaker objects, text dialogue, string actions, and reel hook/CTA placement', async () => {
@@ -709,8 +711,9 @@ test('Canonical JSON supports nested casts, speaker objects, text dialogue, stri
   assert.deepEqual(ir.scenes[0].dialogue.map((line) => line.characterName), ['Pip', 'Maya']);
   assert.deepEqual(ir.scenes[0].characterActions.map((action) => action.action), ['walk', 'turn', 'wave']);
   assert.equal(ir.scenes[0].durationSeconds, 9);
-  assert.ok(ir.scenes[0].captions.includes('Wait until you see what they find!'));
-  assert.ok(ir.scenes[0].onScreenText.includes('Comment which friend was braver.'));
+  assert.equal(ir.hook, 'Wait until you see what they find!');
+  assert.ok(ir.scenes[0].captions.includes('A secret is hiding in the garden!'));
+  assert.equal(ir.callToAction, 'Comment which friend was braver.');
   assert.ok(ir.scenes[0].soundEffects.includes('soft wind'));
   assert.ok(ir.scenes[0].musicCues.includes('gentle adventure music'));
   assert.equal(ir.warnings.some((warning) => warning.code === 'MISSING_SHORT_FORM_HOOK'), false);
