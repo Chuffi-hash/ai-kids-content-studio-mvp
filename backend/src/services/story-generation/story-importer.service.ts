@@ -101,6 +101,7 @@ export interface DraftStoryboardScene {
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
   cameraDirection?: string;
+  aspectRatio?: string;
   transition?: string;
   soundEffects?: string[];
   musicCues?: string[];
@@ -476,6 +477,7 @@ export class StoryImporterService {
       characterActions: s.characterActions || [],
       charactersPresent: s.charactersPresent || [],
       cameraDirection: s.cameraDirection,
+      aspectRatio: s.aspectRatio || draft.aspectRatio,
       transition: s.transition,
       soundEffects: s.soundEffects || [],
       musicCues: s.musicCues || [],
