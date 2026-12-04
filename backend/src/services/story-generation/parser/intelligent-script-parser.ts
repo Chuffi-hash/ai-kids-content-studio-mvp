@@ -323,8 +323,9 @@ function parseActorPrefixedAction(
       }
 
       const actionSequence = parseCharacterActionSequence(actionText);
-      // Ordinary prose that merely mentions a character is not an animation instruction.
-      if (actionSequence.warning) continue;
+      // Keep a supported movement/gesture beat even when the same sentence also contains an unsupported interaction.
+      // Ordinary prose that merely mentions a character remains narration.
+      if (actionSequence.warning && !UNSUPPORTED_ACTION_PATTERN.test(actionText)) continue;
       for (const actor of [...groupedActors, current.actor]) {
         results.push({ actor, actionText });
       }
