@@ -465,3 +465,172 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
   assert.doesNotMatch(inspectorSource, /className="ed-bg-modal-card"[^>]*style=\{\{/);
   assert.match(timelineSource, /const popoverWidth = Math.max\(1, Math.min\(320, window.innerWidth - 24\)\)/);
 });
+
+
+test('Timeline redesign renders mockup toolbar, scenes minimap, waveforms, statusbar, and dual-theme styles without losing core features', async () => {
+  const { Timeline } = await import('../src/components/editor/Timeline.js');
+  const { formatTimelineClock, getSpeakerBadgePalette } = await import(
+    '../src/components/editor/TimelineVisualParts.js'
+  );
+
+  assert.equal(formatTimelineClock(28400), '0:28.40');
+  assert.equal(formatTimelineClock(298140, false), '4:58');
+
+  const hindiSpeaker = getSpeakerBadgePalette('चिंटू');
+  assert.equal(hindiSpeaker.initial, 'चिं');
+  const bholuSpeaker = getSpeakerBadgePalette('भोलू');
+  assert.equal(bholuSpeaker.initial, 'भो');
+  const engSpeaker = getSpeakerBadgePalette('Pip');
+  assert.equal(engSpeaker.initial, 'P');
+
+  const scene1: EditorScene = {
+    id: 'sc-1',
+    sceneId: 'sc-1',
+    storyId: 'st-tl',
+    number: 1,
+    order: 0,
+    title: 'जंगल में मुसीबत',
+    narration: 'एक बार की बात है',
+    startMs: 0,
+    endMs: 12000,
+    estimatedDurationMs: 12000,
+    audioUrl: '/uploads/narr-1.wav',
+    actualAudioDurationMs: 11800,
+    animationData: {
+      version: 1,
+      viewport: { width: 1280, height: 720 },
+      characterInstances: [
+        {
+          instanceId: 'inst-bholu',
+          characterId: 'bholu',
+          assetType: 'vector_rig',
+          name: 'भोलू',
+          x: 400,
+          y: 420,
+          scale: 1,
+          rotation: 0,
+          flipX: false,
+          zIndex: 1,
+        },
+      ],
+      animationClips: [
+        {
+          clipId: 'clip-bholu',
+          instanceId: 'inst-bholu',
+          action: 'walk',
+          motionMode: 'motion_path',
+          startMs: 500,
+          durationMs: 8000,
+          loop: true,
+        },
+      ],
+      expressionCues: [
+        {
+          id: 'expr-1',
+          characterInstanceId: 'inst-bholu',
+          expression: 'happy',
+          startMs: 2500,
+          durationMs: 2000,
+        },
+      ],
+      dialogueLines: [
+        {
+          id: 'dlg-1',
+          characterName: 'भोलू',
+          speakerType: 'character',
+          text: 'मुझे बहुत डर लग रहा है',
+          startMs: 1000,
+          durationMs: 4000,
+          audioUrl: '/uploads/dlg-1.wav',
+          wordTimings: [{ text: 'मुझे', startMs: 0, endMs: 400 }],
+          wordTimingSource: 'forced_aligner',
+          wordTimingIsApproximate: false,
+        },
+        {
+          id: 'dlg-2',
+          characterName: 'चिंटू',
+          speakerType: 'character',
+          text: 'डरो मत',
+          startMs: 5500,
+          durationMs: 3500,
+        },
+      ],
+      overlays: [],
+    },
+  };
+
+  const scene2: EditorScene = {
+    id: 'sc-2',
+    sceneId: 'sc-2',
+    storyId: 'st-tl',
+    number: 2,
+    order: 1,
+    title: 'चिंटू को मिली ज़िम्मेदारी',
+    narration: 'अब आगे क्या होगा',
+    startMs: 12000,
+    endMs: 26000,
+    estimatedDurationMs: 14000,
+    animationData: {
+      version: 1,
+      viewport: { width: 1280, height: 720 },
+      characterInstances: [],
+      animationClips: [],
+      dialogueLines: [],
+      overlays: [],
+    },
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(Timeline, {
+      scenes: [scene1, scene2],
+      activeSceneId: 'sc-1',
+      selectedDialogueId: 'dlg-1',
+      selectedMusic: '/storage/music/gentle-magic.mp3',
+      onSelectScene: () => undefined,
+      playheadMs: 4250,
+      onSeek: () => undefined,
+      totalDurationMs: 26000,
+      onUpdateScenes: () => undefined,
+      onAddScene: () => undefined,
+      onSplitScene: () => undefined,
+      onMergeScenes: () => undefined,
+      onRegenerateNarration: () => undefined,
+      onRegenerateDialogue: () => undefined,
+    }),
+  );
+
+  // Toolbar controls
+  assert.match(html, /aria-label="Play"/);
+  assert.match(html, /aria-label="Previous scene"/);
+  assert.match(html, /aria-label="Next scene"/);
+  assert.match(html, />Split</);
+  assert.match(html, /<kbd class="ed-tl-kbd">S<\/kbd>/);
+  assert.match(html, />Merge next</);
+  assert.match(html, />Ripple</);
+  assert.match(html, />Snap</);
+  assert.match(html, />Fit</);
+
+  // Minimap & Ruler flags & Playhead pill
+  assert.match(html, /class="ed-tl-minimap-row"/);
+  assert.match(html, /class="ed-tl-minimap-viewport"/);
+  assert.match(html, /aria-label="Jump to scene 1"/);
+  assert.match(html, /aria-label="Jump to scene 2"/);
+  assert.match(html, /class="ed-playhead-pill">0:04\.25<\/span>/);
+  assert.match(html, /class="ed-tl-transition-btn"/);
+
+  // Tracks, waveforms, keyframes, estimated generate triggers & statusbar
+  assert.match(html, /class="ed-tl-kf"/);
+  assert.match(html, /class="ed-tl-waveform"/);
+  assert.match(html, /class="ed-tl-env"/);
+  assert.match(html, />Generate<\/button>/);
+  assert.match(html, /class="ed-timeline-statusbar"/);
+  assert.match(html, />Generated audio</);
+  assert.match(html, />Estimated duration</);
+  assert.match(html, /Add Channel Logo/);
+
+  const css = fs.readFileSync(path.resolve('src/components/editor/editor.css'), 'utf8');
+  assert.match(css, /--tl-header-w:\s*184px/);
+  assert.match(css, /\.ed-tl-minimap-row\s*\{/);
+  assert.match(css, /\.ed-timeline-statusbar\s*\{/);
+  assert.match(css, /\.ed-timeline-container\s+\.is-estimated\s*\{/);
+});

@@ -2650,6 +2650,8 @@ export default function StoryDetailPage() {
         playheadMs={currentTimeMs}
         onSeek={handleSeek}
         totalDurationMs={totalDurationMs}
+        isPlaying={isPlaying}
+        onTogglePlay={handleTogglePlay}
         onUpdateScenes={handleUpdateScenes}
         onAddScene={handleAddScene}
         onSplitScene={handleSplitScene}

@@ -27,7 +27,28 @@ import {
   TrashIcon,
   SearchIcon,
   PlayIcon,
+  PlusIcon,
+  VolumeHighIcon,
+  VolumeMuteIcon,
+  LayersIcon,
 } from '../common/Icons';
+import {
+  TimelineToolbar,
+  TimelineScenesMinimap,
+  TimelineStatusBar,
+  TimelineWaveformSvg,
+  TimelineDuckEnvelopeSvg,
+  TimelineRigIcon,
+  TimelineEyeIcon,
+  TimelineEyeOffIcon,
+  TimelineLockIcon,
+  TimelineTransitionIcon,
+  TimelineTagIcon,
+  formatTimelineClock,
+  getSpeakerBadgePalette,
+} from './TimelineVisualParts';
+
+const TRACK_HEADER_WIDTH_PX = 184;
 
 function getExpressionEmoji(expr?: string): string {
   switch (expr) {
@@ -128,6 +149,8 @@ interface TimelineProps {
   branding?: any;
   onUpdateBranding?: (branding: any) => void;
   onOpenBrandingModal?: () => void;
+  isPlaying?: boolean;
+  onTogglePlay?: () => void;
 }
 
 interface TimelineLayoutItem<T> {
@@ -214,6 +237,8 @@ export const Timeline: React.FC<TimelineProps> = ({
   branding,
   onUpdateBranding,
   onOpenBrandingModal,
+  isPlaying,
+  onTogglePlay,
 }) => {
   // Right-click context menu state
   const [contextMenu, setContextMenu] = useState<{
@@ -227,6 +252,14 @@ export const Timeline: React.FC<TimelineProps> = ({
   const [localIsRippleOn, setLocalIsRippleOn] = useState<boolean>(true);
   const isRippleOn = isRippleOnProp !== undefined ? isRippleOnProp : localIsRippleOn;
   const handleToggleRipple = onToggleRipple || (() => setLocalIsRippleOn((prev) => !prev));
+  const [isSnapOn, setIsSnapOn] = useState<boolean>(true);
+  const [mutedTracks, setMutedTracks] = useState<Record<string, boolean>>({});
+  const [hiddenTracks, setHiddenTracks] = useState<Record<string, boolean>>({});
+  const [lockedTracks, setLockedTracks] = useState<Record<string, boolean>>({});
+  const [scrollMetrics, setScrollMetrics] = useState<{ scrollLeft: number; clientWidth: number }>({
+    scrollLeft: 0,
+    clientWidth: 1000,
+  });
   const [draggedSceneId, setDraggedSceneId] = useState<string | null>(null);
 
   const rulerRef = useRef<HTMLDivElement>(null);
@@ -234,16 +267,38 @@ export const Timeline: React.FC<TimelineProps> = ({
 
   const activeScene = scenes.find((s) => s.sceneId === activeSceneId) || null;
 
+  const toggleTrackFlag = (
+    setter: React.Dispatch<React.SetStateAction<Record<string, boolean>>>,
+    trackKey: string
+  ) => {
+    setter((prev) => ({ ...prev, [trackKey]: !prev[trackKey] }));
+  };
+
   // Convert milliseconds to pixels & vice-versa
   const msToPx = (ms: number) => (ms / 1000) * pxPerSec;
   const pxToMs = (px: number) => Math.round((px / pxPerSec) * 1000);
+
+  const syncScrollMetrics = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    setScrollMetrics({
+      scrollLeft: el.scrollLeft || 0,
+      clientWidth: el.clientWidth || 1000,
+    });
+  };
+
+  useEffect(() => {
+    syncScrollMetrics();
+    window.addEventListener('resize', syncScrollMetrics);
+    return () => window.removeEventListener('resize', syncScrollMetrics);
+  }, [pxPerSec, totalDurationMs, scenes.length]);
 
   const handleTrackContextMenu = (e: React.MouseEvent, track: string) => {
     e.preventDefault();
     e.stopPropagation();
     const rect = scrollContainerRef.current?.getBoundingClientRect();
     const scrollLeft = scrollContainerRef.current?.scrollLeft || 0;
-    const clickPx = e.clientX - (rect?.left || 0) + scrollLeft - 140; // minus 140px for header
+    const clickPx = e.clientX - (rect?.left || 0) + scrollLeft - TRACK_HEADER_WIDTH_PX;
     const clickMs = Math.max(0, pxToMs(clickPx));
     const sceneAtTime = scenes.find((s) => clickMs >= s.startMs && clickMs < s.endMs) || activeScene;
     setContextMenu({
@@ -379,8 +434,8 @@ export const Timeline: React.FC<TimelineProps> = ({
   const visibleDialogueLaneCount = isDialogueExpanded
     ? packedDialogues.totalLanes
     : Math.min(2, packedDialogues.totalLanes);
-  const dialogueTrackHeight = Math.max(46, visibleDialogueLaneCount * 26 + 8);
-  const narrationTrackHeight = Math.max(48, packedNarration.totalLanes * 40 + 8);
+  const dialogueTrackHeight = Math.max(48, visibleDialogueLaneCount * 32 + 6);
+  const narrationTrackHeight = Math.max(48, packedNarration.totalLanes * 44 + 6);
 
   // Compact non-stacking overlay clustering: groups overlapping effects into a single badge
   const overlayClusters = React.useMemo<OverlayCluster[]>(() => {
@@ -512,7 +567,7 @@ export const Timeline: React.FC<TimelineProps> = ({
   const handleZoomOut = () => setPxPerSec((prev) => Math.max(15, Math.round(prev / 1.3)));
   const handleZoomFit = () => {
     if (!scrollContainerRef.current) return;
-    const availableWidth = scrollContainerRef.current.clientWidth - 160;
+    const availableWidth = Math.max(240, scrollContainerRef.current.clientWidth - TRACK_HEADER_WIDTH_PX - 24);
     const totalSecs = Math.max(10, totalDurationMs / 1000);
     const fitPx = Math.max(15, Math.min(120, Math.floor(availableWidth / totalSecs)));
     setPxPerSec(fitPx);
@@ -563,6 +618,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     e: React.MouseEvent,
     scene: EditorScene
   ) => {
+    if (lockedTracks.visuals) return;
     e.preventDefault();
     e.stopPropagation();
     onSelectScene(scene.sceneId);
@@ -604,6 +660,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     scene: EditorScene,
     dlgId: string
   ) => {
+    if (lockedTracks.dialogue) return;
     e.preventDefault();
     e.stopPropagation();
     onSelectScene(scene.sceneId);
@@ -625,16 +682,20 @@ export const Timeline: React.FC<TimelineProps> = ({
     const maxStart = Math.max(0, sceneDuration - 300);
 
     const onMouseMove = (moveEvent: MouseEvent) => {
+      if (lockedTracks.dialogue) return;
       const deltaPx = moveEvent.clientX - startX;
       const deltaMs = pxToMs(deltaPx);
       let newStartMs = initialStartMs + deltaMs;
 
-      // Snap to 0ms if within 150ms of scene start
-      if (newStartMs < 150) {
-        newStartMs = 0;
+      if (isSnapOn) {
+        // Snap to 0ms if within 150ms of scene start, else 100ms grid
+        if (newStartMs < 150) {
+          newStartMs = 0;
+        } else {
+          newStartMs = Math.round(newStartMs / 100) * 100;
+        }
       } else {
-        // Snap to nearest 100ms grid
-        newStartMs = Math.round(newStartMs / 100) * 100;
+        newStartMs = Math.round(newStartMs / 10) * 10;
       }
       newStartMs = Math.max(0, Math.min(maxStart, newStartMs));
 
@@ -753,16 +814,20 @@ export const Timeline: React.FC<TimelineProps> = ({
     const maxStart = Math.max(0, sceneDuration - Math.min(ovDuration, 500));
 
     const onMouseMove = (moveEvent: MouseEvent) => {
+      if (lockedTracks.dialogue) return;
       const deltaPx = moveEvent.clientX - startX;
       const deltaMs = pxToMs(deltaPx);
       let newStartMs = initialStartMs + deltaMs;
 
-      // Snap to 0ms if within 150ms of scene start
-      if (newStartMs < 150) {
-        newStartMs = 0;
+      if (isSnapOn) {
+        // Snap to 0ms if within 150ms of scene start, else 100ms grid
+        if (newStartMs < 150) {
+          newStartMs = 0;
+        } else {
+          newStartMs = Math.round(newStartMs / 100) * 100;
+        }
       } else {
-        // Snap to nearest 100ms grid
-        newStartMs = Math.round(newStartMs / 100) * 100;
+        newStartMs = Math.round(newStartMs / 10) * 10;
       }
       newStartMs = Math.max(0, Math.min(maxStart, newStartMs));
 
@@ -806,6 +871,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     scene: EditorScene,
     overlayId: string
   ) => {
+    if (lockedTracks.overlays) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -907,94 +973,195 @@ export const Timeline: React.FC<TimelineProps> = ({
   const playheadPx = msToPx(playheadMs);
 
   const canSplit =
-    activeScene &&
-    playheadMs > activeScene.startMs + 500 &&
-    playheadMs < activeScene.endMs - 500;
+    Boolean(activeScene) &&
+    playheadMs > (activeScene?.startMs || 0) + 500 &&
+    playheadMs < (activeScene?.endMs || 0) - 500;
 
   const activeSceneIndex = activeScene ? scenes.findIndex((s) => s.sceneId === activeScene.sceneId) : -1;
   const canMergeWithNext = activeSceneIndex >= 0 && activeSceneIndex < scenes.length - 1;
 
+  const scrollSceneIntoView = (scene: EditorScene) => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const targetPx = Math.max(0, msToPx(scene.startMs) - 36);
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ left: targetPx, behavior: 'smooth' });
+    } else {
+      el.scrollLeft = targetPx;
+    }
+  };
+
+  const handleSelectAndScrollToScene = (scene: EditorScene) => {
+    onSelectScene(scene.sceneId);
+    onSeek(scene.startMs);
+    scrollSceneIntoView(scene);
+  };
+
+  const handlePrevScene = () => {
+    if (scenes.length === 0) return;
+    const targetIdx = activeSceneIndex > 0 ? activeSceneIndex - 1 : 0;
+    handleSelectAndScrollToScene(scenes[targetIdx]);
+  };
+
+  const handleNextScene = () => {
+    if (scenes.length === 0) return;
+    const targetIdx =
+      activeSceneIndex >= 0 && activeSceneIndex < scenes.length - 1
+        ? activeSceneIndex + 1
+        : scenes.length - 1;
+    handleSelectAndScrollToScene(scenes[targetIdx]);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.key === 's' || e.key === 'S') && canSplit && activeScene) {
+        e.preventDefault();
+        onSplitScene(activeScene.sceneId, playheadMs);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [canSplit, activeScene, playheadMs, onSplitScene]);
+
+  const safeTrackWidth = Math.max(1, trackWidthPx);
+  const visibleTracksPx = Math.max(220, scrollMetrics.clientWidth - TRACK_HEADER_WIDTH_PX);
+  const viewportLeftPct = Math.max(0, Math.min(100, (scrollMetrics.scrollLeft / safeTrackWidth) * 100));
+  const viewportWidthPct = Math.max(
+    8,
+    Math.min(100 - viewportLeftPct, (visibleTracksPx / safeTrackWidth) * 100)
+  );
+  const viewStartMs = Math.max(0, pxToMs(scrollMetrics.scrollLeft));
+  const viewEndMs = Math.max(
+    viewStartMs,
+    Math.min(totalDurationMs, pxToMs(scrollMetrics.scrollLeft + visibleTracksPx))
+  );
+
+  const selectedSummary = useMemo(() => {
+    if (selectedDialogueId) {
+      for (const sc of scenes) {
+        const dlg = sc.animationData?.dialogueLines?.find((d) => d.id === selectedDialogueId);
+        if (dlg) {
+          const start = sc.startMs + (dlg.startMs || 0);
+          const dur = dlg.durationMs || 3000;
+          return {
+            label: `${dlg.characterName || 'Speaker'} · Dialogue`,
+            detail: `${formatTimelineClock(start)} – ${formatTimelineClock(start + dur)} · ${(dur / 1000).toFixed(1)}s`,
+          };
+        }
+      }
+    }
+    if (selectedOverlayId) {
+      for (const sc of scenes) {
+        const ov = sc.animationData?.overlays?.find((o) => o.id === selectedOverlayId);
+        if (ov) {
+          const start = sc.startMs + (ov.startMs || 0);
+          const dur = ov.durationMs ?? Math.max(1000, sc.endMs - sc.startMs);
+          return {
+            label: `${ov.title || ov.type} · Overlay`,
+            detail: `${formatTimelineClock(start)} – ${formatTimelineClock(start + dur)} · ${(dur / 1000).toFixed(1)}s`,
+          };
+        }
+      }
+    }
+    if (selectedInstanceId) {
+      for (const sc of scenes) {
+        const inst = sc.animationData?.characterInstances?.find((c) => c.instanceId === selectedInstanceId);
+        if (inst) {
+          const clip = sc.animationData?.animationClips?.find((cl) => cl.instanceId === inst.instanceId);
+          const start = sc.startMs + (clip?.startMs || 0);
+          const dur = clip?.durationMs || Math.max(1000, sc.endMs - sc.startMs);
+          return {
+            label: `${inst.name} · 2D Rig (${clip?.action || 'idle'})`,
+            detail: `${formatTimelineClock(start)} – ${formatTimelineClock(start + dur)} · ${(dur / 1000).toFixed(1)}s`,
+          };
+        }
+      }
+    }
+    if (activeScene) {
+      const dur = Math.max(0, activeScene.endMs - activeScene.startMs);
+      return {
+        label: `Scene ${activeScene.number} · ${activeScene.title || 'Untitled'}`,
+        detail: `${formatTimelineClock(activeScene.startMs)} – ${formatTimelineClock(activeScene.endMs)} · ${(dur / 1000).toFixed(1)}s`,
+      };
+    }
+    return null;
+  }, [scenes, activeScene, selectedDialogueId, selectedOverlayId, selectedInstanceId]);
+
   return (
     <div className="ed-timeline-container">
-      {/* Timeline Controls Bar */}
-      <div className="ed-timeline-toolbar">
-        <div className="ed-timeline-toolbar-left">
-          <button type="button" className="ed-tool-btn" onClick={onAddScene}>
-            + Add Scene
-          </button>
+      {/* 1. Unified Compact Mockup Toolbar */}
+      <TimelineToolbar
+        playheadMs={playheadMs}
+        totalDurationMs={totalDurationMs}
+        isPlaying={isPlaying}
+        onTogglePlay={onTogglePlay}
+        canPrevScene={scenes.length > 0}
+        canNextScene={scenes.length > 0}
+        onPrevScene={handlePrevScene}
+        onNextScene={handleNextScene}
+        onAddScene={onAddScene}
+        canSplit={canSplit}
+        onSplitSceneAtPlayhead={() => activeScene && onSplitScene(activeScene.sceneId, playheadMs)}
+        canMergeWithNext={canMergeWithNext}
+        onMergeWithNext={() => activeScene && onMergeScenes(activeScene.sceneId)}
+        isRippleOn={isRippleOn}
+        onToggleRipple={handleToggleRipple}
+        isSnapOn={isSnapOn}
+        onToggleSnap={() => setIsSnapOn((prev) => !prev)}
+        pxPerSec={pxPerSec}
+        onChangeZoom={setPxPerSec}
+        onZoomOut={handleZoomOut}
+        onZoomIn={handleZoomIn}
+        onZoomFit={handleZoomFit}
+      />
 
-          <button
-            type="button"
-            className="ed-tool-btn"
-            onClick={() => activeScene && onSplitScene(activeScene.sceneId, playheadMs)}
-            disabled={!canSplit}
-            title={canSplit ? 'Split selected scene at playhead' : 'Position playhead inside selected scene to split'}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-          >
-            <ScissorsIcon size={12} />
-            <span>Split</span>
-          </button>
+      {/* 2. Proportional Scenes Minimap Row */}
+      <TimelineScenesMinimap
+        scenes={scenes}
+        activeSceneId={activeSceneId}
+        totalDurationMs={totalDurationMs}
+        playheadMs={playheadMs}
+        viewportLeftPct={viewportLeftPct}
+        viewportWidthPct={viewportWidthPct}
+        onSelectAndScrollToScene={handleSelectAndScrollToScene}
+        onAddScene={onAddScene}
+      />
 
-          <button
-            type="button"
-            className="ed-tool-btn"
-            onClick={() => activeScene && onMergeScenes(activeScene.sceneId)}
-            disabled={!canMergeWithNext}
-            title={canMergeWithNext ? 'Merge selected scene with next adjacent scene' : 'Select a scene before the last scene to merge'}
-          >
-            Merge Next
-          </button>
-
-          <button
-            type="button"
-            className={`ed-tool-btn ${isRippleOn ? 'is-ripple-on' : ''}`}
-            onClick={handleToggleRipple}
-            title="Ripple Edit (ON/OFF): When ripple edit is ON, adjusting a scene duration automatically shifts all downstream scenes and audio to prevent unwanted gaps or overlaps."
-          >
-            Ripple Edit: {isRippleOn ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        <div className="ed-timeline-toolbar-right">
-          <div className="ed-timeline-time-readout" aria-label="Timeline duration and playhead position">
-            <span>{formatTimeMs(playheadMs)}</span>
-            <span className="ed-timeline-time-divider">/</span>
-            <strong>{formatTimeMs(totalDurationMs)}</strong>
-          </div>
-          <div className="ed-timeline-zoom-controls" aria-label="Timeline zoom controls">
-            <button type="button" className="ed-tool-btn" onClick={handleZoomOut} title="Zoom out timeline" aria-label="Zoom out">
-              −
-            </button>
-            <label className="ed-timeline-zoom-slider">
-              <span>Zoom</span>
-              <input
-                type="range"
-                min={15}
-                max={160}
-                step={5}
-                value={pxPerSec}
-                onChange={(event) => setPxPerSec(Number(event.target.value))}
-                aria-label="Timeline zoom level"
-              />
-              <small>{pxPerSec}px/s</small>
-            </label>
-            <button type="button" className="ed-tool-btn" onClick={handleZoomFit} title="Fit entire timeline to window">
-              Fit
-            </button>
-            <button type="button" className="ed-tool-btn" onClick={handleZoomIn} title="Zoom in timeline" aria-label="Zoom in">
-              +
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Scrollable Tracks + Sticky Headers */}
-      <div className="ed-timeline-scrollable" ref={scrollContainerRef}>
+      {/* 3. Scrollable Tracks + Sticky Headers */}
+      <div
+        className="ed-timeline-scrollable"
+        ref={scrollContainerRef}
+        onScroll={syncScrollMetrics}
+      >
         {/* Sticky Left Track Labels */}
         <div className="ed-tracks-headers">
-          <div className="ed-track-header ruler-header">Time</div>
+          <div className="ed-track-header ruler-header">
+            <span className="ed-tl-tracks-kicker">TRACKS</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className="ed-tl-mini-btn"
+              onClick={onAddScene}
+              aria-label="Add scene track item"
+              title="Add new scene"
+            >
+              <PlusIcon size={13} />
+            </button>
+          </div>
+
           <div
-            className="ed-track-header track-visuals"
+            className={`ed-track-header track-visuals ${hiddenTracks.visuals ? 'is-track-hidden' : ''}`}
             style={{ cursor: 'pointer' }}
             onClick={() => onSelectTrack?.('visuals')}
             title="Click to open Scene Overview properties"
@@ -1005,11 +1172,38 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-visuals', sceneId: activeSceneId || undefined } });
             }}
           >
-            <FilmIcon size={13} />
-            <span>Visuals</span>
+            <b className="ed-tl-track-accent" style={{ background: '#94a3b8' }} aria-hidden="true" />
+            <ImageIcon size={14} />
+            <span className="ed-tl-track-name">Visuals</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${hiddenTracks.visuals ? 'is-active' : ''}`}
+              aria-label="Hide Visuals"
+              title={hiddenTracks.visuals ? 'Show Visuals track' : 'Dim Visuals track preview'}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setHiddenTracks, 'visuals');
+              }}
+            >
+              {hiddenTracks.visuals ? <TimelineEyeOffIcon size={13} /> : <TimelineEyeIcon size={13} />}
+            </button>
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${lockedTracks.visuals ? 'is-active' : ''}`}
+              aria-label="Lock Visuals"
+              title={lockedTracks.visuals ? 'Unlock Visuals track' : 'Lock Visuals track'}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setLockedTracks, 'visuals');
+              }}
+            >
+              <TimelineLockIcon size={13} locked={Boolean(lockedTracks.visuals)} />
+            </button>
           </div>
+
           <div
-            className="ed-track-header track-rig"
+            className={`ed-track-header track-rig ${hiddenTracks.rig ? 'is-track-hidden' : ''}`}
             style={{ cursor: 'pointer' }}
             onClick={() => onSelectTrack?.('rig')}
             title="Click to open 2D Rigging & Character settings"
@@ -1020,54 +1214,36 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-rig', sceneId: activeSceneId || undefined } });
             }}
           >
-            <SparklesIcon size={13} color="#a78bfa" />
-            <span>2D Rig</span>
+            <b className="ed-tl-track-accent" style={{ background: '#a78bfa' }} aria-hidden="true" />
+            <TimelineRigIcon size={14} />
+            <span className="ed-tl-track-name">2D Rig</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${hiddenTracks.rig ? 'is-active' : ''}`}
+              aria-label="Hide 2D Rig"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setHiddenTracks, 'rig');
+              }}
+            >
+              {hiddenTracks.rig ? <TimelineEyeOffIcon size={13} /> : <TimelineEyeIcon size={13} />}
+            </button>
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${lockedTracks.rig ? 'is-active' : ''}`}
+              aria-label="Lock 2D Rig"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setLockedTracks, 'rig');
+              }}
+            >
+              <TimelineLockIcon size={13} locked={Boolean(lockedTracks.rig)} />
+            </button>
           </div>
+
           <div
-            className="ed-track-header track-dialogue"
-            style={{ height: `${dialogueTrackHeight}px`, minHeight: `${dialogueTrackHeight}px`, cursor: 'pointer' }}
-            onClick={() => onSelectTrack?.('dialogue')}
-            title="Click to open Character Dialogue & Voice settings"
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onSelectTrack?.('dialogue');
-              setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-dialogue', sceneId: activeSceneId || undefined } });
-            }}
-          >
-            <span style={{ fontSize: '13px' }}>👄</span>
-            <span style={{ flex: 1 }}>Dialogue</span>
-            {packedDialogues.totalLanes > 1 && (
-              <button
-                type="button"
-                className="ed-track-lane-toggle"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsDialogueExpanded(!isDialogueExpanded);
-                }}
-                title={isDialogueExpanded ? 'Collapse dialogue sub-lanes' : 'Expand all dialogue sub-lanes'}
-              >
-                {isDialogueExpanded ? `▾ ${packedDialogues.totalLanes}L` : `▸ ${packedDialogues.totalLanes}L`}
-              </button>
-            )}
-          </div>
-          <div
-            className="ed-track-header track-overlays"
-            style={{ height: `${overlayTrackHeight}px`, minHeight: `${overlayTrackHeight}px`, cursor: 'pointer' }}
-            onClick={() => onSelectTrack?.('overlays')}
-            title="Click to open Overlays & Effects settings"
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onSelectTrack?.('overlays');
-              setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-overlays', sceneId: activeSceneId || undefined } });
-            }}
-          >
-            <span style={{ fontSize: '13px' }}>📍</span>
-            <span style={{ flex: 1 }}>Overlays</span>
-          </div>
-          <div
-            className="ed-track-header track-narration"
+            className={`ed-track-header track-narration ${mutedTracks.narration ? 'is-track-hidden' : ''}`}
             style={{ height: `${narrationTrackHeight}px`, minHeight: `${narrationTrackHeight}px`, cursor: 'pointer' }}
             onClick={() => {
               if (activeSceneId && onSelectNarration) onSelectNarration(activeSceneId);
@@ -1082,11 +1258,132 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-narration', sceneId: activeSceneId || undefined } });
             }}
           >
-            <MicIcon size={13} />
-            <span>Narration</span>
+            <b className="ed-tl-track-accent" style={{ background: '#2fb8aa' }} aria-hidden="true" />
+            <MicIcon size={14} />
+            <span className="ed-tl-track-name">Narration</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${mutedTracks.narration ? 'is-active' : ''}`}
+              aria-label="Mute Narration"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setMutedTracks, 'narration');
+              }}
+            >
+              {mutedTracks.narration ? <VolumeMuteIcon size={13} /> : <VolumeHighIcon size={13} />}
+            </button>
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${lockedTracks.narration ? 'is-active' : ''}`}
+              aria-label="Lock Narration"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setLockedTracks, 'narration');
+              }}
+            >
+              <TimelineLockIcon size={13} locked={Boolean(lockedTracks.narration)} />
+            </button>
           </div>
+
           <div
-            className="ed-track-header track-soundtrack"
+            className={`ed-track-header track-dialogue ${mutedTracks.dialogue ? 'is-track-hidden' : ''}`}
+            style={{ height: `${dialogueTrackHeight}px`, minHeight: `${dialogueTrackHeight}px`, cursor: 'pointer' }}
+            onClick={() => onSelectTrack?.('dialogue')}
+            title="Click to open Character Dialogue & Voice settings"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectTrack?.('dialogue');
+              setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-dialogue', sceneId: activeSceneId || undefined } });
+            }}
+          >
+            <b className="ed-tl-track-accent" style={{ background: '#f472b6' }} aria-hidden="true" />
+            <span className="ed-tl-speaker-av" style={{ background: '#f472b6' }} aria-hidden="true">D</span>
+            <div className="ed-tl-track-stack">
+              <span className="ed-tl-track-sub">CHARACTER</span>
+              <span className="ed-tl-track-name">Dialogue</span>
+            </div>
+            <span className="ed-tl-spacer" />
+            {packedDialogues.totalLanes > 1 && (
+              <button
+                type="button"
+                className="ed-track-lane-toggle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsDialogueExpanded(!isDialogueExpanded);
+                }}
+                title={isDialogueExpanded ? 'Collapse dialogue sub-lanes' : 'Expand all dialogue sub-lanes'}
+              >
+                {isDialogueExpanded ? `▾ ${packedDialogues.totalLanes}L` : `▸ ${packedDialogues.totalLanes}L`}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${mutedTracks.dialogue ? 'is-active' : ''}`}
+              aria-label="Mute Dialogue"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setMutedTracks, 'dialogue');
+              }}
+            >
+              {mutedTracks.dialogue ? <VolumeMuteIcon size={13} /> : <VolumeHighIcon size={13} />}
+            </button>
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${lockedTracks.dialogue ? 'is-active' : ''}`}
+              aria-label="Lock Dialogue"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setLockedTracks, 'dialogue');
+              }}
+            >
+              <TimelineLockIcon size={13} locked={Boolean(lockedTracks.dialogue)} />
+            </button>
+          </div>
+
+          <div
+            className={`ed-track-header track-overlays ${hiddenTracks.overlays ? 'is-track-hidden' : ''}`}
+            style={{ height: `${overlayTrackHeight}px`, minHeight: `${overlayTrackHeight}px`, cursor: 'pointer' }}
+            onClick={() => onSelectTrack?.('overlays')}
+            title="Click to open Overlays & Effects settings"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectTrack?.('overlays');
+              setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-overlays', sceneId: activeSceneId || undefined } });
+            }}
+          >
+            <b className="ed-tl-track-accent" style={{ background: '#fb923c' }} aria-hidden="true" />
+            <LayersIcon size={14} />
+            <span className="ed-tl-track-name">Overlays</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${hiddenTracks.overlays ? 'is-active' : ''}`}
+              aria-label="Hide Overlays"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setHiddenTracks, 'overlays');
+              }}
+            >
+              {hiddenTracks.overlays ? <TimelineEyeOffIcon size={13} /> : <TimelineEyeIcon size={13} />}
+            </button>
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${lockedTracks.overlays ? 'is-active' : ''}`}
+              aria-label="Lock Overlays"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setLockedTracks, 'overlays');
+              }}
+            >
+              <TimelineLockIcon size={13} locked={Boolean(lockedTracks.overlays)} />
+            </button>
+          </div>
+
+          <div
+            className={`ed-track-header track-soundtrack ${mutedTracks.soundtrack ? 'is-track-hidden' : ''}`}
             style={{ cursor: 'pointer' }}
             onClick={() => onSelectTrack?.('soundtrack')}
             title="Click to open Soundtrack & Music audio options"
@@ -1097,17 +1394,55 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-soundtrack', sceneId: activeSceneId || undefined } });
             }}
           >
-            <MusicIcon size={13} />
-            <span>Soundtrack</span>
+            <b className="ed-tl-track-accent" style={{ background: '#38bdf8' }} aria-hidden="true" />
+            <MusicIcon size={14} />
+            <span className="ed-tl-track-name">Soundtrack</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${mutedTracks.soundtrack ? 'is-active' : ''}`}
+              aria-label="Mute Soundtrack"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setMutedTracks, 'soundtrack');
+              }}
+            >
+              {mutedTracks.soundtrack ? <VolumeMuteIcon size={13} /> : <VolumeHighIcon size={13} />}
+            </button>
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${lockedTracks.soundtrack ? 'is-active' : ''}`}
+              aria-label="Lock Soundtrack"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setLockedTracks, 'soundtrack');
+              }}
+            >
+              <TimelineLockIcon size={13} locked={Boolean(lockedTracks.soundtrack)} />
+            </button>
           </div>
+
           <div
-            className="ed-track-header track-branding"
+            className={`ed-track-header track-branding ${hiddenTracks.branding ? 'is-track-hidden' : ''}`}
             style={{ cursor: 'pointer' }}
             onClick={() => onOpenBrandingModal?.()}
             title="Click to configure Channel Logo and Branding overlay"
           >
-            <span style={{ fontSize: '12px' }}>🏷️</span>
-            <span>Branding</span>
+            <b className="ed-tl-track-accent" style={{ background: '#a3e635' }} aria-hidden="true" />
+            <TimelineTagIcon size={14} />
+            <span className="ed-tl-track-name">Branding</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${hiddenTracks.branding ? 'is-active' : ''}`}
+              aria-label="Hide Branding"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setHiddenTracks, 'branding');
+              }}
+            >
+              {hiddenTracks.branding ? <TimelineEyeOffIcon size={13} /> : <TimelineEyeIcon size={13} />}
+            </button>
           </div>
         </div>
 
@@ -1119,7 +1454,7 @@ export const Timeline: React.FC<TimelineProps> = ({
             ['--timeline-grid-size' as any]: `${Math.max(28, tickIntervalSec * pxPerSec)}px`,
           }}
         >
-          {/* Time Ruler */}
+          {/* Time Ruler + Purple Scene Jump Flags */}
           <div className="ed-time-ruler" ref={rulerRef} onClick={handleRulerClick}>
             {rulerTicks.map((sec) => (
               <div
@@ -1127,12 +1462,40 @@ export const Timeline: React.FC<TimelineProps> = ({
                 className="ed-ruler-tick"
                 style={{ left: `${sec * pxPerSec}px` }}
               >
-                {sec % 60 === 0 ? `${sec / 60}:00` : `0:${String(sec % 60).padStart(2, '0')}`}
+                {`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}
               </div>
+            ))}
+            {scenes.map((scene, idx) => (
+              <button
+                key={`ruler-flag-${scene.sceneId}`}
+                type="button"
+                className={`ed-tl-ruler-flag ${scene.sceneId === activeSceneId ? 'active' : ''}`}
+                style={{ left: `${msToPx(scene.startMs)}px` }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectScene(scene.sceneId);
+                  onSeek(scene.startMs);
+                }}
+                aria-label={`Jump to scene ${scene.number || idx + 1}`}
+                title={`Jump to Scene ${scene.number || idx + 1}: ${scene.title}`}
+              >
+                {scene.number || idx + 1}
+              </button>
             ))}
           </div>
 
-          {/* Movable Playhead Line */}
+          {/* Dashed Scene Boundary Vertical Guides */}
+          <div className="ed-tl-boundaries-overlay" aria-hidden="true">
+            {scenes.slice(1).map((scene) => (
+              <div
+                key={`scene-divider-${scene.sceneId}`}
+                className="ed-tl-scene-divider"
+                style={{ left: `${msToPx(scene.startMs)}px` }}
+              />
+            ))}
+          </div>
+
+          {/* Movable Playhead Line + Floating Pill */}
           <div
             className="ed-playhead-line"
             style={{ left: `${playheadPx}px` }}
@@ -1141,93 +1504,136 @@ export const Timeline: React.FC<TimelineProps> = ({
               className="ed-playhead-head"
               onMouseDown={handlePlayheadMouseDown}
               title={`Playhead: ${formatTimeMs(playheadMs)}`}
-            />
+            >
+              <span className="ed-playhead-pill">{formatTimelineClock(playheadMs)}</span>
+            </div>
           </div>
 
-          {/* Track 1: Visuals (Scene Clips) */}
+          {/* Track 1: Visuals (Scene Clips + Transitions) */}
           <div
-            className="ed-track-row track-visuals"
+            className={`ed-track-row track-visuals ${hiddenTracks.visuals ? 'is-track-hidden' : ''}`}
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-visuals')}
           >
-            {scenes.map((scene) => {
+            {scenes.map((scene, idx) => {
               const isSelected = scene.sceneId === activeSceneId;
               const leftPx = msToPx(scene.startMs);
               const widthPx = msToPx(scene.endMs - scene.startMs);
-              const thumb = scene.imageUrl || scene.image?.imageUrl;
+              const thumb =
+                scene.animationData?.background?.imageUrl ||
+                scene.imageUrl ||
+                scene.image?.imageUrl;
               const hasVideo = Boolean(scene.videoUrl);
 
               return (
-                <div
-                  key={scene.sceneId}
-                  className={`ed-clip ${isSelected ? 'selected' : ''}`}
-                  style={{
-                    left: `${leftPx}px`,
-                    width: `${Math.max(30, widthPx)}px`,
-                  }}
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, scene.sceneId)}
-                  onDragOver={handleDragOver}
-                  onDrop={(e) => handleDrop(e, scene.sceneId)}
-                  onClick={(e) => {
-                    onSelectScene(scene.sceneId);
-                    if (rulerRef.current) {
-                      const rect = rulerRef.current.getBoundingClientRect();
-                      const clickPx = e.clientX - rect.left;
-                      const targetMs = Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx)));
-                      onSeek(targetMs);
-                    }
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onSelectScene(scene.sceneId);
-                    setContextMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      target: { type: 'scene', scene },
-                    });
-                  }}
-                  title={`${scene.title} (${formatDurationHuman(scene.endMs - scene.startMs)})`}
-                >
-                  {thumb && <img src={resolveAssetUrl(thumb)} alt="" className="ed-clip-thumb" />}
-                  <div className="ed-clip-body">
-                    <div className="ed-clip-title">
-                      <span className={`ed-clip-badge ${hasVideo ? 'video' : 'still'}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                        {hasVideo ? (
-                          <>
-                            <FilmIcon size={9} />
-                            <span>VIDEO</span>
-                          </>
-                        ) : (
-                          <>
-                            <ImageIcon size={9} />
-                            <span>STILL</span>
-                          </>
+                <React.Fragment key={scene.sceneId}>
+                  <div
+                    className={`ed-clip ed-tl-clip-v ${isSelected ? 'selected sel' : ''}`}
+                    style={{
+                      left: `${leftPx}px`,
+                      width: `${Math.max(30, widthPx)}px`,
+                    }}
+                    draggable={!lockedTracks.visuals}
+                    onDragStart={(e) => {
+                      if (lockedTracks.visuals) return;
+                      handleDragStart(e, scene.sceneId);
+                    }}
+                    onDragOver={handleDragOver}
+                    onDrop={(e) => {
+                      if (lockedTracks.visuals) return;
+                      handleDrop(e, scene.sceneId);
+                    }}
+                    onClick={(e) => {
+                      onSelectScene(scene.sceneId);
+                      if (rulerRef.current) {
+                        const rect = rulerRef.current.getBoundingClientRect();
+                        const clickPx = e.clientX - rect.left;
+                        const targetMs = Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx)));
+                        onSeek(targetMs);
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectScene(scene.sceneId);
+                      setContextMenu({
+                        x: e.clientX,
+                        y: e.clientY,
+                        target: { type: 'scene', scene },
+                      });
+                    }}
+                    title={`${scene.title} (${formatDurationHuman(scene.endMs - scene.startMs)})`}
+                  >
+                    {thumb ? (
+                      <img src={resolveAssetUrl(thumb)} alt="" className="ed-clip-thumb" />
+                    ) : (
+                      <span className="ed-clip-thumb fallback" aria-hidden="true" />
+                    )}
+                    <div className="ed-clip-body">
+                      <div className="ed-clip-title">
+                        <b>{scene.number || idx + 1}</b> {scene.title}
+                      </div>
+                      <div className="ed-tl-clip-meta">
+                        {widthPx >= 85 && (
+                          <span className="ed-clip-duration">
+                            {formatDurationHuman(scene.endMs - scene.startMs)}
+                          </span>
                         )}
-                      </span>
-                      {scene.number}. {scene.title}
+                        {widthPx >= 115 && (
+                          <span className={`ed-clip-badge ${hasVideo ? 'video' : 'still'}`}>
+                            {hasVideo ? (
+                              <>
+                                <FilmIcon size={9} />
+                                <span>Video</span>
+                              </>
+                            ) : (
+                              <>
+                                <ImageIcon size={9} />
+                                <span>Still</span>
+                              </>
+                            )}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="ed-clip-duration">
-                      {formatDurationHuman(scene.endMs - scene.startMs)}
-                    </div>
+
+                    {/* Right edge resize handle */}
+                    <div
+                      className="ed-clip-handle right"
+                      onMouseDown={(e) => handleResizeRightMouseDown(e, scene)}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Drag to resize scene duration"
+                    />
                   </div>
 
-                  {/* Right edge resize handle */}
-                  <div
-                    className="ed-clip-handle right"
-                    onMouseDown={(e) => handleResizeRightMouseDown(e, scene)}
-                    onClick={(e) => e.stopPropagation()}
-                    title="Drag to resize scene duration"
-                  />
-                </div>
+                  {idx > 0 && (() => {
+                    const transitionType = (scene.animationData as any)?.transition?.type;
+                    const transitionLabel = transitionType === 'cut' ? 'cut' : 'smooth crossfade';
+                    return (
+                      <button
+                        type="button"
+                        className="ed-tl-transition-btn"
+                        style={{ left: `${leftPx}px` }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectScene(scene.sceneId);
+                          onSeek(scene.startMs);
+                        }}
+                        aria-label={`Transition before scene ${scene.number || idx + 1}: ${transitionLabel}`}
+                        title={`Transition before Scene ${scene.number || idx + 1}: ${transitionLabel}`}
+                      >
+                        <TimelineTransitionIcon size={11} />
+                      </button>
+                    );
+                  })()}
+                </React.Fragment>
               );
             })}
           </div>
 
           {/* Track 2: 2D Characters & Animation Clips */}
           <div
-            className="ed-track-row track-rig"
+            className={`ed-track-row track-rig ${hiddenTracks.rig ? 'is-track-hidden' : ''}`}
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-rig')}
           >
@@ -1247,39 +1653,18 @@ export const Timeline: React.FC<TimelineProps> = ({
                 const isMotionPath = clip?.action === 'walk' && clip.motionMode === 'motion_path';
 
                 const cues = scene.animationData?.expressionCues || [];
-                const charCue = cues.find(
+                const charCues = cues.filter(
                   (c) => c.characterInstanceId === inst.instanceId || c.characterId === inst.characterId
                 );
-                const activeExpr = charCue?.expression;
+                const activeExpr = charCues[0]?.expression;
 
                 return (
                   <div
                     key={`char-clip-${inst.instanceId}`}
-                    className={`ed-char-block ${isSelected ? 'selected' : ''}`}
+                    className={`ed-char-block ed-tl-clip-r ${isSelected ? 'selected sel' : ''}`}
                     style={{
                       left: `${leftPx}px`,
                       width: `${Math.max(28, widthPx)}px`,
-                      position: 'absolute',
-                      top: '5px',
-                      height: '36px',
-                      borderRadius: '4px',
-                      background: isSelected
-                        ? 'var(--ed-rig-border)'
-                        : 'var(--ed-rig-bg)',
-                      border: isSelected
-                        ? '2px solid var(--ed-rig-border)'
-                        : '1px solid var(--ed-rig-border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      padding: '0 8px',
-                      gap: '6px',
-                      fontSize: '11px',
-                      color: isSelected ? 'var(--ed-rig-text-dim)' : 'var(--ed-rig-text)',
-                      cursor: 'pointer',
-                      overflow: 'hidden',
-                      whiteSpace: 'nowrap',
-                      boxShadow: isSelected ? '0 0 10px rgba(139, 92, 246, 0.5)' : undefined,
-                      zIndex: isSelected ? 5 : 2,
                     }}
                     onClick={(e) => {
                       onSelectScene(scene.sceneId);
@@ -1309,51 +1694,274 @@ export const Timeline: React.FC<TimelineProps> = ({
                     }}
                     title={`${inst.name}: ${action.toUpperCase()} (${isMotionPath ? 'Motion Path' : 'In-Place'}) - ${formatDurationHuman(clipDurationMs)}`}
                   >
-                    <span>{inst.characterId === 'pip_the_bear' ? '🐻' : '🧒'}</span>
-                    <span style={{ fontWeight: 600 }}>{inst.name}</span>
-                    <span
-                      style={{
-                        fontSize: '9px',
-                        fontWeight: 700,
-                        textTransform: 'uppercase',
-                        padding: '1px 4px',
-                        borderRadius: '3px',
-                        background: 'rgba(255, 255, 255, 0.12)',
-                        color: isMotionPath ? '#34d399' : '#e2e8f0',
-                      }}
-                    >
-                      {action} {isMotionPath ? '➔' : ''}
+                    <TimelineRigIcon size={12} />
+                    <span className="ed-tl-clip-label">
+                      {inst.name} · {action}{isMotionPath ? ' ➔' : ''}
                     </span>
-                    {activeExpr && (
-                      <span
-                        style={{
-                          fontSize: '9px',
-                          fontWeight: 600,
-                          padding: '1px 4px',
-                          borderRadius: '3px',
-                          background: 'rgba(236, 72, 153, 0.25)',
-                          color: '#fbcfe8',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '2px',
-                        }}
-                        title={`Expression: ${activeExpr}`}
-                      >
-                        {getExpressionEmoji(activeExpr)} {activeExpr}
+                    {activeExpr && widthPx >= 110 && (
+                      <span className="ed-tl-expr-chip" title={`Expression: ${activeExpr}`}>
+                        {getExpressionEmoji(activeExpr)}
                       </span>
                     )}
-                    <span style={{ fontSize: '10px', opacity: 0.8, fontFamily: 'monospace' }}>
-                      {formatDurationHuman(clipDurationMs)}
-                    </span>
+                    {widthPx >= 140 && (
+                      <em className="ed-tl-clip-dur">{formatDurationHuman(clipDurationMs)}</em>
+                    )}
+                    {charCues.map((cue, cueIdx) => {
+                      const pct = Math.max(8, Math.min(92, (cue.startMs / Math.max(1, clipDurationMs)) * 100));
+                      return (
+                        <span
+                          key={`kf-${inst.instanceId}-${cueIdx}`}
+                          className="ed-tl-kf"
+                          style={{ left: `${pct}%` }}
+                          title={`Expression keyframe: ${cue.expression}`}
+                          aria-hidden="true"
+                        />
+                      );
+                    })}
                   </div>
                 );
               });
             })}
           </div>
 
-          {/* Track: Dialogue & Lip-Sync */}
+          {/* Track 3: Narration & Narrator Dialogue Clips */}
           <div
-            className="ed-track-row track-dialogue"
+            className={`ed-track-row track-narration ${mutedTracks.narration ? 'is-track-hidden' : ''}`}
+            style={{ height: `${narrationTrackHeight}px`, minHeight: `${narrationTrackHeight}px`, position: 'relative' }}
+            onClick={handleTrackRowClick}
+            onContextMenu={(e) => {
+              if (activeSceneId && onSelectNarration) onSelectNarration(activeSceneId);
+              handleTrackContextMenu(e, 'track-narration');
+            }}
+          >
+            {packedNarration.items.map(({ item, scene, startMs, durationMs, lane }) => {
+              const sceneStartPx = msToPx(scene.startMs);
+              const sceneEndPx = msToPx(scene.endMs);
+              const sceneWidthPx = Math.max(1, sceneEndPx - sceneStartPx);
+              const minClipWidthPx = Math.min(28, sceneWidthPx);
+              const leftPx = Math.min(Math.max(msToPx(startMs), sceneStartPx), Math.max(sceneStartPx, sceneEndPx - minClipWidthPx));
+              const widthPx = Math.max(1, Math.min(Math.max(minClipWidthPx, msToPx(durationMs)), sceneEndPx - leftPx));
+              const topPx = 4 + lane * 44;
+
+              if (item.kind === 'dialogue') {
+                const dlg = item.dialogue;
+                const isSelected = dlg.id === selectedDialogueId;
+                const sceneDuration = scene.endMs - scene.startMs;
+                const originalDuration = dlg.durationMs || 3000;
+                const originalStart = dlg.startMs || 0;
+                const isOverflow = originalStart < 0 || originalStart + originalDuration > sceneDuration;
+                const isColliding = Boolean(
+                  scene.animationData?.speechSchedule?.overlaps?.some(
+                    (overlap: any) =>
+                      !overlap.isIntentional &&
+                      (overlap.item1Id === dlg.id || overlap.item2Id === dlg.id),
+                  ),
+                );
+                const hasAudio = Boolean(dlg.audioUrl);
+                const dlgTiming = evaluateDialogueTimingStatus(dlg);
+                const tag = hasAudio
+                  ? (dlgTiming.isStale ? 'STALE' : dlgTiming.tone === 'aligned' ? 'ALIGNED' : dlgTiming.tone === 'estimated' ? 'EST' : null)
+                  : 'EST';
+                const tagCls = hasAudio
+                  ? (dlgTiming.isStale ? 'stale' : dlgTiming.tone === 'aligned' ? 'aligned' : 'estimated')
+                  : 'estimated';
+
+                return (
+                  <div
+                    key={`narrator-clip-${dlg.id}`}
+                    className={`ed-audio-block ed-tl-clip-n ${isSelected ? 'selected sel' : ''} ${isOverflow || isColliding ? 'overflow' : ''} ${!hasAudio || dlgTiming.tone === 'estimated' ? 'is-estimated' : 'is-generated'}`}
+                    style={{
+                      left: `${leftPx}px`,
+                      width: `${widthPx}px`,
+                      top: `${topPx}px`,
+                      height: '38px',
+                      boxSizing: 'border-box',
+                    }}
+                    onMouseDown={(e) => handleDialogueMouseDown(e, scene, dlg.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectScene(scene.sceneId);
+                      onSelectDialogue?.(dlg.id);
+                      if (rulerRef.current) {
+                        const rect = rulerRef.current.getBoundingClientRect();
+                        const clickPx = e.clientX - rect.left;
+                        onSeek(Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx))));
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectScene(scene.sceneId);
+                      onSelectDialogue?.(dlg.id);
+                      setContextMenu({
+                        x: e.clientX,
+                        y: e.clientY,
+                        target: { type: 'dialogue', scene, dialogue: dlg },
+                      });
+                    }}
+                    title={`Narrator: "${dlg.text}" • Start +${formatDurationHuman(dlg.startMs || 0)} • Duration ${formatDurationHuman(durationMs)}${isOverflow ? ' • EXCEEDS SCENE DURATION' : ''}${isColliding ? ' • UNINTENDED SPEECH OVERLAP' : ''}`}
+                  >
+                    <div className="ed-tl-clip-row">
+                      <MicIcon size={11} />
+                      <span className="ed-tl-clip-label">
+                        <strong>Narrator:</strong> {dlg.text}
+                      </span>
+                      {tag && widthPx >= 72 && (
+                        <span
+                          className={`ed-timeline-timing-pill ${tagCls}`}
+                          title={dlgTiming.warningMessage || dlgTiming.badgeLabel}
+                        >
+                          {tag}
+                        </span>
+                      )}
+                      {(!hasAudio || dlgTiming.isStale) && onRegenerateDialogue && widthPx >= 135 && (
+                        <button
+                          type="button"
+                          className="ed-tl-gen-btn"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectScene(scene.sceneId);
+                            onSelectDialogue?.(dlg.id);
+                            onRegenerateDialogue(scene.sceneId, dlg.id);
+                          }}
+                          title="Generate narrator line audio"
+                        >
+                          Generate
+                        </button>
+                      )}
+                      {(isOverflow || isColliding) && <AlertTriangleIcon size={12} color="#ef4444" />}
+                    </div>
+                    {hasAudio ? (
+                      <TimelineWaveformSvg />
+                    ) : (
+                      <div className="ed-tl-flatline" aria-hidden="true" />
+                    )}
+                    <div
+                      className="ed-dialogue-handle right"
+                      onMouseDown={(e) => handleDialogueResizeRightMouseDown(e, scene, dlg.id)}
+                      title="Drag to trim narrator audio duration"
+                    />
+                  </div>
+                );
+              }
+
+              const isSelected = scene.sceneId === activeSceneId;
+              const audioDuration = durationMs;
+              const isOverflow = Boolean(
+                scene.actualAudioDurationMs &&
+                scene.actualAudioDurationMs > (scene.endMs - scene.startMs),
+              );
+              const isVerified = Boolean(scene.actualAudioDurationMs);
+              const hasAudio = Boolean(scene.audioUrl);
+              const narrTiming = evaluateNarrationTimingStatus(scene);
+              const narrTag = !hasAudio
+                ? 'EST'
+                : narrTiming.isStale
+                  ? 'STALE'
+                  : narrTiming.tone === 'aligned'
+                    ? 'ALIGNED'
+                    : narrTiming.tone === 'estimated'
+                      ? 'EST'
+                      : null;
+
+              return (
+                <div
+                  key={`audio-${scene.sceneId}`}
+                  className={`ed-audio-block ed-tl-clip-n ${isSelected ? 'selected sel' : ''} ${isOverflow ? 'overflow' : ''} ${!hasAudio || narrTiming.tone === 'estimated' ? 'is-estimated' : 'is-generated'}`}
+                  style={{
+                    left: `${leftPx}px`,
+                    width: `${Math.max(20, widthPx)}px`,
+                    top: `${topPx}px`,
+                    height: '38px',
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectScene(scene.sceneId);
+                    onSelectNarration?.(scene.sceneId);
+                    if (rulerRef.current) {
+                      const rect = rulerRef.current.getBoundingClientRect();
+                      const clickPx = e.clientX - rect.left;
+                      onSeek(Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx))));
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectScene(scene.sceneId);
+                    onSelectNarration?.(scene.sceneId);
+                    setContextMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      target: { type: 'narration', scene },
+                    });
+                  }}
+                  title={
+                    isOverflow
+                      ? `Narration (${formatDurationHuman(audioDuration)}) exceeds clip duration!`
+                      : `Narration: ${scene.narration?.slice(0, 40)}... • ${narrTiming.badgeLabel}${narrTiming.warningMessage ? ` (${narrTiming.warningMessage})` : ''}`
+                  }
+                >
+                  <div className="ed-tl-clip-row">
+                    <MicIcon size={11} />
+                    <span className="ed-tl-clip-label">{scene.title} Voice</span>
+                    {widthPx >= 90 && (
+                      <span className="ed-tl-chip-dur">
+                        {isVerified ? (
+                          <>
+                            <CheckIcon size={9} />
+                            <span>{formatDurationHuman(audioDuration)}</span>
+                          </>
+                        ) : (
+                          `~${formatDurationHuman(audioDuration)}`
+                        )}
+                      </span>
+                    )}
+                    {narrTag && widthPx >= 110 && (
+                      <span
+                        className={`ed-timeline-timing-pill ${
+                          !hasAudio
+                            ? 'estimated'
+                            : narrTiming.isStale
+                              ? 'stale'
+                              : narrTiming.tone === 'aligned'
+                                ? 'aligned'
+                                : 'estimated'
+                        }`}
+                      >
+                        {narrTag}
+                      </span>
+                    )}
+                    {(!hasAudio || narrTiming.isStale) && onRegenerateNarration && widthPx >= 140 && (
+                      <button
+                        type="button"
+                        className="ed-tl-gen-btn"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectScene(scene.sceneId);
+                          onSelectNarration?.(scene.sceneId);
+                          onRegenerateNarration(scene.sceneId);
+                        }}
+                        title="Generate scene narration audio"
+                      >
+                        Generate
+                      </button>
+                    )}
+                  </div>
+                  {hasAudio ? (
+                    <TimelineWaveformSvg />
+                  ) : (
+                    <div className="ed-tl-flatline" aria-hidden="true" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Track 4: Character Dialogue & Lip-Sync */}
+          <div
+            className={`ed-track-row track-dialogue ${mutedTracks.dialogue ? 'is-track-hidden' : ''}`}
             style={{ height: `${dialogueTrackHeight}px`, minHeight: `${dialogueTrackHeight}px`, position: 'relative' }}
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-dialogue')}
@@ -1377,44 +1985,24 @@ export const Timeline: React.FC<TimelineProps> = ({
               );
               const hasAudio = Boolean(dlg.audioUrl);
               const visemeCount = dlg.visemeCues?.length || 0;
-              const topPx = 3 + lane * 26;
+              const topPx = 3 + lane * 32;
+              const palette = getSpeakerBadgePalette(dlg.characterName);
+              const dlgTiming = evaluateDialogueTimingStatus(dlg);
+              const dlgTag = hasAudio
+                ? (dlgTiming.isStale ? 'STALE' : dlgTiming.tone === 'aligned' ? 'ALIGNED' : dlgTiming.tone === 'estimated' ? 'EST' : null)
+                : null;
+              const isEstimatedVisual = !hasAudio || dlgTiming.tone === 'estimated';
 
               return (
                 <div
                   key={`dlg-clip-${dlg.id}`}
-                  className={`ed-dialogue-block ${isSelected ? 'selected' : ''} ${isOverflow || isColliding ? 'overflow' : ''}`}
+                  className={`ed-dialogue-block ed-tl-clip-dlg tl-spk-${palette.colorClass} ${isSelected ? 'selected sel' : ''} ${isOverflow || isColliding ? 'overflow' : ''} ${isSimultaneous ? 'is-simul' : ''} ${isEstimatedVisual ? 'is-estimated' : 'is-generated'}`}
                   style={{
                     left: `${leftPx}px`,
                     width: `${widthPx}px`,
-                    position: 'absolute',
                     top: `${topPx}px`,
-                    height: '22px',
-                    borderRadius: '4px',
-                    background: isOverflow || isColliding
-                      ? 'rgba(239, 68, 68, 0.25)'
-                      : isSimultaneous
-                      ? 'rgba(147, 51, 234, 0.28)'
-                      : isSelected
-                      ? 'var(--ed-dialogue-border)'
-                      : 'var(--ed-dialogue-bg)',
-                    border: isOverflow || isColliding
-                      ? '2px solid #ef4444'
-                      : isSimultaneous
-                      ? '1px dashed #c084fc'
-                      : isSelected
-                      ? '2px solid var(--ed-dialogue-border)'
-                      : '1px solid var(--ed-dialogue-border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '0 6px',
-                    gap: '5px',
-                    fontSize: '11px',
-                    color: isOverflow || isColliding ? '#ef4444' : isSelected ? 'var(--ed-dialogue-text-dim)' : 'var(--ed-dialogue-text)',
-                    overflow: 'hidden',
-                    whiteSpace: 'nowrap',
-                    boxShadow: isSelected ? '0 0 10px rgba(236, 72, 153, 0.5)' : undefined,
+                    height: '28px',
                     zIndex: isSelected ? 5 : 2,
-                    cursor: 'pointer',
                     boxSizing: 'border-box',
                   }}
                   onMouseDown={(e) => handleDialogueMouseDown(e, scene, dlg.id)}
@@ -1442,93 +2030,54 @@ export const Timeline: React.FC<TimelineProps> = ({
                   }}
                   title={`${dlg.characterName}: "${dlg.text}" (Offset: +${formatDurationHuman(dlg.startMs || 0)}, Dur: ${formatDurationHuman(durationMs)})${isOverflow ? ' - EXCEEDS SCENE DURATION!' : ''}${isColliding ? ' - UNINTENDED OVERLAP COLLISION!' : ''}${isSimultaneous ? ' - (Simultaneous Speech)' : ''}`}
                 >
-                  <span style={{ fontSize: '12px', flexShrink: 0 }}>👄</span>
-                  {isSimultaneous && (
-                    <span style={{ fontSize: '8px', fontWeight: 800, padding: '0px 3px', borderRadius: '2px', background: '#9333ea', color: '#fff', flexShrink: 0 }}>
-                      SIMUL
-                    </span>
-                  )}
+                  {isSelected && <span className="ed-tl-grip left" aria-hidden="true" />}
+                  <i className="ed-tl-speaker-av mini" style={{ background: palette.avatarColor }} aria-hidden="true">
+                    {palette.initial}
+                  </i>
+                  {isSimultaneous && <span className="ed-tl-simul-pill">SIMUL</span>}
                   {isColliding && (
                     <span title="Speech collision with previous clip" style={{ fontSize: '11px', flexShrink: 0, color: '#ef4444' }}>
                       ⚠️
                     </span>
                   )}
-                  {widthPx >= 60 && (
-                    <span
-                      style={{
-                        fontWeight: 600,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        flexShrink: widthPx < 140 ? 1 : 0,
-                      }}
-                    >
-                      {dlg.characterName}:
+                  {widthPx >= 56 && (
+                    <span className="ed-tl-clip-label">
+                      <strong>{dlg.characterName}:</strong> {dlg.text}
                     </span>
                   )}
-                  {widthPx >= 130 && (
+                  {widthPx >= 145 && (
+                    <em className="ed-tl-clip-dur">
+                      {hasAudio ? '' : '~'}{formatDurationHuman(durationMs)}
+                    </em>
+                  )}
+                  {hasAudio && widthPx >= 85 && dlgTag && (
                     <span
-                      style={{
-                        opacity: 0.9,
-                        fontStyle: 'italic',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        flex: 1,
-                        minWidth: 0,
-                      }}
+                      className={`ed-timeline-timing-pill ${
+                        dlgTiming.isStale ? 'stale' : dlgTiming.tone === 'aligned' ? 'aligned' : 'estimated'
+                      }`}
+                      title={dlgTiming.warningMessage || dlgTiming.badgeLabel}
                     >
-                      "{dlg.text}"
+                      {dlgTag}
                     </span>
                   )}
-                  {widthPx >= 170 && (
-                    <span
-                      style={{
-                        fontSize: '9px',
-                        opacity: 0.8,
-                        fontFamily: 'monospace',
-                        background: 'rgba(0, 0, 0, 0.25)',
-                        padding: '1px 4px',
-                        borderRadius: '3px',
-                        flexShrink: 0,
+                  {!hasAudio && onRegenerateDialogue && widthPx >= 150 && (
+                    <button
+                      type="button"
+                      className="ed-tl-gen-btn"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectScene(scene.sceneId);
+                        onSelectDialogue?.(dlg.id);
+                        onRegenerateDialogue(scene.sceneId, dlg.id);
                       }}
+                      title="Generate dialogue voice audio"
                     >
-                      +{((dlg.startMs || 0) / 1000).toFixed(1)}s | {(durationMs / 1000).toFixed(1)}s
-                    </span>
+                      Generate
+                    </button>
                   )}
-                  {hasAudio ? (
-                    <span title="Dialogue audio generated" style={{ color: '#34d399', fontSize: '10px', flexShrink: 0 }}>🔊</span>
-                  ) : (
-                    <span title="No audio generated" style={{ color: '#94a3b8', fontSize: '10px', flexShrink: 0 }}>🔇</span>
-                  )}
-                  {hasAudio && widthPx >= 85 && (() => {
-                    const dlgTiming = evaluateDialogueTimingStatus(dlg);
-                    const tag = dlgTiming.isStale ? 'STALE' : dlgTiming.tone === 'aligned' ? 'ALIGNED' : dlgTiming.tone === 'estimated' ? 'EST' : null;
-                    if (!tag) return null;
-                    const cls = dlgTiming.isStale ? 'stale' : dlgTiming.tone === 'aligned' ? 'aligned' : 'estimated';
-                    return (
-                      <span
-                        className={`ed-timeline-timing-pill ${cls}`}
-                        title={dlgTiming.warningMessage || dlgTiming.badgeLabel}
-                      >
-                        {tag}
-                      </span>
-                    );
-                  })()}
-                  {visemeCount > 0 && widthPx >= 100 && (
-                    <span
-                      style={{
-                        fontSize: '9px',
-                        fontWeight: 700,
-                        padding: '1px 4px',
-                        borderRadius: '3px',
-                        background: 'rgba(255, 255, 255, 0.12)',
-                        color: '#a7f3d0',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {visemeCount}v
-                    </span>
+                  {visemeCount > 0 && widthPx >= 120 && (
+                    <span className="ed-tl-viseme-pill">{visemeCount}v</span>
                   )}
                   {isOverflow && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }} title="Exceeds scene duration">
@@ -1542,14 +2091,15 @@ export const Timeline: React.FC<TimelineProps> = ({
                     onMouseDown={(e) => handleDialogueResizeRightMouseDown(e, scene, dlg.id)}
                     title="Drag to trim dialogue duration"
                   />
+                  {isSelected && <span className="ed-tl-grip right" aria-hidden="true" />}
                 </div>
               );
             })}
           </div>
 
-          {/* Track: Educational & Geographic Overlays */}
+          {/* Track 5: Educational & Geographic Overlays */}
           <div
-            className="ed-track-row track-overlays"
+            className={`ed-track-row track-overlays ${hiddenTracks.overlays ? 'is-track-hidden' : ''}`}
             style={{ height: `${overlayTrackHeight}px`, minHeight: `${overlayTrackHeight}px`, position: 'relative' }}
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-overlays')}
@@ -1567,7 +2117,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                 return (
                   <div
                     key={cluster.id}
-                    className={`ed-overlay-group-badge ${hasSelected ? 'has-selected' : ''}`}
+                    className={`ed-overlay-group-badge ed-tl-clip-o ${hasSelected ? 'has-selected sel' : ''}`}
                     style={{
                       left: `${leftPx}px`,
                       width: `${Math.max(72, widthPx)}px`,
@@ -1609,34 +2159,20 @@ export const Timeline: React.FC<TimelineProps> = ({
               return (
                 <div
                   key={`overlay-clip-${ov.id}`}
-                  className={`ed-overlay-block ${isSelected ? 'selected' : ''}`}
+                  className={`ed-overlay-block ed-tl-clip-o ${isSelected ? 'selected sel' : ''}`}
                   style={{
                     left: `${leftPx}px`,
                     width: `${Math.max(26, widthPx)}px`,
                     position: 'absolute',
-                    top: '10px',
-                    height: '24px',
-                    borderRadius: '4px',
-                    background: isSelected
-                      ? 'var(--ed-overlay-border)'
-                      : 'var(--ed-overlay-bg)',
-                    border: isSelected
-                      ? '2px solid var(--ed-overlay-border)'
-                      : '1px solid var(--ed-overlay-border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '0 6px',
-                    gap: '4px',
-                    fontSize: '11px',
-                    color: isSelected ? 'var(--ed-overlay-text-dim)' : 'var(--ed-overlay-text)',
-                    cursor: 'grab',
-                    overflow: 'hidden',
-                    whiteSpace: 'nowrap',
-                    boxShadow: isSelected ? '0 0 10px rgba(6, 182, 212, 0.5)' : undefined,
+                    top: '8px',
+                    height: '28px',
                     zIndex: isSelected ? 5 : 2,
                     boxSizing: 'border-box',
                   }}
-                  onMouseDown={(e) => handleOverlayMouseDown(e, scene, ov.id)}
+                  onMouseDown={(e) => {
+                    if (lockedTracks.overlays) return;
+                    handleOverlayMouseDown(e, scene, ov.id);
+                  }}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectScene(scene.sceneId);
@@ -1663,36 +2199,17 @@ export const Timeline: React.FC<TimelineProps> = ({
                 >
                   <span style={{ fontSize: '11px', flexShrink: 0 }}>{getOverlayIcon(ov.type)}</span>
                   {widthPx >= 50 && (
-                    <span
-                      style={{
-                        fontWeight: 600,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        flex: 1,
-                        minWidth: 0,
-                      }}
-                    >
+                    <span className="ed-tl-clip-label">
                       {ov.title || ov.type}
                     </span>
                   )}
                   {widthPx >= 120 && (
-                    <span
-                      style={{
-                        fontSize: '9px',
-                        padding: '1px 3px',
-                        borderRadius: '3px',
-                        background: 'rgba(0, 0, 0, 0.1)',
-                        flexShrink: 0,
-                      }}
-                    >
+                    <span className="ed-tl-overlay-pos">
                       {ov.layerPosition === 'below_characters' ? 'under' : 'over'}
                     </span>
                   )}
                   {widthPx >= 160 && (
-                    <span style={{ fontSize: '9px', opacity: 0.8, fontFamily: 'monospace', flexShrink: 0 }}>
-                      {formatDurationHuman(durationMs)}
-                    </span>
+                    <em className="ed-tl-clip-dur">{formatDurationHuman(durationMs)}</em>
                   )}
 
                   {/* Right trim handle */}
@@ -1706,254 +2223,56 @@ export const Timeline: React.FC<TimelineProps> = ({
             })}
           </div>
 
-          {/* Track: Narrator speech and scene narration audio */}
+          {/* Track 6: Soundtrack */}
           <div
-            className="ed-track-row track-narration"
-            style={{ height: `${narrationTrackHeight}px`, minHeight: `${narrationTrackHeight}px`, position: 'relative' }}
-            onClick={handleTrackRowClick}
-            onContextMenu={(e) => {
-              if (activeSceneId && onSelectNarration) onSelectNarration(activeSceneId);
-              handleTrackContextMenu(e, 'track-narration');
-            }}
-          >
-            {packedNarration.items.map(({ item, scene, startMs, durationMs, lane }) => {
-              const sceneStartPx = msToPx(scene.startMs);
-              const sceneEndPx = msToPx(scene.endMs);
-              const sceneWidthPx = Math.max(1, sceneEndPx - sceneStartPx);
-              const minClipWidthPx = Math.min(28, sceneWidthPx);
-              const leftPx = Math.min(Math.max(msToPx(startMs), sceneStartPx), Math.max(sceneStartPx, sceneEndPx - minClipWidthPx));
-              const widthPx = Math.max(1, Math.min(Math.max(minClipWidthPx, msToPx(durationMs)), sceneEndPx - leftPx));
-              const topPx = 4 + lane * 40;
-
-              if (item.kind === 'dialogue') {
-                const dlg = item.dialogue;
-                const isSelected = dlg.id === selectedDialogueId;
-                const sceneDuration = scene.endMs - scene.startMs;
-                const originalDuration = dlg.durationMs || 3000;
-                const originalStart = dlg.startMs || 0;
-                const isOverflow = originalStart < 0 || originalStart + originalDuration > sceneDuration;
-                const isColliding = Boolean(
-                  scene.animationData?.speechSchedule?.overlaps?.some(
-                    (overlap: any) =>
-                      !overlap.isIntentional &&
-                      (overlap.item1Id === dlg.id || overlap.item2Id === dlg.id),
-                  ),
-                );
-                const hasAudio = Boolean(dlg.audioUrl);
-
-                return (
-                  <div
-                    key={`narrator-clip-${dlg.id}`}
-                    className={`ed-audio-block ${isSelected ? 'selected' : ''} ${isOverflow || isColliding ? 'overflow' : ''}`}
-                    style={{
-                      left: `${leftPx}px`,
-                      width: `${widthPx}px`,
-                      top: `${topPx}px`,
-                      height: '32px',
-                      padding: '0 6px',
-                      gap: '5px',
-                      fontSize: '10px',
-                      boxSizing: 'border-box',
-                    }}
-                    onMouseDown={(e) => handleDialogueMouseDown(e, scene, dlg.id)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectScene(scene.sceneId);
-                      onSelectDialogue?.(dlg.id);
-                      if (rulerRef.current) {
-                        const rect = rulerRef.current.getBoundingClientRect();
-                        const clickPx = e.clientX - rect.left;
-                        onSeek(Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx))));
-                      }
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onSelectScene(scene.sceneId);
-                      onSelectDialogue?.(dlg.id);
-                      setContextMenu({
-                        x: e.clientX,
-                        y: e.clientY,
-                        target: { type: 'dialogue', scene, dialogue: dlg },
-                      });
-                    }}
-                    title={`Narrator: "${dlg.text}" • Start +${formatDurationHuman(dlg.startMs || 0)} • Duration ${formatDurationHuman(durationMs)}${isOverflow ? ' • EXCEEDS SCENE DURATION' : ''}${isColliding ? ' • UNINTENDED SPEECH OVERLAP' : ''}`}
-                  >
-                    <MicIcon size={11} />
-                    <span style={{ fontWeight: 700, flexShrink: 0 }}>Narrator:</span>
-                    {widthPx >= 110 && (
-                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontStyle: 'italic', flex: 1 }}>
-                        "{dlg.text}"
-                      </span>
-                    )}
-                    {hasAudio ? (
-                      <span title="Narrator audio generated" style={{ color: '#34d399', flexShrink: 0 }}>🔊</span>
-                    ) : (
-                      <span title="Narrator audio not generated" style={{ color: '#94a3b8', flexShrink: 0 }}>🔇</span>
-                    )}
-                    {hasAudio && widthPx >= 85 && (() => {
-                      const dlgTiming = evaluateDialogueTimingStatus(dlg);
-                      const tag = dlgTiming.isStale ? 'STALE' : dlgTiming.tone === 'aligned' ? 'ALIGNED' : dlgTiming.tone === 'estimated' ? 'EST' : null;
-                      if (!tag) return null;
-                      const cls = dlgTiming.isStale ? 'stale' : dlgTiming.tone === 'aligned' ? 'aligned' : 'estimated';
-                      return (
-                        <span
-                          className={`ed-timeline-timing-pill ${cls}`}
-                          title={dlgTiming.warningMessage || dlgTiming.badgeLabel}
-                        >
-                          {tag}
-                        </span>
-                      );
-                    })()}
-                    {(isOverflow || isColliding) && <AlertTriangleIcon size={12} color="#ef4444" />}
-                    <div
-                      className="ed-dialogue-handle right"
-                      onMouseDown={(e) => handleDialogueResizeRightMouseDown(e, scene, dlg.id)}
-                      title="Drag to trim narrator audio duration"
-                    />
-                  </div>
-                );
-              }
-
-              const isSelected = scene.sceneId === activeSceneId;
-              const audioDuration = durationMs;
-              const isOverflow = Boolean(
-                scene.actualAudioDurationMs &&
-                scene.actualAudioDurationMs > (scene.endMs - scene.startMs),
-              );
-              const isVerified = Boolean(scene.actualAudioDurationMs);
-              const narrTiming = evaluateNarrationTimingStatus(scene);
-              const narrTag = !scene.audioUrl
-                ? null
-                : narrTiming.isStale
-                  ? 'STALE'
-                  : narrTiming.tone === 'aligned'
-                    ? 'ALIGNED'
-                    : narrTiming.tone === 'estimated'
-                      ? 'EST'
-                      : null;
-
-              return (
-                <div
-                  key={`audio-${scene.sceneId}`}
-                  className={`ed-audio-block ${isSelected ? 'selected' : ''} ${isOverflow ? 'overflow' : ''}`}
-                  style={{
-                    left: `${leftPx}px`,
-                    width: `${Math.max(20, widthPx)}px`,
-                    top: `${topPx}px`,
-                    height: '32px',
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectScene(scene.sceneId);
-                    onSelectNarration?.(scene.sceneId);
-                    if (rulerRef.current) {
-                      const rect = rulerRef.current.getBoundingClientRect();
-                      const clickPx = e.clientX - rect.left;
-                      onSeek(Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx))));
-                    }
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onSelectScene(scene.sceneId);
-                    onSelectNarration?.(scene.sceneId);
-                    setContextMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      target: { type: 'narration', scene },
-                    });
-                  }}
-                  title={
-                    isOverflow
-                      ? `Narration (${formatDurationHuman(audioDuration)}) exceeds clip duration!`
-                      : `Narration: ${scene.narration?.slice(0, 40)}... • ${narrTiming.badgeLabel}${narrTiming.warningMessage ? ` (${narrTiming.warningMessage})` : ''}`
-                  }
-                >
-                  <MicIcon size={11} />
-                  <span>{scene.title} Voice</span>
-                  <span>
-                    ({isVerified ? (
-                      <>
-                        {formatDurationHuman(audioDuration)} <CheckIcon size={10} />
-                      </>
-                    ) : (
-                      `~${formatDurationHuman(audioDuration)} est`
-                    )})
-                  </span>
-                  {narrTag && widthPx >= 110 && (
-                    <span
-                      className={`ed-timeline-timing-pill ${
-                        narrTiming.isStale
-                          ? 'stale'
-                          : narrTiming.tone === 'aligned'
-                            ? 'aligned'
-                            : 'estimated'
-                      }`}
-                    >
-                      {narrTag}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Track 3: Soundtrack */}
-          <div
-            className="ed-track-row track-soundtrack"
+            className={`ed-track-row track-soundtrack ${mutedTracks.soundtrack ? 'is-track-hidden' : ''}`}
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-soundtrack')}
           >
             {selectedMusic && selectedMusic !== 'none' && totalDurationMs > 0 && (
               <div
-                className="ed-music-block"
+                className="ed-music-block ed-tl-clip-m"
                 style={{
                   left: '0px',
                   width: `${msToPx(totalDurationMs)}px`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
                 }}
                 title={`Background Soundtrack: ${selectedMusic}`}
               >
-                <MusicIcon size={12} />
-                <span>
-                  Soundtrack: {selectedMusic.replace('/storage/music/', '').replace(/\.mp3$/, '')}
-                </span>
+                <div className="ed-tl-clip-row">
+                  <MusicIcon size={12} />
+                  <span className="ed-tl-clip-label">
+                    {selectedMusic.replace('/storage/music/', '').replace(/\.mp3$/, '')}
+                  </span>
+                  <em className="ed-tl-clip-dur">auto-duck</em>
+                </div>
+                <TimelineWaveformSvg />
+                <TimelineDuckEnvelopeSvg />
               </div>
             )}
           </div>
 
-          {/* Track: Channel Branding Overlay */}
+          {/* Track 7: Channel Branding Overlay */}
           <div
             className="ed-track-row track-branding"
-            style={{ position: 'relative', top: '50%', transform: 'translateY(-50%)' }}
+            style={{
+              position: 'relative',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              opacity: hiddenTracks.branding ? 0.38 : 1,
+            }}
             onClick={handleTrackRowClick}
             onDoubleClick={() => onOpenBrandingModal?.()}
             title="Branding Overlay Track (Click to edit timing, double-click to open settings)"
           >
             {branding?.enabled && branding?.logoUrl ? (
               <div
-                className="ed-branding-clip"
+                className="ed-branding-clip ed-tl-clip-b"
                 style={{
                   position: 'absolute',
                   left: `${msToPx(branding.startTimeMs || 0)}px`,
                   width: `${Math.max(40, msToPx(branding.alwaysVisible ? totalDurationMs : Math.max(1000, (branding.endTimeMs || totalDurationMs) - (branding.startTimeMs || 0))))}px`,
-                  height: '24px',
+                  height: '30px',
                   top: '5px',
-                  background: 'var(--ed-rig-bg)',
-                  border: '1px solid var(--ed-rig-border)',
-                  borderRadius: '4px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '0 8px',
-                  fontSize: '11px',
-                  color: 'var(--ed-rig-text)',
-                  cursor: 'pointer',
-                  overflow: 'hidden',
-                  whiteSpace: 'nowrap',
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1965,33 +2284,35 @@ export const Timeline: React.FC<TimelineProps> = ({
                   alt="Logo"
                   style={{ width: '16px', height: '16px', objectFit: 'contain' }}
                 />
-                <span style={{ fontWeight: 600 }}>{branding.channelName || 'Channel Logo'}</span>
-                <span style={{ opacity: 0.75, fontSize: '10px' }}>
+                <span className="ed-tl-clip-label">{branding.channelName || 'Channel Logo'}</span>
+                <em className="ed-tl-clip-dur">
                   ({branding.alwaysVisible ? 'Entire Video' : `${formatTimeMs(branding.startTimeMs || 0)} - ${formatTimeMs(branding.endTimeMs || totalDurationMs)}`})
-                </span>
+                </em>
               </div>
             ) : (
               <div
-                style={{
-                  position: 'absolute',
-                  left: '10px',
-                  top: '5px',
-                  fontSize: '11px',
-                  color: 'var(--ed-text-muted, #94a3b8)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  cursor: 'pointer',
+                className="ed-tl-branding-empty"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBrandingModal?.();
                 }}
-                onClick={() => onOpenBrandingModal?.()}
               >
-                <span>🏷️ No Channel Logo Added</span>
-                <span style={{ color: 'var(--ed-accent)', textDecoration: 'underline' }}>+ Add Channel Logo</span>
+                <TimelineTagIcon size={13} />
+                <span>No Channel Logo Added</span>
+                <span className="ed-tl-branding-cta">+ Add Channel Logo</span>
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* 4. Bottom Selection & Legend Status Bar */}
+      <TimelineStatusBar
+        selectedSummary={selectedSummary}
+        viewStartMs={viewStartMs}
+        viewEndMs={viewEndMs}
+        totalDurationMs={totalDurationMs}
+      />
 
       {/* Overlapping Effects Popover */}
       {activeOverlayGroupPopover && (() => {
