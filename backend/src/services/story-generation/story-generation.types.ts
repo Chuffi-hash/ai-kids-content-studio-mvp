@@ -71,6 +71,7 @@ export interface StructuredScene {
   weather?: string;
   lighting?: string;
   sceneNotes?: string[];
+  pacing?: string;
   durationSeconds: number;
 }
 
