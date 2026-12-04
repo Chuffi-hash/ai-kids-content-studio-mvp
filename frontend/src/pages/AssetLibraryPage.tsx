@@ -1,325 +1,659 @@
-import React, { useState, useEffect } from 'react';
-import { getAllCharacters, Character } from '../services/character.service';
-import { getAllBackgroundAssets, BackgroundAsset } from '../services/studio.service';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ConfirmModal } from '../components/common/ConfirmModal';
+import { getStoryAssetFolders, createStoryAssetFolder, updateStoryAssetFolder, deleteStoryAssetFolder, moveStoryAssetToFolder, StoryAssetFolder } from '../services/asset-folders.service';
+import { getAllStories, getStoryAssetBundle, Story } from '../services/story.service';
+import type { EditorCharacter, EditorScene, EditorStory } from '../types/editor';
+import './asset-library.css';
+
+type AssetCategory = 'characters' | 'scenes' | 'backgrounds' | 'videos' | 'audio';
+type ActiveLocation = { kind: 'all' } | { kind: 'category'; category: AssetCategory } | { kind: 'folder'; folderId: string };
+type AssetKind = 'character' | 'scene' | 'background' | 'video' | 'audio';
+
+interface ProjectAsset {
+  key: string;
+  assetType: AssetKind;
+  assetId: string;
+  category: AssetCategory;
+  title: string;
+  subtitle: string;
+  url?: string | null;
+  sceneId?: string;
+  storyId: string;
+  character?: EditorCharacter;
+  scene?: EditorScene;
+}
+
+const CATEGORIES: Array<{ id: AssetCategory; label: string; icon: string }> = [
+  { id: 'characters', label: 'Characters', icon: '👥' },
+  { id: 'scenes', label: 'Scenes', icon: '🎬' },
+  { id: 'backgrounds', label: 'Backgrounds', icon: '🖼️' },
+  { id: 'videos', label: 'Videos', icon: '🎞️' },
+  { id: 'audio', label: 'Audio', icon: '🔊' },
+];
+
+function buildProjectAssets(story: EditorStory): ProjectAsset[] {
+  const assets: ProjectAsset[] = [];
+  for (const character of story.characters || []) {
+    assets.push({
+      key: `character:${character.id}`,
+      assetType: 'character',
+      assetId: character.id,
+      category: 'characters',
+      title: character.name,
+      subtitle: [character.species, character.personality].filter(Boolean).join(' • ') || 'Story character',
+      url: character.referenceImageUrl,
+      storyId: story.storyId,
+      character,
+    });
+  }
+
+  for (const scene of story.scenes || []) {
+    assets.push({
+      key: `scene:${scene.sceneId}`,
+      assetType: 'scene',
+      assetId: scene.sceneId,
+      category: 'scenes',
+      title: `Scene ${scene.number}: ${scene.title}`,
+      subtitle: scene.narration || 'Scene storyboard and production data',
+      url: scene.imageUrl || scene.image?.imageUrl,
+      sceneId: scene.sceneId,
+      storyId: story.storyId,
+      scene,
+    });
+
+    const backgroundUrl =
+      scene.imageUrl ||
+      scene.animationData?.background?.imageUrl ||
+      scene.image?.imageUrl ||
+      scene.backgroundVersions?.find((version: any) => version?.imageUrl)?.imageUrl ||
+      null;
+    if (backgroundUrl) {
+      assets.push({
+        key: `background:${scene.sceneId}`,
+        assetType: 'background',
+        assetId: scene.sceneId,
+        category: 'backgrounds',
+        title: `Scene ${scene.number} background`,
+        subtitle: scene.title,
+        url: backgroundUrl,
+        sceneId: scene.sceneId,
+        storyId: story.storyId,
+        scene,
+      });
+    }
+    if (scene.videoUrl) {
+      assets.push({
+        key: `video:${scene.sceneId}`,
+        assetType: 'video',
+        assetId: scene.sceneId,
+        category: 'videos',
+        title: `Scene ${scene.number} video`,
+        subtitle: scene.title,
+        url: scene.videoUrl,
+        sceneId: scene.sceneId,
+        storyId: story.storyId,
+        scene,
+      });
+    }
+    if (scene.audioUrl) {
+      assets.push({
+        key: `audio:${scene.sceneId}`,
+        assetType: 'audio',
+        assetId: scene.sceneId,
+        category: 'audio',
+        title: `Scene ${scene.number} narration audio`,
+        subtitle: scene.title,
+        url: scene.audioUrl,
+        sceneId: scene.sceneId,
+        storyId: story.storyId,
+        scene,
+      });
+    }
+  }
+  return assets;
+}
+
+function getFolderChildren(folders: StoryAssetFolder[], parentId: string | null) {
+  return folders.filter((folder) => (folder.parentId || null) === parentId);
+}
 
 export default function AssetLibraryPage() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'all' | 'characters' | 'backgrounds'>('all');
-  const [characters, setCharacters] = useState<Character[]>([]);
-  const [backgrounds, setBackgrounds] = useState<BackgroundAsset[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [stories, setStories] = useState<Story[]>([]);
+  const [selectedStoryId, setSelectedStoryId] = useState('');
+  const [storyBundle, setStoryBundle] = useState<EditorStory | null>(null);
+  const [folders, setFolders] = useState<StoryAssetFolder[]>([]);
+  const [folderAssignments, setFolderAssignments] = useState<Record<string, string>>({});
+  const [loadingStories, setLoadingStories] = useState(true);
+  const [loadingProject, setLoadingProject] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [activeLocation, setActiveLocation] = useState<ActiveLocation>({ kind: 'all' });
+  const [expandedFolders, setExpandedFolders] = useState<string[]>([]);
+  const [selectedAssetKeys, setSelectedAssetKeys] = useState<string[]>([]);
+  const [moveTarget, setMoveTarget] = useState('');
+  const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
+  const [folderDialog, setFolderDialog] = useState<'create' | 'rename' | null>(null);
+  const [folderName, setFolderName] = useState('');
+  const [folderBeingEdited, setFolderBeingEdited] = useState<StoryAssetFolder | null>(null);
+  const [folderToDelete, setFolderToDelete] = useState<StoryAssetFolder | null>(null);
+  const [isSavingFolder, setIsSavingFolder] = useState(false);
+  const [isDeletingFolder, setIsDeletingFolder] = useState(false);
+  const [isMovingAssets, setIsMovingAssets] = useState(false);
 
   useEffect(() => {
-    async function load() {
-      try {
-        setLoading(true);
-        const [chars, bgs] = await Promise.all([
-          getAllCharacters().catch(() => []),
-          getAllBackgroundAssets().catch(() => []),
-        ]);
-        setCharacters(chars);
-        setBackgrounds(bgs);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
+    let active = true;
+    getAllStories()
+      .then((data) => {
+        if (!active) return;
+        setStories(data);
+        if (data.length > 0) setSelectedStoryId(data[0].storyId);
+      })
+      .catch((loadError: any) => {
+        if (active) setError(loadError?.message || 'Failed to load story projects');
+      })
+      .finally(() => {
+        if (active) setLoadingStories(false);
+      });
+    return () => { active = false; };
   }, []);
 
-  const filteredChars = characters.filter((c) =>
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    c.species.toLowerCase().includes(search.toLowerCase())
+  useEffect(() => {
+    if (!selectedStoryId) {
+      setStoryBundle(null);
+      setFolders([]);
+      setFolderAssignments({});
+      return;
+    }
+    let active = true;
+    setLoadingProject(true);
+    setError(null);
+    setSelectedAssetKeys([]);
+    setActiveLocation({ kind: 'all' });
+    Promise.all([getStoryAssetBundle(selectedStoryId), getStoryAssetFolders(selectedStoryId)])
+      .then(([bundle, snapshot]) => {
+        if (!active) return;
+        setStoryBundle(bundle);
+        setFolders(snapshot.folders || []);
+        const assignments: Record<string, string> = {};
+        for (const item of snapshot.items || []) {
+          assignments[`${item.assetType}:${item.assetId}`] = item.folderId;
+        }
+        setFolderAssignments(assignments);
+        setExpandedFolders((current) => current.filter((id) => snapshot.folders.some((folder) => folder.id === id)));
+      })
+      .catch((loadError: any) => {
+        if (active) setError(loadError?.message || 'Failed to load assets for this project');
+      })
+      .finally(() => {
+        if (active) setLoadingProject(false);
+      });
+    return () => { active = false; };
+  }, [selectedStoryId]);
+
+  const assets = useMemo(
+    () => storyBundle ? buildProjectAssets(storyBundle) : [],
+    [storyBundle],
   );
 
-  const filteredBgs = backgrounds.filter((b) =>
-    b.name.toLowerCase().includes(search.toLowerCase()) ||
-    b.environmentType.toLowerCase().includes(search.toLowerCase())
-  );
+  const selectedFolderId = activeLocation.kind === 'folder' ? activeLocation.folderId : null;
+  const visibleAssets = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return assets.filter((asset) => {
+      const assignment = folderAssignments[`${asset.assetType}:${asset.assetId}`] || null;
+      let locationMatches = true;
+      if (activeLocation.kind === 'category') {
+        locationMatches = asset.category === activeLocation.category && !assignment;
+      } else if (activeLocation.kind === 'folder') {
+        locationMatches = assignment === activeLocation.folderId;
+      }
+      const searchMatches = !query ||
+        asset.title.toLowerCase().includes(query) ||
+        asset.subtitle.toLowerCase().includes(query);
+      return locationMatches && searchMatches;
+    });
+  }, [assets, folderAssignments, activeLocation, search]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<AssetCategory, number> = {
+      characters: 0, scenes: 0, backgrounds: 0, videos: 0, audio: 0,
+    };
+    for (const asset of assets) {
+      const assignment = folderAssignments[`${asset.assetType}:${asset.assetId}`];
+      if (!assignment) counts[asset.category] += 1;
+    }
+    return counts;
+  }, [assets, folderAssignments]);
+
+  const selectedStory = stories.find((story) => story.storyId === selectedStoryId) || null;
+  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId) || null;
+  const allVisibleSelected = visibleAssets.length > 0 && visibleAssets.every((asset) => selectedAssetKeys.includes(asset.key));
+
+  function refreshFolderSnapshot(nextFolders?: StoryAssetFolder[]) {
+    if (nextFolders) setFolders(nextFolders);
+  }
+
+  async function reloadFolders() {
+    if (!selectedStoryId) return;
+    const snapshot = await getStoryAssetFolders(selectedStoryId);
+    setFolders(snapshot.folders || []);
+    const nextAssignments: Record<string, string> = {};
+    for (const item of snapshot.items || []) {
+      nextAssignments[`${item.assetType}:${item.assetId}`] = item.folderId;
+    }
+    setFolderAssignments(nextAssignments);
+  }
+
+  function toggleFolderExpanded(folderId: string) {
+    setExpandedFolders((current) => current.includes(folderId)
+      ? current.filter((id) => id !== folderId)
+      : [...current, folderId]);
+  }
+
+  function chooseCategory(category: AssetCategory | 'all') {
+    setActiveLocation(category === 'all' ? { kind: 'all' } : { kind: 'category', category });
+    setSelectedAssetKeys([]);
+  }
+
+  function toggleAsset(assetKey: string) {
+    setSelectedAssetKeys((current) => current.includes(assetKey)
+      ? current.filter((key) => key !== assetKey)
+      : [...current, assetKey]);
+  }
+
+  function toggleAllVisibleAssets() {
+    const keys = visibleAssets.map((asset) => asset.key);
+    setSelectedAssetKeys((current) => keys.every((key) => current.includes(key))
+      ? current.filter((key) => !keys.includes(key))
+      : Array.from(new Set([...current, ...keys])));
+  }
+
+  async function handleCreateFolder(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selectedStoryId || !folderName.trim() || isSavingFolder) return;
+    try {
+      setIsSavingFolder(true);
+      setError(null);
+      const parentId = activeLocation.kind === 'folder' ? activeLocation.folderId : null;
+      const created = await createStoryAssetFolder(selectedStoryId, { name: folderName.trim(), parentId });
+      await reloadFolders();
+      if (parentId) setExpandedFolders((current) => current.includes(parentId) ? current : [...current, parentId]);
+      setExpandedFolders((current) => current.includes(created.id) ? current : [...current, created.id]);
+      setActiveLocation({ kind: 'folder', folderId: created.id });
+      setFolderDialog(null);
+      setFolderName('');
+    } catch (saveError: any) {
+      setError(saveError?.message || 'Could not create folder');
+    } finally {
+      setIsSavingFolder(false);
+    }
+  }
+
+  async function handleRenameFolder(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selectedStoryId || !folderBeingEdited || !folderName.trim() || isSavingFolder) return;
+    try {
+      setIsSavingFolder(true);
+      setError(null);
+      await updateStoryAssetFolder(selectedStoryId, folderBeingEdited.id, { name: folderName.trim() });
+      await reloadFolders();
+      setFolderDialog(null);
+      setFolderBeingEdited(null);
+      setFolderName('');
+    } catch (saveError: any) {
+      setError(saveError?.message || 'Could not rename folder');
+    } finally {
+      setIsSavingFolder(false);
+    }
+  }
+
+  async function confirmDeleteFolder() {
+    if (!selectedStoryId || !folderToDelete || isDeletingFolder) return;
+    try {
+      setIsDeletingFolder(true);
+      await deleteStoryAssetFolder(selectedStoryId, folderToDelete.id);
+      await reloadFolders();
+      if (activeLocation.kind === 'folder' && activeLocation.folderId === folderToDelete.id) {
+        setActiveLocation({ kind: 'all' });
+      }
+      setFolderToDelete(null);
+    } catch (deleteError: any) {
+      setError(deleteError?.message || 'Could not delete folder');
+    } finally {
+      setIsDeletingFolder(false);
+    }
+  }
+
+  async function assignAsset(assetType: string, assetId: string, folderId: string | null) {
+    if (!selectedStoryId) return;
+    await moveStoryAssetToFolder(selectedStoryId, { assetType, assetId, folderId });
+    await reloadFolders();
+  }
+
+  async function handleDrop(event: React.DragEvent, targetFolderId: string | null) {
+    event.preventDefault();
+    setDragOverFolder(null);
+    const raw = event.dataTransfer.getData('application/x-ai-media-asset');
+    if (!raw || !selectedStoryId) return;
+    try {
+      const payload = JSON.parse(raw);
+      if (payload.kind === 'folder' && payload.folderId) {
+        await updateStoryAssetFolder(selectedStoryId, payload.folderId, { parentId: targetFolderId });
+        await reloadFolders();
+        return;
+      }
+      if (payload.kind === 'asset' && payload.assetType && payload.assetId) {
+        await assignAsset(payload.assetType, payload.assetId, targetFolderId);
+      }
+    } catch (dropError: any) {
+      setError(dropError?.message || 'Could not move this item');
+    }
+  }
+
+  async function moveSelectedAssets() {
+    if (!selectedStoryId || selectedAssetKeys.length === 0 || isMovingAssets) return;
+    const selected = assets.filter((asset) => selectedAssetKeys.includes(asset.key));
+    const folderId = moveTarget || null;
+    try {
+      setIsMovingAssets(true);
+      setError(null);
+      for (const asset of selected) {
+        await moveStoryAssetToFolder(selectedStoryId, {
+          assetType: asset.assetType,
+          assetId: asset.assetId,
+          folderId,
+        });
+      }
+      await reloadFolders();
+      setSelectedAssetKeys([]);
+      setActiveLocation(folderId ? { kind: 'folder', folderId } : { kind: 'all' });
+    } catch (moveError: any) {
+      setError(moveError?.message || 'Could not move selected assets');
+    } finally {
+      setIsMovingAssets(false);
+    }
+  }
+
+  function renderFolderTree(parentId: string | null, depth: number): React.ReactNode {
+    return getFolderChildren(folders, parentId).map((folder) => {
+      const childFolders = getFolderChildren(folders, folder.id);
+      const isExpanded = expandedFolders.includes(folder.id);
+      const isSelected = activeLocation.kind === 'folder' && activeLocation.folderId === folder.id;
+      const folderAssetCount = assets.filter((asset) => folderAssignments[`${asset.assetType}:${asset.assetId}`] === folder.id).length;
+      return (
+        <React.Fragment key={folder.id}>
+          <div
+            className={`asset-tree-row ${isSelected ? 'active' : ''} ${dragOverFolder === folder.id ? 'drop-target' : ''}`}
+            style={{ paddingLeft: 10 + depth * 16 }}
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.setData('application/x-ai-media-asset', JSON.stringify({ kind: 'folder', folderId: folder.id }));
+              event.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={(event) => { event.preventDefault(); setDragOverFolder(folder.id); }}
+            onDragLeave={() => setDragOverFolder((current) => current === folder.id ? null : current)}
+            onDrop={(event) => handleDrop(event, folder.id)}
+          >
+            <button type="button" className="asset-tree-select" onClick={() => { setActiveLocation({ kind: 'folder', folderId: folder.id }); setSelectedAssetKeys([]); }}>
+              <span className="asset-tree-chevron" onClick={(event) => { event.stopPropagation(); toggleFolderExpanded(folder.id); }}>
+                {childFolders.length > 0 ? (isExpanded ? '▾' : '▸') : '·'}
+              </span>
+              <span className="asset-tree-icon">{isExpanded ? '📂' : '📁'}</span>
+              <span className="asset-tree-name">{folder.name}</span>
+              <span className="asset-tree-count">{folderAssetCount}</span>
+            </button>
+            <div className="asset-tree-actions">
+              <button type="button" title="Rename folder" onClick={() => { setFolderBeingEdited(folder); setFolderName(folder.name); setFolderDialog('rename'); }}>✎</button>
+              <button type="button" title="Delete folder" onClick={() => setFolderToDelete(folder)}>×</button>
+            </div>
+          </div>
+          {isExpanded && renderFolderTree(folder.id, depth + 1)}
+        </React.Fragment>
+      );
+    });
+  }
+
+  function handleOpenAsset(asset: ProjectAsset) {
+    if (asset.sceneId) {
+      navigate(`/stories/${asset.storyId}/scenes/${asset.sceneId}`);
+    } else if (asset.url) {
+      window.open(asset.url, '_blank', 'noopener,noreferrer');
+    }
+  }
 
   return (
-    <div style={{ padding: '28px 36px', maxWidth: 1400, margin: '0 auto', color: 'var(--color-text)' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+    <div className="asset-library-page">
+      <header className="asset-library-header">
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: 800, margin: 0, letterSpacing: -0.5, color: 'var(--color-text)' }}>
-            Production Asset Library
-          </h1>
-          <p style={{ margin: '6px 0 0 0', color: 'var(--color-text-secondary)', fontSize: 14 }}>
-            Central repository of reusable characters, environment backgrounds, and audio profiles across all story projects.
-          </p>
+          <div className="asset-library-eyebrow">PROJECT WORKSPACE</div>
+          <h1>Asset Library</h1>
+          <p>Every story keeps its characters, scenes, backgrounds and media grouped by project ID.</p>
         </div>
-
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => navigate('/characters')}
-            style={{ padding: '8px 14px', borderRadius: 8, fontSize: 13 }}
-          >
-            Character Studio
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => navigate('/backgrounds')}
-            style={{ padding: '8px 14px', borderRadius: 8, fontSize: 13 }}
-          >
-            Background Studio
-          </button>
+        <div className="asset-library-header-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => navigate('/characters')}>Character Studio</button>
+          <button type="button" className="btn btn-secondary" onClick={() => navigate('/backgrounds')}>Background Studio</button>
         </div>
-      </div>
+      </header>
 
-      {/* Tabs and Search */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, gap: 16, flexWrap: 'wrap' }}>
-        <div
-          style={{
-            display: 'flex',
-            gap: 6,
-            backgroundColor: 'var(--color-surface-muted)',
-            border: '1px solid var(--color-border)',
-            padding: 4,
-            borderRadius: 8,
-          }}
-        >
-          {(['all', 'characters', 'backgrounds'] as const).map((tab) => {
-            const isTabActive = activeTab === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  border: 'none',
-                  backgroundColor: isTabActive ? 'var(--color-accent-strong)' : 'transparent',
-                  color: isTabActive ? '#ffffff' : 'var(--color-text-secondary)',
-                  padding: '7px 16px',
-                  borderRadius: 6,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  textTransform: 'capitalize',
-                  boxShadow: isTabActive ? '0 1px 3px rgba(0, 0, 0, 0.2)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                {tab === 'all'
-                  ? `All Assets (${characters.length + backgrounds.length})`
-                  : tab === 'characters'
-                  ? `Characters (${characters.length})`
-                  : `Backgrounds (${backgrounds.length})`}
-              </button>
-            );
-          })}
-        </div>
-
-        <input
-          type="text"
-          className="form-input"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search assets by name or type..."
-          style={{ maxWidth: 320 }}
-        />
-      </div>
-
-      {loading ? (
-        <div style={{ padding: 60, textAlign: 'center', color: 'var(--color-text-muted)' }}>
-          Loading asset repository...
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
-          {/* Characters Section */}
-          {(activeTab === 'all' || activeTab === 'characters') && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--color-text)' }}>
-                  Characters ({filteredChars.length})
-                </h2>
-                <button
-                  type="button"
-                  className="btn-link"
-                  onClick={() => navigate('/characters')}
-                  style={{
-                    fontSize: 13,
-                    color: 'var(--color-accent)',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: 'none',
-                    border: 'none',
-                  }}
-                >
-                  Manage Characters →
-                </button>
-              </div>
-
-              {filteredChars.length === 0 ? (
-                <div
-                  style={{
-                    padding: 24,
-                    textAlign: 'center',
-                    backgroundColor: 'var(--color-surface-muted)',
-                    border: '1px dashed var(--color-border)',
-                    borderRadius: 10,
-                    color: 'var(--color-text-muted)',
-                    fontSize: 13,
-                  }}
-                >
-                  No characters found.
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
-                  {filteredChars.map((c) => (
-                    <div
-                      key={c.id}
-                      onClick={() => navigate('/characters')}
-                      style={{
-                        padding: 16,
-                        borderRadius: 12,
-                        backgroundColor: 'var(--color-surface)',
-                        border: '1px solid var(--color-border)',
-                        boxShadow: 'var(--shadow-card)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 14,
-                        transition: 'all 0.15s ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--color-accent)';
-                        e.currentTarget.style.transform = 'translateY(-2px)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--color-border)';
-                        e.currentTarget.style.transform = 'translateY(0)';
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: 56,
-                          height: 56,
-                          borderRadius: 28,
-                          backgroundColor: 'var(--color-surface-muted)',
-                          border: '1px solid var(--color-border)',
-                          overflow: 'hidden',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {c.referenceImageUrl ? (
-                          <img src={c.referenceImageUrl} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        ) : (
-                          <span style={{ fontSize: 24 }}>👤</span>
-                        )}
-                      </div>
-                      <div style={{ overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            fontWeight: 700,
-                            fontSize: 15,
-                            color: 'var(--color-text)',
-                            whiteSpace: 'nowrap',
-                            textOverflow: 'ellipsis',
-                            overflow: 'hidden',
-                          }}
-                        >
-                          {c.name}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>
-                          {c.species} • {c.personality}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Backgrounds Section */}
-          {(activeTab === 'all' || activeTab === 'backgrounds') && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--color-text)' }}>
-                  Backgrounds & Environments ({filteredBgs.length})
-                </h2>
-                <button
-                  type="button"
-                  className="btn-link"
-                  onClick={() => navigate('/backgrounds')}
-                  style={{
-                    fontSize: 13,
-                    color: 'var(--color-accent)',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: 'none',
-                    border: 'none',
-                  }}
-                >
-                  Manage Backgrounds →
-                </button>
-              </div>
-
-              {filteredBgs.length === 0 ? (
-                <div
-                  style={{
-                    padding: 24,
-                    textAlign: 'center',
-                    backgroundColor: 'var(--color-surface-muted)',
-                    border: '1px dashed var(--color-border)',
-                    borderRadius: 10,
-                    color: 'var(--color-text-muted)',
-                    fontSize: 13,
-                  }}
-                >
-                  No backgrounds found.
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
-                  {filteredBgs.map((b) => (
-                    <div
-                      key={b.id}
-                      onClick={() => navigate('/backgrounds')}
-                      style={{
-                        borderRadius: 12,
-                        overflow: 'hidden',
-                        backgroundColor: 'var(--color-surface)',
-                        border: '1px solid var(--color-border)',
-                        boxShadow: 'var(--shadow-card)',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--color-accent)';
-                        e.currentTarget.style.transform = 'translateY(-2px)';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = 'var(--color-border)';
-                        e.currentTarget.style.transform = 'translateY(0)';
-                      }}
-                    >
-                      <div style={{ width: '100%', height: 140, backgroundColor: 'var(--color-surface-muted)' }}>
-                        <img src={b.imageUrl} alt={b.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      </div>
-                      <div style={{ padding: 12 }}>
-                        <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--color-text)' }}>
-                          {b.name}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 2 }}>
-                          {b.environmentType} • {b.aspectRatio}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+      {error && (
+        <div className="asset-library-error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError(null)} aria-label="Dismiss error">×</button>
         </div>
       )}
+
+      {loadingStories ? (
+        <div className="asset-library-loading">Loading story projects…</div>
+      ) : stories.length === 0 ? (
+        <div className="asset-library-empty">
+          <div className="asset-library-empty-icon">🗂️</div>
+          <h2>No story projects yet</h2>
+          <p>Create or import a story to organize its production assets here.</p>
+          <button type="button" className="btn btn-primary" onClick={() => navigate('/stories/new')}>Create a story</button>
+        </div>
+      ) : (
+        <div className="asset-explorer">
+          <aside className="asset-explorer-sidebar">
+            <div className="asset-project-list">
+              <div className="asset-tree-section-label">STORY PROJECTS</div>
+              {stories.map((story) => (
+                <button
+                  type="button"
+                  key={story.storyId}
+                  className={`asset-project-item ${selectedStoryId === story.storyId ? 'active' : ''}`}
+                  onClick={() => setSelectedStoryId(story.storyId)}
+                >
+                  <span className="asset-project-icon">📁</span>
+                  <span className="asset-project-copy">
+                    <strong>{story.title || 'Untitled story'}</strong>
+                    <small>{story.storyId}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {selectedStory && (
+              <div className="asset-folder-navigation">
+                <div className="asset-tree-section-label">PROJECT FOLDERS</div>
+                <button
+                  type="button"
+                  className={`asset-tree-row root ${activeLocation.kind === 'all' ? 'active' : ''}`}
+                  onClick={() => chooseCategory('all')}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => handleDrop(event, null)}
+                >
+                  <span className="asset-tree-icon">🗂️</span>
+                  <span className="asset-tree-name">All assets</span>
+                  <span className="asset-tree-count">{assets.length}</span>
+                </button>
+                {CATEGORIES.map((category) => (
+                  <button
+                    type="button"
+                    key={category.id}
+                    className={`asset-tree-row root ${activeLocation.kind === 'category' && activeLocation.category === category.id ? 'active' : ''}`}
+                    onClick={() => chooseCategory(category.id)}
+                    onDragOver={(event) => { event.preventDefault(); setDragOverFolder(`category:${category.id}`); }}
+                    onDragLeave={() => setDragOverFolder(null)}
+                    onDrop={(event) => handleDrop(event, null)}
+                  >
+                    <span className="asset-tree-icon">{category.icon}</span>
+                    <span className="asset-tree-name">{category.label}</span>
+                    <span className="asset-tree-count">{categoryCounts[category.id]}</span>
+                  </button>
+                ))}
+                <div className="asset-tree-custom-heading">
+                  <span className="asset-tree-section-label">MY FOLDERS</span>
+                  <button type="button" onClick={() => { setFolderName(''); setFolderDialog('create'); }} title="Create folder">＋</button>
+                </div>
+                <div
+                  className={`asset-tree-root-drop ${dragOverFolder === 'root' ? 'drop-target' : ''}`}
+                  onDragOver={(event) => { event.preventDefault(); setDragOverFolder('root'); }}
+                  onDragLeave={() => setDragOverFolder(null)}
+                  onDrop={(event) => handleDrop(event, null)}
+                >
+                  {folders.length === 0 ? (
+                    <p className="asset-folder-empty">Create a folder to group assets for this story.</p>
+                  ) : renderFolderTree(null, 0)}
+                </div>
+              </div>
+            )}
+          </aside>
+
+          <main className="asset-explorer-main">
+            <div className="asset-project-heading">
+              <div>
+                <div className="asset-library-eyebrow">PROJECT ID</div>
+                <h2>{selectedStory?.title || 'Project assets'}</h2>
+                <code>{selectedStoryId}</code>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => { setFolderName(''); setFolderDialog('create'); }}>
+                ＋ New folder
+              </button>
+            </div>
+
+            {loadingProject ? (
+              <div className="asset-library-loading">Loading project assets…</div>
+            ) : !storyBundle ? (
+              <div className="asset-library-empty-inline">This project’s assets could not be loaded.</div>
+            ) : (
+              <>
+                <div className="asset-explorer-toolbar">
+                  <input
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search this project’s assets…"
+                    aria-label="Search project assets"
+                  />
+                  <span>{visibleAssets.length} items</span>
+                </div>
+
+                {selectedAssetKeys.length > 0 && (
+                  <div className="asset-selection-toolbar">
+                    <strong>{selectedAssetKeys.length} selected</strong>
+                    <select value={moveTarget} onChange={(event) => setMoveTarget(event.target.value)} aria-label="Move selected assets to folder">
+                      <option value="">Remove from custom folders</option>
+                      {folders.map((folder) => (
+                        <option key={folder.id} value={folder.id}>{folder.name}</option>
+                      ))}
+                    </select>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={isMovingAssets} onClick={moveSelectedAssets}>
+                      {isMovingAssets ? 'Moving…' : 'Move selected'}
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedAssetKeys([])}>Clear</button>
+                  </div>
+                )}
+
+                {visibleAssets.length === 0 ? (
+                  <div className="asset-library-empty-inline">
+                    <span>No assets in this location.</span>
+                    {activeLocation.kind === 'folder' && <small>Drag assets here or select them and use Move selected.</small>}
+                  </div>
+                ) : (
+                  <>
+                    <label className="asset-select-visible">
+                      <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisibleAssets} />
+                      <span>Select all visible assets</span>
+                    </label>
+                    <div className="asset-card-grid">
+                      {visibleAssets.map((asset) => (
+                        <article
+                          key={asset.key}
+                          className={`asset-card ${selectedAssetKeys.includes(asset.key) ? 'selected' : ''}`}
+                          draggable
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData('application/x-ai-media-asset', JSON.stringify({ kind: 'asset', assetType: asset.assetType, assetId: asset.assetId }));
+                            event.dataTransfer.effectAllowed = 'move';
+                          }}
+                        >
+                          <label className="asset-card-checkbox" onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={selectedAssetKeys.includes(asset.key)}
+                              onChange={() => toggleAsset(asset.key)}
+                              aria-label={`Select ${asset.title}`}
+                            />
+                          </label>
+                          {asset.url && asset.category !== 'audio' && asset.category !== 'videos' ? (
+                            <button type="button" className="asset-card-media" onClick={() => handleOpenAsset(asset)}>
+                              <img src={asset.url} alt={asset.title} loading="lazy" />
+                            </button>
+                          ) : asset.category === 'videos' && asset.url ? (
+                            <button type="button" className="asset-card-media asset-card-video" onClick={() => handleOpenAsset(asset)}>▶ Preview video</button>
+                          ) : asset.category === 'audio' && asset.url ? (
+                            <div className="asset-card-media asset-card-audio"><audio controls src={asset.url} /></div>
+                          ) : (
+                            <button type="button" className="asset-card-placeholder" onClick={() => handleOpenAsset(asset)}>
+                              {asset.category === 'characters' ? '👤' : asset.category === 'scenes' ? '🎬' : '📄'}
+                            </button>
+                          )}
+                          <div className="asset-card-copy">
+                            <strong>{asset.title}</strong>
+                            <p>{asset.subtitle}</p>
+                            <span>{asset.category}</span>
+                          </div>
+                          <div className="asset-card-footer">
+                            <span>Drag to move into a folder</span>
+                            {asset.sceneId && <button type="button" onClick={() => navigate(`/stories/${asset.storyId}/scenes/${asset.sceneId}`)}>Open ↗</button>}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+          </main>
+        </div>
+      )}
+
+      {folderDialog && (
+        <div className="asset-modal-backdrop" onClick={() => !isSavingFolder && setFolderDialog(null)}>
+          <form className="asset-folder-modal" onSubmit={folderDialog === 'create' ? handleCreateFolder : handleRenameFolder} onClick={(event) => event.stopPropagation()}>
+            <h2>{folderDialog === 'create' ? 'Create project folder' : 'Rename folder'}</h2>
+            <p>Folders are saved inside project <strong>{selectedStoryId}</strong>.</p>
+            <label>
+              Folder name
+              <input autoFocus value={folderName} maxLength={64} onChange={(event) => setFolderName(event.target.value)} placeholder="e.g. Character References" />
+            </label>
+            <div className="asset-folder-modal-actions">
+              <button type="button" className="btn btn-secondary" disabled={isSavingFolder} onClick={() => setFolderDialog(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={isSavingFolder || !folderName.trim()}>{isSavingFolder ? 'Saving…' : folderDialog === 'create' ? 'Create folder' : 'Save name'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={folderToDelete !== null}
+        title="Delete folder?"
+        message={`Delete “${folderToDelete?.name}”? Assets inside the folder will not be deleted. Child folders and their contents will be moved to its parent.`}
+        confirmText={isDeletingFolder ? 'Deleting…' : 'Delete folder'}
+        cancelText="Cancel"
+        onConfirm={confirmDeleteFolder}
+        onCancel={() => !isDeletingFolder && setFolderToDelete(null)}
+        isLoading={isDeletingFolder}
+      />
     </div>
   );
 }
