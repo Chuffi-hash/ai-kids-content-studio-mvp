@@ -9,6 +9,7 @@ import {
   getScenesByStoryId,
   listStoryAssetFolders,
   setStoryAssetFolderItem,
+  setStoryAssetFolderItems,
   updateStoryAssetFolder,
 } from "../services/database/database.service.js";
 
@@ -143,22 +144,32 @@ assetFoldersRouter.delete("/stories/:storyId/assets", async (req, res) => {
 assetFoldersRouter.put("/stories/:storyId/folder-items", async (req, res) => {
   try {
     const { storyId } = req.params;
-    const assetType = String(req.body?.assetType || "");
-    const assetId = String(req.body?.assetId || "").trim();
     const folderId = req.body?.folderId == null ? null : String(req.body.folderId);
-    if (!ASSET_TYPES.has(assetType) || !assetId) {
-      return res.status(400).json({ message: "A valid assetType and assetId are required" });
+    const submittedItems = Array.isArray(req.body?.items)
+      ? req.body.items
+      : [{ assetType: req.body?.assetType, assetId: req.body?.assetId }];
+    if (submittedItems.length === 0 || submittedItems.length > 200) {
+      return res.status(400).json({ message: "Select between 1 and 200 assets to move" });
+    }
+    const items = submittedItems.map((item: any) => ({
+      assetType: String(item?.assetType || ""),
+      assetId: String(item?.assetId || "").trim(),
+    }));
+    if (items.some((item: any) => !ASSET_TYPES.has(item.assetType) || !item.assetId)) {
+      return res.status(400).json({ message: "Every item must have a valid assetType and assetId" });
     }
 
     const story = await getStoryByStoryId(storyId);
     if (!story) return res.status(404).json({ message: "Story not found" });
-    if (!(await assetBelongsToStory(storyId, assetType, assetId))) {
-      return res.status(404).json({ message: "The selected asset does not belong to this story" });
+    for (const item of items) {
+      if (!(await assetBelongsToStory(storyId, item.assetType, item.assetId))) {
+        return res.status(404).json({ message: `The selected ${item.assetType} asset does not belong to this story` });
+      }
     }
 
-    const result = await setStoryAssetFolderItem(storyId, assetType, assetId, folderId);
-    return res.json({ success: true, item: result });
+    const result = await setStoryAssetFolderItems(storyId, items, folderId);
+    return res.json({ success: true, ...result });
   } catch (error: any) {
-    return sendError(res, error, "Failed to move asset");
+    return sendError(res, error, "Failed to move assets");
   }
 });
