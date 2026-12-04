@@ -4529,7 +4529,7 @@ body.theme-light .ed-bg-picker-caption {
   cursor: pointer;
 }
 
-.ed-asset-item-card:has(.ed-scene-card-checkbox input:checked) {
+.ed-asset-item-card.bulk-selected {
   border-color: var(--ed-accent);
   background: var(--ed-accent-soft);
 }
