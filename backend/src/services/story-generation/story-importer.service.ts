@@ -131,6 +131,7 @@ export interface DraftStoryboardResult {
     role?: string;
     voice?: string;
     description?: string;
+    aliases?: string[];
   }>;
   scenes: DraftStoryboardScene[];
   look?: ProjectLookDNA;
@@ -662,7 +663,7 @@ export class StoryImporterService {
       platform?: string;
       aspectRatio?: string;
       targetAudience?: string;
-      existingCharacters?: Array<{ id: string; name: string; species?: string }>;
+      existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
     }
   ): DraftStoryboardResult {
     const text = (rawText || '').trim();
