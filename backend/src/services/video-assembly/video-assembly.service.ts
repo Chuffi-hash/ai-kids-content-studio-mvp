@@ -12,6 +12,7 @@ import { VectorAnimationEngine } from '../animation/vector-animation.engine.js';
 import { AudioGenerationService } from '../audio-generation/audio-generation.service.js';
 import { RemotionRenderService } from './remotion-render.service.js';
 import type { RenderParityCheck } from './remotion-render-parity.js';
+import { calculateExportSceneDurationSeconds, selectExportScenes } from './video-export-timeline.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -396,15 +397,7 @@ export class VideoAssemblyService {
       throw new Error('This story has no scenes to export. Generate scenes first.');
     }
 
-    let scenes = allScenes;
-    if (Array.isArray(selectedSceneIds) && selectedSceneIds.length > 0) {
-      const filtered = allScenes.filter(
-        (s) => selectedSceneIds.includes(s.sceneId) || selectedSceneIds.includes(s.id)
-      );
-      if (filtered.length > 0) {
-        scenes = filtered;
-      }
-    }
+    const scenes = selectExportScenes(allScenes, selectedSceneIds);
 
     const jobTempDir = path.join(this.tempDir, `export-${jobId}`);
     await fs.promises.mkdir(jobTempDir, { recursive: true });
@@ -442,30 +435,9 @@ export class VideoAssemblyService {
         job.progress = Math.round(10 + (i / scenes.length) * 65);
         job.stage = `Rendering scene ${sceneNum} of ${scenes.length}: "${scene.title}"...`;
 
-        // Calculate scene duration in seconds
-        let durationSec = 4;
-        if (scene.endMs && scene.startMs && scene.endMs > scene.startMs) {
-          durationSec = (scene.endMs - scene.startMs) / 1000;
-        } else if (scene.estimatedDurationMs && scene.estimatedDurationMs > 0) {
-          durationSec = scene.estimatedDurationMs / 1000;
-        }
-        // Ensure scene is long enough for the actual narration speech
-        if (scene.actualAudioDurationMs && scene.actualAudioDurationMs > 0) {
-          const audioSec = scene.actualAudioDurationMs / 1000;
-          if (audioSec > durationSec) {
-            durationSec = audioSec;
-          }
-        }
-        // Ensure scene is long enough for any character dialogue lines
-        if ((scene as any).animationData?.dialogueLines) {
-          for (const line of (scene as any).animationData.dialogueLines) {
-            const lineEndSec = ((line.startMs || 0) + (line.durationMs || 0)) / 1000;
-            if (lineEndSec > durationSec) {
-              durationSec = lineEndSec;
-            }
-          }
-        }
-        durationSec = Math.max(1.5, Math.min(120, durationSec));
+        // Include the zero-based timeline span, measured narration, and final dialogue endpoint.
+        // Reject over-limit scenes instead of silently truncating their audio.
+        const durationSec = calculateExportSceneDurationSeconds(scene as any);
 
         // Check if pre-rendered video clip exists
         let videoClipPath = '';
@@ -879,15 +851,7 @@ export class VideoAssemblyService {
         throw new Error('This story has no scenes to export. Generate scenes first.');
       }
 
-      let scenes = allScenes;
-      if (Array.isArray(selectedSceneIds) && selectedSceneIds.length > 0) {
-        const filtered = allScenes.filter(
-          (s) => selectedSceneIds.includes(s.sceneId) || selectedSceneIds.includes(s.id)
-        );
-        if (filtered.length > 0) {
-          scenes = filtered;
-        }
-      }
+      const scenes = selectExportScenes(allScenes, selectedSceneIds);
 
       if ((job.status as string) === 'cancelled') return;
 
