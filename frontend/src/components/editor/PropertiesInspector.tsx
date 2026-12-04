@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { EditorScene, EditorCharacter, SceneVersionItem } from '../../types/editor';
+import { EditorScene, EditorCharacter, SceneVersionItem, WordAlignmentStatusResponse } from '../../types/editor';
 import {
   estimateSpeechDurationMs,
   validateSceneTiming,
@@ -74,6 +74,10 @@ import ShotPlanningPanel from '../story/ShotPlanningPanel';
 
 
 import { type InspectorSection, normalizeInspectorSection } from './PropertiesInspector.utils';
+import {
+  evaluateNarrationTimingStatus,
+  getAlignmentStatusPresentation,
+} from './subtitles.utils';
 
 interface PropertiesInspectorProps {
   scene: EditorScene | null;
@@ -165,6 +169,12 @@ interface PropertiesInspectorProps {
   onDeleteDialogue?: (dialogueId: string) => Promise<void>;
   onAddDialogue?: (dialogue: SceneDialogue) => void;
   onSaveCharacterDefault?: (characterId: string, settings: { provider?: string; model?: string; voice?: string; lang?: string; emotion?: SpeakingEmotion; emotionIntensity?: number }) => Promise<void>;
+  wordAlignmentStatus?: WordAlignmentStatusResponse | null;
+  onApplyAlignedScenes?: (
+    updatedScenes: Array<Pick<EditorScene, 'sceneId' | 'startMs' | 'endMs'> & { estimatedDurationMs?: number }>,
+    sceneId: string,
+    dialogueLines: SceneDialogue[],
+  ) => void;
   activeInspectorTab?: string;
   onTabChange?: (tab: string) => void;
   isOpen?: boolean;
@@ -258,6 +268,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   onDeleteDialogue,
   onAddDialogue,
   onSaveCharacterDefault,
+  wordAlignmentStatus,
+  onApplyAlignedScenes,
   activeInspectorTab: activeInspectorTabProp,
   onTabChange,
   onClose,
@@ -645,8 +657,11 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     }
   };
 
-  const handleGenerateVoiceClick = () => {
-    onGenerateVoice(scene.sceneId, {
+  const handleGenerateVoiceClick = async () => {
+    if (localNarration !== scene.narration) {
+      onUpdateScene(scene.sceneId, { narration: localNarration });
+    }
+    await onGenerateVoice(scene.sceneId, {
       provider: selectedProvider,
       voice: selectedVoice,
       speed: voiceSpeed,
@@ -655,26 +670,6 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       emotion: voiceEmotion,
       emotionIntensity: voiceEmotionIntensity,
     });
-    const updatedAnim = {
-      ...(scene.animationData || {
-        version: 1,
-        viewport: { width: 1280, height: 720 },
-        characterInstances: [],
-        animationClips: [],
-      }),
-      narrationConfig: {
-        provider: selectedProvider,
-        voice: selectedVoice,
-        lang: selectedLanguage,
-        speed: voiceSpeed,
-        emotion: voiceEmotion,
-        emotionIntensity: voiceEmotionIntensity,
-      },
-    };
-    if (onUpdateAnimationData) {
-      onUpdateAnimationData(scene.sceneId, updatedAnim as any);
-    }
-    onUpdateScene(scene.sceneId, { animationData: updatedAnim as any });
   };
 
   const handleGenerateAllSpeechClick = async () => {
@@ -695,6 +690,17 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   const durationMs = scene ? (scene.endMs > scene.startMs ? scene.endMs - scene.startMs : scene.estimatedDurationMs || 5000) : 5000;
   const timingValidation = scene ? validateSceneTiming(scene) : { isValid: true };
   const estimatedSpeechMs = estimateSpeechDurationMs(localNarration);
+  const narrationTimingStatus = evaluateNarrationTimingStatus(scene, localNarration, {
+    provider: selectedProvider,
+    voice: selectedVoice,
+    lang: selectedLanguage,
+    speed: voiceSpeed,
+    emotion: voiceEmotion,
+    emotionIntensity: voiceEmotionIntensity,
+  });
+  const alignmentSummary = wordAlignmentStatus
+    ? getAlignmentStatusPresentation(wordAlignmentStatus)
+    : null;
 
   const [durationInputVal, setDurationInputVal] = useState<string>(
     (durationMs / 1000).toFixed(1)
@@ -2360,14 +2366,35 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                   placeholder="Type spoken narration for this scene..."
                 />
 
-                {/* Outdated Narration Warning Banner */}
-                {Boolean(scene.audioUrl && localNarration.trim() !== (scene.narration || '').trim()) && (
-                  <div className="ed-warning-box" style={{ background: 'rgba(234, 179, 8, 0.1)', borderColor: '#eab308', color: '#fef08a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {/* Outdated / Approximate Subtitle & Voice Alignment Banners */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginTop: '6px' }}>
+                  <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>Subtitle Timing:</span>
+                  <span
+                    className={`ed-timing-badge ${
+                      narrationTimingStatus.tone === 'aligned'
+                        ? 'aligned'
+                        : narrationTimingStatus.tone === 'estimated'
+                          ? 'estimated'
+                          : narrationTimingStatus.tone === 'warning'
+                            ? 'stale'
+                            : 'missing'
+                    }`}
+                    title={narrationTimingStatus.warningMessage || narrationTimingStatus.badgeLabel}
+                  >
+                    {narrationTimingStatus.badgeLabel}
+                  </span>
+                </div>
+
+                {narrationTimingStatus.isStale && (
+                  <div className="ed-warning-box" style={{ background: 'rgba(234, 179, 8, 0.1)', borderColor: '#eab308', color: '#fef08a', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' }}>
                     <AlertTriangleIcon size={14} color="#eab308" />
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600 }}>Narration text changed</div>
-                      <div style={{ fontSize: '11px', marginTop: '2px', opacity: 0.9 }}>Existing voice audio does not match the edited text.</div>
+                      <div style={{ fontWeight: 600 }}>Narration speech or voice settings changed</div>
+                      <div style={{ fontSize: '11px', marginTop: '2px', opacity: 0.9 }}>
+                        {narrationTimingStatus.warningMessage || 'Existing voice audio and subtitle word timings do not match the current narration.'}
+                      </div>
                       <button
+                        type="button"
                         className="ed-tool-btn"
                         style={{ marginTop: '6px', background: '#eab308', color: '#1a1a1a', fontWeight: 'bold' }}
                         onClick={handleGenerateVoiceClick}
@@ -2376,6 +2403,15 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                         {isGeneratingVoice ? 'Regenerating...' : 'Regenerate Voice'}
                       </button>
                     </div>
+                  </div>
+                )}
+
+                {!narrationTimingStatus.isStale && scene.audioUrl && (narrationTimingStatus.tone === 'estimated' || narrationTimingStatus.tone === 'none') && (
+                  <div className="ed-warning-box" style={{ marginTop: '6px', fontSize: '11px' }}>
+                    <AlertTriangleIcon size={13} color="#f59e0b" />
+                    <span>
+                      {narrationTimingStatus.warningMessage || alignmentSummary?.summary || 'Subtitle timings are estimated rather than forced word aligned.'}
+                    </span>
                   </div>
                 )}
               </CollapsibleSection>
@@ -4538,6 +4574,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
             onUpdateDialogue={handleUpdateDialogueLine}
             onDeleteDialogue={handleDeleteDialogueLine}
             onAddDialogue={handleAddDialogueLine}
+            alignmentStatus={wordAlignmentStatus}
+            onApplyAlignedScenes={onApplyAlignedScenes}
             onSaveCharacterDefault={onSaveCharacterDefault}
           />
             </div>

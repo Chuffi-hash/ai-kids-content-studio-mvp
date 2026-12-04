@@ -1,12 +1,26 @@
 import React, { useState } from "react";
 import { Character } from "../../services/character.service";
+import { MusicTrackInfo } from "../../services/editor.service";
+import { AIDirectorNewCharacterInput } from "../../types/editor";
+import {
+  FPS_OPTIONS,
+  getDefaultSubtitleThemeForTemplate,
+  OUTPUT_FORMAT_OPTIONS,
+  OutputAspectRatioId,
+  RESOLUTION_OPTIONS,
+  SUBTITLE_THEME_OPTIONS,
+  SubtitleThemeId,
+  VIDEO_TEMPLATE_OPTIONS,
+  VideoTemplateId,
+} from "../editor/productionOptions";
 import { CharacterPickerModal } from "./CharacterPickerModal";
-import { SparklesIcon, PlusIcon, UsersIcon, CheckIcon } from "../common/Icons";
+import { SparklesIcon, PlusIcon, UsersIcon, CheckIcon, TrashIcon, FilmIcon } from "../common/Icons";
 import "./story.css";
 
 export interface StoryFormState {
   topic: string;
   ageGroup: string;
+  audience?: string;
   desiredDurationSeconds: number;
   language: string;
   title?: string;
@@ -17,14 +31,26 @@ export interface StoryFormState {
   tone?: string;
   contentRestrictions?: string;
   characterIds: string[];
+  newCharacters?: AIDirectorNewCharacterInput[];
+  format?: OutputAspectRatioId;
+  resolution?: "720p" | "1080p";
+  fps?: number;
+  templateId?: VideoTemplateId;
+  subtitleTheme?: SubtitleThemeId;
+  backgroundMusic?: string;
+  musicVolume?: number;
+  ttsProvider?: string;
 }
 
 interface StoryBuilderProps {
   initialState?: Partial<StoryFormState>;
-  initialMode?: "generate" | "import";
+  initialMode?: "generate" | "director" | "import";
   characters: Character[];
+  musicTracks?: MusicTrackInfo[];
+  ttsProviders?: Array<{ id: string; name: string; available: boolean; model?: string; isFree?: boolean }>;
   loading?: boolean;
   onGenerate: (data: StoryFormState) => void;
+  onLaunchDirector?: (data: StoryFormState) => void;
   onImport?: (data: {
     rawText: string;
     title?: string;
@@ -38,6 +64,7 @@ interface StoryBuilderProps {
 const defaultState: StoryFormState = {
   topic: "",
   ageGroup: "4-7 years",
+  audience: "",
   desiredDurationSeconds: 0,
   language: "Hindi",
   title: "",
@@ -48,6 +75,15 @@ const defaultState: StoryFormState = {
   tone: "cheerful",
   contentRestrictions: "",
   characterIds: [],
+  newCharacters: [],
+  format: "16:9",
+  resolution: "720p",
+  fps: 30,
+  templateId: "kids-story",
+  subtitleTheme: "speech-bubble",
+  backgroundMusic: "gentle-storybook",
+  musicVolume: 0.2,
+  ttsProvider: "",
 };
 
 export const INSPIRATION_CHIPS = [
@@ -123,8 +159,11 @@ export default function StoryBuilder({
   initialState = {},
   initialMode = "generate",
   characters = [],
+  musicTracks = [],
+  ttsProviders = [],
   loading = false,
   onGenerate,
+  onLaunchDirector,
   onImport,
 }: StoryBuilderProps) {
   const [form, setForm] = useState<StoryFormState>({
@@ -135,6 +174,14 @@ export default function StoryBuilder({
   const [selectedSparkId, setSelectedSparkId] = useState<string | null>(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [hasCustomSubtitleTheme, setHasCustomSubtitleTheme] = useState(
+    Boolean(initialState.subtitleTheme),
+  );
+  const [newCharDraft, setNewCharDraft] = useState<AIDirectorNewCharacterInput>({
+    name: "",
+    species: "human",
+    description: "",
+  });
 
   function handleToggleCharacter(id: string) {
     setForm((prev) => ({
@@ -142,6 +189,30 @@ export default function StoryBuilder({
       characterIds: prev.characterIds.includes(id)
         ? prev.characterIds.filter((c) => c !== id)
         : [...prev.characterIds, id],
+    }));
+  }
+
+  function handleAddNewCharacter() {
+    const trimmedName = newCharDraft.name.trim();
+    if (!trimmedName) return;
+    setForm((prev) => ({
+      ...prev,
+      newCharacters: [
+        ...(prev.newCharacters || []),
+        {
+          name: trimmedName,
+          species: newCharDraft.species?.trim() || "human",
+          description: newCharDraft.description?.trim() || undefined,
+        },
+      ],
+    }));
+    setNewCharDraft({ name: "", species: "human", description: "" });
+  }
+
+  function handleRemoveNewCharacter(index: number) {
+    setForm((prev) => ({
+      ...prev,
+      newCharacters: (prev.newCharacters || []).filter((_, idx) => idx !== index),
     }));
   }
 
@@ -163,7 +234,7 @@ export default function StoryBuilder({
     setSelectedSparkId(match ? match.id : null);
   }
 
-  function handleGenerate() {
+  function validateAiForm(): boolean {
     const newErrors: { topic?: string } = {};
 
     if (!form.topic.trim()) {
@@ -172,15 +243,22 @@ export default function StoryBuilder({
     }
 
     setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  }
 
-    if (Object.keys(newErrors).length > 0) {
-      return;
-    }
-
+  function handleGenerate() {
+    if (!validateAiForm()) return;
     onGenerate(form);
   }
 
-  const [studioMode, setStudioMode] = useState<"generate" | "import">(
+  function handleDirectorLaunch() {
+    if (!validateAiForm()) return;
+    if (onLaunchDirector) {
+      onLaunchDirector(form);
+    }
+  }
+
+  const [studioMode, setStudioMode] = useState<"generate" | "director" | "import">(
     initialMode,
   );
   const [importText, setImportText] = useState<string>("");
@@ -201,6 +279,18 @@ export default function StoryBuilder({
       setStudioMode(initialMode);
     }
   }, [initialMode]);
+
+  React.useEffect(() => {
+    if (initialState && Object.keys(initialState).length > 0) {
+      setForm((prev) => ({
+        ...prev,
+        ...initialState,
+      }));
+      if (initialState.subtitleTheme) {
+        setHasCustomSubtitleTheme(true);
+      }
+    }
+  }, [initialState]);
 
   const SAMPLE_FOUR_SEASONS = `# Title: Earth's Promise: The Four Seasons
 Logline: Earth teaches children how the four seasons bring balance, beauty, and life to our planet.
@@ -281,7 +371,7 @@ Earth: पतझड़ के बाद नया बसंत आता है!
 
   return (
     <div className="story-studio-workbench">
-      {/* Studio Mode Selector (AI Generator vs Import Script) */}
+      {/* Studio Mode Selector (AI Story Draft vs Complete AI Director vs Script Import) */}
       <div className="studio-mode-selector">
         <div
           className={`studio-mode-card mode-generate ${studioMode === "generate" ? "active" : ""}`}
@@ -293,11 +383,29 @@ Earth: पतझड़ के बाद नया बसंत आता है!
           <div className="studio-mode-header">
             <span className="studio-mode-icon">✨</span>
             <strong className="studio-mode-title">
-              A. Create Story with AI
+              A. Create Story Draft
             </strong>
           </div>
           <p className="studio-mode-desc">
-            Enter a prompt or choose story sparks. AI will generate a complete, structured story script with scenes for review.
+            Generate a structured story script and storyboard scenes to review and edit before rendering.
+          </p>
+        </div>
+
+        <div
+          className={`studio-mode-card mode-director ${studioMode === "director" ? "active" : ""}`}
+          onClick={() => setStudioMode("director")}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setStudioMode("director")}
+        >
+          <div className="studio-mode-header">
+            <span className="studio-mode-icon">🎬</span>
+            <strong className="studio-mode-title">
+              B. Create Complete Video with AI Director
+            </strong>
+          </div>
+          <p className="studio-mode-desc">
+            Enter one prompt to produce the story, scenes, backgrounds, narration, dialogues, lip-sync, and final MP4.
           </p>
         </div>
 
@@ -311,7 +419,7 @@ Earth: पतझड़ के बाद नया बसंत आता है!
           <div className="studio-mode-header">
             <span className="studio-mode-icon">📄</span>
             <strong className="studio-mode-title">
-              B. Import Existing Script
+              C. Import Existing Script
             </strong>
           </div>
           <p className="studio-mode-desc">
@@ -717,6 +825,84 @@ Earth: पतझड़ के बाद नया बसंत आता है!
                     </div>
                   )}
                 </div>
+
+                {/* Optional New Characters Definition */}
+                <div className="director-new-chars-box">
+                  <div className="director-new-chars-header">
+                    <span className="studio-label" style={{ marginBottom: 0 }}>
+                      New Characters (Optional)
+                    </span>
+                    <span className="card-heading-meta">
+                      {(form.newCharacters || []).length > 0
+                        ? `${form.newCharacters?.length} custom character(s)`
+                        : "Add characters not yet in your library"}
+                    </span>
+                  </div>
+                  {(form.newCharacters || []).length > 0 && (
+                    <div className="director-new-chars-list">
+                      {(form.newCharacters || []).map((nc, idx) => (
+                        <div key={`${nc.name}-${idx}`} className="director-new-char-pill">
+                          <span>
+                            <strong>{nc.name}</strong> ({nc.species || "human"})
+                            {nc.description ? ` — ${nc.description}` : ""}
+                          </span>
+                          <button
+                            type="button"
+                            className="director-pill-remove"
+                            onClick={() => handleRemoveNewCharacter(idx)}
+                            aria-label={`Remove ${nc.name}`}
+                          >
+                            <TrashIcon size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="director-new-char-inputs">
+                    <input
+                      type="text"
+                      className="studio-input"
+                      aria-label="New character name"
+                      placeholder="Name (e.g. Raju)"
+                      value={newCharDraft.name}
+                      onChange={(e) =>
+                        setNewCharDraft((prev) => ({ ...prev, name: e.target.value }))
+                      }
+                    />
+                    <select
+                      className="studio-input"
+                      aria-label="New character species"
+                      value={newCharDraft.species || "human"}
+                      onChange={(e) =>
+                        setNewCharDraft((prev) => ({ ...prev, species: e.target.value }))
+                      }
+                    >
+                      <option value="human">Human</option>
+                      <option value="animal">Animal</option>
+                      <option value="bear">Bear</option>
+                      <option value="robot">Robot</option>
+                      <option value="bird">Bird</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="studio-input"
+                      aria-label="New character description"
+                      placeholder="Appearance / role"
+                      value={newCharDraft.description || ""}
+                      onChange={(e) =>
+                        setNewCharDraft((prev) => ({ ...prev, description: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAddNewCharacter}
+                      disabled={!newCharDraft.name.trim()}
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Card 3: Optional Fine-Tuning Drawer */}
@@ -856,6 +1042,25 @@ Earth: पतझड़ के बाद नया बसंत आता है!
                           placeholder="e.g. No monsters, no loud sounds"
                         />
                       </div>
+                    </div>
+
+                    <div className="studio-field">
+                      <label htmlFor="story-audience-detail">
+                        Specific Audience Note (Optional)
+                      </label>
+                      <input
+                        id="story-audience-detail"
+                        type="text"
+                        className="studio-input"
+                        value={form.audience || ""}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            audience: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g. Hindi-speaking preschool children & parents"
+                      />
                     </div>
                   </div>
                 )}
@@ -1084,35 +1289,320 @@ Earth: पतझड़ के बाद नया बसंत आता है!
                   </div>
                 </div>
 
+                {/* Output & Production Controls (Used by AI Director Complete Video) */}
+                <div className="director-settings-section">
+                  <div className="director-settings-heading">
+                    <FilmIcon size={14} />
+                    <span>AI Director Video, Voice & Subtitle Settings</span>
+                  </div>
+
+                  <div className="studio-control-block">
+                    <div className="studio-duo-row">
+                      <div className="studio-field">
+                        <label htmlFor="director-format-select" className="studio-label">
+                          Output Aspect Ratio
+                        </label>
+                        <select
+                          id="director-format-select"
+                          className="studio-input"
+                          value={form.format || "16:9"}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              format: e.target.value as OutputAspectRatioId,
+                            }))
+                          }
+                        >
+                          {OUTPUT_FORMAT_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="studio-field">
+                        <label htmlFor="director-resolution-select" className="studio-label">
+                          Resolution
+                        </label>
+                        <select
+                          id="director-resolution-select"
+                          className="studio-input"
+                          value={form.resolution || "720p"}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              resolution: e.target.value as "720p" | "1080p",
+                            }))
+                          }
+                        >
+                          {RESOLUTION_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="studio-control-block">
+                    <div className="studio-duo-row">
+                      <div className="studio-field">
+                        <label htmlFor="director-fps-select" className="studio-label">
+                          Frame Rate (FPS)
+                        </label>
+                        <select
+                          id="director-fps-select"
+                          className="studio-input"
+                          value={form.fps || 30}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              fps: Number(e.target.value) || 30,
+                            }))
+                          }
+                        >
+                          {FPS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="studio-field">
+                        <label htmlFor="director-tts-provider-select" className="studio-label">
+                          TTS Provider
+                        </label>
+                        <select
+                          id="director-tts-provider-select"
+                          className="studio-input"
+                          value={form.ttsProvider || ""}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              ttsProvider: e.target.value,
+                            }))
+                          }
+                        >
+                          <option value="">Auto (Active Backend Default)</option>
+                          {(ttsProviders.length > 0
+                            ? ttsProviders
+                            : [
+                                { id: "kokoro", name: "Kokoro-82M (Local)", available: true },
+                                { id: "fish_audio", name: "Fish Audio", available: true },
+                                { id: "google", name: "Google Cloud TTS", available: true },
+                              ]
+                          ).map((prov) => (
+                            <option key={prov.id} value={prov.id}>
+                              {prov.name}
+                              {prov.available === false ? " (Unavailable)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="studio-control-block">
+                    <div className="studio-duo-row">
+                      <div className="studio-field">
+                        <label htmlFor="director-template-select" className="studio-label">
+                          Video Template
+                        </label>
+                        <select
+                          id="director-template-select"
+                          className="studio-input"
+                          value={form.templateId || "kids-story"}
+                          onChange={(e) => {
+                            const nextTemplate = e.target.value as VideoTemplateId;
+                            setForm((prev) => ({
+                              ...prev,
+                              templateId: nextTemplate,
+                              subtitleTheme: hasCustomSubtitleTheme
+                                ? prev.subtitleTheme
+                                : getDefaultSubtitleThemeForTemplate(nextTemplate),
+                            }));
+                          }}
+                        >
+                          {VIDEO_TEMPLATE_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="studio-field">
+                        <label htmlFor="director-subtitle-theme-select" className="studio-label">
+                          Subtitle Style
+                        </label>
+                        <select
+                          id="director-subtitle-theme-select"
+                          className="studio-input"
+                          value={form.subtitleTheme || "speech-bubble"}
+                          onChange={(e) => {
+                            setHasCustomSubtitleTheme(true);
+                            setForm((prev) => ({
+                              ...prev,
+                              subtitleTheme: e.target.value as SubtitleThemeId,
+                            }));
+                          }}
+                        >
+                          {SUBTITLE_THEME_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="studio-control-block">
+                    <div className="studio-duo-row">
+                      <div className="studio-field">
+                        <label htmlFor="director-music-select" className="studio-label">
+                          Background Music (Optional)
+                        </label>
+                        <select
+                          id="director-music-select"
+                          className="studio-input"
+                          value={form.backgroundMusic ?? "gentle-storybook"}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              backgroundMusic: e.target.value,
+                            }))
+                          }
+                        >
+                          {(musicTracks.length > 0
+                            ? musicTracks
+                            : [
+                                { id: "gentle-storybook", label: "Gentle Storybook" },
+                                { id: "playful-adventure", label: "Playful Adventure" },
+                                { id: "whimsical-forest", label: "Whimsical Forest" },
+                                { id: "none", label: "None (Voice Only)" },
+                              ]
+                          ).map((track) => (
+                            <option key={track.id} value={track.id}>
+                              {track.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="studio-field">
+                        <label htmlFor="director-music-volume" className="studio-label">
+                          Music Volume ({Math.round((form.musicVolume ?? 0.2) * 100)}%)
+                        </label>
+                        <input
+                          id="director-music-volume"
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={form.musicVolume ?? 0.2}
+                          disabled={form.backgroundMusic === "none"}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              musicVolume: Number(e.target.value),
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Production Launch Bar */}
                 <div className="studio-production-card">
                   <div className="production-info-line">
-                    <span className="prod-badge">PROD</span>
+                    <span className="prod-badge">
+                      {studioMode === "director" ? "AI DIRECTOR" : "DRAFT"}
+                    </span>
                     <span className="prod-text">
-                      Generates <strong>~{estimatedScenes} scenes</strong> •{" "}
-                      {form.desiredDurationSeconds === 0 ? "Adaptive Duration (No Limit)" : `${form.desiredDurationSeconds}s`} • {form.ageGroup} •{" "}
-                      {form.visualStyle}
+                      {studioMode === "director" ? (
+                        <>
+                          Full MP4 ({form.format || "16:9"} • {form.resolution || "720p"} •{" "}
+                          {form.fps || 30}fps • {form.subtitleTheme || "speech-bubble"})
+                        </>
+                      ) : (
+                        <>
+                          Generates <strong>~{estimatedScenes} scenes</strong> •{" "}
+                          {form.desiredDurationSeconds === 0
+                            ? "Adaptive Duration (No Limit)"
+                            : `${form.desiredDurationSeconds}s`}{" "}
+                          • {form.ageGroup} • {form.visualStyle}
+                        </>
+                      )}
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    className="studio-generate-btn"
-                    onClick={handleGenerate}
-                    disabled={loading}
-                  >
-                    {loading ? (
-                      <>
-                        <span className="studio-spinner" aria-hidden="true" />
-                        <span>Crafting Animated Story...</span>
-                      </>
-                    ) : (
-                      <>
-                        <SparklesIcon size={16} />
-                        <span>Generate Story</span>
-                      </>
-                    )}
-                  </button>
+                  {studioMode === "director" ? (
+                    <div className="director-launch-stack">
+                      <button
+                        type="button"
+                        className="studio-generate-btn"
+                        onClick={handleDirectorLaunch}
+                        disabled={loading}
+                      >
+                        {loading ? (
+                          <>
+                            <span className="studio-spinner" aria-hidden="true" />
+                            <span>Starting AI Director...</span>
+                          </>
+                        ) : (
+                          <>
+                            <FilmIcon size={16} />
+                            <span>Create Complete Video with AI Director</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={handleGenerate}
+                        disabled={loading}
+                      >
+                        Generate Story Draft Instead
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="director-launch-stack">
+                      <button
+                        type="button"
+                        className="studio-generate-btn"
+                        onClick={handleGenerate}
+                        disabled={loading}
+                      >
+                        {loading ? (
+                          <>
+                            <span className="studio-spinner" aria-hidden="true" />
+                            <span>Crafting Animated Story...</span>
+                          </>
+                        ) : (
+                          <>
+                            <SparklesIcon size={16} />
+                            <span>Generate Story</span>
+                          </>
+                        )}
+                      </button>
+                      {onLaunchDirector && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleDirectorLaunch}
+                          disabled={loading}
+                        >
+                          <FilmIcon size={14} />
+                          <span>Create Complete Video with AI Director</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

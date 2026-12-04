@@ -366,6 +366,22 @@ export interface VectorSceneData {
   overlays?: EducationalOverlay[];
   characterPerformances?: Record<string, CharacterPerformanceOverride>;
   speechSchedule?: any;
+  narrationSourceText?: string;
+  narrationSpokenText?: string;
+  narrationWordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
+  narrationWordTimingSource?: 'forced_aligner' | 'estimated' | 'none';
+  narrationWordTimingIsApproximate?: boolean;
+  narrationWordTimingWarning?: string;
+  narrationConfig?: {
+    provider?: string;
+    voice?: string;
+    lang?: string;
+    speed?: number;
+    effect?: string;
+    emotion?: string;
+    emotionIntensity?: number;
+    text?: string;
+  };
 }
 
 export interface EvaluatedCharacterPose {

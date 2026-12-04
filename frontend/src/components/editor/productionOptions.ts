@@ -1,0 +1,110 @@
+export type VideoTemplateId =
+  | 'kids-story'
+  | 'moral-story'
+  | 'educational'
+  | 'nursery-learning'
+  | 'intro-outro';
+
+export type SubtitleThemeId =
+  | 'speech-bubble'
+  | 'karaoke'
+  | 'classic'
+  | 'minimal';
+
+export type OutputAspectRatioId = '16:9' | '9:16' | '1:1' | '4:5';
+
+export interface VideoTemplateOption {
+  id: VideoTemplateId;
+  label: string;
+  description: string;
+  defaultSubtitleTheme: SubtitleThemeId;
+}
+
+export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
+  {
+    id: 'kids-story',
+    label: 'Kids Story',
+    description: 'Vibrant character bubbles, warm storybook pacing, and playful framing.',
+    defaultSubtitleTheme: 'speech-bubble',
+  },
+  {
+    id: 'moral-story',
+    label: 'Moral Story',
+    description: 'Classic readable captions suited for narration-led storytelling.',
+    defaultSubtitleTheme: 'classic',
+  },
+  {
+    id: 'educational',
+    label: 'Educational Explainer',
+    description: 'Karaoke word-by-word emphasis tuned for learning & discovery.',
+    defaultSubtitleTheme: 'karaoke',
+  },
+  {
+    id: 'nursery-learning',
+    label: 'Nursery Learning',
+    description: 'Clean minimal captions with unobstructed stage visuals.',
+    defaultSubtitleTheme: 'minimal',
+  },
+  {
+    id: 'intro-outro',
+    label: 'Intro / Outro',
+    description: 'Balanced classic captions tailored for short series openers.',
+    defaultSubtitleTheme: 'classic',
+  },
+];
+
+export interface SubtitleThemeOption {
+  id: SubtitleThemeId;
+  label: string;
+  description: string;
+}
+
+export const SUBTITLE_THEME_OPTIONS: readonly SubtitleThemeOption[] = [
+  {
+    id: 'speech-bubble',
+    label: 'Character Speech Bubble',
+    description: 'High-contrast dialogue bubble for characters with distinct narrator caption pill.',
+  },
+  {
+    id: 'karaoke',
+    label: 'Karaoke Word Highlight',
+    description: 'Highlights spoken words progressively using stored audio word timestamps.',
+  },
+  {
+    id: 'classic',
+    label: 'Classic Captions',
+    description: 'Solid broadcast-style caption bar with speaker label and high contrast.',
+  },
+  {
+    id: 'minimal',
+    label: 'Minimal Captions',
+    description: 'Lightweight translucent caption treatment with subtle text shadow.',
+  },
+];
+
+export const OUTPUT_FORMAT_OPTIONS: ReadonlyArray<{
+  id: OutputAspectRatioId;
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: '16:9', label: '16:9 Landscape (YouTube)', shortLabel: '16:9 YouTube' },
+  { id: '9:16', label: '9:16 Vertical (Shorts / Reels)', shortLabel: '9:16 Shorts' },
+  { id: '1:1', label: '1:1 Square (Social Feed)', shortLabel: '1:1 Square' },
+  { id: '4:5', label: '4:5 Portrait (Feed)', shortLabel: '4:5 Portrait' },
+];
+
+export const RESOLUTION_OPTIONS: ReadonlyArray<{ id: '720p' | '1080p'; label: string }> = [
+  { id: '720p', label: '720p HD (Fast Render)' },
+  { id: '1080p', label: '1080p Full HD (Best Quality)' },
+];
+
+export const FPS_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 24, label: '24 fps (Storybook Cinema)' },
+  { value: 30, label: '30 fps (Standard Smooth)' },
+  { value: 60, label: '60 fps (High Motion)' },
+];
+
+export function getDefaultSubtitleThemeForTemplate(templateId?: string): SubtitleThemeId {
+  const match = VIDEO_TEMPLATE_OPTIONS.find((item) => item.id === templateId);
+  return match?.defaultSubtitleTheme || 'speech-bubble';
+}

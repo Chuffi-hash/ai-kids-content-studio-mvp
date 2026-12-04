@@ -10,6 +10,9 @@ import {
   fetchRemotionPreviewManifest,
   getStoryProductionConfig,
 } from '../../services/editor.service';
+import { WordAlignmentStatusResponse } from '../../types/editor';
+import { SUBTITLE_THEME_OPTIONS } from './productionOptions';
+import { getAlignmentStatusPresentation } from './subtitles.utils';
 import {
   getRemotionTargetFrame,
   remotionFrameToTimeMs,
@@ -28,6 +31,9 @@ interface RemotionPlayerPreviewProps {
   musicVolume?: number;
   masterVolume?: number;
   isMuted?: boolean;
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  onChangeSubtitleTheme?: (theme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal') => void;
+  wordAlignmentStatus?: WordAlignmentStatusResponse | null;
 }
 
 interface PreviewSettings {
@@ -56,12 +62,16 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
   musicVolume = 0.2,
   masterVolume = 1,
   isMuted = false,
+  subtitleTheme: subtitleThemeOverride,
+  onChangeSubtitleTheme,
+  wordAlignmentStatus,
 }) => {
   const [manifest, setManifest] = useState<VideoManifest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [manualRefreshKey, setManualRefreshKey] = useState(0);
   const [previewSettings, setPreviewSettings] = useState<PreviewSettings>(DEFAULT_SETTINGS);
+  const [showWarningsDetail, setShowWarningsDetail] = useState(false);
   const playerRef = useRef<PlayerRef>(null);
   const lastEmittedFrameRef = useRef<number>(-1);
   const callbacksRef = useRef({ onTimeUpdate, onPlayStateChange });
@@ -98,7 +108,10 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
             ? saved!.config.renderSettings.fps
             : 30,
           templateId: saved?.config?.renderSettings?.templateId || 'kids-story',
-          subtitleTheme: saved?.config?.renderSettings?.subtitleTheme || 'speech-bubble',
+          subtitleTheme:
+            subtitleThemeOverride ||
+            saved?.config?.renderSettings?.subtitleTheme ||
+            'speech-bubble',
         };
 
         if (!active) return;
@@ -131,7 +144,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
     return () => {
       active = false;
     };
-  }, [storyId, format, refreshTrigger, manualRefreshKey, backgroundMusic, musicVolume]);
+  }, [storyId, format, subtitleThemeOverride, refreshTrigger, manualRefreshKey, backgroundMusic, musicVolume]);
 
   const config = useMemo(() => {
     if (!manifest) return null;
@@ -296,10 +309,20 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
   const playerKey = [
     storyId,
     format,
+    previewSettings.subtitleTheme,
     String(refreshTrigger ?? ''),
     String(manualRefreshKey),
     String(manifest.version ?? ''),
   ].join(':');
+
+  const manifestWarnings = Array.isArray(manifest.validationWarnings) ? manifest.validationWarnings : [];
+  const alignmentSummary = wordAlignmentStatus
+    ? getAlignmentStatusPresentation(wordAlignmentStatus)
+    : null;
+  const hasEstimatedSpeechInManifest = (manifest.scenes || []).some((sc) =>
+    Boolean(sc.narration?.wordTimingIsApproximate) ||
+    (sc.dialogues || []).some((d) => Boolean(d.wordTimingIsApproximate)),
+  );
 
   return (
     <div
@@ -307,32 +330,29 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         width: '100%',
         height: '100%',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
+        flexDirection: 'column',
         position: 'relative',
         background: '#090e17',
         overflow: 'hidden',
       }}
     >
+      {/* Top Preview Control & Alignment Header (outside video canvas so content is never covered) */}
       <div
+        className="ed-remotion-meta-strip"
         style={{
-          position: 'absolute',
-          top: 10,
-          right: 12,
-          zIndex: 25,
+          flex: '0 0 auto',
           display: 'flex',
           alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
           gap: 6,
-          background: 'rgba(15, 23, 42, 0.78)',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255, 255, 255, 0.14)',
-          borderRadius: 6,
-          padding: '2px 8px',
-          boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
+          background: 'rgba(15, 23, 42, 0.94)',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+          padding: '4px 10px',
+          zIndex: 25,
         }}
       >
-        <div style={{ fontSize: 10, color: '#94a3b8', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 5 }}>
+        <div style={{ fontSize: 10, color: '#94a3b8', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span>{manifest.scenes.length} {manifest.scenes.length === 1 ? 'scene' : 'scenes'}</span>
           <span>•</span>
           <span>{config.totalDurationSec}s</span>
@@ -340,50 +360,129 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
           <span>{config.width}×{config.height}</span>
           <span>•</span>
           <span>{config.fps} fps</span>
+          {backgroundMusic && backgroundMusic !== 'none' && (
+            <>
+              <span>•</span>
+              <span title="The exported MP4 applies sidechain speech ducking and loudness mastering after the Remotion render." style={{ color: '#cbd5e1' }}>
+                Soundtrack preview
+              </span>
+            </>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={handleRefresh}
-          title="Reload the composition manifest from saved story scenes"
-          style={{
-            background: 'rgba(56, 189, 248, 0.2)',
-            border: '1px solid rgba(56, 189, 248, 0.35)',
-            color: '#38bdf8',
-            fontSize: 10,
-            fontWeight: 600,
-            padding: '1px 6px',
-            borderRadius: 4,
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 3,
-          }}
-        >
-          ↻ Refresh
-        </button>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {onChangeSubtitleTheme && (
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, color: '#cbd5e1' }}>
+              <span>Subtitles:</span>
+              <select
+                aria-label="Preview Subtitle Theme"
+                value={subtitleThemeOverride || previewSettings.subtitleTheme}
+                onChange={(e) => onChangeSubtitleTheme(e.target.value as PreviewSettings['subtitleTheme'])}
+                style={{
+                  background: 'rgba(30, 41, 59, 0.95)',
+                  border: '1px solid rgba(148, 163, 184, 0.3)',
+                  color: '#f8fafc',
+                  fontSize: 10,
+                  borderRadius: 4,
+                  padding: '2px 6px',
+                  cursor: 'pointer',
+                }}
+              >
+                {SUBTITLE_THEME_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {hasEstimatedSpeechInManifest && (
+            <span
+              className="ed-timing-badge estimated"
+              title="Some subtitle timings are estimated approximations rather than forced word alignment."
+            >
+              Estimated timing
+            </span>
+          )}
+          {!hasEstimatedSpeechInManifest && alignmentSummary && (
+            <span
+              className={`ed-timing-badge ${alignmentSummary.status === 'ready' ? 'aligned' : alignmentSummary.status}`}
+              title={alignmentSummary.summary}
+            >
+              {alignmentSummary.badgeText}
+            </span>
+          )}
+
+          {manifestWarnings.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowWarningsDetail((v) => !v)}
+              style={{
+                background: 'rgba(245, 158, 11, 0.16)',
+                border: '1px solid rgba(245, 158, 11, 0.4)',
+                color: '#fde68a',
+                fontSize: 10,
+                fontWeight: 600,
+                padding: '2px 7px',
+                borderRadius: 4,
+                cursor: 'pointer',
+              }}
+              title="Toggle manifest alignment & validation warnings"
+            >
+              ⚠ {manifestWarnings.length} {manifestWarnings.length === 1 ? 'Warning' : 'Warnings'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleRefresh}
+            title="Reload the composition manifest from saved story scenes"
+            style={{
+              background: 'rgba(56, 189, 248, 0.18)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              color: '#38bdf8',
+              fontSize: 10,
+              fontWeight: 600,
+              padding: '2px 7px',
+              borderRadius: 4,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+            }}
+          >
+            ↻ Refresh
+          </button>
+        </div>
       </div>
 
-      {backgroundMusic && backgroundMusic !== 'none' && (
+      {showWarningsDetail && manifestWarnings.length > 0 && (
         <div
-          title="The exported MP4 applies sidechain speech ducking and loudness mastering after the Remotion render."
+          role="alert"
           style={{
-            position: 'absolute',
-            top: 10,
-            left: 12,
-            zIndex: 25,
-            maxWidth: 'min(420px, 48%)',
-            padding: '4px 8px',
-            borderRadius: 6,
-            background: 'rgba(15, 23, 42, 0.78)',
-            color: '#cbd5e1',
-            fontSize: 10,
-            lineHeight: 1.3,
-            pointerEvents: 'none',
+            flex: '0 0 auto',
+            background: 'rgba(120, 53, 15, 0.92)',
+            borderBottom: '1px solid rgba(245, 158, 11, 0.45)',
+            color: '#fef3c7',
+            fontSize: 11,
+            padding: '6px 12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+            maxHeight: 96,
+            overflowY: 'auto',
           }}
         >
-          Soundtrack preview · final export adds speech ducking and loudness mastering
+          {manifestWarnings.slice(0, 6).map((w, idx) => (
+            <div key={`${w.code}-${w.sceneId || idx}`}>
+              • {w.message}
+            </div>
+          ))}
         </div>
       )}
+
+      <div style={{ flex: '1 1 0%', minHeight: 0, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <Player
         key={playerKey}
         ref={playerRef}
@@ -422,6 +521,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
           );
         }}
       />
+      </div>
     </div>
   );
 };

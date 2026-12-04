@@ -1,10 +1,27 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { EditorStory, ExportJobStatus, ExportParityCheck } from '../../types/editor';
-import { startExport, startExportVariations, pollExportStatus, cancelExportJob, getStoryProductionConfig } from '../../services/editor.service';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { EditorStory, ExportJobStatus, ExportParityCheck, WordAlignmentStatusResponse } from '../../types/editor';
+import {
+  startExport,
+  startExportVariations,
+  pollExportStatus,
+  cancelExportJob,
+  getStoryProductionConfig,
+  updateStoryProductionConfig,
+  fetchWordAlignmentStatus,
+} from '../../services/editor.service';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
-import { getApiUrl, resolveAssetUrl } from '../../utils/urlHelper';
+import { resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, AlertTriangleIcon, CheckIcon } from '../common/Icons';
 import { AspectRatioType } from '../../types/animation';
+import {
+  SUBTITLE_THEME_OPTIONS,
+  VIDEO_TEMPLATE_OPTIONS,
+  getDefaultSubtitleThemeForTemplate,
+} from './productionOptions';
+import {
+  getAlignmentStatusPresentation,
+  summarizeStorySubtitleDiagnostics,
+} from './subtitles.utils';
 import {
   createVideoVariationBatchKey,
   readStoredVideoVariationJobs,
@@ -46,6 +63,13 @@ interface ExportModalProps {
   selectedMusic: string | null;
   musicVolume: number;
   initialFormat?: AspectRatioType;
+  alignmentStatus?: WordAlignmentStatusResponse | null;
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+  onProductionSettingsUpdated?: (settings: {
+    templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  }) => void;
   onExportSuccess: (videoUrl: string) => void;
 }
 
@@ -56,15 +80,29 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   totalDurationMs,
   selectedMusic,
   musicVolume,
-  initialFormat = '16:9',
+  initialFormat,
+  alignmentStatus: propAlignmentStatus,
+  subtitleTheme: propSubtitleTheme,
+  templateId: propTemplateId,
+  onProductionSettingsUpdated,
   onExportSuccess,
 }) => {
-  const normalizedInitial = initialFormat && initialFormat !== 'custom' ? initialFormat : '16:9';
+  const hasExplicitInitialFormat = Boolean(initialFormat && initialFormat !== 'custom');
+  const normalizedInitial: '16:9' | '9:16' | '1:1' | '4:5' =
+    initialFormat && initialFormat !== 'custom' ? initialFormat : '16:9';
   const [resolution, setResolution] = useState<'1080p' | '720p'>('720p');
   const [fps, setFps] = useState<number>(30);
   const [renderer, setRenderer] = useState<'ffmpeg' | 'remotion'>('remotion');
-  const [templateId, setTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>('kids-story');
-  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>('speech-bubble');
+  const [templateId, setTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>(
+    propTemplateId || 'kids-story',
+  );
+  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>(
+    propSubtitleTheme || 'speech-bubble',
+  );
+  const [subtitleThemeCustomized, setSubtitleThemeCustomized] = useState<boolean>(false);
+  const [alignmentStatus, setAlignmentStatus] = useState<WordAlignmentStatusResponse | null>(
+    propAlignmentStatus ?? null,
+  );
   const [format, setFormat] = useState<'16:9' | '9:16' | '1:1' | '4:5'>(normalizedInitial);
   const [exportMode, setExportMode] = useState<'single' | 'variations'>('single');
   const [selectedFormats, setSelectedFormats] = useState<Array<'16:9' | '9:16' | '1:1' | '4:5'>>(['16:9', '9:16']);
@@ -78,6 +116,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const onExportSuccessRef = useRef(onExportSuccess);
   onExportSuccessRef.current = onExportSuccess;
 
+  const subtitleDiagnostics = useMemo(
+    () => summarizeStorySubtitleDiagnostics(story.scenes || []),
+    [story.scenes],
+  );
+  const resolvedAlignmentStatus = propAlignmentStatus !== undefined ? propAlignmentStatus : alignmentStatus;
+  const alignmentPresentation = getAlignmentStatusPresentation(resolvedAlignmentStatus);
+
   // Reset modal export session & sync format whenever modal opens
   useEffect(() => {
     if (!isOpen) return;
@@ -86,13 +131,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setIsStarting(false);
     setExportMode('single');
     setSceneScope('all');
+    setSubtitleThemeCustomized(false);
+    if (propTemplateId) setTemplateId(propTemplateId);
+    if (propSubtitleTheme) setSubtitleTheme(propSubtitleTheme);
     setSelectedSceneId((prev) =>
       story.scenes.some((s) => s.sceneId === prev) ? prev : (story.scenes[0]?.sceneId || '')
     );
     if (initialFormat && initialFormat !== 'custom') {
       setFormat(initialFormat);
     }
-  }, [isOpen, initialFormat, story.scenes]);
+  }, [isOpen, initialFormat, story.scenes, propTemplateId, propSubtitleTheme]);
 
   // Restore the most recent variation jobs when this dialog opens or the story changes.
   // The stored values are export job statuses only; no credentials or API secrets are saved.
@@ -119,9 +167,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     return () => window.removeEventListener('keydown', handleEsc);
   }, [isOpen, isStarting, onClose]);
 
-  // Load the saved story production settings. Preview viewport changes are
-  // intentionally not treated as export settings; the persisted production
-  // configuration is authoritative for the initial export configuration.
+  // Load saved story production settings + forced word alignment availability
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
@@ -132,18 +178,34 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         setResolution(config.renderSettings?.quality === '1080p' ? '1080p' : '720p');
         setFps(Number.isInteger(config.renderSettings?.fps) ? config.renderSettings.fps : 30);
         setRenderer(config.renderSettings?.renderer === 'ffmpeg' ? 'ffmpeg' : 'remotion');
-        setTemplateId(config.renderSettings?.templateId || 'kids-story');
-        setSubtitleTheme(config.renderSettings?.subtitleTheme || 'speech-bubble');
-        setFormat(config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9');
+        if (!propTemplateId) {
+          setTemplateId(config.renderSettings?.templateId || 'kids-story');
+        }
+        if (!propSubtitleTheme) {
+          setSubtitleTheme(config.renderSettings?.subtitleTheme || 'speech-bubble');
+        }
+        if (!hasExplicitInitialFormat) {
+          setFormat(config.activeOutputFormat === 'portrait_9_16' ? '9:16' : '16:9');
+        }
       })
       .catch((loadError) => {
         console.warn('[ExportModal] Failed to load saved production settings:', loadError);
       });
 
+    if (propAlignmentStatus === undefined) {
+      fetchWordAlignmentStatus()
+        .then((status) => {
+          if (!cancelled) setAlignmentStatus(status);
+        })
+        .catch(() => {
+          if (!cancelled) setAlignmentStatus(null);
+        });
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [isOpen, story.storyId]);
+  }, [isOpen, story.storyId, hasExplicitInitialFormat, propTemplateId, propSubtitleTheme, propAlignmentStatus]);
 
   // Poll job status if processing
   useEffect(() => {
@@ -206,11 +268,35 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   if (!isOpen) return null;
 
+  const syncProductionSettings = async (
+    nextTemplateId: typeof templateId,
+    nextSubtitleTheme: typeof subtitleTheme,
+  ) => {
+    onProductionSettingsUpdated?.({
+      templateId: nextTemplateId,
+      subtitleTheme: nextSubtitleTheme,
+    });
+    try {
+      await updateStoryProductionConfig(story.storyId, {
+        renderSettings: {
+          templateId: nextTemplateId,
+          subtitleTheme: nextSubtitleTheme,
+          quality: resolution,
+          fps,
+          renderer,
+        },
+      });
+    } catch {
+      // Non-fatal: export request carries templateId and subtitleTheme directly too.
+    }
+  };
+
   const handleStartExport = async () => {
     if (isStarting) return;
     setIsStarting(true);
     setError(null);
     try {
+      await syncProductionSettings(templateId, subtitleTheme);
       const { job: startedJob } = await startExport(story.storyId, {
         resolution,
         fps,
@@ -240,6 +326,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setIsStarting(true);
     setError(null);
     try {
+      await syncProductionSettings(templateId, subtitleTheme);
       const result = await startExportVariations(story.storyId, selectedFormats, {
         resolution,
         fps,
@@ -430,26 +517,104 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <>
                   <div className="ed-field-group">
                     <label className="ed-field-label">Video Template</label>
-                    <select className="ed-select" value={templateId} onChange={(e) => setTemplateId(e.target.value as typeof templateId)}>
-                      <option value="kids-story">Kids Story</option>
-                      <option value="moral-story">Moral Story</option>
-                      <option value="educational">Educational Explainer</option>
-                      <option value="nursery-learning">Nursery Learning</option>
-                      <option value="intro-outro">Intro / Outro</option>
+                    <select
+                      className="ed-select"
+                      value={templateId}
+                      onChange={(e) => {
+                        const nextTemplate = e.target.value as typeof templateId;
+                        const nextSubtitle = subtitleThemeCustomized
+                          ? subtitleTheme
+                          : getDefaultSubtitleThemeForTemplate(nextTemplate);
+                        setTemplateId(nextTemplate);
+                        if (!subtitleThemeCustomized) {
+                          setSubtitleTheme(nextSubtitle);
+                        }
+                        void syncProductionSettings(nextTemplate, nextSubtitle);
+                      }}
+                    >
+                      {VIDEO_TEMPLATE_OPTIONS.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="ed-field-group">
                     <label className="ed-field-label">Subtitle Style</label>
-                    <select className="ed-select" value={subtitleTheme} onChange={(e) => setSubtitleTheme(e.target.value as typeof subtitleTheme)}>
-                      <option value="speech-bubble">Character Speech Bubble</option>
-                      <option value="karaoke">Word Highlight (Karaoke)</option>
-                      <option value="classic">Classic Captions</option>
-                      <option value="minimal">Minimal</option>
+                    <select
+                      className="ed-select"
+                      value={subtitleTheme}
+                      onChange={(e) => {
+                        const nextTheme = e.target.value as typeof subtitleTheme;
+                        setSubtitleTheme(nextTheme);
+                        setSubtitleThemeCustomized(true);
+                        void syncProductionSettings(templateId, nextTheme);
+                      }}
+                    >
+                      {SUBTITLE_THEME_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
-                    <small style={{ color: 'var(--ed-text-muted)' }}>Karaoke highlighting uses stored word timestamps when available; estimated timing remains approximate.</small>
+                    <small style={{ color: 'var(--ed-text-muted)' }}>
+                      Synced with Remotion Player preview. Karaoke highlighting uses stored word timestamps; estimated timing stays approximate.
+                    </small>
                   </div>
                 </>
               )}
+
+              {/* Subtitles & Word Alignment Health (Preview vs Export Parity) */}
+              <div className="ed-export-alignment-panel">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: '12px' }}>Word Alignment & Subtitle Check</strong>
+                  <span
+                    className={`ed-timing-badge ${
+                      alignmentPresentation.status === 'ready'
+                        ? subtitleDiagnostics.staleCount === 0 && subtitleDiagnostics.estimatedCount === 0
+                          ? 'aligned'
+                          : 'estimated'
+                        : alignmentPresentation.status
+                    }`}
+                  >
+                    {alignmentPresentation.badgeText}
+                  </span>
+                </div>
+                <small style={{ color: 'var(--ed-text-muted)', lineHeight: 1.4 }}>
+                  {alignmentPresentation.summary}
+                </small>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px' }}>
+                  {subtitleDiagnostics.alignedCount > 0 && (
+                    <span className="ed-timing-badge aligned">
+                      {subtitleDiagnostics.alignedCount} Word Aligned
+                    </span>
+                  )}
+                  {subtitleDiagnostics.estimatedCount > 0 && (
+                    <span className="ed-timing-badge estimated">
+                      {subtitleDiagnostics.estimatedCount} Estimated Timing
+                    </span>
+                  )}
+                  {subtitleDiagnostics.staleCount > 0 && (
+                    <span className="ed-timing-badge stale">
+                      {subtitleDiagnostics.staleCount} Stale After Edit
+                    </span>
+                  )}
+                  {subtitleDiagnostics.missingAudioCount > 0 && (
+                    <span className="ed-timing-badge missing">
+                      {subtitleDiagnostics.missingAudioCount} No Speech Audio
+                    </span>
+                  )}
+                </div>
+                {subtitleDiagnostics.staleItems.length > 0 && (
+                  <div className="ed-warning-box" style={{ marginTop: '4px', fontSize: '11px', flexDirection: 'column', alignItems: 'flex-start' }}>
+                    {subtitleDiagnostics.staleItems.slice(0, 3).map((item) => (
+                      <div key={`${item.sceneId}-${item.label}`}>
+                        • {item.label}: {item.reason}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {exportMode === 'single' && (
               <div className="ed-field-group">
@@ -598,6 +763,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               )}
 
               <ExportMetadataParity parity={job.outputMetadata?.parityCheck} />
+              {Array.isArray(job.outputMetadata?.warnings) && job.outputMetadata.warnings.length > 0 && (
+                <div className="ed-warning-box" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                  <strong>Export Warnings</strong>
+                  {job.outputMetadata.warnings.map((w: any, idx: number) => (
+                    <span key={idx} style={{ fontSize: '11px' }}>
+                      • {typeof w === 'string' ? w : w?.message || JSON.stringify(w)}
+                    </span>
+                  ))}
+                </div>
+              )}
               {job.status === 'completed' && job.renderer === 'remotion' && !job.outputMetadata?.parityCheck && (
                 <div className="ed-warning-box">
                   Remotion MP4 metadata parity was not returned. Treat this export as unverified.

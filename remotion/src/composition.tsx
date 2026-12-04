@@ -12,6 +12,7 @@ import {
 } from 'remotion';
 import {
   AspectRatio,
+  DialogueLine,
   dimensions,
   FacialExpression,
   frames,
@@ -155,23 +156,89 @@ function computeCameraTransform(opts: {
   return { scale, dx, dy, rotationDeg };
 }
 
-interface SubtitleWordItem {
+export interface SubtitleWordItem {
   text: string;
   startMs?: number;
   endMs?: number;
   originalIndex: number;
 }
 
-interface DisplaySubtitleChunk {
+export interface DisplaySubtitleChunk {
   words?: SubtitleWordItem[];
   text?: string;
+}
+
+export interface ActiveSubtitleState {
+  type: 'dialogue' | 'narrator';
+  speaker?: string;
+  chunk: DisplaySubtitleChunk;
+  activeWordIndex: number;
+  relativeMs: number;
+  isApproximate?: boolean;
+}
+
+export interface SubtitleLayoutBox {
+  top?: number;
+  bottom?: number;
+  transform?: string;
+  left: number;
+  right: number;
+  maxWidth: string;
+  maxHeight: number;
+  fontSize: number;
+  speakerFontSize: number;
+  lineHeight: number;
+  fontFamily: string;
+  isVertical: boolean;
+}
+
+const DEVANAGARI_REGEX = /[\u0900-\u097F]/;
+
+export function resolveSubtitleLayoutBox(opts: {
+  width: number;
+  height: number;
+  format: AspectRatio;
+  captionPosition?: 'top' | 'middle' | 'bottom';
+}): SubtitleLayoutBox {
+  const { width, height, format, captionPosition = 'bottom' } = opts;
+  const isVertical = format === '9:16' || width < height;
+  const fontSize = isVertical
+    ? Math.max(18, Math.min(34, Math.round(width * 0.028)))
+    : Math.max(17, Math.min(32, Math.round(width * 0.0175)));
+  const speakerFontSize = Math.max(11, Math.min(18, Math.round(fontSize * 0.62)));
+  const horizontalInset = isVertical ? Math.round(width * 0.07) : Math.round(width * 0.08);
+
+  const placement =
+    captionPosition === 'top'
+      ? { top: isVertical ? Math.round(height * 0.16) : Math.max(24, Math.round(height * 0.06)) }
+      : captionPosition === 'middle'
+        ? { top: Math.round(height * 0.48), transform: 'translateY(-50%)' }
+        : {
+            // Keep 9:16 captions above the 24% bottom Reels/Shorts UI overlay safe zone
+            bottom: isVertical
+              ? Math.max(140, Math.round(height * 0.255))
+              : Math.max(24, Math.round(height * 0.055)),
+          };
+
+  return {
+    ...placement,
+    left: horizontalInset,
+    right: horizontalInset,
+    maxWidth: isVertical ? '92%' : '76%',
+    maxHeight: Math.round(height * 0.28),
+    fontSize,
+    speakerFontSize,
+    lineHeight: 1.45,
+    fontFamily: '"Noto Sans Devanagari", "Noto Sans", system-ui, -apple-system, sans-serif',
+    isVertical,
+  };
 }
 
 /**
  * Breaks long subtitle paragraphs into digestible 1-2 line sentence/phrase chunks
  * that naturally sync with dialogue/narration timing instead of flooding the video canvas.
  */
-function getSubtitleDisplayChunk(opts: {
+export function getSubtitleDisplayChunk(opts: {
   text: string;
   wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
   relativeMs: number;
@@ -184,13 +251,28 @@ function getSubtitleDisplayChunk(opts: {
     return { text: '' };
   }
 
+  const validWordTimings = Array.isArray(wordTimings)
+    ? wordTimings.filter(
+        (w) =>
+          w &&
+          typeof w.text === 'string' &&
+          w.text.trim().length > 0 &&
+          Number.isFinite(w.startMs) &&
+          Number.isFinite(w.endMs),
+      )
+    : [];
+
   // Case 1: Word-level timings available
-  if (wordTimings && wordTimings.length > 0) {
+  if (validWordTimings.length > 0) {
+    const hasDevanagari = DEVANAGARI_REGEX.test(text) || validWordTimings.some((w) => DEVANAGARI_REGEX.test(w.text));
+    const maxWordsPerChunk = hasDevanagari ? 6 : 8;
+    const softPunctMinWords = hasDevanagari ? 3 : 4;
+
     const chunks: Array<Array<SubtitleWordItem>> = [];
     let currentChunk: Array<SubtitleWordItem> = [];
 
-    for (let i = 0; i < wordTimings.length; i++) {
-      const item = wordTimings[i];
+    for (let i = 0; i < validWordTimings.length; i++) {
+      const item = validWordTimings[i];
       currentChunk.push({
         text: item.text,
         startMs: item.startMs,
@@ -199,11 +281,11 @@ function getSubtitleDisplayChunk(opts: {
       });
 
       const isTerminalPunct = /[.!?।॥]$/.test(item.text);
-      const isSoftPunct = /[,:;]$/.test(item.text);
-      const isChunkFull = currentChunk.length >= 9;
-      const isNaturalSplit = isTerminalPunct || (isSoftPunct && currentChunk.length >= 5);
+      const isSoftPunct = /[,:;—–-]$/.test(item.text);
+      const isChunkFull = currentChunk.length >= maxWordsPerChunk;
+      const isNaturalSplit = isTerminalPunct || (isSoftPunct && currentChunk.length >= softPunctMinWords);
 
-      if ((isNaturalSplit || isChunkFull || i === wordTimings.length - 1) && currentChunk.length > 0) {
+      if ((isNaturalSplit || isChunkFull || i === validWordTimings.length - 1) && currentChunk.length > 0) {
         chunks.push(currentChunk);
         currentChunk = [];
       }
@@ -223,6 +305,22 @@ function getSubtitleDisplayChunk(opts: {
       activeChunk = chunks.find((c) => c.some((w) => w.originalIndex === activeWordIndex));
     }
 
+    // Smooth inter-chunk hold bridge so short pauses between words/clauses do not flash blank subtitles.
+    if (!activeChunk) {
+      const firstStart = chunks[0][0].startMs ?? 0;
+      const lastChunk = chunks[chunks.length - 1];
+      const lastEnd = lastChunk[lastChunk.length - 1].endMs ?? firstStart + Math.max(0, totalDurationMs);
+      if (relativeMs >= firstStart && relativeMs <= lastEnd + 180) {
+        for (const candidate of chunks) {
+          if ((candidate[0].startMs ?? 0) <= relativeMs) {
+            activeChunk = candidate;
+          }
+        }
+      } else if (relativeMs >= 0 && firstStart <= 300 && relativeMs < firstStart) {
+        activeChunk = chunks[0];
+      }
+    }
+
     if (!activeChunk) {
       return { text: '' };
     }
@@ -230,12 +328,15 @@ function getSubtitleDisplayChunk(opts: {
     return { words: activeChunk };
   }
 
-  // Case 2: Plain text string without word-level timings
+  // Case 2: Plain text string without word-level timings (clean static/chunked text, no fake word highlighting)
   const tokens = text.match(/\S+/gu) || [];
   if (tokens.length === 0) {
     return { text: '' };
   }
 
+  const hasDevanagari = DEVANAGARI_REGEX.test(text);
+  const maxWordsPerChunk = hasDevanagari ? 6 : 8;
+  const softPunctMinWords = hasDevanagari ? 3 : 4;
   const textChunks: string[][] = [];
   let currentTokens: string[] = [];
 
@@ -243,9 +344,9 @@ function getSubtitleDisplayChunk(opts: {
     const tok = tokens[i];
     currentTokens.push(tok);
     const isTerminalPunct = /[.!?।॥]$/.test(tok);
-    const isSoftPunct = /[,:;]$/.test(tok);
-    const isFull = currentTokens.length >= 9;
-    if ((isTerminalPunct || (isSoftPunct && currentTokens.length >= 5) || isFull || i === tokens.length - 1) && currentTokens.length > 0) {
+    const isSoftPunct = /[,:;—–-]$/.test(tok);
+    const isFull = currentTokens.length >= maxWordsPerChunk;
+    if ((isTerminalPunct || (isSoftPunct && currentTokens.length >= softPunctMinWords) || isFull || i === tokens.length - 1) && currentTokens.length > 0) {
       textChunks.push(currentTokens);
       currentTokens = [];
     }
@@ -255,11 +356,103 @@ function getSubtitleDisplayChunk(opts: {
     return { text };
   }
 
-  const progress = Math.max(0, Math.min(1, relativeMs / Math.max(1, totalDurationMs)));
-  const chunkIdx = Math.min(textChunks.length - 1, Math.floor(progress * textChunks.length));
+  const totalTokens = tokens.length;
+  const targetTokenPosition = Math.max(0, Math.min(1, relativeMs / Math.max(1, totalDurationMs))) * totalTokens;
+  let runningCount = 0;
+  let chunkIdx = textChunks.length - 1;
+  for (let i = 0; i < textChunks.length; i++) {
+    runningCount += textChunks[i].length;
+    if (targetTokenPosition < runningCount || i === textChunks.length - 1) {
+      chunkIdx = i;
+      break;
+    }
+  }
+
   return {
     text: textChunks[chunkIdx].join(' '),
   };
+}
+
+export function resolveActiveSubtitleForScene(opts: {
+  activeDialogue?: DialogueLine;
+  isNarrationSpeaking: boolean;
+  narration?: Scene['narration'];
+  sceneCaption?: string;
+  sceneDurationMs: number;
+  sceneRelativeMs: number;
+}): ActiveSubtitleState | null {
+  const { activeDialogue, isNarrationSpeaking, narration, sceneCaption, sceneDurationMs, sceneRelativeMs } = opts;
+
+  if (activeDialogue) {
+    const dialogueRelativeMs = Math.max(0, sceneRelativeMs - activeDialogue.startMs);
+    const validTimings = Array.isArray(activeDialogue.wordTimings)
+      ? activeDialogue.wordTimings.filter(
+          (w) => w && typeof w.text === 'string' && Number.isFinite(w.startMs) && Number.isFinite(w.endMs),
+        )
+      : undefined;
+    const activeDialogueWordIndex =
+      validTimings?.findIndex((word) => dialogueRelativeMs >= word.startMs && dialogueRelativeMs < word.endMs) ?? -1;
+
+    const trimmedName = activeDialogue.characterName?.trim() || '';
+    const isNarratorSpeaker =
+      activeDialogue.speakerType === 'narrator' || trimmedName.toLowerCase() === 'narrator';
+
+    const chunk = getSubtitleDisplayChunk({
+      text: activeDialogue.text,
+      wordTimings: validTimings,
+      relativeMs: dialogueRelativeMs,
+      totalDurationMs: activeDialogue.durationMs,
+      activeWordIndex: activeDialogueWordIndex,
+    });
+    if (!chunk.words?.length && !chunk.text?.trim()) {
+      return null;
+    }
+
+    return {
+      type: isNarratorSpeaker ? 'narrator' : 'dialogue',
+      speaker: isNarratorSpeaker ? 'Narrator' : (trimmedName || 'Character'),
+      chunk,
+      activeWordIndex: activeDialogueWordIndex,
+      relativeMs: dialogueRelativeMs,
+      isApproximate: activeDialogue.wordTimingIsApproximate,
+    };
+  }
+
+  const narrText = narration?.text || sceneCaption || '';
+  if (isNarrationSpeaking && narrText.trim().length > 0) {
+    const narrStartMs = narration?.startMs || 0;
+    const narrationDurationMs = narration?.durationMs || sceneDurationMs;
+    const narrativeRelativeMs = Math.max(0, sceneRelativeMs - narrStartMs);
+    const validNarrTimings = Array.isArray(narration?.wordTimings)
+      ? narration.wordTimings.filter(
+          (w) => w && typeof w.text === 'string' && Number.isFinite(w.startMs) && Number.isFinite(w.endMs),
+        )
+      : undefined;
+    const activeNarrWordIndex =
+      validNarrTimings?.findIndex((w) => narrativeRelativeMs >= w.startMs && narrativeRelativeMs < w.endMs) ?? -1;
+
+    const chunk = getSubtitleDisplayChunk({
+      text: narrText,
+      wordTimings: validNarrTimings,
+      relativeMs: narrativeRelativeMs,
+      totalDurationMs: narrationDurationMs,
+      activeWordIndex: activeNarrWordIndex,
+    });
+    if (!chunk.words?.length && !chunk.text?.trim()) {
+      return null;
+    }
+
+    return {
+      type: 'narrator',
+      speaker: 'Narrator',
+      chunk,
+      activeWordIndex: activeNarrWordIndex,
+      relativeMs: narrativeRelativeMs,
+      isApproximate: narration?.wordTimingIsApproximate,
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -745,45 +938,22 @@ function SceneView({
     sceneRelativeMs <= narrStartMs + narrationDurationMs
   );
 
-  const dialogueRelativeMs = activeDialogue ? sceneRelativeMs - activeDialogue.startMs : 0;
-  const activeDialogueWordIndex = activeDialogue?.wordTimings?.findIndex(
-    (word) => dialogueRelativeMs >= word.startMs && dialogueRelativeMs < word.endMs
-  ) ?? -1;
+  // Subtitle Payload: Dialogue line takes priority when active; otherwise Narration speaks
+  const activeSubtitle = resolveActiveSubtitleForScene({
+    activeDialogue,
+    isNarrationSpeaking,
+    narration: scene.narration,
+    sceneCaption: scene.caption,
+    sceneDurationMs: scene.durationMs,
+    sceneRelativeMs,
+  });
 
-  const narrativeRelativeMs = Math.max(0, sceneRelativeMs - narrStartMs);
-  const narrationWordTimings = scene.narration?.wordTimings;
-  const activeNarrWordIndex = narrationWordTimings?.findIndex(
-    (w) => narrativeRelativeMs >= w.startMs && narrativeRelativeMs < w.endMs
-  ) ?? -1;
-
-  // Subtitle Payload: Character Dialogue takes priority; Narration is shown when narration speaks or caption exists
-  const activeSubtitle = activeDialogue
-    ? {
-        type: 'dialogue' as const,
-        speaker: activeDialogue.characterName,
-        chunk: getSubtitleDisplayChunk({
-          text: activeDialogue.text,
-          wordTimings: activeDialogue.wordTimings,
-          relativeMs: dialogueRelativeMs,
-          totalDurationMs: activeDialogue.durationMs,
-          activeWordIndex: activeDialogueWordIndex,
-        }),
-        activeWordIndex: activeDialogueWordIndex,
-      }
-    : (isNarrationSpeaking && (scene.narration?.text || scene.caption))
-    ? {
-        type: 'narration' as const,
-        speaker: undefined,
-        chunk: getSubtitleDisplayChunk({
-          text: scene.narration?.text || scene.caption || '',
-          wordTimings: narrationWordTimings,
-          relativeMs: narrativeRelativeMs,
-          totalDurationMs: narrationDurationMs,
-          activeWordIndex: activeNarrWordIndex,
-        }),
-        activeWordIndex: activeNarrWordIndex,
-      }
-    : null;
+  const subtitleLayout = resolveSubtitleLayoutBox({
+    width,
+    height,
+    format,
+    captionPosition: formatVariant?.captionPosition,
+  });
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#101726', overflow: 'hidden', opacity: sceneOpacity }}>
@@ -1003,7 +1173,7 @@ function SceneView({
         <div
           style={{
             position: 'absolute',
-            top: height * 0.05,
+            top: subtitleLayout.isVertical ? Math.round(height * 0.15) : Math.round(height * 0.05),
             left: width * 0.06,
             right: width * 0.06,
             display: 'flex',
@@ -1141,85 +1311,144 @@ function SceneView({
       )}
 
       {/* Screen-Space Subtitles / Captions (Active Dialogue or Scene Caption / Narration) */}
-      {activeSubtitle && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: Math.max(16, Math.round(height * 0.045)),
-            left: width * 0.08,
-            right: width * 0.08,
-            display: 'flex',
-            justifyContent: 'center',
-            pointerEvents: 'none',
-            zIndex: 40,
-          }}
-        >
+      {activeSubtitle && (() => {
+        const isNarratorSubtitle = activeSubtitle.type === 'narrator';
+        const isBubble = subtitleTheme === 'speech-bubble';
+        const isKaraoke = subtitleTheme === 'karaoke';
+        const isMinimal = subtitleTheme === 'minimal';
+
+        const containerBackground = isBubble
+          ? (isNarratorSubtitle ? '#fefce8' : '#ffffff')
+          : isMinimal
+            ? 'rgba(0, 0, 0, 0.45)'
+            : isKaraoke
+              ? 'rgba(15, 23, 42, 0.92)'
+              : 'rgba(10, 15, 28, 0.94)';
+
+        const containerBorder = isBubble
+          ? (isNarratorSubtitle ? '2px solid rgba(217, 119, 6, 0.42)' : '2px solid rgba(37, 99, 235, 0.35)')
+          : isMinimal
+            ? '1px solid rgba(255, 255, 255, 0.12)'
+            : isKaraoke
+              ? '1px solid rgba(56, 189, 248, 0.32)'
+              : '1px solid rgba(255, 255, 255, 0.22)';
+
+        const speakerColor = isBubble
+          ? (isNarratorSubtitle ? '#b45309' : '#1d4ed8')
+          : (isNarratorSubtitle ? '#fbbf24' : '#38bdf8');
+
+        const baseTextColor = isBubble ? '#0f172a' : '#ffffff';
+
+        return (
           <div
             style={{
-              backgroundColor: subtitleTheme === 'speech-bubble' ? '#ffffff' : (subtitleTheme === 'minimal' ? 'rgba(0,0,0,0.78)' : 'rgba(15, 23, 42, 0.90)'),
-              border: subtitleTheme === 'speech-bubble' ? '1.5px solid rgba(15,23,42,0.12)' : '1px solid rgba(255, 255, 255, 0.2)',
-              color: subtitleTheme === 'speech-bubble' ? '#0f172a' : '#ffffff',
-              borderRadius: subtitleTheme === 'speech-bubble' ? '18px 18px 18px 4px' : (subtitleTheme === 'minimal' ? 6 : 12),
-              padding: subtitleTheme === 'minimal' ? '6px 14px' : '8px 20px',
-              maxWidth: width < height ? '90%' : '75%',
-              maxHeight: Math.round(height * 0.22),
-              overflow: 'hidden',
-              textAlign: 'center',
-              boxShadow: '0 8px 28px rgba(0, 0, 0, 0.55)',
-              backdropFilter: 'blur(8px)',
+              position: 'absolute',
+              ...(subtitleLayout.top !== undefined ? { top: subtitleLayout.top } : {}),
+              ...(subtitleLayout.bottom !== undefined ? { bottom: subtitleLayout.bottom } : {}),
+              ...(subtitleLayout.transform ? { transform: subtitleLayout.transform } : {}),
+              left: subtitleLayout.left,
+              right: subtitleLayout.right,
+              display: 'flex',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              zIndex: 40,
             }}
           >
-            {activeSubtitle.speaker && (
-              <div
-                style={{
-                  fontSize: Math.max(11, Math.min(13, Math.round(width * 0.011))),
-                  fontWeight: 700,
-                  color: subtitleTheme === 'speech-bubble' ? '#2563eb' : '#38bdf8',
-                  marginBottom: 3,
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.8,
-                  fontFamily: 'system-ui, -apple-system, sans-serif',
-                }}
-              >
-                {activeSubtitle.speaker}
-              </div>
-            )}
             <div
               style={{
-                fontSize: Math.max(15, Math.min(22, Math.round((width < height ? height : width) * 0.016))),
-                fontWeight: 600,
-                color: subtitleTheme === 'speech-bubble' ? '#0f172a' : '#ffffff',
-                lineHeight: 1.35,
-                fontFamily: 'system-ui, -apple-system, "Noto Sans Devanagari", sans-serif',
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
+                backgroundColor: containerBackground,
+                border: containerBorder,
+                color: baseTextColor,
+                borderRadius: isBubble
+                  ? (isNarratorSubtitle ? 14 : '18px 18px 18px 4px')
+                  : isMinimal
+                    ? 6
+                    : isKaraoke
+                      ? 14
+                      : 6,
+                padding: isMinimal ? '8px 14px' : '10px 22px',
+                maxWidth: subtitleLayout.maxWidth,
+                maxHeight: subtitleLayout.maxHeight,
                 overflow: 'hidden',
+                textAlign: 'center',
+                boxShadow: isMinimal ? 'none' : '0 8px 28px rgba(0, 0, 0, 0.5)',
+                backdropFilter: isMinimal ? 'none' : 'blur(8px)',
               }}
             >
-              {activeSubtitle.chunk.words && activeSubtitle.chunk.words.length > 0 ? (
-                activeSubtitle.chunk.words.map((word, index) => (
-                  <React.Fragment key={`w-${word.originalIndex ?? index}`}>
-                    <span
-                      style={{
-                        color: subtitleTheme === 'karaoke' && word.originalIndex === activeSubtitle.activeWordIndex ? '#fde047' : 'inherit',
-                        background: subtitleTheme === 'speech-bubble' && word.originalIndex === activeSubtitle.activeWordIndex ? 'rgba(59,130,246,0.14)' : 'transparent',
-                        borderRadius: 3,
-                        fontWeight: word.originalIndex === activeSubtitle.activeWordIndex ? 800 : 600,
-                        textDecoration: subtitleTheme === 'karaoke' && word.originalIndex === activeSubtitle.activeWordIndex ? 'underline' : 'none',
-                      }}
-                    >
-                      {word.text}
-                    </span>{' '}
-                  </React.Fragment>
-                ))
-              ) : (
-                activeSubtitle.chunk.text
+              {activeSubtitle.speaker && (
+                <div
+                  style={{
+                    fontSize: subtitleLayout.speakerFontSize,
+                    fontWeight: 700,
+                    color: speakerColor,
+                    marginBottom: 4,
+                    textTransform: 'uppercase',
+                    letterSpacing: 0.9,
+                    fontFamily: subtitleLayout.fontFamily,
+                    lineHeight: 1.25,
+                  }}
+                >
+                  {activeSubtitle.speaker}
+                </div>
               )}
+              <div
+                style={{
+                  fontSize: subtitleLayout.fontSize,
+                  fontWeight: 600,
+                  color: baseTextColor,
+                  lineHeight: subtitleLayout.lineHeight,
+                  fontFamily: subtitleLayout.fontFamily,
+                  textShadow: isMinimal ? '0 2px 6px rgba(0, 0, 0, 0.85)' : 'none',
+                  paddingBottom: 2,
+                  whiteSpace: 'normal',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {activeSubtitle.chunk.words && activeSubtitle.chunk.words.length > 0 ? (
+                  activeSubtitle.chunk.words.map((word, index) => {
+                    const isActiveWord = word.originalIndex === activeSubtitle.activeWordIndex;
+                    const hasSpoken =
+                      typeof word.endMs === 'number' && word.endMs <= activeSubtitle.relativeMs;
+
+                    const wordColor = isKaraoke
+                      ? isActiveWord
+                        ? '#fde047'
+                        : hasSpoken
+                          ? '#ffffff'
+                          : 'rgba(226, 232, 240, 0.82)'
+                      : 'inherit';
+
+                    return (
+                      <React.Fragment key={`w-${word.originalIndex ?? index}`}>
+                        <span
+                          style={{
+                            color: wordColor,
+                            background:
+                              isKaraoke && isActiveWord
+                                ? 'rgba(250, 204, 21, 0.16)'
+                                : 'transparent',
+                            borderRadius: 4,
+                            padding: isKaraoke && isActiveWord ? '0 3px' : 0,
+                            fontWeight: isKaraoke && isActiveWord ? 800 : 600,
+                            textDecoration:
+                              isKaraoke && isActiveWord ? 'underline' : 'none',
+                            textUnderlineOffset: isKaraoke && isActiveWord ? 4 : undefined,
+                          }}
+                        >
+                          {word.text}
+                        </span>
+                        {index < activeSubtitle.chunk.words!.length - 1 ? ' ' : ''}
+                      </React.Fragment>
+                    );
+                  })
+                ) : (
+                  activeSubtitle.chunk.text
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Narration Audio: Strictly sequenced to startMs and durationMs */}
       {narrationUrl && (

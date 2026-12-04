@@ -432,6 +432,7 @@ export interface FormatVariantConfig {
     y?: number;
     scale?: number;
   }>;
+  captionPosition?: 'top' | 'middle' | 'bottom';
 }
 
 export type AudioTrack = {

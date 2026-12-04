@@ -162,6 +162,7 @@ export interface ExportOutputMetadata {
   fps: number;
   durationSec: number;
   parityCheck?: ExportParityCheck;
+  warnings?: Array<string | { message?: string }>;
 }
 
 export interface ExportJobStatus {
@@ -257,5 +258,98 @@ export interface DraftStoryboardResult {
   scenes: DraftStoryboardScene[];
   look?: any;
   warnings?: ScriptWarning[];
+}
+
+export type WordTimingSource = 'forced_aligner' | 'estimated' | 'none';
+
+export interface WordTimingEntry {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface ManifestValidationWarning {
+  code: string;
+  severity: 'info' | 'warning' | 'error';
+  sceneId?: string;
+  dialogueId?: string;
+  message: string;
+}
+
+export interface WordAlignmentStatusResponse {
+  success: boolean;
+  wordAlignment: {
+    provider: string;
+    enabled: boolean;
+    available: boolean;
+    status: 'ready' | 'disabled' | 'unavailable';
+    languages: string[];
+    timingSource: 'forced_aligner' | string;
+    message: string;
+  };
+  visemeAlignment?: {
+    provider: string;
+    separateFromWordAlignment: boolean;
+    message: string;
+  };
+}
+
+export type AIDirectorLifecycleState =
+  | 'QUEUED'
+  | 'GENERATING_STORY'
+  | 'GENERATING_BACKGROUNDS'
+  | 'GENERATING_AUDIO'
+  | 'RENDER_QUEUED'
+  | 'RENDERING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export interface AIDirectorNewCharacterInput {
+  name: string;
+  species?: string;
+  description?: string;
+}
+
+export interface AIDirectorRequestPayload {
+  topic: string;
+  language?: 'Hindi' | 'English' | string;
+  ageGroup?: string;
+  audience?: string;
+  desiredDurationSeconds?: number;
+  format?: '16:9' | '9:16' | '1:1' | '4:5';
+  resolution?: '720p' | '1080p';
+  fps?: number;
+  title?: string;
+  genre?: string;
+  lesson?: string;
+  characterIds?: string[];
+  newCharacters?: AIDirectorNewCharacterInput[];
+  sceneCount?: number;
+  tone?: string;
+  contentRestrictions?: string;
+  visualStyle?: string;
+  templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  backgroundMusic?: string;
+  musicVolume?: number;
+  ttsProvider?: string;
+  idempotencyKey?: string;
+}
+
+export interface AIDirectorJobStatus {
+  id: string;
+  status: AIDirectorLifecycleState | string;
+  lifecycleState: AIDirectorLifecycleState;
+  stage: string;
+  progress: number;
+  storyId?: string;
+  exportJobId?: string;
+  downloadUrl?: string;
+  error?: string;
+  request?: Partial<AIDirectorRequestPayload>;
+  exportJob?: ExportJobStatus;
+  createdAt: string;
+  updatedAt: string;
 }
 

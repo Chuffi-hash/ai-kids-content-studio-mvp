@@ -6,6 +6,9 @@ import {
   SceneVersionItem,
   DraftStoryboardResult,
   DraftStoryboardScene,
+  AIDirectorJobStatus,
+  AIDirectorRequestPayload,
+  WordAlignmentStatusResponse,
 } from '../types/editor';
 import { SceneDialogue } from '../types/animation';
 
@@ -301,6 +304,15 @@ export async function getTTSVoices(provider?: string): Promise<TTSVoicesResponse
   return res.json();
 }
 
+export async function fetchWordAlignmentStatus(): Promise<WordAlignmentStatusResponse> {
+  const res = await fetch(`${API_URL}/api/content/audio/alignment/status`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.message || 'Failed to inspect word-alignment status');
+  }
+  return res.json();
+}
+
 export async function previewVoice(options: {
   voice: string;
   provider?: string;
@@ -457,20 +469,9 @@ export async function fetchRemotionPreviewManifest(
 }
 
 
-export async function startAIDirector(input: {
-  topic: string;
-  language?: 'Hindi' | 'English';
-  ageGroup?: string;
-  genre?: string;
-  lesson?: string;
-  visualStyle?: string;
-  desiredDurationSeconds?: number;
-  sceneCount?: number;
-  format?: '16:9' | '9:16' | '1:1' | '4:5';
-  resolution?: '720p' | '1080p';
-  templateId?: string;
-  subtitleTheme?: string;
-}): Promise<{ directorJobId: string; statusUrl: string }> {
+export async function startAIDirector(
+  input: AIDirectorRequestPayload,
+): Promise<{ success?: boolean; directorJobId: string; status?: string; statusUrl: string }> {
   const response = await fetch(`${API_URL}/api/content/story/director`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -483,11 +484,25 @@ export async function startAIDirector(input: {
   return response.json();
 }
 
-export async function pollAIDirector(directorJobId: string): Promise<any> {
-  const response = await fetch(`${API_URL}/api/content/story/director/${directorJobId}`);
+export async function pollAIDirector(directorJobId: string): Promise<AIDirectorJobStatus> {
+  const response = await fetch(`${API_URL}/api/content/story/director/${encodeURIComponent(directorJobId)}`);
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
     throw new Error(error.message || 'Failed to check AI Director status');
+  }
+  return response.json();
+}
+
+export async function cancelAIDirector(
+  directorJobId: string,
+): Promise<{ success: boolean; directorJobId: string; status: string }> {
+  const response = await fetch(`${API_URL}/api/content/story/director/${encodeURIComponent(directorJobId)}/cancel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || 'Failed to cancel AI Director job');
   }
   return response.json();
 }
@@ -1473,7 +1488,9 @@ export async function getStoryProductionConfig(
 
 export async function updateStoryProductionConfig(
   storyId: string,
-  patch: Partial<import('../types/productionConfig').VideoProductionConfig>,
+  patch: Omit<Partial<import('../types/productionConfig').VideoProductionConfig>, 'renderSettings'> & {
+    renderSettings?: Partial<import('../types/productionConfig').RenderSettingsConfig>;
+  },
 ): Promise<{ success: boolean; config: import('../types/productionConfig').VideoProductionConfig; visualBible: any }> {
   const res = await fetch(`${API_URL}/api/content/stories/${encodeURIComponent(storyId)}/production-config`, {
     method: 'PUT',

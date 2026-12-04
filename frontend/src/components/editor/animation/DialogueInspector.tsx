@@ -1,13 +1,18 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { SceneDialogue, SpeakingEmotion, FacialExpression, VectorSceneData } from '../../../types/animation';
-import { EditorScene, EditorCharacter } from '../../../types/editor';
+import { EditorScene, EditorCharacter, WordAlignmentStatusResponse } from '../../../types/editor';
 import {
   getTTSVoices,
   previewVoice,
   SupportedVoice,
   generateSceneDialogueAudio,
   deleteSceneDialogue,
+  fetchWordAlignmentStatus,
 } from '../../../services/editor.service';
+import {
+  evaluateDialogueTimingStatus,
+  getAlignmentStatusPresentation,
+} from '../subtitles.utils';
 import { resolveAssetUrl } from '../../../utils/urlHelper';
 import {
   PlayIcon,
@@ -36,6 +41,12 @@ interface DialogueInspectorProps {
   onUpdateDialogue: (dialogueId: string, updates: Partial<SceneDialogue>) => void;
   onDeleteDialogue: (dialogueId: string) => Promise<void>;
   onAddDialogue: (dialogue: SceneDialogue) => void;
+  alignmentStatus?: WordAlignmentStatusResponse | null;
+  onApplyAlignedScenes?: (
+    updatedScenes: Array<Pick<EditorScene, 'sceneId' | 'startMs' | 'endMs'> & { estimatedDurationMs?: number }>,
+    sceneId: string,
+    dialogueLines: SceneDialogue[],
+  ) => void;
   onSaveCharacterDefault?: (characterId: string, settings: {
     provider?: string;
     model?: string;
@@ -54,10 +65,15 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
   onUpdateDialogue,
   onDeleteDialogue,
   onAddDialogue,
+  alignmentStatus: propAlignmentStatus,
+  onApplyAlignedScenes,
   onSaveCharacterDefault,
 }) => {
   const dialogues = scene.animationData?.dialogueLines || [];
   const selectedDialogue = dialogues.find((d) => d.id === selectedDialogueId) || null;
+  const [localAlignmentStatus, setLocalAlignmentStatus] = useState<WordAlignmentStatusResponse | null>(
+    propAlignmentStatus ?? null,
+  );
 
   // TTS Voices
   const [ttsVoices, setTtsVoices] = useState<SupportedVoice[]>([]);
@@ -133,6 +149,25 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (propAlignmentStatus !== undefined) return;
+    let active = true;
+    fetchWordAlignmentStatus()
+      .then((status) => {
+        if (active) setLocalAlignmentStatus(status);
+      })
+      .catch(() => {
+        if (active) setLocalAlignmentStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [propAlignmentStatus]);
+
+  const resolvedAlignmentStatus =
+    propAlignmentStatus !== undefined ? propAlignmentStatus : localAlignmentStatus;
+  const alignmentPresentation = getAlignmentStatusPresentation(resolvedAlignmentStatus);
 
   // Stop playback when dialogue changes or component unmounts
   useEffect(() => {
@@ -328,33 +363,15 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
     }
   };
 
-  // Stale detection: recognizes provider changes as well as text/emotion/voice changes
-  const isAudioStale = useMemo(() => {
-    if (!selectedDialogue?.audioUrl) return false;
-    const meta = selectedDialogue.audioMeta;
-    if (!meta) return false;
-    if (meta.text && meta.text.trim() !== selectedDialogue.text.trim()) return true;
-    if (selectedDialogue.voice && meta.voice && meta.voice !== selectedDialogue.voice) return true;
-    const metaProv = meta.provider || 'kokoro';
-    if (currentProvider !== metaProv) return true;
-    if (selectedDialogue.emotion && meta.emotion && meta.emotion !== selectedDialogue.emotion) return true;
-    if (
-      typeof selectedDialogue.emotionIntensity === 'number' &&
-      typeof meta.emotionIntensity === 'number' &&
-      meta.emotionIntensity !== selectedDialogue.emotionIntensity
-    ) return true;
-    if (
-      typeof selectedDialogue.speed === 'number' &&
-      typeof meta.speed === 'number' &&
-      meta.speed !== selectedDialogue.speed
-    ) return true;
-    if (
-      typeof selectedDialogue.volume === 'number' &&
-      typeof meta.volume === 'number' &&
-      meta.volume !== selectedDialogue.volume
-    ) return true;
-    return false;
-  }, [selectedDialogue, currentProvider]);
+  // Stale & word-alignment evaluation across text, voice, provider, lang, emotion, speed, volume, and effect
+  const dialogueTimingEval = useMemo(
+    () =>
+      selectedDialogue
+        ? evaluateDialogueTimingStatus({ ...selectedDialogue, provider: currentProvider })
+        : null,
+    [selectedDialogue, currentProvider],
+  );
+  const isAudioStale = Boolean(dialogueTimingEval?.isStale);
 
   // Filter voices strictly by active provider and language (never leak Kokoro voices into Fish Audio)
   const currentLang = selectedDialogue?.lang || 'hi';
@@ -526,7 +543,18 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
           durationMs: res.dialogue.durationMs,
           visemeCues: res.dialogue.visemeCues,
           audioMeta: res.dialogue.audioMeta,
+          wordTimings: res.dialogue.wordTimings,
+          wordTimingSource: res.dialogue.wordTimingSource,
+          wordTimingIsApproximate: res.dialogue.wordTimingIsApproximate,
+          wordTimingWarning: res.dialogue.wordTimingWarning,
+          lipSyncMeta: res.dialogue.lipSyncMeta,
+          audioStatus: res.dialogue.audioStatus,
+          audioError: res.dialogue.audioError,
         });
+
+        if (Array.isArray(res.scenes) && res.scenes.length > 0 && onApplyAlignedScenes) {
+          onApplyAlignedScenes(res.scenes, scene.sceneId, res.dialogueLines || []);
+        }
 
         // If scope is char_default, also save as default
         if (editScope === 'char_default' && selectedDialogue.characterId && onSaveCharacterDefault) {
@@ -540,8 +568,14 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
           });
         }
 
-        setSuccessNotice('Audio generated & synchronized successfully!');
-        setTimeout(() => setSuccessNotice(null), 3500);
+        const alignedMessage =
+          res.dialogue.wordTimingSource === 'forced_aligner' && !res.dialogue.wordTimingIsApproximate
+            ? 'Audio synthesized & word-aligned via forced aligner.'
+            : res.dialogue.wordTimingIsApproximate || res.dialogue.wordTimingSource === 'estimated'
+              ? 'Audio synthesized with estimated subtitle timing (forced aligner unavailable/disabled).'
+              : 'Audio generated & synchronized.';
+        setSuccessNotice(alignedMessage);
+        setTimeout(() => setSuccessNotice(null), 4000);
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to synthesize speech audio');
@@ -605,6 +639,19 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
           </button>
         </div>
 
+        {/* Alignment Engine Status Summary (separates WhisperX subtitles from mouth visemes) */}
+        <div className="ed-alignment-status-card" data-state={alignmentPresentation.status}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+            <strong style={{ fontSize: '11px' }}>Word Alignment (Subtitles)</strong>
+            <span className={`ed-timing-badge ${alignmentPresentation.status}`}>
+              {alignmentPresentation.badgeText}
+            </span>
+          </div>
+          <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)', lineHeight: 1.35 }}>
+            {alignmentPresentation.summary}
+          </span>
+        </div>
+
         {dialogues.length === 0 ? (
           <div
             style={{
@@ -633,8 +680,17 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {dialogues.map((dlg, idx) => {
+            {dialogues.map((dlg) => {
               const hasAudio = Boolean(dlg.audioUrl);
+              const dlgTiming = evaluateDialogueTimingStatus(dlg);
+              const timingBadgeClass =
+                dlgTiming.tone === 'aligned'
+                  ? 'aligned'
+                  : dlgTiming.tone === 'estimated'
+                    ? 'estimated'
+                    : dlgTiming.tone === 'warning'
+                      ? 'stale'
+                      : 'missing';
               return (
                 <div
                   key={dlg.id}
@@ -661,10 +717,12 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
                   onMouseEnter={(e) => (e.currentTarget.style.borderColor = '#ec4899')}
                   onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--ed-border)')}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '13px' }}>👄</span>
-                      <strong style={{ fontSize: '12px', color: '#fbcfe8' }}>{dlg.characterName}</strong>
+                      <span style={{ fontSize: '13px' }}>{dlg.speakerType === 'narrator' ? '🎙️' : '👄'}</span>
+                      <strong style={{ fontSize: '12px', color: dlg.speakerType === 'narrator' ? '#fde68a' : '#fbcfe8' }}>
+                        {dlg.speakerType === 'narrator' ? 'Narrator' : dlg.characterName}
+                      </strong>
                       <span
                         style={{
                           fontSize: '9px',
@@ -679,6 +737,11 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {hasAudio && (
+                        <span className={`ed-timing-badge ${timingBadgeClass}`} title={dlgTiming.warningMessage || dlgTiming.badgeLabel}>
+                          {dlgTiming.badgeLabel}
+                        </span>
+                      )}
                       <span
                         style={{
                           fontSize: '10px',
@@ -688,7 +751,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
                           gap: '2px',
                         }}
                       >
-                        {hasAudio ? '🔊 Audio Ready' : '🔇 No Audio'}
+                        {hasAudio ? '🔊 Ready' : '🔇 No Audio'}
                       </span>
                     </div>
                   </div>
@@ -822,8 +885,8 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
               : 'Character Audio & Speaking Expression'}
           </div>
         </div>
-        {/* Audio Status Pill */}
-        <div>
+        {/* Audio & Word Timing Status Pills */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
           {selectedDialogue.audioUrl ? (
             isAudioStale ? (
               <span
@@ -839,28 +902,18 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
                   alignItems: 'center',
                   gap: '4px',
                 }}
-                title="Settings have changed since this audio was synthesized. Click Regenerate to update."
+                title="Settings or text changed since this audio was synthesized. Click Regenerate to update."
               >
                 <AlertTriangleIcon size={10} color="#fbbf24" />
-                <span>Audio Out of Date</span>
+                <span>Timing Stale</span>
               </span>
             ) : (
               <span
-                style={{
-                  fontSize: '10px',
-                  fontWeight: 600,
-                  padding: '3px 8px',
-                  borderRadius: '12px',
-                  background: 'rgba(52, 211, 153, 0.15)',
-                  color: '#34d399',
-                  border: '1px solid rgba(52, 211, 153, 0.35)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
+                className={`ed-timing-badge ${dialogueTimingEval?.tone === 'aligned' ? 'aligned' : dialogueTimingEval?.tone === 'estimated' ? 'estimated' : 'missing'}`}
+                title={dialogueTimingEval?.warningMessage || dialogueTimingEval?.badgeLabel}
               >
-                <CheckIcon size={10} color="#34d399" />
-                <span>Audio Ready</span>
+                {dialogueTimingEval?.tone === 'aligned' && <CheckIcon size={10} />}
+                <span>{dialogueTimingEval?.badgeLabel || 'Audio Ready'}</span>
               </span>
             )
           ) : (
@@ -878,8 +931,39 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
               No Audio Yet
             </span>
           )}
+          {selectedDialogue.lipSyncMeta && (
+            <span style={{ fontSize: '9px', color: 'var(--ed-text-muted)' }}>
+              Visemes: {selectedDialogue.visemeCues?.length ?? 0} ({selectedDialogue.lipSyncMeta.timingSource})
+            </span>
+          )}
         </div>
       </div>
+
+      {/* Subtitle Word Alignment Warning / WhisperX Availability Notice */}
+      {(dialogueTimingEval?.warningMessage || alignmentPresentation.status !== 'ready') && (
+        <div
+          className="ed-warning-box"
+          style={{
+            fontSize: '11px',
+            padding: '7px 10px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '7px',
+          }}
+        >
+          <AlertTriangleIcon size={13} color="#f59e0b" />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <strong>
+              {dialogueTimingEval?.isStale
+                ? 'Subtitle word timings are out of date'
+                : dialogueTimingEval?.tone === 'estimated'
+                  ? 'Estimated subtitle timing (not forced word alignment)'
+                  : `Subtitles: ${alignmentPresentation.badgeText}`}
+            </strong>
+            <span>{dialogueTimingEval?.warningMessage || alignmentPresentation.summary}</span>
+          </div>
+        </div>
+      )}
 
       {/* Scope Selector */}
       <div>

@@ -4,6 +4,10 @@ import { EducationalOverlayType, SceneDialogue } from '../../types/animation';
 import { TimelineContextMenu, TimelineContextMenuTarget } from './TimelineContextMenu';
 import { clampIntervalToScene, partitionDialogueLines } from '../../utils/timelineTrackLayout';
 import {
+  evaluateDialogueTimingStatus,
+  evaluateNarrationTimingStatus,
+} from './subtitles.utils';
+import {
   formatTimeMs,
   formatDurationHuman,
   calculateRippleEdit,
@@ -1502,6 +1506,20 @@ export const Timeline: React.FC<TimelineProps> = ({
                   ) : (
                     <span title="No audio generated" style={{ color: '#94a3b8', fontSize: '10px', flexShrink: 0 }}>🔇</span>
                   )}
+                  {hasAudio && widthPx >= 85 && (() => {
+                    const dlgTiming = evaluateDialogueTimingStatus(dlg);
+                    const tag = dlgTiming.isStale ? 'STALE' : dlgTiming.tone === 'aligned' ? 'ALIGNED' : dlgTiming.tone === 'estimated' ? 'EST' : null;
+                    if (!tag) return null;
+                    const cls = dlgTiming.isStale ? 'stale' : dlgTiming.tone === 'aligned' ? 'aligned' : 'estimated';
+                    return (
+                      <span
+                        className={`ed-timeline-timing-pill ${cls}`}
+                        title={dlgTiming.warningMessage || dlgTiming.badgeLabel}
+                      >
+                        {tag}
+                      </span>
+                    );
+                  })()}
                   {visemeCount > 0 && widthPx >= 100 && (
                     <span
                       style={{
@@ -1778,6 +1796,20 @@ export const Timeline: React.FC<TimelineProps> = ({
                     ) : (
                       <span title="Narrator audio not generated" style={{ color: '#94a3b8', flexShrink: 0 }}>🔇</span>
                     )}
+                    {hasAudio && widthPx >= 85 && (() => {
+                      const dlgTiming = evaluateDialogueTimingStatus(dlg);
+                      const tag = dlgTiming.isStale ? 'STALE' : dlgTiming.tone === 'aligned' ? 'ALIGNED' : dlgTiming.tone === 'estimated' ? 'EST' : null;
+                      if (!tag) return null;
+                      const cls = dlgTiming.isStale ? 'stale' : dlgTiming.tone === 'aligned' ? 'aligned' : 'estimated';
+                      return (
+                        <span
+                          className={`ed-timeline-timing-pill ${cls}`}
+                          title={dlgTiming.warningMessage || dlgTiming.badgeLabel}
+                        >
+                          {tag}
+                        </span>
+                      );
+                    })()}
                     {(isOverflow || isColliding) && <AlertTriangleIcon size={12} color="#ef4444" />}
                     <div
                       className="ed-dialogue-handle right"
@@ -1795,6 +1827,16 @@ export const Timeline: React.FC<TimelineProps> = ({
                 scene.actualAudioDurationMs > (scene.endMs - scene.startMs),
               );
               const isVerified = Boolean(scene.actualAudioDurationMs);
+              const narrTiming = evaluateNarrationTimingStatus(scene);
+              const narrTag = !scene.audioUrl
+                ? null
+                : narrTiming.isStale
+                  ? 'STALE'
+                  : narrTiming.tone === 'aligned'
+                    ? 'ALIGNED'
+                    : narrTiming.tone === 'estimated'
+                      ? 'EST'
+                      : null;
 
               return (
                 <div
@@ -1830,7 +1872,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                   title={
                     isOverflow
                       ? `Narration (${formatDurationHuman(audioDuration)}) exceeds clip duration!`
-                      : `Narration: ${scene.narration?.slice(0, 40)}... (Click or right-click to edit voice & script in Narration Studio)`
+                      : `Narration: ${scene.narration?.slice(0, 40)}... • ${narrTiming.badgeLabel}${narrTiming.warningMessage ? ` (${narrTiming.warningMessage})` : ''}`
                   }
                 >
                   <MicIcon size={11} />
@@ -1844,6 +1886,19 @@ export const Timeline: React.FC<TimelineProps> = ({
                       `~${formatDurationHuman(audioDuration)} est`
                     )})
                   </span>
+                  {narrTag && widthPx >= 110 && (
+                    <span
+                      className={`ed-timeline-timing-pill ${
+                        narrTiming.isStale
+                          ? 'stale'
+                          : narrTiming.tone === 'aligned'
+                            ? 'aligned'
+                            : 'estimated'
+                      }`}
+                    >
+                      {narrTag}
+                    </span>
+                  )}
                 </div>
               );
             })}

@@ -6,7 +6,9 @@ import {
   SceneVersionItem,
   SaveStatus,
   HistorySnapshot,
+  WordAlignmentStatusResponse,
 } from '../types/editor';
+import { summarizeStorySubtitleDiagnostics } from '../components/editor/subtitles.utils';
 import { CharacterInstance, AnimationClip, VectorSceneData, EducationalOverlay } from '../types/animation';
 import * as editorService from '../services/editor.service';
 import { generateScenes } from '../services/content.service';
@@ -114,6 +116,12 @@ export default function StoryDetailPage() {
   // Global canvas preview format (preview viewport only, does not mutate scene records)
   const [previewFormat, setPreviewFormat] = useState<AspectRatioType>('16:9');
 
+  // Subtitles & Forced Alignment synced across Preview, Inspectors, and Export
+  const [wordAlignmentStatus, setWordAlignmentStatus] = useState<WordAlignmentStatusResponse | null>(null);
+  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>('speech-bubble');
+  const [productionTemplateId, setProductionTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>('kids-story');
+  const [previewRefreshKey, setPreviewRefreshKey] = useState<number>(0);
+
   // Export modal state
   const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
   const [isImportScriptOpen, setIsImportScriptOpen] = useState<boolean>(false);
@@ -201,6 +209,23 @@ export default function StoryDetailPage() {
       // The first user edit must be saved. The previous guard consumed that
       // first edit rather than suppressing only an initial render save.
       isInitialMountRef.current = false;
+
+      // Load production config & WhisperX word-alignment status cleanly in background
+      Promise.all([
+        editorService.getStoryProductionConfig(storyId).catch(() => null),
+        editorService.fetchWordAlignmentStatus().catch(() => null),
+      ]).then(([prodRes, alignRes]) => {
+        if (requestId !== activeStoryLoadRef.current) return;
+        if (prodRes?.config?.renderSettings?.subtitleTheme) {
+          setSubtitleTheme(prodRes.config.renderSettings.subtitleTheme);
+        }
+        if (prodRes?.config?.renderSettings?.templateId) {
+          setProductionTemplateId(prodRes.config.renderSettings.templateId);
+        }
+        if (alignRes) {
+          setWordAlignmentStatus(alignRes);
+        }
+      });
 
       if (orderedScenes.length > 0) {
         const preservedScene = orderedScenes.find((s) => s.sceneId === activeSceneIdRef.current);
@@ -1355,6 +1380,57 @@ export default function StoryDetailPage() {
     []
   );
 
+  const handleApplyAlignedScenes = useCallback(
+    (
+      serverScenes: Array<Pick<EditorScene, 'sceneId' | 'startMs' | 'endMs'> & { estimatedDurationMs?: number }>,
+      sceneId: string,
+      dialogueLines: SceneDialogue[],
+    ) => {
+      const serverTimings = new Map(serverScenes.map((item) => [item.sceneId, item]));
+      const updatedScenes = latestScenesRef.current.map((currentScene) => {
+        const serverScene = serverTimings.get(currentScene.sceneId);
+        const withServerTiming = serverScene
+          ? {
+              ...currentScene,
+              startMs: serverScene.startMs,
+              endMs: serverScene.endMs,
+              estimatedDurationMs: serverScene.estimatedDurationMs ?? currentScene.estimatedDurationMs,
+            }
+          : currentScene;
+        if (currentScene.sceneId !== sceneId || !currentScene.animationData) return withServerTiming;
+        return {
+          ...withServerTiming,
+          animationData: {
+            ...currentScene.animationData,
+            dialogueLines,
+          },
+        };
+      });
+      latestScenesRef.current = updatedScenes;
+      setScenes(updatedScenes);
+      setPreviewRefreshKey((k) => k + 1);
+    },
+    [],
+  );
+
+  const handleChangeSubtitleTheme = useCallback(
+    async (nextTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal') => {
+      setSubtitleTheme(nextTheme);
+      setPreviewRefreshKey((k) => k + 1);
+      if (!storyId) return;
+      try {
+        await editorService.updateStoryProductionConfig(storyId, {
+          renderSettings: {
+            subtitleTheme: nextTheme,
+          },
+        });
+      } catch (err) {
+        console.warn('[StoryDetailPage] Failed to save subtitle theme:', err);
+      }
+    },
+    [storyId],
+  );
+
   const handleRegenerateDialogue = useCallback(
     async (sceneId: string, dialogueId: string) => {
       const targetScene = scenes.find((s) => s.sceneId === sceneId);
@@ -1364,39 +1440,25 @@ export default function StoryDetailPage() {
       try {
         const res = await editorService.generateSceneDialogueAudio(sceneId, {
           dialogueId,
+          characterId: dlg.characterId,
+          characterInstanceId: dlg.characterInstanceId,
           characterName: dlg.characterName || 'Character',
           text: dlg.text,
+          provider: dlg.provider,
+          model: dlg.model,
           voice: dlg.voice || 'hf_alpha',
           lang: dlg.lang || 'hi',
           speed: dlg.speed || 1.0,
           emotion: dlg.emotion || 'neutral',
           emotionIntensity: dlg.emotionIntensity !== undefined ? dlg.emotionIntensity : (dlg.emotion && dlg.emotion !== 'neutral' ? 15 : 0),
+          facialExpression: dlg.facialExpression,
+          startMs: dlg.startMs,
           volume: dlg.volume !== undefined ? dlg.volume : 1.0,
         });
 
         if (res.dialogueLines?.length && res.scenes?.length) {
-          const serverTimings = new Map(res.scenes.map((item) => [item.sceneId, item]));
-          const updatedLines = res.dialogueLines;
-          const updatedScenes = latestScenesRef.current.map((currentScene) => {
-            const serverScene = serverTimings.get(currentScene.sceneId);
-            const withServerTiming = serverScene
-              ? {
-                  ...currentScene,
-                  startMs: serverScene.startMs,
-                  endMs: serverScene.endMs,
-                  estimatedDurationMs: serverScene.estimatedDurationMs ?? currentScene.estimatedDurationMs,
-                }
-              : currentScene;
-            if (currentScene.sceneId !== sceneId || !currentScene.animationData) return withServerTiming;
-            return {
-              ...withServerTiming,
-              animationData: {
-                ...currentScene.animationData,
-                dialogueLines: updatedLines,
-              },
-            };
-          });
-          handleUpdateScenes(updatedScenes);
+          handleApplyAlignedScenes(res.scenes, sceneId, res.dialogueLines);
+          triggerDebouncedSave(latestScenesRef.current);
         } else if (res.dialogue && targetScene?.animationData) {
           const updatedLines = (targetScene.animationData.dialogueLines || []).map((d) =>
             d.id === dialogueId ? { ...d, ...res.dialogue } : d
@@ -1405,12 +1467,13 @@ export default function StoryDetailPage() {
             ...targetScene.animationData,
             dialogueLines: updatedLines,
           });
+          setPreviewRefreshKey((k) => k + 1);
         }
       } catch (err) {
         console.error('Failed to regenerate dialogue audio:', err);
       }
     },
-    [scenes, handleUpdateAnimationData, handleUpdateScenes]
+    [scenes, handleApplyAlignedScenes, handleUpdateAnimationData, triggerDebouncedSave]
   );
 
   const handleUpdateInstance = useCallback(
@@ -1878,25 +1941,54 @@ export default function StoryDetailPage() {
 
     try {
       setGeneratingVoiceForScene(sceneId);
+      // Cancel pending stale debounced save so it cannot overwrite newly persisted server word timings
+      await flushPendingSave();
+
       const result = await editorService.generateSceneVoice(
         sceneId,
-        targetScene.narration,
+        latestScenesRef.current.find((s) => s.sceneId === sceneId)?.narration || targetScene.narration,
         options
       );
 
+      // Re-fetch authoritative story scene from DB so narrationWordTimings & narrationSourceText are preserved
+      const freshStory = storyId
+        ? await editorService.fetchEditorStory(storyId).catch(() => null)
+        : null;
+      const freshScene = freshStory?.scenes?.find((s) => s.sceneId === sceneId);
+
       const latestTarget = latestScenesRef.current.find((s) => s.sceneId === sceneId) || targetScene;
-      // If speech duration exceeds scene duration, automatically expand the scene
       const currentDuration = latestTarget.endMs - latestTarget.startMs;
       const minNeededMs = Math.max(result.durationMs, 2000);
       const shouldExpand = minNeededMs > currentDuration;
 
       let updatedList = latestScenesRef.current.map((s) => {
         if (s.sceneId !== sceneId) return s;
+        const baseAnim: VectorSceneData =
+          (freshScene?.animationData as VectorSceneData) ||
+          s.animationData || {
+            version: 1,
+            viewport: { width: 1280, height: 720 },
+            characterInstances: [],
+            animationClips: [],
+          };
         return {
           ...s,
           audioUrl: result.audioUrl,
           actualAudioDurationMs: result.durationMs,
           endMs: shouldExpand ? s.startMs + minNeededMs : s.endMs,
+          animationData: {
+            ...baseAnim,
+            narrationSourceText: baseAnim.narrationSourceText || s.narration,
+            narrationConfig: {
+              ...(baseAnim.narrationConfig || {}),
+              provider: options?.provider ?? baseAnim.narrationConfig?.provider,
+              voice: options?.voice ?? baseAnim.narrationConfig?.voice,
+              lang: options?.lang ?? baseAnim.narrationConfig?.lang,
+              speed: options?.speed ?? baseAnim.narrationConfig?.speed,
+              emotion: options?.emotion ?? baseAnim.narrationConfig?.emotion,
+              emotionIntensity: options?.emotionIntensity ?? baseAnim.narrationConfig?.emotionIntensity,
+            },
+          },
         };
       });
 
@@ -1906,6 +1998,7 @@ export default function StoryDetailPage() {
 
       latestScenesRef.current = updatedList;
       setScenes(updatedList);
+      setPreviewRefreshKey((k) => k + 1);
       triggerDebouncedSave(updatedList);
 
       // Refresh versions
@@ -1931,17 +2024,46 @@ export default function StoryDetailPage() {
 
     try {
       setGeneratingVoiceForScene(sceneId);
+      await flushPendingSave();
       const result = await editorService.generateSceneAllSpeech(sceneId, options);
+      const freshStory = storyId
+        ? await editorService.fetchEditorStory(storyId).catch(() => null)
+        : null;
+      const freshScene = freshStory?.scenes?.find((s) => s.sceneId === sceneId);
 
       if (result.scene) {
         let updatedList = latestScenesRef.current.map((s) => {
           if (s.sceneId !== sceneId) return s;
+          const mergedAnim =
+            freshScene?.animationData && result.scene.animationData
+              ? {
+                  ...result.scene.animationData,
+                  narrationSourceText:
+                    result.scene.animationData.narrationSourceText ||
+                    freshScene.animationData.narrationSourceText,
+                  narrationSpokenText:
+                    result.scene.animationData.narrationSpokenText ||
+                    freshScene.animationData.narrationSpokenText,
+                  narrationWordTimings:
+                    result.scene.animationData.narrationWordTimings ||
+                    freshScene.animationData.narrationWordTimings,
+                  narrationWordTimingSource:
+                    result.scene.animationData.narrationWordTimingSource ||
+                    freshScene.animationData.narrationWordTimingSource,
+                  narrationWordTimingIsApproximate:
+                    result.scene.animationData.narrationWordTimingIsApproximate ??
+                    freshScene.animationData.narrationWordTimingIsApproximate,
+                  narrationWordTimingWarning:
+                    result.scene.animationData.narrationWordTimingWarning ||
+                    freshScene.animationData.narrationWordTimingWarning,
+                }
+              : result.scene.animationData;
           return {
             ...s,
             ...result.scene,
             audioUrl: result.scene.audioUrl,
             actualAudioDurationMs: result.scene.actualAudioDurationMs,
-            animationData: result.scene.animationData,
+            animationData: mergedAnim,
             endMs: result.scene.endMs,
           };
         });
@@ -1949,6 +2071,7 @@ export default function StoryDetailPage() {
         updatedList = recalculateContiguousTimeline(updatedList);
         latestScenesRef.current = updatedList;
         setScenes(updatedList);
+        setPreviewRefreshKey((k) => k + 1);
         triggerDebouncedSave(updatedList);
 
         if (activeSceneIdRef.current === sceneId) {
@@ -2135,6 +2258,14 @@ export default function StoryDetailPage() {
       hasValidationErrors = true;
       validationMessage = `${scene.title}: ${timingVal.warning}`;
       break;
+    }
+  }
+
+  if (!hasValidationErrors) {
+    const subtitleDiagnostics = summarizeStorySubtitleDiagnostics(scenes);
+    if (subtitleDiagnostics.staleCount > 0) {
+      hasValidationErrors = true;
+      validationMessage = `${subtitleDiagnostics.staleCount} speech subtitle alignment(s) are stale after edits — regenerate voice to refresh word timings.`;
     }
   }
 
@@ -2388,6 +2519,10 @@ export default function StoryDetailPage() {
             branding={branding}
             onUpdateBranding={handleUpdateBranding}
             onOpenBrandingModal={() => setIsChannelLogoOpen(true)}
+            refreshTrigger={previewRefreshKey}
+            subtitleTheme={subtitleTheme}
+            onChangeSubtitleTheme={handleChangeSubtitleTheme}
+            wordAlignmentStatus={wordAlignmentStatus}
           />
         ) : (
           <div
@@ -2481,6 +2616,8 @@ export default function StoryDetailPage() {
           onSelectDialogue={handleSelectDialogue}
           onUpdateAnimationData={handleUpdateAnimationData}
           onSaveCharacterDefault={handleSaveCharacterDefault}
+          wordAlignmentStatus={wordAlignmentStatus}
+          onApplyAlignedScenes={handleApplyAlignedScenes}
           onAddCharacterToScene={handleAddCharacterToScene}
           onRemoveCharacterFromScene={handleRemoveCharacterFromScene}
           onOpenFlowWorkspace={(characterId) => {
@@ -2550,11 +2687,19 @@ export default function StoryDetailPage() {
       <ExportModal
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
-        story={story}
+        story={{ ...story, scenes }}
         totalDurationMs={totalDurationMs}
         selectedMusic={selectedMusic}
         musicVolume={musicVolume}
         initialFormat={previewFormat}
+        alignmentStatus={wordAlignmentStatus}
+        subtitleTheme={subtitleTheme}
+        templateId={productionTemplateId}
+        onProductionSettingsUpdated={(settings) => {
+          if (settings.subtitleTheme) setSubtitleTheme(settings.subtitleTheme);
+          if (settings.templateId) setProductionTemplateId(settings.templateId);
+          setPreviewRefreshKey((k) => k + 1);
+        }}
         onExportSuccess={(downloadUrl) => {
           setExportVideoUrl(downloadUrl);
           handleTogglePreviewMode('export');
@@ -2569,6 +2714,20 @@ export default function StoryDetailPage() {
           onClose={() => setIsStoryDetailsOpen(false)}
           onStoryUpdated={(updatedStory) => {
             setStory((prev) => (prev ? { ...prev, ...updatedStory } : null));
+            if (storyId) {
+              editorService
+                .getStoryProductionConfig(storyId)
+                .then((prodRes) => {
+                  if (prodRes?.config?.renderSettings?.subtitleTheme) {
+                    setSubtitleTheme(prodRes.config.renderSettings.subtitleTheme);
+                  }
+                  if (prodRes?.config?.renderSettings?.templateId) {
+                    setProductionTemplateId(prodRes.config.renderSettings.templateId);
+                  }
+                  setPreviewRefreshKey((k) => k + 1);
+                })
+                .catch(() => undefined);
+            }
           }}
           onStoryRegenerated={loadStoryData}
           onOpenCharacterBuilder={() => setIsCharacterBuilderOpen(true)}

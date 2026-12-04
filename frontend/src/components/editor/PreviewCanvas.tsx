@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from "react";
-import { EditorScene } from "../../types/editor";
+import { EditorScene, WordAlignmentStatusResponse } from "../../types/editor";
 import { CharacterInstance, VectorSceneData, AspectRatioType } from "../../types/animation";
 import { VectorSceneCanvas } from "./animation/VectorSceneCanvas";
 import { RemotionPlayerPreview } from "./RemotionPlayerPreview";
@@ -55,6 +55,10 @@ interface PreviewCanvasProps {
   branding?: any;
   onUpdateBranding?: (branding: any) => void;
   onOpenBrandingModal?: () => void;
+  refreshTrigger?: string | number;
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  onChangeSubtitleTheme?: (theme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal') => void;
+  wordAlignmentStatus?: WordAlignmentStatusResponse | null;
 }
 
 export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
@@ -91,6 +95,10 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
   branding,
   onUpdateBranding,
   onOpenBrandingModal,
+  refreshTrigger,
+  subtitleTheme,
+  onChangeSubtitleTheme,
+  wordAlignmentStatus,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -101,6 +109,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     propsActiveFormat || "16:9"
   );
   const [showSafeGuides, setShowSafeGuides] = useState<boolean>(true);
+  const [showLandscapeGuides, setShowLandscapeGuides] = useState<boolean>(false);
 
   // Sync format purely with global preview format prop if supplied
   useEffect(() => {
@@ -444,26 +453,34 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               {fmt.label}
             </button>
           ))}
-          {activeFormat === "9:16" && (
+          {(activeFormat === "9:16" || activeFormat === "16:9") && (
             <button
               type="button"
               style={{
-                background: showSafeGuides
+                background: (activeFormat === "9:16" ? showSafeGuides : showLandscapeGuides)
                   ? "rgba(56, 189, 248, 0.2)"
                   : "var(--ed-surface-elevated)",
                 border:
                   "1px solid " +
-                  (showSafeGuides ? "#38bdf8" : "var(--ed-border)"),
-                color: showSafeGuides ? "#38bdf8" : "var(--ed-text-muted)",
+                  ((activeFormat === "9:16" ? showSafeGuides : showLandscapeGuides)
+                    ? "#38bdf8"
+                    : "var(--ed-border)"),
+                color: (activeFormat === "9:16" ? showSafeGuides : showLandscapeGuides)
+                  ? "#38bdf8"
+                  : "var(--ed-text-muted)",
                 fontSize: "10px",
                 borderRadius: "4px",
                 padding: "2px 6px",
                 cursor: "pointer",
               }}
-              onClick={() => setShowSafeGuides(!showSafeGuides)}
-              title="Toggle mobile safe area guidelines"
+              onClick={() =>
+                activeFormat === "9:16"
+                  ? setShowSafeGuides((v) => !v)
+                  : setShowLandscapeGuides((v) => !v)
+              }
+              title={`Toggle ${activeFormat} safe-area subtitle & title guides`}
             >
-              Guides {showSafeGuides ? "On" : "Off"}
+              Guides {(activeFormat === "9:16" ? showSafeGuides : showLandscapeGuides) ? "On" : "Off"}
             </button>
           )}
           {activeFormat !== "16:9" && hasAnimation && onUpdateAnimationData && (
@@ -506,6 +523,15 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             </div>
             <div className="ed-safe-area-footer">
               <span>Bottom Captions & Action Safe Area</span>
+            </div>
+          </div>
+        )}
+        {activeFormat === "16:9" && showLandscapeGuides && (
+          <div className="ed-safe-area-guide ed-safe-area-guide-16-9">
+            <div className="ed-safe-area-center">
+              <div className="ed-safe-area-badge">
+                16:9 Title & Subtitle Safe Margin (5%)
+              </div>
             </div>
           </div>
         )}
@@ -567,6 +593,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
           <RemotionPlayerPreview
             storyId={storyId}
             format={activeFormat}
+            refreshTrigger={refreshTrigger}
             currentTimeMs={currentTimeMs}
             isPlaying={isPlaying}
             onTimeUpdate={onTimeUpdate || onSeek}
@@ -575,6 +602,9 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             musicVolume={musicVolume}
             masterVolume={masterVolume}
             isMuted={isMuted}
+            subtitleTheme={subtitleTheme}
+            onChangeSubtitleTheme={onChangeSubtitleTheme}
+            wordAlignmentStatus={wordAlignmentStatus}
           />
         ) : previewMode === "export" && exportVideoUrl ? (
           <video

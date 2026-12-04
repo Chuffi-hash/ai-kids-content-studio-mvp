@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { frames, getSceneSequenceLayout, getVideoDurationInFrames, validateManifest, type VideoManifest } from './manifest.js';
+import {
+  getSubtitleDisplayChunk,
+  resolveActiveSubtitleForScene,
+  resolveSubtitleLayoutBox,
+} from './composition.js';
 import { evaluateEasing, evaluateCharacterPose } from './characters/animation-evaluator.js';
 import { getHeadShapesForPose } from './characters/face-renderer.js';
 import { getVectorRig } from './characters/rigs.js';
@@ -252,4 +257,115 @@ test('cut transitions remain contiguous and empty timelines keep one frame', () 
   ];
   assert.deepEqual(getSceneSequenceLayout(scenes, 30).map(({ from }) => from), [0, 30]);
   assert.equal(getVideoDurationInFrames([], 30), 1);
+});
+
+test('Hindi Devanagari and English subtitles hold steadily across pauses and avoid fake karaoke when timings are missing', () => {
+  const hindiTimings = [
+    { text: 'नमस्ते', startMs: 100, endMs: 450 },
+    { text: 'दोस्तों,', startMs: 460, endMs: 850 },
+    { text: 'चलो', startMs: 1100, endMs: 1450 },
+    { text: 'खेलते', startMs: 1460, endMs: 1900 },
+    { text: 'हैं।', startMs: 1910, endMs: 2300 },
+  ];
+
+  // Pause at 950ms between two words/chunks must hold existing chunk rather than flashing blank
+  const midPauseChunk = getSubtitleDisplayChunk({
+    text: 'नमस्ते दोस्तों, चलो खेलते हैं।',
+    wordTimings: hindiTimings,
+    relativeMs: 950,
+    totalDurationMs: 2500,
+    activeWordIndex: -1,
+  });
+  assert.ok(midPauseChunk.words && midPauseChunk.words.length > 0);
+  assert.equal(midPauseChunk.words[0].text, 'नमस्ते');
+
+  // Missing wordTimings renders plain sentence-chunked text synced evenly over segment duration with zero per-word .words array
+  const firstFallbackChunk = getSubtitleDisplayChunk({
+    text: 'Hello friends! Let us explore the magical forest.',
+    wordTimings: undefined,
+    relativeMs: 400,
+    totalDurationMs: 4000,
+    activeWordIndex: -1,
+  });
+  assert.equal(firstFallbackChunk.words, undefined);
+  assert.equal(firstFallbackChunk.text, 'Hello friends!');
+
+  const secondFallbackChunk = getSubtitleDisplayChunk({
+    text: 'Hello friends! Let us explore the magical forest.',
+    wordTimings: undefined,
+    relativeMs: 2600,
+    totalDurationMs: 4000,
+    activeWordIndex: -1,
+  });
+  assert.equal(secondFallbackChunk.words, undefined);
+  assert.equal(secondFallbackChunk.text, 'Let us explore the magical forest.');
+});
+
+test('resolveActiveSubtitleForScene separates narrator voiceover from character speech and tracks exact word index', () => {
+  const narratorDialogue = resolveActiveSubtitleForScene({
+    activeDialogue: {
+      id: 'dlg-narr',
+      speakerType: 'narrator',
+      characterName: 'Leo',
+      text: 'The morning bell rang.',
+      startMs: 0,
+      durationMs: 2000,
+      wordTimings: [
+        { text: 'The', startMs: 0, endMs: 400 },
+        { text: 'morning', startMs: 400, endMs: 1000 },
+        { text: 'bell', startMs: 1000, endMs: 1500 },
+        { text: 'rang.', startMs: 1500, endMs: 2000 },
+      ],
+    },
+    isNarrationSpeaking: false,
+    sceneDurationMs: 3000,
+    sceneRelativeMs: 650,
+  });
+  assert.equal(narratorDialogue?.type, 'narrator');
+  assert.equal(narratorDialogue?.speaker, 'Narrator');
+  assert.equal(narratorDialogue?.activeWordIndex, 1);
+
+  const charDialogue = resolveActiveSubtitleForScene({
+    activeDialogue: {
+      id: 'dlg-char',
+      speakerType: 'character',
+      characterName: 'Meera',
+      text: 'तैयार हो जाओ!',
+      startMs: 500,
+      durationMs: 2000,
+      wordTimings: [
+        { text: 'तैयार', startMs: 0, endMs: 600 },
+        { text: 'हो', startMs: 600, endMs: 1100 },
+        { text: 'जाओ!', startMs: 1100, endMs: 1900 },
+      ],
+    },
+    isNarrationSpeaking: false,
+    sceneDurationMs: 3000,
+    sceneRelativeMs: 1700,
+  });
+  assert.equal(charDialogue?.type, 'dialogue');
+  assert.equal(charDialogue?.speaker, 'Meera');
+  assert.equal(charDialogue?.activeWordIndex, 2);
+});
+
+test('resolveSubtitleLayoutBox enforces 9:16 24% bottom safe-zone clearance, Devanagari fonts, and 720p/1080p scaling', () => {
+  const vertical720 = resolveSubtitleLayoutBox({ width: 720, height: 1280, format: '9:16' });
+  const vertical1080 = resolveSubtitleLayoutBox({ width: 1080, height: 1920, format: '9:16' });
+  assert.ok((vertical720.bottom ?? 0) > Math.round(1280 * 0.24), '9:16 720p subtitle must sit above 24% footer safe area');
+  assert.ok((vertical1080.bottom ?? 0) > Math.round(1920 * 0.24), '9:16 1080p subtitle must sit above 24% footer safe area');
+  assert.match(vertical720.fontFamily, /Noto Sans Devanagari/);
+  assert.ok(vertical720.lineHeight >= 1.4);
+
+  const landscape720 = resolveSubtitleLayoutBox({ width: 1280, height: 720, format: '16:9' });
+  const landscape1080 = resolveSubtitleLayoutBox({ width: 1920, height: 1080, format: '16:9' });
+  assert.ok((landscape720.bottom ?? 0) >= 24);
+  assert.ok(landscape1080.fontSize > landscape720.fontSize);
+
+  const topPositioned = resolveSubtitleLayoutBox({
+    width: 1080,
+    height: 1920,
+    format: '9:16',
+    captionPosition: 'top',
+  });
+  assert.ok((topPositioned.top ?? 0) >= Math.round(1920 * 0.14), '9:16 top caption must sit below 14% header safe zone');
 });

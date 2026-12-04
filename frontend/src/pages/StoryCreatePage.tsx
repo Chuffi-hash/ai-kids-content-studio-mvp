@@ -1,23 +1,52 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import StoryBuilder, { StoryFormState } from "../components/story/StoryBuilder";
 import { StoryboardReviewScreen } from "../components/story/StoryboardReviewScreen";
+import { AIDirectorProgressPanel } from "../components/story/AIDirectorProgressPanel";
 import { CloseIcon, SparklesIcon } from "../components/common/Icons";
 import { getAllCharacters, Character } from "../services/character.service";
-import { DraftStoryboardResult } from "../types/editor";
 import {
-  generateDraftStory,
-  parseScriptForDraft,
+  AIDirectorJobStatus,
+  AIDirectorRequestPayload,
+  DraftStoryboardResult,
+} from "../types/editor";
+import {
+  cancelAIDirector,
   createStoryFromDraft,
+  fetchMusicTracks,
+  generateDraftStory,
+  getTTSVoices,
+  MusicTrackInfo,
+  parseScriptForDraft,
+  pollAIDirector,
+  startAIDirector,
 } from "../services/editor.service";
+import {
+  buildRetryDirectorPayload,
+  clearStoredDirectorJobId,
+  createDirectorIdempotencyKey,
+  isDirectorJobActive,
+  readStoredDirectorJobId,
+  saveStoredDirectorJobId,
+} from "../components/story/director.utils";
 
 export default function StoryCreatePage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialModeParam = searchParams.get("mode");
-  const initialWorkflowMode = initialModeParam === "import" ? "import" : "generate";
+  const initialWorkflowMode =
+    initialModeParam === "import"
+      ? "import"
+      : initialModeParam === "director"
+        ? "director"
+        : "generate";
+  const urlDirectorJobId = searchParams.get("directorJobId");
 
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [musicTracks, setMusicTracks] = useState<MusicTrackInfo[]>([]);
+  const [ttsProviders, setTtsProviders] = useState<
+    Array<{ id: string; name: string; available: boolean; model?: string; isFree?: boolean }>
+  >([]);
   const [loading, setLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -30,9 +59,101 @@ export default function StoryCreatePage() {
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [lastAiInput, setLastAiInput] = useState<StoryFormState | null>(null);
 
+  // AI Director job state
+  const [directorJob, setDirectorJob] = useState<AIDirectorJobStatus | null>(null);
+  const [isStartingDirector, setIsStartingDirector] = useState(false);
+  const [isCancellingDirector, setIsCancellingDirector] = useState(false);
+  const [isRestoringDirector, setIsRestoringDirector] = useState(false);
+  const [builderSeedState, setBuilderSeedState] = useState<Partial<StoryFormState> | undefined>(
+    undefined,
+  );
+
+  const syncDirectorQueryParam = useCallback(
+    (jobId: string | null) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (jobId) {
+            next.set("mode", "director");
+            next.set("directorJobId", jobId);
+          } else {
+            next.delete("directorJobId");
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
   useEffect(() => {
     loadCharacters();
+    fetchMusicTracks()
+      .then((tracks) => setMusicTracks(tracks))
+      .catch((err) => console.warn("Failed to load music tracks:", err));
+    getTTSVoices()
+      .then((catalog) => setTtsProviders(catalog.providers || []))
+      .catch((err) => console.warn("Failed to load TTS providers:", err));
   }, []);
+
+  // Restore any active or recent AI Director job after page reload
+  useEffect(() => {
+    const candidateJobId = urlDirectorJobId || readStoredDirectorJobId();
+    if (!candidateJobId) return;
+
+    let cancelled = false;
+    setIsRestoringDirector(true);
+    pollAIDirector(candidateJobId)
+      .then((statusRes) => {
+        if (cancelled) return;
+        setDirectorJob(statusRes);
+        saveStoredDirectorJobId(statusRes.id);
+        if (!urlDirectorJobId) {
+          syncDirectorQueryParam(statusRes.id);
+        }
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        console.warn("Could not restore AI Director job:", err);
+        clearStoredDirectorJobId();
+        if (urlDirectorJobId) {
+          syncDirectorQueryParam(null);
+        }
+        setApiError(err?.message || "Could not restore the previous AI Director job.");
+      })
+      .finally(() => {
+        if (!cancelled) setIsRestoringDirector(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Poll backend while Director job is active
+  useEffect(() => {
+    if (!directorJob || !isDirectorJobActive(directorJob)) return;
+
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const latest = await pollAIDirector(directorJob.id);
+        if (!cancelled) {
+          setDirectorJob(latest);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          console.warn("AI Director polling error:", err);
+        }
+      }
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [directorJob?.id, directorJob?.lifecycleState, directorJob?.status]);
 
   async function loadCharacters() {
     try {
@@ -41,6 +162,154 @@ export default function StoryCreatePage() {
     } catch (error) {
       console.error("Failed to load characters:", error);
     }
+  }
+
+  async function launchDirectorPayload(payload: AIDirectorRequestPayload) {
+    setIsStartingDirector(true);
+    setApiError(null);
+
+    try {
+      const started = await startAIDirector(payload);
+      saveStoredDirectorJobId(started.directorJobId);
+      syncDirectorQueryParam(started.directorJobId);
+
+      // Query immediate authoritative state rather than fabricating completion.
+      const snapshot = await pollAIDirector(started.directorJobId).catch(() => ({
+        id: started.directorJobId,
+        status: started.status || "QUEUED",
+        lifecycleState: (started.status as any) || "QUEUED",
+        stage: "Job queued for AI Director...",
+        progress: 0,
+        request: payload,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }));
+      setDirectorJob(snapshot);
+    } catch (error: any) {
+      console.error("Failed to start AI Director:", error);
+      setApiError(error?.message || "Failed to start AI Director production job.");
+    } finally {
+      setIsStartingDirector(false);
+    }
+  }
+
+  async function handleLaunchDirector(data: StoryFormState) {
+    setLastAiInput(data);
+    const payload: AIDirectorRequestPayload = {
+      topic: data.topic.trim(),
+      language: data.language || "Hindi",
+      ageGroup: data.ageGroup,
+      audience: data.audience?.trim() || undefined,
+      desiredDurationSeconds: data.desiredDurationSeconds,
+      format: data.format || "16:9",
+      resolution: data.resolution || "720p",
+      fps: data.fps || 30,
+      title: data.title?.trim() || undefined,
+      genre: data.genre || "Adventure",
+      lesson: data.lesson?.trim() || undefined,
+      characterIds: data.characterIds,
+      newCharacters: data.newCharacters?.length ? data.newCharacters : undefined,
+      sceneCount: data.sceneCount || undefined,
+      tone: data.tone || undefined,
+      contentRestrictions: data.contentRestrictions?.trim() || undefined,
+      visualStyle: data.visualStyle || "Storybook",
+      templateId: data.templateId || "kids-story",
+      subtitleTheme: data.subtitleTheme || "speech-bubble",
+      backgroundMusic:
+        data.backgroundMusic && data.backgroundMusic !== "none"
+          ? data.backgroundMusic
+          : undefined,
+      musicVolume:
+        data.backgroundMusic && data.backgroundMusic !== "none"
+          ? (data.musicVolume ?? 0.2)
+          : undefined,
+      ttsProvider: data.ttsProvider?.trim() || undefined,
+      idempotencyKey: createDirectorIdempotencyKey(),
+    };
+    await launchDirectorPayload(payload);
+  }
+
+  async function handleCancelDirector() {
+    if (!directorJob) return;
+    setIsCancellingDirector(true);
+    setApiError(null);
+    try {
+      await cancelAIDirector(directorJob.id);
+      const latest = await pollAIDirector(directorJob.id);
+      setDirectorJob(latest);
+    } catch (error: any) {
+      setApiError(error?.message || "Failed to cancel AI Director job.");
+    } finally {
+      setIsCancellingDirector(false);
+    }
+  }
+
+  async function handleRetryDirector() {
+    if (!directorJob) return;
+    const retryPayload = buildRetryDirectorPayload(
+      directorJob,
+      lastAiInput
+        ? {
+            topic: lastAiInput.topic,
+            language: lastAiInput.language,
+            ageGroup: lastAiInput.ageGroup,
+            audience: lastAiInput.audience,
+            desiredDurationSeconds: lastAiInput.desiredDurationSeconds,
+            format: lastAiInput.format,
+            resolution: lastAiInput.resolution,
+            fps: lastAiInput.fps,
+            title: lastAiInput.title,
+            genre: lastAiInput.genre,
+            lesson: lastAiInput.lesson,
+            characterIds: lastAiInput.characterIds,
+            newCharacters: lastAiInput.newCharacters,
+            sceneCount: lastAiInput.sceneCount,
+            tone: lastAiInput.tone,
+            contentRestrictions: lastAiInput.contentRestrictions,
+            visualStyle: lastAiInput.visualStyle,
+            templateId: lastAiInput.templateId,
+            subtitleTheme: lastAiInput.subtitleTheme,
+            backgroundMusic: lastAiInput.backgroundMusic,
+            musicVolume: lastAiInput.musicVolume,
+            ttsProvider: lastAiInput.ttsProvider,
+          }
+        : undefined,
+    );
+    await launchDirectorPayload(retryPayload);
+  }
+
+  function handleDismissDirectorToBuilder() {
+    if (directorJob?.request) {
+      const r = directorJob.request;
+      setBuilderSeedState({
+        topic: r.topic || "",
+        language: r.language || "Hindi",
+        ageGroup: r.ageGroup || "4-7 years",
+        audience: r.audience || "",
+        desiredDurationSeconds:
+          typeof r.desiredDurationSeconds === "number" ? r.desiredDurationSeconds : 0,
+        format: (r.format as any) || "16:9",
+        resolution: (r.resolution as any) || "720p",
+        fps: typeof r.fps === "number" ? r.fps : 30,
+        title: r.title || "",
+        genre: r.genre || "Adventure",
+        lesson: r.lesson || "",
+        characterIds: Array.isArray(r.characterIds) ? r.characterIds : [],
+        newCharacters: Array.isArray(r.newCharacters) ? r.newCharacters : [],
+        sceneCount: r.sceneCount,
+        tone: r.tone || "cheerful",
+        contentRestrictions: r.contentRestrictions || "",
+        visualStyle: r.visualStyle || "Storybook",
+        templateId: (r.templateId as any) || "kids-story",
+        subtitleTheme: (r.subtitleTheme as any) || "speech-bubble",
+        backgroundMusic: r.backgroundMusic || "gentle-storybook",
+        musicVolume: typeof r.musicVolume === "number" ? r.musicVolume : 0.2,
+        ttsProvider: r.ttsProvider || "",
+      });
+    }
+    clearStoredDirectorJobId();
+    syncDirectorQueryParam(null);
+    setDirectorJob(null);
   }
 
   /**
@@ -217,17 +486,46 @@ export default function StoryCreatePage() {
         </div>
       )}
 
+      {isRestoringDirector && !directorJob && (
+        <div
+          style={{
+            maxWidth: "700px",
+            margin: "24px auto",
+            padding: "24px",
+            background: "var(--color-surface)",
+            border: "1px solid var(--color-border)",
+            borderRadius: "12px",
+            textAlign: "center",
+            color: "var(--color-text-secondary)",
+          }}
+        >
+          Restoring active AI Director job...
+        </div>
+      )}
+
+      {directorJob && (
+        <AIDirectorProgressPanel
+          job={directorJob}
+          isCancelling={isCancellingDirector}
+          isRetrying={isStartingDirector}
+          onCancel={handleCancelDirector}
+          onRetry={handleRetryDirector}
+          onOpenInEditor={(createdStoryId) => navigate(`/stories/${createdStoryId}`)}
+          onEditSettings={handleDismissDirectorToBuilder}
+        />
+      )}
+
       {loading && (
         <div
           style={{
             maxWidth: "700px",
             margin: "40px auto",
             padding: "36px 24px",
-            background: "var(--ed-surface, #111827)",
-            border: "1px solid var(--ed-border, #1f293d)",
+            background: "var(--color-surface)",
+            border: "1px solid var(--color-border)",
             borderRadius: "16px",
             textAlign: "center",
-            boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
+            boxShadow: "var(--shadow-card)",
           }}
         >
           <div
@@ -235,22 +533,22 @@ export default function StoryCreatePage() {
               width: "48px",
               height: "48px",
               border: "4px solid rgba(139, 92, 246, 0.2)",
-              borderTopColor: "var(--ed-accent, #8b5cf6)",
+              borderTopColor: "var(--color-accent)",
               borderRadius: "50%",
               margin: "0 auto 20px",
               animation: "spin 1s linear infinite",
             }}
           />
-          <h3 style={{ fontSize: "18px", fontWeight: 600, color: "var(--ed-text, #f8fafc)", marginBottom: "8px" }}>
+          <h3 style={{ fontSize: "18px", fontWeight: 600, color: "var(--color-text)", marginBottom: "8px" }}>
             {loadingMessage || "Processing..."}
           </h3>
-          <p style={{ fontSize: "14px", color: "var(--ed-text-muted, #94a3b8)" }}>
+          <p style={{ fontSize: "14px", color: "var(--color-text-muted)" }}>
             Structuring scene descriptions, setting Hindi audio narration, assigning Earth voice tags, and preparing storyboard...
           </p>
         </div>
       )}
 
-      {!loading && step === "review" && draftResult && (
+      {!loading && !directorJob && step === "review" && draftResult && (
         <StoryboardReviewScreen
           draft={draftResult}
           onChange={setDraftResult}
@@ -263,12 +561,16 @@ export default function StoryCreatePage() {
         />
       )}
 
-      {!loading && step === "input" && (
+      {!loading && !directorJob && step === "input" && (
         <StoryBuilder
           characters={characters}
+          musicTracks={musicTracks}
+          ttsProviders={ttsProviders}
+          initialState={builderSeedState}
           initialMode={initialWorkflowMode}
-          loading={loading}
+          loading={loading || isStartingDirector}
           onGenerate={handleGenerateDraft}
+          onLaunchDirector={handleLaunchDirector}
           onImport={handleImportScript}
         />
       )}
