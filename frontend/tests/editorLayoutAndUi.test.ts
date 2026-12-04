@@ -529,6 +529,9 @@ test('Asset Library organizes per-story folders and offers confirmed bulk move a
 
   assert.match(page, /getStoryAssetBundle\(selectedStoryId\)/);
   assert.match(page, /PROJECT ID/);
+  assert.match(page, /scene\.images \|\| \[\]/);
+  assert.match(page, /dialogue:\$\{scene\.sceneId\}:\$\{line\.id\}/);
+  assert.match(page, /background-version:\$\{scene\.sceneId\}:\$\{version\.version\}/);
   assert.match(page, /renderFolderTree\(folder\.id, depth \+ 1\)/);
   assert.match(page, /Create project folder/);
   assert.match(page, /Rename folder/);
@@ -543,6 +546,12 @@ test('Asset Library organizes per-story folders and offers confirmed bulk move a
   assert.match(service, /export async function deleteStoryAssets/);
   assert.match(route, /assetFoldersRouter\.post\("\/stories\/:storyId\/folders"/);
   assert.match(route, /assetFoldersRouter\.delete\("\/stories\/:storyId\/assets"/);
+  assert.match(route, /assetId\.startsWith\("dialogue:"\)/);
+  assert.match(route, /kind === "scene-image"/);
+  assert.match(route, /kind === "background-version"/);
+  assert.match(database, /asset.assetId.startsWith\("dialogue:"\)/);
+  assert.match(database, /tx\.backgroundImageVersion\.deleteMany/);
+  assert.match(database, /tx\.image\.deleteMany/);
   assert.match(database, /export async function setStoryAssetFolderItems\(/);
   assert.match(database, /export async function deleteStoryAssets\(/);
   assert.match(schema, /model AssetFolder \{/);
