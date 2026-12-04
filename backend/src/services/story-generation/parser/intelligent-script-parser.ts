@@ -572,7 +572,7 @@ function applyShortFormProductionChecks(
 
   if (!callToAction) {
     const existingClosingPrompt = (closingScene.onScreenText || []).find((text) =>
-      /\\b(follow|subscribe|comment|share|save|watch more|try it|tell us)\\b/i.test(text),
+      /\b(follow|subscribe|comment|share|save|watch more|try it|tell us)\b/i.test(text),
     );
     if (existingClosingPrompt) callToAction = existingClosingPrompt.trim();
   }
