@@ -945,25 +945,31 @@ export class IntelligentScriptParser {
               ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
               ...(options.existingCharacters || []).map((character) => ({ name: character.name, aliases: character.aliases })),
             ];
-            const actorActions = parseActorPrefixedAction(raw, actionRoster);
-            if (actorActions.length > 0) {
-              for (const actorAction of actorActions) {
-                sceneCharacterNames.add(actorAction.actor);
-                storyCharacterNames.add(actorAction.actor);
-                const sequence = parseCharacterActionSequence(actorAction.actionText, node.range.start.line);
-                if (sequence.warning) warnings.push(sequence.warning);
-                for (const step of sequence.steps) {
-                  characterActions.push({
-                    characterName: actorAction.actor,
-                    action: step.action,
-                    description: step.description || actorAction.actionText,
-                  });
+            const sentences = raw
+              .split(/(?<=[.!?।])\\s+|\\n+/)
+              .map((sentence) => sentence.trim())
+              .filter(Boolean);
+            for (const sentence of sentences) {
+              const actorActions = parseActorPrefixedAction(sentence, actionRoster);
+              if (actorActions.length > 0) {
+                for (const actorAction of actorActions) {
+                  sceneCharacterNames.add(actorAction.actor);
+                  storyCharacterNames.add(actorAction.actor);
+                  const sequence = parseCharacterActionSequence(actorAction.actionText, node.range.start.line);
+                  if (sequence.warning) warnings.push(sequence.warning);
+                  for (const step of sequence.steps) {
+                    characterActions.push({
+                      characterName: actorAction.actor,
+                      action: step.action,
+                      description: step.description || actorAction.actionText,
+                    });
+                  }
                 }
+              } else {
+                // Preserve a mixed prose sentence as narration instead of dropping it
+                // just because another sentence in the same action node had a character.
+                narration = appendNarrationText(narration, sentence);
               }
-            } else {
-              // Free prose remains narration. Append every paragraph rather than dropping
-              // all action/narration nodes after the first one.
-              narration = appendNarrationText(narration, node.text);
             }
           }
         }
