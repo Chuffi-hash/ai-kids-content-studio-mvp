@@ -2056,6 +2056,11 @@ export class IntelligentScriptParser {
       targetAudience: ir.targetAudience,
       hook: ir.hook,
       callToAction: ir.callToAction,
+      genre: ir.genre,
+      originalScript: ir.originalText,
+      bibles: ir.bibles,
+      globalContinuity: ir.globalContinuity,
+      endScreen: ir.endScreen,
     };
   }
 
