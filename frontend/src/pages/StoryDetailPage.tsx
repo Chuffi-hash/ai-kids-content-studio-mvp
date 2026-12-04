@@ -835,13 +835,12 @@ export default function StoryDetailPage() {
       latestScenesRef.current = recalculated;
       setScenes(recalculated);
 
-      if (ids.includes(activeSceneId || '')) {
-        const nextIndex = Math.min(Math.max(0, activeIndex), recalculated.length - 1);
-        const nextScene = recalculated[nextIndex];
-        if (nextScene) {
-          setActiveSceneId(nextScene.sceneId);
-          setCurrentTimeMs(nextScene.startMs);
-        }
+      const nextActiveScene = ids.includes(activeSceneId || '')
+        ? recalculated[Math.min(Math.max(0, activeIndex), recalculated.length - 1)]
+        : recalculated.find((scene) => scene.sceneId === activeSceneId);
+      if (nextActiveScene) {
+        setActiveSceneId(nextActiveScene.sceneId);
+        setCurrentTimeMs(nextActiveScene.startMs);
       }
       setSelectedInstanceId(null);
       setSelectedOverlayId(null);
