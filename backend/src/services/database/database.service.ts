@@ -2052,7 +2052,7 @@ export async function deleteStoryAssets(
   );
   if (uniqueAssets.length === 0) return { deletedCount: 0, assets: [] as typeof uniqueAssets };
 
-  const allowedTypes = new Set(["character", "scene", "background", "video", "audio"]);
+  const allowedTypes = new Set(["character", "scene", "image", "background", "video", "audio"]);
   if (uniqueAssets.some((asset) => !allowedTypes.has(asset.assetType))) {
     throw new Error("One or more asset types cannot be removed from a project");
   }
@@ -2076,8 +2076,18 @@ export async function deleteStoryAssets(
       .filter((asset) => asset.assetType === "scene")
       .map((asset) => asset.assetId);
     const sceneAssetIdSet = new Set(sceneAssetIds);
+    const resolveSceneId = (asset: { assetType: string; assetId: string }) => {
+      if (asset.assetType === "audio" && asset.assetId.startsWith("dialogue:")) {
+        return asset.assetId.split(":")[1] || "";
+      }
+      if (asset.assetType === "image") {
+        const [kind, sceneId] = asset.assetId.split(":");
+        return kind === "scene-image" || kind === "background-version" ? (sceneId || "") : "";
+      }
+      return asset.assetId;
+    };
     const sceneRelatedAssets = uniqueAssets.filter((asset) => asset.assetType !== "character");
-    const sceneIds = Array.from(new Set(sceneRelatedAssets.map((asset) => asset.assetId)));
+    const sceneIds = Array.from(new Set(sceneRelatedAssets.map(resolveSceneId).filter(Boolean)));
     const scenes = sceneIds.length
       ? await tx.scene.findMany({
           where: { storyId, sceneId: { in: sceneIds }, deletedAt: null },
@@ -2090,9 +2100,29 @@ export async function deleteStoryAssets(
 
     for (const asset of uniqueAssets) {
       // Removing a scene already removes its associated media from this project.
-      if (asset.assetType === "scene" || sceneAssetIdSet.has(asset.assetId)) continue;
-      const scene = sceneById.get(asset.assetId);
-      if (!scene) continue;
+      const associatedSceneId = resolveSceneId(asset);
+      if (asset.assetType === "scene" || (associatedSceneId && sceneAssetIdSet.has(associatedSceneId))) continue;
+      if (asset.assetType === "image") {
+        const [kind, sceneId, assetRef] = asset.assetId.split(":");
+        if (kind === "scene-image" && sceneId && assetRef) {
+          const deleted = await tx.image.deleteMany({
+            where: { id: assetRef, sceneId },
+          });
+          if (deleted.count !== 1) throw new Error("A selected scene image version is no longer available");
+        } else if (kind === "background-version" && sceneId && assetRef) {
+          const version = Number(assetRef);
+          if (!Number.isInteger(version) || version < 1) throw new Error("Invalid background version asset ID");
+          const deleted = await tx.backgroundImageVersion.deleteMany({
+            where: { sceneId, version },
+          });
+          if (deleted.count !== 1) throw new Error("A selected background version is no longer available");
+        } else {
+          throw new Error("Unsupported project image asset");
+        }
+        continue;
+      }
+      const scene = sceneById.get(associatedSceneId);
+      if (!scene) throw new Error("A selected asset no longer belongs to this project");
       if (asset.assetType === "background") {
         const existingAnimationData =
           typeof scene.animationData === "object" && scene.animationData !== null
@@ -2126,6 +2156,27 @@ export async function deleteStoryAssets(
       } else if (asset.assetType === "video") {
         if (!scene.videoUrl) throw new Error(`Video asset for ${scene.title} is no longer available`);
         await tx.scene.update({ where: { sceneId: scene.sceneId }, data: { videoUrl: null } });
+      } else if (asset.assetType === "audio" && asset.assetId.startsWith("dialogue:")) {
+        const [, dialogueSceneId, dialogueId] = asset.assetId.split(":");
+        if (dialogueSceneId !== scene.sceneId || !dialogueId) {
+          throw new Error("Dialogue audio asset does not match its scene");
+        }
+        const animationData =
+          typeof scene.animationData === "object" && scene.animationData !== null
+            ? scene.animationData as Record<string, any>
+            : {};
+        const dialogueLines = Array.isArray(animationData.dialogueLines)
+          ? animationData.dialogueLines
+          : [];
+        const targetIndex = dialogueLines.findIndex((line: any) => line.id === dialogueId && line.audioUrl);
+        if (targetIndex < 0) throw new Error("Selected dialogue audio is no longer available");
+        const nextDialogueLines = dialogueLines.map((line: any, index: number) =>
+          index === targetIndex ? { ...line, audioUrl: null, audioStatus: "pending" } : line
+        );
+        await tx.scene.update({
+          where: { sceneId: scene.sceneId },
+          data: { animationData: { ...animationData, dialogueLines: nextDialogueLines } },
+        });
       } else if (asset.assetType === "audio") {
         if (!scene.audioUrl) throw new Error(`Audio asset for ${scene.title} is no longer available`);
         await tx.scene.update({ where: { sceneId: scene.sceneId }, data: { audioUrl: null } });
@@ -2193,6 +2244,18 @@ export async function deleteStoryAssets(
           storyId,
           assetType,
           sceneId,
+        );
+      }
+      for (const [assetType, prefix] of [
+        ["audio", `dialogue:${sceneId}:%`],
+        ["image", `scene-image:${sceneId}:%`],
+        ["image", `background-version:${sceneId}:%`],
+      ] as Array<[string, string]>) {
+        await tx.$executeRawUnsafe(
+          'DELETE FROM "AssetFolderItem" WHERE "storyId" = $1 AND "assetType" = $2 AND "assetId" LIKE $3',
+          storyId,
+          assetType,
+          prefix,
         );
       }
     }
