@@ -62,7 +62,102 @@ function appendNarrationText(existing: string, value: string): string {
   return existing ? `${existing.trim()} ${cleanText}` : cleanText;
 }
 
-export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'wave', 'jump', 'point'] as const;
+
+function splitMetadataValues(value: string): string[] {
+  return (value || '')
+    .split(/[,;|\n]+/)
+    .map((item) => item.trim().replace(/^[-*•]+\s*/, '').replace(/[.।]+$/, '').trim())
+    .filter(Boolean);
+}
+
+function parseDurationSeconds(raw: string | number | undefined): number | undefined {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : undefined;
+  if (!raw) return undefined;
+  const normalized = String(raw)
+    .replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)))
+    .trim()
+    .toLowerCase();
+  if (!normalized) return undefined;
+  const clock = normalized.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/);
+  if (clock) {
+    const hours = Number(clock[1] || 0);
+    const minutes = Number(clock[2] || 0);
+    const seconds = Number(clock[3] || 0);
+    const fraction = clock[4] ? Number('0.' + clock[4]) : 0;
+    const total = hours * 3600 + minutes * 60 + seconds + fraction;
+    return total > 0 ? total : undefined;
+  }
+  const unitPattern = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|घंटे?|मिनट|mins?|minutes?|सेकंड|secs?|seconds?)?/giu;
+  const matches = [...normalized.matchAll(unitPattern)];
+  if (matches.length > 1 || (matches.length === 1 && matches[0][2])) {
+    let total = 0;
+    for (const match of matches) {
+      const amount = Number(match[1]);
+      const unit = (match[2] || 's').toLowerCase();
+      if (unit.startsWith('h') || unit.startsWith('घंट')) total += amount * 3600;
+      else if (unit.startsWith('m') || unit === 'मिनट') total += amount * 60;
+      else total += amount;
+    }
+    return total > 0 ? total : undefined;
+  }
+  const numeric = Number(normalized.replace(/s(ec(ond)?)?$/i, '').trim());
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : undefined;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+}
+
+function extractCanonicalJson(raw: string): any | null {
+  const trimmed = (raw || '').replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return null;
+  const fenced = trimmed.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i);
+  const candidate = (fenced?.[1] || trimmed).trim();
+  if (!candidate.startsWith('{')) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+  for (let index = 0; index < candidate.length; index += 1) {
+    const char = candidate[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        end = index + 1;
+        break;
+      }
+    }
+  }
+  if (end < 0) {
+    const error = new Error('Invalid JSON script format: object is not closed');
+    (error as any).code = 'INVALID_JSON_SCRIPT';
+    throw error;
+  }
+  try {
+    return JSON.parse(candidate.slice(0, end));
+  } catch (err: any) {
+    const error = new Error('Invalid JSON script format: ' + (err && err.message ? err.message : 'invalid JSON'));
+    (error as any).code = 'INVALID_JSON_SCRIPT';
+    throw error;
+  }
+}
+
+function inferSocialAspectRatio(platform?: string): string | undefined {
+  const normalized = normalizeSpeakerLabel(platform || '').replace(/[_-]+/g, ' ');
+  if (/youtube|long form|landscape|horizontal/.test(normalized)) return '16:9';
+  if (/reel|shorts|tiktok|stories|vertical/.test(normalized)) return '9:16';
+  return undefined;
+}
+
+export const SUPPORTED_ANIMATION_ACTIONS = ['idle', 'walk', 'turn', 'wave', 'jump', 'point'] as const;
 export type SupportedAnimationAction = (typeof SUPPORTED_ANIMATION_ACTIONS)[number];
 
 /**
@@ -81,7 +176,15 @@ export function normalizeAnimationAction(
   const matchesEnglish = (re: RegExp) => re.test(clean);
   const matchesHindi = (patterns: string[]) => patterns.some((p) => clean.includes(p));
 
-  // 1. Point / Directional gestures
+  // 1. Directional turns (supported by the vector preview and export engines)
+  if (
+    matchesEnglish(/\b(turn|turns|turning|turnaround|spin|spins|spinning|rotate|rotates|rotating)\b/i) || matchesEnglish(/\bface(?:s|d|ing)?\s+(?:left|right|front|back|away|toward|towards|the camera|camera)\b/i) ||
+    matchesHindi(['मुड़ता', 'मुड़ती', 'मुड़ते', 'घूमता', 'घूमती', 'घूमते', 'पीछे मुड़', 'सामने मुड़'])
+  ) {
+    return { action: 'turn' };
+  }
+
+  // 2. Point / Directional gestures
   // Hindi: इशारा करता है, इशारा करती है, इशारा, दिखाता है, निर्देश देता है, उंगली से इशारा
   // English: point, points, pointing, indicate, indicates, direct, directs, show, shows, gesture toward
   if (
@@ -91,7 +194,7 @@ export function normalizeAnimationAction(
     return { action: 'point' };
   }
 
-  // 2. Walk synonyms (including run, move forward, step forward)
+  // 3. Walk synonyms (including run, move forward, step forward)
   // Hindi: आगे चलता है, आगे बढ़ती है, आगे बढ़ता है, आगे बढ़ते हैं, चलता है, चलती है, चलते हैं, दौड़ता है, दौड़ती है, दौड़ते हैं, भागता है
   // English: walk, walks, walking, run, runs, running, move, moves, approach, march, stroll, step, enter
   if (
@@ -101,7 +204,7 @@ export function normalizeAnimationAction(
     return { action: 'walk' };
   }
 
-  // 3. Wave synonyms
+  // 4. Wave synonyms
   // Hindi: हाथ हिलाता है, हाथ हिलाती है, हाथ हिलाते हैं, हाथ हिलाकर, हाथ हिला, अभिवादन
   // English: wave, waves, waving, greet, greets, hello, salute, salutes, beckon, beckons
   if (
@@ -111,7 +214,7 @@ export function normalizeAnimationAction(
     return { action: 'wave' };
   }
 
-  // 4. Jump synonyms
+  // 5. Jump synonyms
   // Hindi: ऊपर कूदता है, ऊपर कूदती है, ऊपर कूदते हैं, ऊपर उछलता है, कूदता है, कूदती है, कूदते हैं, कूदता, उछलता है, उछलती है
   // English: jump, jumps, jumping, hop, hops, hopping, bounce, bounces, leap, leaps, skip, skips
   if (
@@ -121,7 +224,7 @@ export function normalizeAnimationAction(
     return { action: 'jump' };
   }
 
-  // 5. Idle / Neutral synonyms
+  // 6. Idle / Neutral synonyms
   // Hindi: शांत, खड़ा है, खड़ी है, खड़े हैं, बैठा है, बैठती है, मुस्कुराता है, मुस्कुराती है, चारों ओर देखता है, देखता है
   // English: idle, idles, neutral, wait, waits, stand, stands, listen, speaks, talks, sits, look, looks, looks around, observe, rests, smiles, smile, floats
   if (
@@ -134,10 +237,10 @@ export function normalizeAnimationAction(
   // Unsupported action: fallback to 'idle', preserve original in description, emit actionable warning
   const warning: ScriptWarning = {
     code: 'UNSUPPORTED_ACTION',
-    message: `Action "${rawAction.trim()}" is not in the supported animation vocabulary (idle, walk, wave, jump, point). Defaulted to "idle".`,
+    message: `Action "${rawAction.trim()}" is not in the supported animation vocabulary (idle, walk, turn, wave, jump, point). Defaulted to "idle".`,
     severity: 'warning',
     line: line || 1,
-    suggestion: `Supported animation actions are: idle, walk, wave, jump, point. The original action text is preserved in the description.`,
+    suggestion: `Supported animation actions are: idle, walk, turn, wave, jump, point. The original action text is preserved in the description.`,
   };
   return { action: 'idle', warning };
 }
@@ -176,6 +279,9 @@ export interface ParseScriptOptions {
   genre?: string;
   look?: Partial<ProjectLookDNA>;
   existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string }>;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
 }
 
 export class IntelligentScriptParser {
@@ -191,18 +297,11 @@ export class IntelligentScriptParser {
   public static parse(rawText: string, options: ParseScriptOptions = {}): StoryboardIntermediateRepresentation {
     const text = (rawText || '').trim();
 
-    // 0. Canonical JSON Script Detection
-    if (text.startsWith('{') && text.endsWith('}')) {
-      try {
-        const parsedJson = JSON.parse(text);
-        if (parsedJson && (parsedJson.schemaVersion || parsedJson.story || Array.isArray(parsedJson.scenes))) {
-          return IntelligentScriptParser.parseCanonicalJson(parsedJson, options);
-        }
-      } catch (err: any) {
-        const syntaxErr = new Error(`Invalid JSON script format: ${err.message}`);
-        (syntaxErr as any).code = 'INVALID_JSON_SCRIPT';
-        throw syntaxErr;
-      }
+    // 0. Canonical JSON detection accepts plain JSON and fenced JSON without
+    // mistaking braces inside JSON strings for the end of the document.
+    const parsedJson = extractCanonicalJson(text);
+    if (parsedJson && (parsedJson.schemaVersion || parsedJson.story || Array.isArray(parsedJson.scenes))) {
+      return IntelligentScriptParser.parseCanonicalJson(parsedJson, options);
     }
 
     const warnings: ScriptWarning[] = [];
@@ -216,15 +315,18 @@ export class IntelligentScriptParser {
     // 1. Extract Global Metadata (Title, Target Duration, Language, Logline, Lesson)
     let title = options.defaultTitle || titlePage['title'] || '';
     let language = options.language || titlePage['language'] || 'Hindi';
-    const titleDurationRaw = parseInt(
-      titlePage['target duration'] || titlePage['target_duration'] || titlePage['duration'] || '',
-      10
+    const effectiveOptionDuration = [options.targetDurationSeconds, options.desiredDurationSeconds, options.targetDuration]
+      .find((duration) => typeof duration === 'number' && Number.isFinite(duration) && duration > 0);
+    let targetDurationSeconds = effectiveOptionDuration || parseDurationSeconds(
+      titlePage['target duration'] || titlePage['target_duration'] || titlePage['duration'],
     );
-    const validTitleDuration = Number.isFinite(titleDurationRaw) && titleDurationRaw > 0 ? titleDurationRaw : undefined;
-    const effectiveOptionDuration = [options.targetDurationSeconds, options.desiredDurationSeconds, options.targetDuration].find(
-      (d) => typeof d === 'number' && Number.isFinite(d) && d > 0
-    );
-    let targetDurationSeconds = effectiveOptionDuration || validTitleDuration;
+    let platform = options.platform || titlePage['platform'] || titlePage['target platform'] || '';
+    let aspectRatio = options.aspectRatio || titlePage['aspect ratio'] || titlePage['video ratio'] ||
+      inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
+    let targetAudience = options.targetAudience || titlePage['target audience'] || titlePage['audience'] || '';
+    let hook = titlePage['hook'] || titlePage['opening hook'] || titlePage['opening line'] || '';
+    let callToAction = titlePage['call to action'] || titlePage['cta'] || titlePage['outro'] || '';
+    const subtitleStyle = titlePage['subtitle style'] || titlePage['caption style'] || '';
     let logline = titlePage['logline'] || titlePage['synopsis'] || '';
     let lesson = titlePage['lesson'] || titlePage['moral'] || '';
     
@@ -282,7 +384,7 @@ export class IntelligentScriptParser {
           inCharBlock = false;
         } else if (line.startsWith('-') || line.startsWith('*') || line.startsWith('•')) {
           const charLine = line.replace(/^[-*•\s]+/, '');
-          const match = charLine.match(/^([A-Za-z0-9\u0900-\u097F\s\-_]+?)(?:\s*\((.*?)\))?:\s*(.*)$/);
+          const match = charLine.match(/^([\p{L}\p{N}\s_.'’-]+?)(?:\s*\((.*?)\))?:\s*(.*)$/u);
           if (match) {
             const rawName = match[1].trim();
             const charName = cleanSpeakerName(rawName);
@@ -310,6 +412,8 @@ export class IntelligentScriptParser {
       headingText: string;
       sceneNumber?: number;
       durationHint?: number;
+      intExt?: 'INT' | 'EXT' | 'INT/EXT';
+      timeOfDay?: string;
       nodes: typeof nodes;
       startLine: number;
     }
@@ -327,6 +431,8 @@ export class IntelligentScriptParser {
           headingText: headingNode.location || headingNode.text,
           sceneNumber: headingNode.sceneNumber,
           durationHint: headingNode.durationHintSeconds,
+          intExt: headingNode.intExt,
+          timeOfDay: headingNode.timeOfDay,
           nodes: [],
           startLine: node.range.start.line,
         };
@@ -390,13 +496,25 @@ export class IntelligentScriptParser {
         .trim();
       if (!titleClean) titleClean = `Scene ${sceneNumber}`;
 
-      const canonicalLocName = PromptSynthesizer.normalizeLocationName(group.headingText) || titleClean;
-      const locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
+      let canonicalLocName = PromptSynthesizer.normalizeLocationName(group.headingText) || titleClean;
+      let locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
 
       let sceneDuration = group.durationHint || 15;
       let durationConfidence: 'explicit' | 'estimated' = group.durationHint ? 'explicit' : 'estimated';
       let visualPrompt = '';
       let narration = '';
+      let sceneSummary = '';
+      let cameraDirection = group.intExt ? `${group.intExt} ${group.headingText}` : '';
+      let sceneTimeOfDay = group.timeOfDay || '';
+      let sceneTransition = '';
+      let sceneWeather = '';
+      let sceneLighting = '';
+      let scenePacing = '';
+      const sceneNotes: string[] = [];
+      const captions: string[] = [];
+      const onScreenText: string[] = [];
+      const soundEffects: string[] = [];
+      const musicCues: string[] = [];
       const dialogueLines: ParsedDialogueLine[] = [];
       const characterActions: Array<{ characterName: string; action: string; description?: string }> = [];
       const explicitEffects: string[] = [];
@@ -413,16 +531,70 @@ export class IntelligentScriptParser {
           } else if (pi.key === 'narration') {
             narration = narration ? `${narration} ${pi.value}` : pi.value;
           } else if (pi.key === 'duration') {
-            const durMatch = pi.value.match(/(\d+)/);
-            if (durMatch) {
-              sceneDuration = parseInt(durMatch[1], 10);
+            const parsedDuration = parseDurationSeconds(pi.value);
+            if (parsedDuration) {
+              sceneDuration = parsedDuration;
               durationConfidence = 'explicit';
+            } else {
+              warnings.push({
+                code: 'INVALID_SCENE_DURATION',
+                message: `Scene ${sceneNumber}: could not understand duration "${pi.value}".`,
+                line: node.range.start.line,
+                severity: 'warning',
+                suggestion: 'Use seconds (15s), minutes (1m 20s), or a timecode (00:01:20).',
+              });
             }
+          } else if (pi.key === 'location') {
+            canonicalLocName = PromptSynthesizer.normalizeLocationName(pi.value) || pi.value.trim();
+            locationId = PromptSynthesizer.generateLocationId(canonicalLocName);
+          } else if (pi.key === 'time_of_day') {
+            sceneTimeOfDay = pi.value.trim();
+          } else if (pi.key === 'camera_direction') {
+            cameraDirection = pi.value.trim();
+          } else if (pi.key === 'transition') {
+            sceneTransition = pi.value.trim();
+          } else if (pi.key === 'weather') {
+            sceneWeather = pi.value.trim();
+          } else if (pi.key === 'lighting') {
+            sceneLighting = pi.value.trim();
+          } else if (pi.key === 'pacing') {
+            scenePacing = pi.value.trim();
+          } else if (pi.key === 'summary') {
+            sceneSummary = pi.value.trim();
+          } else if (pi.key === 'caption') {
+            captions.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'on_screen_text') {
+            onScreenText.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'sound_effects') {
+            soundEffects.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'music') {
+            musicCues.push(...splitMetadataValues(pi.value));
           } else if (pi.key === 'effects') {
-            const tokens = pi.value.split(/[,;]+/).map((s: string) => s.trim()).filter(Boolean);
-            explicitEffects.push(...tokens);
+            explicitEffects.push(...splitMetadataValues(pi.value));
+          } else if (pi.key === 'hook') {
+            if (!hook) hook = pi.value.trim();
+            captions.push(...(pi.value.trim() ? [pi.value.trim()] : []));
+          } else if (pi.key === 'call_to_action') {
+            if (!callToAction) callToAction = pi.value.trim();
+            onScreenText.push(...(pi.value.trim() ? [pi.value.trim()] : []));
+          } else if (pi.key === 'scene_notes') {
+            sceneNotes.push(pi.value.trim());
+          } else if (pi.key === 'subtitle_style') {
+            globalContinuity.subtitleStyle = pi.value.trim();
+          } else if (pi.key === 'platform') {
+            platform = platform || pi.value.trim();
+            if (!options.aspectRatio && !titlePage['aspect ratio'] && !titlePage['video ratio']) {
+              aspectRatio = inferSocialAspectRatio(platform) || aspectRatio;
+            }
+            globalContinuity.platform = platform;
+          } else if (pi.key === 'aspect_ratio') {
+            aspectRatio = pi.value.trim() || aspectRatio;
+            globalContinuity.aspectRatio = aspectRatio;
+          } else if (pi.key === 'target_audience') {
+            targetAudience = targetAudience || pi.value.trim();
+            globalContinuity.targetAudience = targetAudience;
           } else if (pi.key === 'characters_present') {
-            const tokens = pi.value.split(/[,;\u0964]+/).map((s: string) => s.trim()).filter(Boolean);
+            const tokens = splitMetadataValues(pi.value);
             for (const t of tokens) {
               const cleaned = t.replace(/^[-*•]\s*/, '').trim();
               if (cleaned && !isReservedMetadataKey(cleaned) && cleaned.toLowerCase() !== 'narrator' && cleaned !== 'सूत्रधार' && cleaned !== 'कथावाचक') {
@@ -436,52 +608,83 @@ export class IntelligentScriptParser {
             globalContinuity[pi.key] = pi.value;
           } else if (pi.key === 'character_action') {
             let actor = (pi.actor || pi.metadata?.characterName || pi.metadata?.actor || '').trim();
-            if (/^(?:character|पात्र|char|action|क्रिया|अभिनय)$/i.test(actor)) {
-              actor = '';
-            }
+            if (/^(?:character|पात्र|char|action|क्रिया|अभिनय)$/i.test(actor)) actor = '';
             let actionText = pi.value.trim();
 
-            // If actor was not parsed in label, check if value starts with a known character name:
+            const knownCharacterNames = Array.from(new Set([
+              ...declaredCharacters.map((character) => character.name),
+              ...Array.from(sceneCharacterNames),
+              ...Array.from(storyCharacterNames),
+              ...(options.existingCharacters || []).map((character) => character.name),
+            ])).sort((left, right) => right.length - left.length);
+
+            // A value may carry its actor as a prefix: "Pip turns around".
             if (!actor) {
-              const knownNames = [
-                ...declaredCharacters.map((c) => c.name),
-                ...Array.from(sceneCharacterNames),
-                ...Array.from(storyCharacterNames),
-              ];
-              for (const kn of knownNames) {
-                const prefixRegex = new RegExp(`^${kn}\\s+(.*)$`, 'i');
-                const m = actionText.match(prefixRegex);
-                if (m) {
-                  actor = kn;
-                  actionText = m[1].trim();
+              for (const knownName of knownCharacterNames) {
+                const prefixRegex = new RegExp(`^${escapeRegExp(knownName)}\\s+(.*)$`, 'iu');
+                const match = actionText.match(prefixRegex);
+                if (match) {
+                  actor = knownName;
+                  actionText = match[1].trim();
                   break;
                 }
               }
             }
 
-            // If still no actor, check if dialogue lines exist in this scene
-            if (!actor && dialogueLines.length > 0) {
-              actor = dialogueLines[dialogueLines.length - 1].characterName;
-            } else if (!actor && declaredCharacters.length > 0) {
-              actor = declaredCharacters[0].name;
+            // Canonicalize explicit actor names against the cast and reject typos.
+            if (actor && knownCharacterNames.length > 0) {
+              const canonicalActor = knownCharacterNames.find(
+                (name) => name.toLocaleLowerCase() === actor.toLocaleLowerCase(),
+              );
+              if (canonicalActor) {
+                actor = canonicalActor;
+              } else if (declaredCharacters.length > 0 || options.existingCharacters?.length) {
+                warnings.push({
+                  code: 'UNRESOLVED_ACTION_ACTOR',
+                  message: `Scene ${sceneNumber}: action references "${actor}", which is not in the declared or existing character roster.`,
+                  line: node.range.start.line,
+                  severity: 'warning',
+                  suggestion: 'Use the exact declared character name or add the missing character to the Characters/Cast section.',
+                  sourceContext: pi.raw,
+                });
+                sceneNotes.push(`Unassigned action for undeclared character "${actor}": ${pi.value}`);
+                actor = '';
+              }
+            }
+
+            // Infer an actor only when the scene itself has one unambiguous character.
+            if (!actor) {
+              const candidates = sceneCharacterNames.size > 0
+                ? Array.from(sceneCharacterNames)
+                : declaredCharacters.length === 1
+                  ? [declaredCharacters[0].name]
+                  : [];
+              if (candidates.length === 1) {
+                actor = candidates[0];
+              } else {
+                warnings.push({
+                  code: 'UNRESOLVED_ACTION_ACTOR',
+                  message: `Scene ${sceneNumber}: character action "${pi.value}" has no unambiguous actor.`,
+                  line: node.range.start.line,
+                  severity: 'warning',
+                  suggestion: 'Write "Character Action (Character Name): action" or include the character name before the action.',
+                  sourceContext: pi.raw,
+                });
+                sceneNotes.push(`Unassigned character action: ${pi.value}`);
+              }
             }
 
             if (actor && actor.toLowerCase() !== 'narrator' && !isReservedMetadataKey(actor)) {
               sceneCharacterNames.add(actor);
               storyCharacterNames.add(actor);
+              const norm = normalizeAnimationAction(actionText, node.range.start.line);
+              if (norm.warning) warnings.push(norm.warning);
+              characterActions.push({
+                characterName: actor,
+                action: norm.action,
+                description: pi.value,
+              });
             }
-
-            // Normalize action to animation engine vocabulary
-            const norm = normalizeAnimationAction(actionText, node.range.start.line);
-            if (norm.warning) {
-              warnings.push(norm.warning);
-            }
-
-            characterActions.push({
-              characterName: actor,
-              action: norm.action,
-              description: pi.value,
-            });
           } else if (pi.key === 'speaking_emotion') {
             const emo = pi.value.trim();
             if (dialogueLines.length > 0) {
@@ -496,7 +699,7 @@ export class IntelligentScriptParser {
             } else {
               pendingExpression = expr;
             }
-          } else if (pi.key === 'dialogue_inline' || false) {
+          } else if (pi.key === 'dialogue_inline') {
             const meta = pi.metadata || {};
             const rawSpeaker = (meta.speaker || pi.actor || '').trim();
             const speechText = meta.speech || pi.value;
@@ -547,6 +750,8 @@ export class IntelligentScriptParser {
             appendNarration: (value) => { narration = appendNarrationText(narration, value); },
             warnings,
           });
+        } else if (node.type === 'transition') {
+          sceneTransition = (node as any).text || (node as any).raw || sceneTransition;
         } else if (node.type === 'action') {
           // If no narration yet, and this looks like real narration (not a production instruction)
           const raw = (node.raw || node.text || '').trim();
@@ -578,7 +783,7 @@ export class IntelligentScriptParser {
 
       // Auto-associate characters mentioned in scene narration, title, or visual direction if no explicit dialogue/presence was found
       if (sceneCharacterNames.size === 0 && declaredCharacters.length > 0) {
-        const fullSceneText = `${titleClean} ${narration} ${visualPrompt}`;
+        const fullSceneText = `${titleClean} ${visualPrompt} ${characterActions.map((action) => action.description || action.action).join(' ')}`;
         for (const decChar of declaredCharacters) {
           if (!decChar.name || decChar.name.length < 2) continue;
           const escapedName = decChar.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -589,17 +794,16 @@ export class IntelligentScriptParser {
         }
       }
 
-      // Fallback character action if none specified for this scene
+      // When the scene explicitly stages characters but gives no action, preserve
+      // every character in the scene with an idle pose; never pick an arbitrary first speaker.
       if (characterActions.length === 0) {
-        const sceneChars = Array.from(sceneCharacterNames);
-        if (sceneChars.length > 0) {
+        for (const sceneCharacter of sceneCharacterNames) {
           characterActions.push({
-            characterName: sceneChars[0],
+            characterName: sceneCharacter,
             action: 'idle',
-            description: 'Default scene idle pose',
+            description: 'Default scene idle pose (no explicit action supplied)',
           });
         }
-        // If pure narrator scene with no characters present, characterActions remains empty []
       }
 
       // 5. Run Production Breakdown Extractor with Scene Characters ONLY
@@ -617,20 +821,29 @@ export class IntelligentScriptParser {
       const suggestedOverlays = ProductionBreakdownExtractor.mapVfxToStudioOverlays(breakdown.vfx);
 
       // 6. Synthesize background prompt with Look DNA
+      const effectiveSceneTime = sceneTimeOfDay || breakdown.lighting.timeOfDay || 'DAY';
+      const effectiveVisualStyle = titlePage['visual style'] || titlePage['art style'] || options.look?.format;
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt: visualPrompt,
         sceneTitle: titleClean,
         locationName: canonicalLocName,
-        timeOfDay: breakdown.lighting.timeOfDay,
-        look: options.look,
+        timeOfDay: effectiveSceneTime,
+        cameraDirection: cameraDirection || undefined,
+        aspectRatio,
+        visualStyle: effectiveVisualStyle,
+        look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       });
 
       parsedScenes.push({
         sceneNumber,
         title: titleClean,
+        summary: sceneSummary || titleClean,
+        slugline: group.headingText,
+        intExt: group.intExt,
         location: canonicalLocName,
         locationId,
-        timeOfDay: breakdown.lighting.timeOfDay,
+        timeOfDay: effectiveSceneTime,
+        aspectRatio,
         durationSeconds: sceneDuration,
         durationConfidence,
         visualPrompt: finalPrompt,
@@ -638,6 +851,16 @@ export class IntelligentScriptParser {
         dialogue: dialogueLines,
         characterActions,
         charactersPresent: Array.from(sceneCharacterNames),
+        cameraDirection: cameraDirection || undefined,
+        transition: sceneTransition || undefined,
+        soundEffects,
+        musicCues,
+        captions,
+        onScreenText,
+        weather: sceneWeather || undefined,
+        lighting: sceneLighting || breakdown.lighting.description || breakdown.lighting.timeOfDay,
+        sceneNotes,
+        pacing: scenePacing || undefined,
         breakdown,
         suggestedOverlays,
         shots: breakdown.shots.map((s) => ({ num: s.num, size: s.size, move: s.move, desc: s.desc || '' })),
@@ -679,16 +902,66 @@ export class IntelligentScriptParser {
       locations: parsedScenes.map((s) => ({ name: s.location, id: s.locationId, desc: s.visualPrompt })),
     });
 
+    // Honour a requested short-form runtime by distributing the remaining time
+    // across estimated scenes only. Explicit per-scene durations remain untouched.
+    if (targetDurationSeconds && parsedScenes.length > 0) {
+      const explicitDuration = parsedScenes
+        .filter((scene) => scene.durationConfidence === 'explicit')
+        .reduce((sum, scene) => sum + scene.durationSeconds, 0);
+      const estimatedScenes = parsedScenes.filter((scene) => scene.durationConfidence === 'estimated');
+      const remaining = targetDurationSeconds - explicitDuration;
+      if (estimatedScenes.length > 0 && remaining >= estimatedScenes.length * 3) {
+        const weightTotal = estimatedScenes.reduce((sum, scene) => sum + Math.max(1, scene.durationSeconds), 0);
+        let assigned = 0;
+        estimatedScenes.forEach((scene, index) => {
+          const allocation = index === estimatedScenes.length - 1
+            ? remaining - assigned
+            : Math.max(3, Math.floor(remaining * Math.max(1, scene.durationSeconds) / weightTotal));
+          scene.durationSeconds = allocation;
+          assigned += allocation;
+        });
+      } else if (remaining < 0 || (estimatedScenes.length > 0 && remaining < estimatedScenes.length * 3)) {
+        warnings.push({
+          code: 'TARGET_DURATION_CONFLICT',
+          message: `The explicit scene timings do not leave enough time to fit the requested ${targetDurationSeconds}s target without making scenes too short.`,
+          line: 1,
+          severity: 'warning',
+          suggestion: 'Reduce explicit scene durations or increase the target runtime. Explicit scene timings were preserved.',
+        });
+      }
+    }
+
     const calculatedTotalDuration = parsedScenes.reduce((acc, s) => acc + s.durationSeconds, 0);
+
+    const effectiveTargetDuration = targetDurationSeconds || calculatedTotalDuration;
+    const shortFormPlatform = /reel|shorts|tiktok|instagram|youtube shorts/i.test(platform);
+    if (shortFormPlatform && !hook && parsedScenes.length > 0) {
+      warnings.push({
+        code: 'MISSING_SHORT_FORM_HOOK',
+        message: `A hook was not specified for the opening of this ${platform} video.`,
+        line: 1,
+        severity: 'warning',
+        suggestion: 'Add a Hook or Opening Hook line that creates a clear curiosity gap in the first 1–3 seconds.',
+      });
+    }
+    if (shortFormPlatform && !callToAction) {
+      warnings.push({
+        code: 'MISSING_CALL_TO_ACTION',
+        message: 'No closing call-to-action was specified for this short-form video.',
+        line: 1,
+        severity: 'info',
+        suggestion: 'Add a brief, relevant CTA; do not force one into educational or story moments where it harms the ending.',
+      });
+    }
 
     return {
       title,
-      targetDurationSeconds: targetDurationSeconds || calculatedTotalDuration,
+      targetDurationSeconds: effectiveTargetDuration,
       language,
       logline,
       lesson,
       genre,
-      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}) },
+      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       bibles,
       characters: declaredCharacters,
       scenes: parsedScenes,
@@ -696,7 +969,12 @@ export class IntelligentScriptParser {
       originalText: text,
       schemaVersion: '1.0',
       globalContinuity,
-      endScreen: endScreenText ? { text: endScreenText } : undefined,
+      endScreen: endScreenText || callToAction ? { text: endScreenText || callToAction, cta: callToAction || undefined } : undefined,
+      platform: platform || undefined,
+      aspectRatio,
+      targetAudience: targetAudience || undefined,
+      hook: hook || undefined,
+      callToAction: callToAction || undefined,
     };
   }
 
@@ -712,17 +990,21 @@ export class IntelligentScriptParser {
     }
 
     const storyObj = json.story || {};
-    const title = options.defaultTitle || storyObj.title || 'Untitled Story';
-    const language = options.language || storyObj.language || 'Hindi';
-    const targetDurationSeconds =
-      options.targetDurationSeconds ||
-      options.desiredDurationSeconds ||
-      options.targetDuration ||
-      storyObj.targetDurationSeconds ||
-      60;
-    const genre = options.genre || storyObj.genre || 'Educational';
-    const logline = storyObj.logline || storyObj.synopsis || '';
-    const lesson = storyObj.lesson || storyObj.moral || '';
+    const title = options.defaultTitle || storyObj.title || json.title || 'Untitled Story';
+    const language = options.language || storyObj.language || json.language || 'Hindi';
+    const rawTargetDuration =
+      options.targetDurationSeconds || options.desiredDurationSeconds || options.targetDuration ||
+      storyObj.targetDurationSeconds || storyObj.targetDuration || json.targetDurationSeconds;
+    const targetDurationSeconds = parseDurationSeconds(rawTargetDuration) || 60;
+    const platform = options.platform || storyObj.platform || json.platform || '';
+    const aspectRatio = options.aspectRatio || storyObj.aspectRatio || storyObj.aspect_ratio ||
+      json.aspectRatio || inferSocialAspectRatio(platform) || options.look?.aspect || DEFAULT_PROJECT_LOOK.aspect;
+    const targetAudience = options.targetAudience || storyObj.targetAudience || json.targetAudience || '';
+    const hook = storyObj.hook || storyObj.openingHook || json.hook || '';
+    const callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
+    const genre = options.genre || storyObj.genre || json.genre || 'Educational';
+    const logline = storyObj.logline || storyObj.synopsis || json.logline || '';
+    const lesson = storyObj.lesson || storyObj.moral || json.lesson || '';
     const warnings: ScriptWarning[] = [];
 
     // Characters map
@@ -834,7 +1116,10 @@ export class IntelligentScriptParser {
       const location = sc.location || sceneTitle;
       const locationId = PromptSynthesizer.generateLocationId(location);
       const timeOfDay = sc.timeOfDay || 'Day';
-      const durationSeconds = typeof sc.durationSeconds === 'number' ? sc.durationSeconds : 15;
+      const durationSeconds = parseDurationSeconds(sc.durationSeconds || sc.duration || sc.length) || 15;
+      const cameraDirection = typeof sc.camera === 'string'
+        ? sc.camera
+        : sc.camera?.direction || sc.camera?.movement || sc.camera?.angle || sc.cameraDirection || '';
       let narration = sc.narration || '';
 
       const sceneCharNames = new Set<string>();
@@ -862,7 +1147,7 @@ export class IntelligentScriptParser {
 
       // Auto-associate characters mentioned in scene narration or title if not explicitly provided
       if (sceneCharNames.size === 0 && declaredCharacters.length > 0) {
-        const fullSceneText = `${sceneTitle} ${narration} ${sc.background?.prompt || sc.visualPrompt || ''}`;
+        const fullSceneText = `${sceneTitle} ${sc.background?.prompt || sc.visualPrompt || ''} ${Array.isArray(sc.characterActions) ? sc.characterActions.map((a: any) => a.description || a.action || '').join(' ') : ''}`;
         for (const decChar of declaredCharacters) {
           if (!decChar.name || decChar.name.length < 2) continue;
           const escapedName = decChar.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1020,14 +1305,17 @@ export class IntelligentScriptParser {
           ? sc.background.prompt || ''
           : typeof sc.background === 'string'
             ? sc.background
-            : '';
+            : sc.visualPrompt || sc.visualDescription || '';
 
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt,
         sceneTitle,
         locationName: location,
         timeOfDay,
-        look: options.look,
+        cameraDirection: cameraDirection || undefined,
+        aspectRatio,
+        visualStyle: storyObj.visualStyle || json.visualStyle || options.look?.format,
+        look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       });
 
       // Breakdown
@@ -1038,7 +1326,11 @@ export class IntelligentScriptParser {
         narration,
         dialogueTexts: dialogueLines.map((d) => d.text),
         actionTexts: characterActions.map((a) => a.description || a.action),
-        explicitEffects: Array.isArray(sc.soundEffects) ? sc.soundEffects : [],
+        explicitEffects: [
+          ...(Array.isArray(sc.effects) ? sc.effects : []),
+          ...(Array.isArray(sc.soundEffects) ? sc.soundEffects : []),
+          ...(Array.isArray(sc.visualEffects) ? sc.visualEffects : []),
+        ],
         characterNames: Array.from(sceneCharNames),
       });
 
@@ -1049,23 +1341,34 @@ export class IntelligentScriptParser {
       const shots = breakdown.shots.map((s) => ({
         num: s.num,
         size: typeof cameraObj === 'object' && cameraObj.perspective ? cameraObj.perspective : s.size,
-        move: typeof cameraObj === 'object' && cameraObj.movement ? cameraObj.movement : s.move,
+        move: typeof cameraObj === 'object' && cameraObj.movement ? cameraObj.movement : (cameraDirection || s.move),
         desc: s.desc || '',
       }));
 
       parsedScenes.push({
         sceneNumber,
         title: sceneTitle,
+        slugline: sc.slugline,
+        intExt: sc.intExt,
         location,
         locationId,
         timeOfDay,
         durationSeconds,
-        durationConfidence: 'explicit',
+        durationConfidence: sc.durationSeconds || sc.duration ? 'explicit' : 'estimated',
         visualPrompt: finalPrompt,
         narration,
         dialogue: dialogueLines,
         characterActions,
         charactersPresent: Array.from(sceneCharNames),
+        cameraDirection: cameraDirection || undefined,
+        transition: sc.transition || sc.transitionOut || undefined,
+        soundEffects: Array.isArray(sc.soundEffects) ? sc.soundEffects : [],
+        musicCues: Array.isArray(sc.musicCues) ? sc.musicCues : (sc.music ? [sc.music] : []),
+        captions: Array.isArray(sc.captions) ? sc.captions : (sc.openingCaption ? [sc.openingCaption] : []),
+        onScreenText: Array.isArray(sc.onScreenText) ? sc.onScreenText : (sc.subtitles ? [sc.subtitles] : []),
+        weather: sc.weather || undefined,
+        lighting: sc.lighting || undefined,
+        sceneNotes: Array.isArray(sc.notes) ? sc.notes : (sc.notes ? [sc.notes] : []),
         breakdown,
         suggestedOverlays,
         shots,
@@ -1094,7 +1397,7 @@ export class IntelligentScriptParser {
       logline,
       lesson,
       genre,
-      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}) },
+      look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       bibles,
       characters: declaredCharacters,
       scenes: parsedScenes,
@@ -1103,6 +1406,11 @@ export class IntelligentScriptParser {
       schemaVersion: json.schemaVersion || '1.0',
       globalContinuity: json.globalContinuity,
       endScreen: json.endScreen,
+      platform: platform || undefined,
+      aspectRatio,
+      targetAudience: targetAudience || undefined,
+      hook: hook || undefined,
+      callToAction: callToAction || undefined,
     };
   }
 
@@ -1127,6 +1435,7 @@ export class IntelligentScriptParser {
       scenes: ir.scenes.map((s) => ({
         sceneNumber: s.sceneNumber,
         title: s.title,
+        summary: s.summary || s.title,
         durationSeconds: s.durationSeconds,
         visualPrompt: s.visualPrompt,
         narration: s.narration,
@@ -1145,12 +1454,26 @@ export class IntelligentScriptParser {
         })),
         characterActions: s.characterActions,
         charactersPresent: s.charactersPresent || [],
+        cameraDirection: s.cameraDirection,
+        transition: s.transition,
+        soundEffects: s.soundEffects || [],
+        musicCues: s.musicCues || [],
+        captions: s.captions || [],
+        onScreenText: s.onScreenText || [],
+        weather: s.weather,
+        lighting: s.lighting,
+        sceneNotes: s.sceneNotes || [],
         suggestedOverlays: s.suggestedOverlays,
         breakdown: s.breakdown,
         shots: s.shots,
       })),
       look: ir.look,
       warnings: ir.warnings,
+      platform: ir.platform,
+      aspectRatio: ir.aspectRatio,
+      targetAudience: ir.targetAudience,
+      hook: ir.hook,
+      callToAction: ir.callToAction,
     };
   }
 
@@ -1297,67 +1620,124 @@ export class IntelligentScriptParser {
   }
 
   /**
-   * Serializes a Storyboard Intermediate Representation to Fountain screenplay format.
+   * Serializes the full storyboard IR to Fountain without dropping production metadata.
    */
   public static serializeToFountain(ir: StoryboardIntermediateRepresentation | any): string {
     const lines: string[] = [];
     lines.push(`Title: ${ir.title}`);
     lines.push(`Language: ${ir.language}`);
     lines.push(`Target Duration: ${ir.targetDurationSeconds}s`);
+    if (ir.platform) lines.push(`Platform: ${ir.platform}`);
+    if (ir.aspectRatio) lines.push(`Aspect Ratio: ${ir.aspectRatio}`);
+    if (ir.targetAudience) lines.push(`Target Audience: ${ir.targetAudience}`);
+    if (ir.hook) lines.push(`Hook: ${ir.hook}`);
     if (ir.logline) lines.push(`Logline: ${ir.logline}`);
     if (ir.lesson) lines.push(`Lesson: ${ir.lesson}`);
+    if (ir.callToAction) lines.push(`Call To Action: ${ir.callToAction}`);
+
+    if (ir.characters?.length) {
+      lines.push('', '## Characters');
+      for (const character of ir.characters) {
+        lines.push(`- ${character.name}${character.role ? ` (${character.role})` : ''}: ${character.description || character.desc || ''}`);
+      }
+    }
     lines.push('');
 
-    for (const scene of ir.scenes) {
-      lines.push(`.SCENE ${scene.sceneNumber}: ${scene.title.toUpperCase()} (${scene.durationSeconds}s)`);
-      if (scene.visualPrompt) lines.push(`[[ Background: ${scene.visualPrompt} ]]`);
+    for (const scene of ir.scenes || []) {
+      lines.push(`.SCENE ${scene.sceneNumber}: ${(scene.slugline || scene.title).toUpperCase()} (${scene.durationSeconds}s)`);
+      if (scene.summary) lines.push(`Summary: ${scene.summary}`);
+      if (scene.location) lines.push(`Location: ${scene.location}`);
+      if (scene.timeOfDay) lines.push(`Time Of Day: ${scene.timeOfDay}`);
+      if (scene.cameraDirection) lines.push(`Camera Direction: ${scene.cameraDirection}`);
+      if (scene.transition) lines.push(`Transition: ${scene.transition}`);
+      if (scene.visualPrompt) lines.push(`Background: ${scene.visualPrompt}`);
+      if (scene.weather) lines.push(`Weather: ${scene.weather}`);
+      if (scene.lighting) lines.push(`Lighting: ${scene.lighting}`);
+      if (scene.pacing) lines.push(`Pacing: ${scene.pacing}`);
+      for (const value of scene.captions || []) lines.push(`Caption: ${value}`);
+      for (const value of scene.onScreenText || []) lines.push(`On Screen Text: ${value}`);
+      for (const value of scene.soundEffects || []) lines.push(`Sound Effects: ${value}`);
+      for (const value of scene.musicCues || []) lines.push(`Music: ${value}`);
+      for (const value of scene.sceneNotes || []) lines.push(`Scene Notes: ${value}`);
       if (scene.narration) lines.push(`NARRATOR\n${scene.narration}`);
 
-      for (const d of scene.dialogue) {
-        lines.push('');
-        lines.push(d.characterName.toUpperCase());
-        if (d.emotion) lines.push(`(${d.emotion})`);
-        lines.push(d.text);
+      for (const action of scene.characterActions || []) {
+        if (action.characterName) {
+          lines.push(`Character Action (${action.characterName}): ${action.description || action.action}`);
+        }
       }
 
-      if (scene.suggestedOverlays && scene.suggestedOverlays.length > 0) {
+      for (const dialogue of scene.dialogue || []) {
         lines.push('');
-        lines.push(`[[ Effects: ${scene.suggestedOverlays.map((o: any) => o.type).join(', ')} ]]`);
+        lines.push(dialogue.speakerType === 'narrator' ? 'NARRATOR' : dialogue.characterName.toUpperCase());
+        if (dialogue.emotion) lines.push(`(${dialogue.emotion})`);
+        if (dialogue.expression) lines.push(`Facial Expression: ${dialogue.expression}`);
+        lines.push(dialogue.text);
+      }
+      if (scene.suggestedOverlays?.length) {
+        lines.push(`Effects: ${scene.suggestedOverlays.map((overlay: any) => overlay.type).join(', ')}`);
       }
       lines.push('');
     }
-
     return lines.join('\n');
   }
 
   /**
-   * Serializes a Storyboard Intermediate Representation to clean production Markdown.
+   * Serializes the full storyboard IR to Markdown without dropping production metadata.
    */
   public static serializeToMarkdown(ir: StoryboardIntermediateRepresentation | any): string {
     const lines: string[] = [];
     lines.push(`# ${ir.title}`);
     lines.push(`Language: ${ir.language}`);
     lines.push(`Target Duration: ${ir.targetDurationSeconds}s`);
+    if (ir.platform) lines.push(`Platform: ${ir.platform}`);
+    if (ir.aspectRatio) lines.push(`Aspect Ratio: ${ir.aspectRatio}`);
+    if (ir.targetAudience) lines.push(`Target Audience: ${ir.targetAudience}`);
+    if (ir.hook) lines.push(`Hook: ${ir.hook}`);
     if (ir.logline) lines.push(`Logline: ${ir.logline}`);
     if (ir.lesson) lines.push(`Lesson: ${ir.lesson}`);
+    if (ir.callToAction) lines.push(`Call To Action: ${ir.callToAction}`);
+
+    if (ir.characters?.length) {
+      lines.push('', '## Characters');
+      for (const character of ir.characters) {
+        lines.push(`- ${character.name}${character.role ? ` (${character.role})` : ''}: ${character.description || character.desc || ''}`);
+      }
+    }
     lines.push('');
 
-    for (const scene of ir.scenes) {
+    for (const scene of ir.scenes || []) {
       lines.push(`## Scene ${scene.sceneNumber}: ${scene.title} (${scene.durationSeconds}s)`);
+      if (scene.summary) lines.push(`Summary: ${scene.summary}`);
+      if (scene.location) lines.push(`Location: ${scene.location}`);
+      if (scene.timeOfDay) lines.push(`Time Of Day: ${scene.timeOfDay}`);
+      if (scene.cameraDirection) lines.push(`Camera Direction: ${scene.cameraDirection}`);
+      if (scene.transition) lines.push(`Transition: ${scene.transition}`);
       if (scene.visualPrompt) lines.push(`Visual: ${scene.visualPrompt}`);
+      if (scene.weather) lines.push(`Weather: ${scene.weather}`);
+      if (scene.lighting) lines.push(`Lighting: ${scene.lighting}`);
+      if (scene.pacing) lines.push(`Pacing: ${scene.pacing}`);
+      for (const value of scene.captions || []) lines.push(`Caption: ${value}`);
+      for (const value of scene.onScreenText || []) lines.push(`On Screen Text: ${value}`);
+      for (const value of scene.soundEffects || []) lines.push(`Sound Effects: ${value}`);
+      for (const value of scene.musicCues || []) lines.push(`Music: ${value}`);
+      for (const value of scene.sceneNotes || []) lines.push(`Scene Notes: ${value}`);
       if (scene.narration) lines.push(`Narration: ${scene.narration}`);
 
-      for (const d of scene.dialogue) {
-        const emo = d.emotion ? ` (${d.emotion})` : '';
-        lines.push(`${d.characterName}${emo}: "${d.text}"`);
+      for (const action of scene.characterActions || []) {
+        if (action.characterName) lines.push(`Character Action (${action.characterName}): ${action.description || action.action}`);
       }
-
-      if (scene.suggestedOverlays && scene.suggestedOverlays.length > 0) {
-        lines.push(`Effects: ${scene.suggestedOverlays.map((o: any) => o.type).join(', ')}`);
+      for (const dialogue of scene.dialogue || []) {
+        const speaker = dialogue.speakerType === 'narrator' ? 'Narrator' : dialogue.characterName;
+        const emotion = dialogue.emotion ? ` (${dialogue.emotion})` : '';
+        lines.push(`${speaker}${emotion}: "${dialogue.text}"`);
+      }
+      if (scene.suggestedOverlays?.length) {
+        lines.push(`Effects: ${scene.suggestedOverlays.map((overlay: any) => overlay.type).join(', ')}`);
       }
       lines.push('');
     }
-
     return lines.join('\n');
   }
+
 }

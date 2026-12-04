@@ -14,6 +14,7 @@ import {
   rescaleVisemeCues,
 } from '../audio-generation/viseme-generator.js';
 import type { LipSyncMeta } from '../audio-generation/audio-alignment.provider.js';
+import { calculateExportSceneDurationSeconds } from './video-export-timeline.js';
 import {
   outputFormatToAspectRatio,
   resolveVideoProductionConfig,
@@ -32,6 +33,7 @@ export interface AudioSegment {
   volume: number;
   language?: string;
   priority?: number;
+  allowSimultaneous?: boolean;
   wordTimings?: Array<{ text: string; startMs: number; endMs: number }>;
 }
 
@@ -61,7 +63,7 @@ export function validateAudioTimeline(scenes: RemotionScene[]): AudioTimelineVal
         const overlapMs = overlapEnd - overlapStart;
 
         // Flags unexpected voice overlaps greater than 50ms
-        if (overlapMs > 50) {
+        if (overlapMs > 50 && !a.allowSimultaneous && !b.allowSimultaneous) {
           overlaps.push({
             sceneId: sc.id,
             sceneNumber: sc.sceneNumber,
@@ -1103,6 +1105,7 @@ export class RemotionManifestAdapter {
             endMs: lineEndMs,
             durationMs: lineDurationMs,
             volume: adaptedLine.volume,
+            allowSimultaneous: Boolean(adaptedLine.allowSimultaneous),
             language: story.targetLanguage || 'hi',
             priority: 5,
             wordTimings: adaptedLine.wordTimings,
@@ -1110,25 +1113,20 @@ export class RemotionManifestAdapter {
         }
       }
 
-      // Compute final scene duration (ensures audio is never truncated)
-      let durationSec = 4;
-      if (scene.endMs && scene.startMs && scene.endMs > scene.startMs) {
-        durationSec = (scene.endMs - scene.startMs) / 1000;
-      } else if (scene.estimatedDurationMs && scene.estimatedDurationMs > 0) {
-        durationSec = scene.estimatedDurationMs / 1000;
-      }
-
+      // Include the scene's zero-based timeline window and every narration/dialogue endpoint.
+      // Reject over-limit scenes rather than silently cutting off the tail of speech.
       const totalAudioEndMs = Math.max(
         narrEndMs,
         adaptedDialogues.reduce((max, d) => Math.max(max, d.startMs + d.durationMs), 0)
       );
-
-      const requiredAudioDurationSec = totalAudioEndMs > 0
-        ? (totalAudioEndMs + SCENE_END_BUFFER_MS) / 1000
-        : 0;
-
-      durationSec = Math.max(durationSec, requiredAudioDurationSec, 2.0);
-      durationSec = Math.min(120, durationSec);
+      const durationSec = Math.max(2.0, calculateExportSceneDurationSeconds({
+        id: scene.id,
+        sceneId: scene.sceneId,
+        startMs: scene.startMs,
+        endMs: scene.endMs,
+        estimatedDurationMs: scene.estimatedDurationMs,
+        actualAudioDurationMs: totalAudioEndMs + SCENE_END_BUFFER_MS,
+      }));
       const durationMs = Math.round(durationSec * 1000);
 
       // 3. Character Instances with storybook staging heuristics

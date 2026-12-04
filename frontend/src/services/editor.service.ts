@@ -975,6 +975,9 @@ export async function parseScriptForDraft(payload: {
   language?: string;
   title?: string;
   genre?: string;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
   targetDuration?: number;
   targetDurationSeconds?: number;
   desiredDurationSeconds?: number;
@@ -1007,6 +1010,9 @@ export async function importDraftScenes(
     title?: string;
     targetDurationSeconds?: number;
     language?: string;
+    platform?: string;
+    aspectRatio?: string;
+    targetAudience?: string;
   }
 ): Promise<{ success: boolean; scenes: EditorScene[] }> {
   const res = await fetch(`${API_URL}/api/content/story/${storyId}/scenes/import-draft`, {

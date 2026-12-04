@@ -338,3 +338,142 @@ test('Canonical JSON separates explicit narrator and flags missing speaker metad
   assert.match(ir.scenes[0].narration, /An unassigned line must not become Devon/);
   assert.ok(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_SPEAKER'));
 });
+
+
+test('Inline dialogue lines preserve declared character and narrator speaker attribution', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: Inline Dialogue Test
+Language: English
+
+## Characters
+- Pip (Protagonist): A curious bear cub.
+- Maya (Companion): A thoughtful explorer.
+
+## Scene 1: The Hidden Door
+Pip: I think this door is hiding a secret.
+Maya Dialogue — surprised, curious: Look at the tiny golden symbol!
+NARRATOR (V.O.)
+Behind the old tree, a small door began to glow.
+`);
+
+  assert.equal(ir.scenes.length, 1);
+  assert.deepEqual(ir.scenes[0].dialogue.map((line) => line.characterName), ['Pip', 'Maya', 'Narrator']);
+  assert.deepEqual(ir.scenes[0].dialogue.map((line) => line.speakerType), ['character', 'character', 'narrator']);
+  assert.match(ir.scenes[0].dialogue[0].text, /hiding a secret/);
+  assert.match(ir.scenes[0].dialogue[1].text, /golden symbol/);
+  assert.match(ir.scenes[0].dialogue[2].text, /old tree/);
+});
+
+test('Fenced canonical JSON is parsed through the same strict speaker validation path', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const canonical = {
+    schemaVersion: '1.0',
+    story: { title: 'Fenced JSON Test', language: 'English', platform: 'YouTube Shorts', targetDurationSeconds: 20 },
+    characters: [{ characterKey: 'pip', name: 'Pip', description: 'A bear cub' }],
+    scenes: [{
+      sceneNumber: 1,
+      title: 'The Garden',
+      charactersPresent: ['pip'],
+      dialogue: [{ speakerKey: 'pip', text: 'The flowers are opening.' }],
+      cameraDirection: 'Gentle push-in',
+    }],
+  };
+  const ir = IntelligentScriptParser.parse(['```json', JSON.stringify(canonical), '```'].join('\n'));
+  assert.equal(ir.title, 'Fenced JSON Test');
+  assert.equal(ir.platform, 'YouTube Shorts');
+  assert.equal(ir.scenes[0].dialogue[0].characterName, 'Pip');
+  assert.equal(ir.scenes[0].cameraDirection, 'Gentle push-in');
+});
+
+test('Short-form metadata and scene production instructions survive parse and estimated scene timing fits target', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: The Little Light
+Language: English
+Platform: YouTube Shorts
+Aspect Ratio: 9:16
+Target Audience: Families and children
+Target Duration: 30s
+Hook: What would you do if a tiny star fell into your garden?
+Call To Action: Share this story with a friend.
+
+## Characters
+- Pip (Protagonist): A curious bear cub.
+
+## Scene 1: A Strange Glow
+Duration: 5s
+Camera Direction: Close-up, slow push-in
+Transition: Cut to
+Opening Caption: A tiny star just landed!
+On-Screen Text: WATCH WHAT HAPPENS NEXT
+Sound Effects: magical sparkle, soft whoosh
+Music: playful orchestral pizzicato
+Lighting: warm golden glow
+Weather: calm clear evening
+Pacing: fast opening, visual reveal in the first seconds
+Narration: One quiet evening, Pip noticed a tiny light in the grass.
+Pip: Hello there, little light!
+
+## Scene 2: A New Friend
+Visual Prompt: A moonlit storybook garden with a glowing patch of flowers.
+Narration: The tiny star was afraid, but Pip gently helped it find its way home.
+Pip: You are not alone. I will help you!
+`);
+
+  assert.equal(ir.platform, 'YouTube Shorts');
+  assert.equal(ir.aspectRatio, '9:16');
+  assert.equal(ir.targetAudience, 'Families and children');
+  assert.match(ir.hook || '', /tiny star/);
+  assert.match(ir.callToAction || '', /Share this story/);
+  assert.equal(ir.scenes[0].cameraDirection, 'Close-up, slow push-in');
+  assert.equal(ir.scenes[0].transition, 'Cut to');
+  assert.deepEqual(ir.scenes[0].soundEffects, ['magical sparkle', 'soft whoosh']);
+  assert.deepEqual(ir.scenes[0].musicCues, ['playful orchestral pizzicato']);
+  assert.deepEqual(ir.scenes[0].captions, ['A tiny star just landed!']);
+  assert.deepEqual(ir.scenes[0].onScreenText, ['WATCH WHAT HAPPENS NEXT']);
+  assert.equal(ir.scenes[0].lighting, 'warm golden glow');
+  assert.equal(ir.scenes[0].weather, 'calm clear evening');
+  assert.equal(ir.scenes[0].pacing, 'fast opening, visual reveal in the first seconds');
+  assert.equal(ir.scenes.reduce((sum, scene) => sum + scene.durationSeconds, 0), 30);
+  assert.equal(ir.scenes[0].durationSeconds, 5, 'explicit scene duration must not be rewritten');
+});
+
+test('Unassigned actions in multi-character scenes are warned and never assigned to an arbitrary speaker', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: Ambiguous Action
+Language: English
+
+## Characters
+- Pip (Protagonist): A bear cub.
+- Maya (Companion): An explorer.
+
+## Scene 1: The Garden
+Characters Present: Pip, Maya
+Character Action: turns around and waves excitedly
+Pip: Are you ready?
+`);
+
+  assert.ok(ir.warnings.some((warning) => warning.code === 'UNRESOLVED_ACTION_ACTOR'));
+  assert.ok(ir.scenes[0].sceneNotes?.some((note) => /Unassigned character action/.test(note)));
+  assert.equal(ir.scenes[0].characterActions.some((action) => !action.characterName), false);
+  assert.deepEqual(
+    ir.scenes[0].characterActions.map((action) => action.characterName).sort(),
+    ['Maya', 'Pip'],
+  );
+});
+
+test('Accented Latin character names are supported in cast rosters and inline dialogue', async () => {
+  const { IntelligentScriptParser } = await import('../src/services/story-generation/parser/intelligent-script-parser.js');
+  const ir = IntelligentScriptParser.parse(`# Title: The New Friend
+Language: English
+
+## Characters
+- Élodie (Protagonist): A brave young inventor.
+
+## Scene 1: The Workshop
+Élodie: Bonjour, little robot!
+`);
+
+  assert.equal(ir.characters.some((character) => character.name === 'Élodie'), true);
+  assert.equal(ir.scenes[0].dialogue[0]?.characterName, 'Élodie');
+  assert.equal(ir.scenes[0].dialogue[0]?.speakerType, 'character');
+});

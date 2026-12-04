@@ -58,6 +58,9 @@ import { isNonCharacterProductionLabel, looksLikeProductionInstruction } from '.
 
 export interface StoryImportInput {
   rawText: string;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
   title?: string;
   language?: string;
   genre?: string;
@@ -91,12 +94,25 @@ export interface DraftOverlayItem {
 export interface DraftStoryboardScene {
   sceneNumber: number;
   title: string;
+  summary?: string;
+  timeOfDay?: string;
   durationSeconds: number;
   visualPrompt: string;
   narration: string;
   dialogue: DraftDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
+  cameraDirection?: string;
+  aspectRatio?: string;
+  transition?: string;
+  soundEffects?: string[];
+  musicCues?: string[];
+  captions?: string[];
+  onScreenText?: string[];
+  weather?: string;
+  lighting?: string;
+  sceneNotes?: string[];
+  pacing?: string;
   suggestedOverlays: DraftOverlayItem[];
   breakdown?: ProductionBreakdown;
   shots?: any[];
@@ -119,6 +135,11 @@ export interface DraftStoryboardResult {
   scenes: DraftStoryboardScene[];
   look?: ProjectLookDNA;
   warnings?: ScriptWarning[];
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
+  hook?: string;
+  callToAction?: string;
 }
 
 export interface ImportDraftScenesInput {
@@ -129,6 +150,9 @@ export interface ImportDraftScenesInput {
   title?: string;
   targetDurationSeconds?: number;
   language?: string;
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
 }
 
 export interface CreateStoryFromDraftInput {
@@ -202,6 +226,9 @@ export class StoryImporterService {
       genre?: string;
       visualStyle?: string;
       ageGroup?: string;
+      platform?: string;
+      aspectRatio?: string;
+      targetAudience?: string;
     }
   ): StructuredStory {
     const text = (rawText || '').trim();
@@ -242,6 +269,9 @@ export class StoryImporterService {
       genre: input.genre,
       visualStyle: input.visualStyle,
       ageGroup: input.ageGroup,
+      platform: input.platform,
+      aspectRatio: input.aspectRatio,
+      targetAudience: input.targetAudience || input.ageGroup,
     });
 
     // 1. Resolve Characters & Consistency
@@ -317,7 +347,16 @@ export class StoryImporterService {
    */
   private static normalizeParsedJsonStory(
     parsed: any,
-    options?: { language?: string; defaultTitle?: string; genre?: string; visualStyle?: string; ageGroup?: string }
+    options?: {
+      language?: string;
+      defaultTitle?: string;
+      genre?: string;
+      visualStyle?: string;
+      ageGroup?: string;
+      platform?: string;
+      aspectRatio?: string;
+      targetAudience?: string;
+    }
   ): StructuredStory {
     const characters: StructuredCharacter[] = Array.isArray(parsed.characters)
       ? parsed.characters.map((c: any) => ({
@@ -361,7 +400,19 @@ export class StoryImporterService {
           : Array.isArray(s.characters)
             ? s.characters.map((value: any) => typeof value === 'string' ? value : value?.name).filter(Boolean)
             : [],
-        durationSeconds: s.durationSeconds || Math.max(4, Math.round((s.narration?.length || 20) / 12)),
+        cameraDirection: typeof s.camera === 'string'
+          ? s.camera
+          : s.camera?.direction || s.camera?.movement || s.camera?.angle || s.cameraDirection,
+        transition: s.transition || s.transitionOut,
+        soundEffects: Array.isArray(s.soundEffects) ? s.soundEffects : [],
+        musicCues: Array.isArray(s.musicCues) ? s.musicCues : (s.music ? [s.music] : []),
+        captions: Array.isArray(s.captions) ? s.captions : (s.openingCaption ? [s.openingCaption] : []),
+        onScreenText: Array.isArray(s.onScreenText) ? s.onScreenText : (s.subtitles ? [s.subtitles] : []),
+        weather: s.weather,
+        lighting: s.lighting,
+        sceneNotes: Array.isArray(s.notes) ? s.notes : (s.notes ? [s.notes] : []),
+        pacing: s.pacing,
+        durationSeconds: Number(s.durationSeconds) || Math.max(4, Math.round((s.narration?.length || 20) / 12)),
       };
     });
 
@@ -369,11 +420,15 @@ export class StoryImporterService {
       title: parsed.title || options?.defaultTitle || 'Imported Story',
       logline: parsed.logline || parsed.topic || 'A wonderful educational story for young learners.',
       lesson: parsed.lesson || 'Understanding our beautiful world.',
-      targetAudience: parsed.targetAudience || options?.ageGroup || '4-7 years',
+      targetAudience: parsed.targetAudience || options?.targetAudience || options?.ageGroup || '4-7 years',
       genre: parsed.genre || options?.genre || 'Educational',
       estimatedDurationSeconds: scenes.reduce((acc, s) => acc + s.durationSeconds, 0),
       characters,
       scenes,
+      platform: parsed.platform || options?.platform,
+      aspectRatio: parsed.aspectRatio || parsed.aspect_ratio || options?.aspectRatio,
+      hook: parsed.hook || parsed.openingHook,
+      callToAction: parsed.callToAction || parsed.cta,
     };
   }
 
@@ -383,11 +438,15 @@ export class StoryImporterService {
    */
   private static parseMarkdownOrTextStory(
     text: string,
-    options?: { language?: string; defaultTitle?: string; genre?: string; visualStyle?: string; ageGroup?: string }
+    options?: { language?: string; defaultTitle?: string; genre?: string; visualStyle?: string; ageGroup?: string; platform?: string; aspectRatio?: string; targetAudience?: string }
   ): StructuredStory {
     const draft = this.parseScriptForDraft(text, {
       language: options?.language,
       defaultTitle: options?.defaultTitle,
+      genre: options?.genre,
+      platform: options?.platform,
+      aspectRatio: options?.aspectRatio,
+      targetAudience: options?.targetAudience || options?.ageGroup,
     });
 
     const characters: StructuredCharacter[] = draft.characters.map((c) => ({
@@ -401,10 +460,10 @@ export class StoryImporterService {
     const structuredScenes: StructuredScene[] = draft.scenes.map((s) => ({
       sceneNumber: s.sceneNumber,
       title: s.title,
-      summary: s.visualPrompt || s.title,
+      summary: s.summary || s.visualPrompt || s.title,
       visualDescription: s.visualPrompt,
-      location: 'Landscape',
-      timeOfDay: 'Day',
+      location: s.breakdown?.locations?.[0] || 'Landscape',
+      timeOfDay: s.timeOfDay || 'Day',
       narration: s.narration || '',
       dialogue: s.dialogue.map((d) => ({
         id: d.id,
@@ -421,6 +480,17 @@ export class StoryImporterService {
       })),
       characterActions: s.characterActions || [],
       charactersPresent: s.charactersPresent || [],
+      cameraDirection: s.cameraDirection,
+      aspectRatio: s.aspectRatio || draft.aspectRatio,
+      transition: s.transition,
+      soundEffects: s.soundEffects || [],
+      musicCues: s.musicCues || [],
+      captions: s.captions || [],
+      onScreenText: s.onScreenText || [],
+      weather: s.weather,
+      lighting: s.lighting,
+      sceneNotes: s.sceneNotes || [],
+      pacing: s.pacing,
       durationSeconds: s.durationSeconds,
     }));
 
@@ -428,11 +498,15 @@ export class StoryImporterService {
       title: draft.title || options?.defaultTitle || 'Imported Story',
       logline: draft.logline || 'An inspiring journey exploring the beauty of nature and seasons.',
       lesson: draft.lesson || 'Understanding our beautiful world.',
-      targetAudience: options?.ageGroup || '4-7 years',
+      targetAudience: draft.targetAudience || options?.targetAudience || options?.ageGroup || '4-7 years',
       genre: options?.genre || 'Educational',
       estimatedDurationSeconds: draft.targetDurationSeconds || structuredScenes.reduce((acc, s) => acc + s.durationSeconds, 0),
       characters,
       scenes: structuredScenes,
+      platform: draft.platform,
+      aspectRatio: draft.aspectRatio,
+      hook: draft.hook,
+      callToAction: draft.callToAction,
     };
   }
 
@@ -585,6 +659,9 @@ export class StoryImporterService {
       targetDurationSeconds?: number;
       desiredDurationSeconds?: number;
       genre?: string;
+      platform?: string;
+      aspectRatio?: string;
+      targetAudience?: string;
       existingCharacters?: Array<{ id: string; name: string; species?: string }>;
     }
   ): DraftStoryboardResult {
@@ -604,6 +681,9 @@ export class StoryImporterService {
       targetDurationSeconds: effectiveDuration,
       existingCharacters: options?.existingCharacters,
       genre: options?.genre,
+      platform: options?.platform,
+      aspectRatio: options?.aspectRatio,
+      targetAudience: options?.targetAudience,
     });
 
     return IntelligentScriptParser.adaptIRToDraftStoryboardResult(ir);
@@ -1173,7 +1253,7 @@ export class StoryImporterService {
           return {
             clipId: `clip-${ci.instanceId}-${act}`,
             instanceId: ci.instanceId,
-            action: (['idle', 'walk', 'wave', 'jump', 'point'].includes(act) ? act : 'idle') as any,
+            action: (['idle', 'walk', 'turn', 'wave', 'jump', 'point'].includes(act) ? act : 'idle') as any,
             startMs: 0,
             durationMs,
             loop: true,
@@ -1182,12 +1262,36 @@ export class StoryImporterService {
 
         const animationData: VectorSceneData = {
           version: 1,
-          viewport: { width: 1280, height: 720 },
+          viewport: draft.aspectRatio === '9:16'
+            ? { width: 720, height: 1280 }
+            : draft.aspectRatio === '1:1'
+              ? { width: 1080, height: 1080 }
+              : draft.aspectRatio === '4:5'
+                ? { width: 1080, height: 1350 }
+                : { width: 1280, height: 720 },
+          activeFormat: draft.aspectRatio as any,
           characterInstances,
           animationClips: clips,
           expressionCues,
           dialogueLines,
           overlays,
+          productionMetadata: {
+            platform: (draft as any).platform,
+            aspectRatio: draft.aspectRatio,
+            hook: (draft as any).hook,
+            callToAction: (draft as any).callToAction,
+            targetAudience: (draft as any).targetAudience,
+            cameraDirection: draft.cameraDirection,
+            transition: draft.transition,
+            soundEffects: draft.soundEffects || [],
+            musicCues: draft.musicCues || [],
+            captions: draft.captions || [],
+            onScreenText: draft.onScreenText || [],
+            weather: draft.weather,
+            lighting: draft.lighting,
+            sceneNotes: draft.sceneNotes || [],
+            pacing: draft.pacing,
+          },
         };
 
         const sceneId = `${storyId}-scene-${sceneNum}-${randomUUID().slice(0, 6)}`;
@@ -1203,7 +1307,7 @@ export class StoryImporterService {
             endMs,
             narration: draft.narration || '',
             visualPrompt: draft.visualPrompt || null,
-            cameraDirection: 'Eye level wide establishing shot',
+            cameraDirection: draft.cameraDirection || 'Eye level wide establishing shot',
             characterIds: JSON.stringify(sceneCharRecords.map((c) => c.id)),
             estimatedDurationMs: durationMs,
             generationStatus: 'draft',

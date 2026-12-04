@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { promisify } from 'util';
 import { execFile } from 'child_process';
 // @ts-ignore
@@ -9,6 +10,29 @@ import ffprobeStatic from '@ffprobe-installer/ffprobe';
 import { VideoGenerationProvider, VideoGenerationInput, VideoGenerationOutput } from '../video-generation.provider.js';
 
 const execFileAsync = promisify(execFile);
+
+function resolveVideoDimensions(resolution?: string): { width: number; height: number } {
+  const normalized = String(resolution || '1280x720').trim().toLowerCase();
+  const presets: Record<string, { width: number; height: number }> = {
+    '720p': { width: 1280, height: 720 },
+    '1080p': { width: 1920, height: 1080 },
+    '16:9': { width: 1280, height: 720 },
+    '9:16': { width: 720, height: 1280 },
+    '1:1': { width: 720, height: 720 },
+    '4:5': { width: 720, height: 900 },
+  };
+  const preset = presets[normalized];
+  if (preset) return preset;
+
+  const match = normalized.match(/^(\\d{2,5})\\s*[x×]\\s*(\\d{2,5})$/);
+  if (!match) throw new Error('Video resolution must be 720p, 1080p, an aspect ratio, or WIDTHxHEIGHT.');
+  const width = Math.floor(Number(match[1]) / 2) * 2;
+  const height = Math.floor(Number(match[2]) / 2) * 2;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 64 || height < 64 || width > 4096 || height > 4096) {
+    throw new Error('Video dimensions must be even values between 64 and 4096 pixels.');
+  }
+  return { width, height };
+}
 
 export class FFmpegVideoProvider implements VideoGenerationProvider {
   private storageDir: string;
@@ -27,9 +51,13 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
     cameraDirection?: string;
     totalFrames: number;
     fps?: number;
+    width?: number;
+    height?: number;
   }): { zoomExpr: string; xExpr: string; yExpr: string; vf: string } {
     const fps = options.fps || 30;
-    const totalFrames = options.totalFrames;
+    const totalFrames = Math.max(1, Math.round(options.totalFrames));
+    const width = Math.max(64, Math.floor((options.width || 1280) / 2) * 2);
+    const height = Math.max(64, Math.floor((options.height || 720) / 2) * 2);
     const zoomStep = (0.15 / totalFrames).toFixed(6);
     const mov = (options.cameraMovement || '').toLowerCase();
     const cameraDirection = options.cameraDirection;
@@ -84,7 +112,7 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
       yExpr = `'ih/2-(ih/zoom/2)'`;
     }
 
-    const vf = `scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,zoompan=z=${zoomExpr}:x=${xExpr}:y=${yExpr}:d=${totalFrames}:s=1280x720:fps=${fps},format=yuv420p`;
+    const vf = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},zoompan=z=${zoomExpr}:x=${xExpr}:y=${yExpr}:d=${totalFrames}:s=${width}x${height}:fps=${fps},format=yuv420p`;
     return { zoomExpr, xExpr, yExpr, vf };
   }
 
@@ -95,8 +123,19 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
       throw new Error('FFmpegVideoProvider: imageUrl is required to render a video clip');
     }
 
+    const { width, height } = resolveVideoDimensions(input.resolution);
+    const fps = input.fps ?? 30;
+    if (!Number.isInteger(fps) || fps < 1 || fps > 60) {
+      throw new Error('FFmpegVideoProvider: fps must be an integer between 1 and 60');
+    }
+    if (!Number.isFinite(duration) || duration <= 0) {
+      throw new Error('FFmpegVideoProvider: duration must be a positive finite number');
+    }
+    const clipDuration = Math.max(1.5, Math.min(60, duration));
+
     // Resolve local image path
     let localImagePath = '';
+    let temporaryImagePath: string | null = null;
     if (imageUrl.startsWith('/storage/')) {
       localImagePath = path.join(process.cwd(), imageUrl.replace(/^\//, ''));
     } else if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
@@ -109,8 +148,9 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
           throw new Error(`Failed to fetch remote image from ${imageUrl}`);
         }
         const buffer = Buffer.from(await res.arrayBuffer());
-        const tempFilename = `temp-img-${Date.now()}.png`;
+        const tempFilename = `temp-img-${randomUUID()}.img`;
         localImagePath = path.join(this.videosDir, tempFilename);
+        temporaryImagePath = localImagePath;
         await fs.promises.writeFile(localImagePath, buffer);
       }
     } else {
@@ -138,14 +178,11 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
       }
     }
 
-    const timestamp = Date.now();
-    const outputFilename = `scene-clip-${timestamp}.mp4`;
+    const outputFilename = `scene-clip-${randomUUID()}.mp4`;
     const outputPath = path.join(this.videosDir, outputFilename);
 
     const ffmpegPath = ffmpegStatic?.path || 'ffmpeg';
-    const fps = 30;
-    const clipDuration = Math.max(1.5, Math.min(60, duration));
-    const totalFrames = Math.max(fps * 2, Math.round(clipDuration * fps));
+    const totalFrames = Math.max(fps, Math.round(clipDuration * fps));
 
     console.log(`[FFmpegVideoProvider] Rendering Ken Burns clip from image: ${localImagePath} -> ${outputPath} (${clipDuration}s)`);
 
@@ -155,6 +192,8 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
       cameraDirection,
       totalFrames,
       fps,
+      width,
+      height,
     });
 
     const args: string[] = ['-y', '-i', localImagePath];
@@ -185,13 +224,14 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
       console.log(`[FFmpegVideoProvider] Successfully rendered ${outputFilename}`);
     } catch (err: any) {
       console.error(`[FFmpegVideoProvider] FFmpeg render error:`, err);
+      if (temporaryImagePath) await fs.promises.unlink(temporaryImagePath).catch(() => {});
       throw new Error(`Video rendering failed: ${err.message || String(err)}`);
     }
 
     // Verify output with ffprobe to determine exact duration
     let actualDuration = clipDuration;
     try {
-      const { stdout } = await execFileAsync(ffprobeStatic.path, [
+      const { stdout } = await execFileAsync(ffprobeStatic?.path || 'ffprobe', [
         '-v', 'error',
         '-show_entries', 'format=duration',
         '-of', 'json',
@@ -201,6 +241,8 @@ export class FFmpegVideoProvider implements VideoGenerationProvider {
       actualDuration = parseFloat(probe.format?.duration || String(clipDuration));
     } catch (probeErr) {
       console.warn('[FFmpegVideoProvider] FFprobe failed to verify duration:', probeErr);
+    } finally {
+      if (temporaryImagePath) await fs.promises.unlink(temporaryImagePath).catch(() => {});
     }
 
     return {

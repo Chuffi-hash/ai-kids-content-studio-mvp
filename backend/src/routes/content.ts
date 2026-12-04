@@ -157,7 +157,7 @@ contentRouter.post("/story/generate", async (req, res) => {
 // Import or Write Story Route (instant parsing, no paid AI required)
 contentRouter.post("/story/import", async (req, res) => {
   try {
-    const { rawText, title, language, genre, visualStyle, topic, ageGroup, format } = req.body;
+    const { rawText, title, language, genre, visualStyle, topic, ageGroup, format, platform, aspectRatio, targetAudience } = req.body;
     if (!rawText || typeof rawText !== "string" || !rawText.trim()) {
       return res.status(400).json({ message: "rawText (script or markdown) is required" });
     }
@@ -171,6 +171,9 @@ contentRouter.post("/story/import", async (req, res) => {
       topic,
       ageGroup,
       format,
+      platform,
+      aspectRatio,
+      targetAudience: targetAudience || ageGroup,
     });
 
     return res.json({
@@ -205,6 +208,9 @@ contentRouter.post("/story/parse-script", async (req, res) => {
       targetDuration,
       targetDurationSeconds,
       desiredDurationSeconds,
+      platform,
+      aspectRatio,
+      targetAudience,
       storyId,
       existingCharacters: explicitCharacters,
     } = req.body;
@@ -252,6 +258,9 @@ contentRouter.post("/story/parse-script", async (req, res) => {
       defaultTitle: title,
       targetDuration: effectiveDuration,
       genre: genre || undefined,
+      platform: platform || undefined,
+      aspectRatio: aspectRatio || undefined,
+      targetAudience: targetAudience || undefined,
       existingCharacters: charactersToPass.length > 0 ? charactersToPass : undefined,
     });
 

@@ -453,8 +453,6 @@ export class FishAudioProvider implements TTSProvider {
           signal: controller.signal,
         });
 
-        clearTimeout(timeoutId);
-
         if (response.ok) {
           const arrayBuffer = await response.arrayBuffer();
           audioBuffer = Buffer.from(arrayBuffer);
@@ -542,7 +540,6 @@ export class FishAudioProvider implements TTSProvider {
           `Fish Audio server error (${statusCode}): ${errorBody}`,
         );
       } catch (err: any) {
-        clearTimeout(timeoutId);
         if (err.name === "AbortError") {
           if (attempts < maxAttempts) {
             console.warn(
@@ -567,6 +564,10 @@ export class FishAudioProvider implements TTSProvider {
         ) {
           throw err;
         }
+      } finally {
+        // Keep the deadline active through response.arrayBuffer()/text(), not just
+        // until response headers arrive. A stalled body must time out as well.
+        clearTimeout(timeoutId);
       }
     }
 

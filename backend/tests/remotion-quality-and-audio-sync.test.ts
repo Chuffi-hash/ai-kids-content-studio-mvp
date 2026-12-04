@@ -601,3 +601,33 @@ test("Remotion Visual Quality, Animation and Audio Synchronization Test Suite", 
     },
   );
 });
+
+test("intentional simultaneous dialogue is not reported as an accidental audio overlap", () => {
+  const scenes: RemotionScene[] = [{
+    id: "scene-intentional-overlap",
+    sceneNumber: 1,
+    durationMs: 4000,
+    audioSchedule: [
+      { speakerId: "pip", speakerType: "character", text: "Hello", audioSrc: "pip.wav", startMs: 0, endMs: 1800, durationMs: 1800, volume: 1, allowSimultaneous: true },
+      { speakerId: "sammy", speakerType: "character", text: "Hi", audioSrc: "sammy.wav", startMs: 900, endMs: 2200, durationMs: 1300, volume: 1 },
+    ],
+  }];
+  const result = validateAudioTimeline(scenes);
+  assert.equal(result.valid, true);
+  assert.equal(result.overlaps.length, 0);
+});
+
+test("unapproved dialogue overlap is still rejected", () => {
+  const scenes: RemotionScene[] = [{
+    id: "scene-unintentional-overlap",
+    sceneNumber: 1,
+    durationMs: 4000,
+    audioSchedule: [
+      { speakerId: "pip", speakerType: "character", text: "Hello", audioSrc: "pip.wav", startMs: 0, endMs: 1800, durationMs: 1800, volume: 1 },
+      { speakerId: "sammy", speakerType: "character", text: "Hi", audioSrc: "sammy.wav", startMs: 900, endMs: 2200, durationMs: 1300, volume: 1 },
+    ],
+  }];
+  const result = validateAudioTimeline(scenes);
+  assert.equal(result.valid, false);
+  assert.equal(result.overlaps.length, 1);
+});
