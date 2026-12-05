@@ -15,6 +15,39 @@ import {
   createSceneVersion,
 } from '../database/database.service.js';
 import { PromptSynthesizer } from './parser/prompt-synthesizer.js';
+import {
+  SceneAtmosphere,
+  deriveSceneAtmosphere,
+  isGloomyAtmosphere,
+  stripAutoPromptBoilerplate,
+  stripConflictingAtmosphere,
+} from './scene-atmosphere.js';
+
+/** The scene's own text (title and narration) outranks an older generated visual prompt. */
+function continuityTimeOfDay(atmosphere: SceneAtmosphere): string | undefined {
+  switch (atmosphere.timeOfDay) {
+    case 'night': return 'NIGHT';
+    case 'evening': return isGloomyAtmosphere(atmosphere) ? 'TWILIGHT' : 'GOLDEN_HOUR';
+    case 'dawn': return 'DAWN';
+    case 'morning': return 'MORNING';
+    case 'afternoon': return 'AFTERNOON';
+    case 'day': return 'MORNING';
+    default: return atmosphere.dark ? 'NIGHT' : undefined;
+  }
+}
+
+function continuityWeather(atmosphere: SceneAtmosphere): string | undefined {
+  switch (atmosphere.weather) {
+    case 'storm':
+    case 'rain': return 'RAINY';
+    case 'snow': return 'SNOWY';
+    case 'fog': return 'FOGGY';
+    case 'wind': return 'WINDY';
+    case 'cloudy': return 'OVERCAST';
+    case 'sunny': return 'SUNNY';
+    default: return undefined;
+  }
+}
 import { VisualStylesService } from '../visual-styles/visual-styles.service.js';
 import {
   ProjectVisualSettings,
@@ -116,8 +149,15 @@ export class ScenePromptV2Service {
 
     // 3. Resolve Dynamic Attributes (Time of Day, Weather, Lighting, Camera)
     const combinedSceneText = `${scene.title} ${scene.visualPrompt || ''} ${scene.narration} ${scene.cameraDirection || ''}`;
-    const timeOfDay = overrides?.timeOfDay || LocationContinuityService.detectTimeOfDay(combinedSceneText);
-    const weather = overrides?.weather || LocationContinuityService.detectWeather(combinedSceneText);
+    const storyAtmosphere = deriveSceneAtmosphere({
+      primaryText: `${scene.title} ${scene.narration || ''}`,
+      secondaryText: scene.visualPrompt || '',
+      overlays: Array.isArray((scene.animationData as any)?.overlays)
+        ? (scene.animationData as any).overlays.map((overlay: any) => String(overlay?.type || ''))
+        : [],
+    });
+    const timeOfDay = overrides?.timeOfDay || continuityTimeOfDay(storyAtmosphere) || LocationContinuityService.detectTimeOfDay(combinedSceneText);
+    const weather = overrides?.weather || continuityWeather(storyAtmosphere) || LocationContinuityService.detectWeather(combinedSceneText);
     const season = overrides?.season || 'SPRING';
 
     // Intelligent Mood Inference from Scene Context
@@ -200,7 +240,7 @@ export class ScenePromptV2Service {
     ];
 
     // 8. Clean visual description (without characters)
-    let cleanVisualDesc = scene.visualPrompt || '';
+    let cleanVisualDesc = stripConflictingAtmosphere(stripAutoPromptBoilerplate(scene.visualPrompt || ''), storyAtmosphere);
     cleanVisualDesc = cleanVisualDesc
       .replace(/\b(pip|maya|aarav|bear|robot|earth|terra|children|child|boy|girl)\b[^,.;:]*/gi, '')
       .replace(/\s+/g, ' ')
@@ -291,12 +331,19 @@ export class ScenePromptV2Service {
       : baseResolved;
 
     const parts: string[] = [];
+    // A rainy, foggy or night scene drops the art style's stock "warm golden sunlight" wording.
+    const sceneAtmosphere: SceneAtmosphere = {
+      timeOfDay: spec.timeOfDay === 'NIGHT' ? 'night' : ['TWILIGHT', 'GOLDEN_HOUR', 'SUNSET'].includes(spec.timeOfDay) ? 'evening' : undefined,
+      weather: ({ RAINY: 'rain', SNOWY: 'snow', FOGGY: 'fog', OVERCAST: 'cloudy', WINDY: 'wind', SUNNY: 'sunny' } as const)[spec.weather as 'RAINY'],
+      dark: false,
+    };
+    const fitAtmosphere = (text: string) => stripConflictingAtmosphere(text, sceneAtmosphere);
 
     // SECTION 1: Project Visual Style
-    parts.push(`${resolved.visualStyle.name} visual style. ${resolved.visualStyle.rendering}. ${resolved.visualStyle.texture}.`);
+    parts.push(fitAtmosphere(`${resolved.visualStyle.name} visual style. ${resolved.visualStyle.rendering}. ${resolved.visualStyle.texture}.`));
 
     // SECTION 2: Style Intensity
-    parts.push(`${VisualStylesService.getIntensityInstruction(resolved.visualStyle, resolved.styleIntensity)}.`);
+    parts.push(fitAtmosphere(`${VisualStylesService.getIntensityInstruction(resolved.visualStyle, resolved.styleIntensity)}.`));
 
     // SECTION 3: Scene Context
     parts.push(`Storybook environment setting for "${spec.sceneTitle}".`);
@@ -319,7 +366,9 @@ export class ScenePromptV2Service {
     parts.push(`Atmosphere: ${todLabel} with ${weatherLabel} weather.`);
 
     // SECTION 6: Mood & Emotional Tone
-    parts.push(`${VisualStylesService.getMoodInstruction(resolved.mood, resolved.customMood)}.`);
+    parts.push(resolved.customMood
+      ? `${VisualStylesService.getMoodInstruction(resolved.mood, resolved.customMood)}.`
+      : fitAtmosphere(`${VisualStylesService.getMoodInstruction(resolved.mood, resolved.customMood)}.`));
 
     // SECTION 7: Lighting
     const lightingInstruction = resolved.isLightingOverridden
@@ -328,7 +377,9 @@ export class ScenePromptV2Service {
     parts.push(`${lightingInstruction}.`);
 
     // SECTION 8: Color Palette
-    parts.push(`${VisualStylesService.getColorPaletteInstruction(resolved.colorPalette, resolved.customColorPalette)}.`);
+    parts.push(resolved.customColorPalette
+      ? `${VisualStylesService.getColorPaletteInstruction(resolved.colorPalette, resolved.customColorPalette)}.`
+      : fitAtmosphere(`${VisualStylesService.getColorPaletteInstruction(resolved.colorPalette, resolved.customColorPalette)}.`));
 
     // SECTION 9: Camera Perspective & Framing
     parts.push(`${camera}.`);

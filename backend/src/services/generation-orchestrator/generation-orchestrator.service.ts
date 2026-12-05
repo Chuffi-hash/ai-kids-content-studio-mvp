@@ -1,4 +1,5 @@
 import { buildWalkCycleFramePrompt, normalizeGait } from '../google-flow/flow-prompt-directives.js';
+import type { LocomotionAction } from '../character-studio/character-studio.types.js';
 import { createHash, randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -14,6 +15,7 @@ import {
   extractCanonicalCharacterIdentity,
   formatCanonicalIdentitySection,
 } from "../google-flow/generation-prompt.service.js";
+import { ensureSceneVisualDescription } from "../google-flow/scene-visual-describer.service.js";
 import { GeminiImageProvider } from "../image-generation/providers/gemini-image.provider.js";
 import {
   GoogleFlowAssetImportService,
@@ -471,13 +473,14 @@ export class GenerationOrchestratorService {
     }
 
     // 2. Compose strict environment-only prompt
+    const describedScene = await ensureSceneVisualDescription(scene, { storyTitle: context.story.title, scenes: context.scenes });
     const promptData = GenerationPromptService.buildSceneBackgroundPrompt(
       {
         visualStyle: context.story.visualStyle,
         aspectRatio: aspectRatio || context.story.aspectRatio || scene.aspectRatio,
         productionConfig: context.story.productionConfig,
       },
-      scene,
+      describedScene,
       promptOverride,
       undefined,
       { storyScenes: context.scenes },
@@ -934,13 +937,14 @@ export class GenerationOrchestratorService {
       throw new Error(`Scene ${sceneId} not found in story ${storyId}`);
     }
 
+    const describedScene = await ensureSceneVisualDescription(scene, { storyTitle: context.story.title, scenes: context.scenes });
     const promptData = GenerationPromptService.buildSceneBackgroundPrompt(
       {
         visualStyle: context.story.visualStyle,
         aspectRatio: context.story.aspectRatio || scene.aspectRatio,
         productionConfig: context.story.productionConfig,
       },
-      scene,
+      describedScene,
       promptOverride,
       undefined,
       { storyScenes: context.scenes },
@@ -1196,12 +1200,13 @@ export class GenerationOrchestratorService {
       characterId,
       provider = "gemini_api",
       assetType = "master_reference",
-      animationAction,
       frameIndex,
       frameCount,
       testMockBuffer,
     } = params;
     let { variation, promptOverride, animationDirection } = params;
+    // Locomotion frames are stored under their gait (walk, run, tiptoe, march).
+    let animationAction: LocomotionAction | undefined = params.animationAction;
 
     // Walk-cycle frames are described by the server for the direction the character
     // travels (perspective-correct legs, no mirrored side view). Text sent by the client
@@ -1224,6 +1229,7 @@ export class GenerationOrchestratorService {
         ],
       });
       animationDirection = direction;
+      animationAction = normalizeGait(params.gait);
       variation = walkPrompt.variation;
       promptOverride = walkPrompt.promptOverride;
     }

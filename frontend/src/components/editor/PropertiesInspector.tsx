@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { CameraZoomControls } from "./CameraZoomControls";
+import { stageMasterImageUrl } from "../../utils/stageImage";
 import { walkSequencesFromReferences } from '../../../../remotion/src/characters/walk-direction';
 import { EditorScene, EditorCharacter, SceneVersionItem, WordAlignmentStatusResponse } from '../../types/editor';
 import {
@@ -1367,6 +1369,24 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     }
   };
 
+  const handleCameraZoomChange = (zoom: VectorSceneData['cameraZoom'] | undefined) => {
+    const base: any = {
+      ...(scene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      }),
+    };
+    if (zoom) base.cameraZoom = zoom;
+    else delete base.cameraZoom;
+    if (onUpdateAnimationData) {
+      onUpdateAnimationData(scene.sceneId, base);
+    } else {
+      onUpdateScene(scene.sceneId, { animationData: base });
+    }
+  };
+
   const handleAspectRatioChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
     setLocalAspectRatio(val);
@@ -1704,7 +1724,9 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       );
 
       const directionalViews: Record<string, string> = {};
-      if (masterIsApproved && rawMasterUrl) directionalViews.front = rawMasterUrl;
+      // The stage shows the transparent cutout when one was made (Remove background).
+      const stageMasterUrl = stageMasterImageUrl(character) || rawMasterUrl;
+      if (masterIsApproved && rawMasterUrl) directionalViews.front = stageMasterUrl;
       if (masterIsApproved) {
         for (const [direction, value] of Object.entries(references.directionalViews || {})) {
           const url = typeof value === 'string' ? value : (value as any)?.url;
@@ -1719,7 +1741,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       onAddCharacterToScene(scene.sceneId, character.id, {
         name: character.name,
         appearance: character.canonicalAppearance,
-        imageUrl: masterIsApproved ? rawMasterUrl : undefined,
+        imageUrl: masterIsApproved ? stageMasterUrl : undefined,
         directionalViews: masterIsApproved ? directionalViews : undefined,
         animationSequences: masterIsApproved ? animationSequences : undefined,
       });
@@ -4284,7 +4306,15 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
             </select>
           </div>
 
-          {/* Camera Rotation (2D Scene Roll) */}
+          {/* Camera Zoom (start/end size and focus point) */}
+          <CameraZoomControls
+            zoom={(scene.animationData as any)?.cameraZoom}
+            characterInstances={scene.animationData?.characterInstances || []}
+            viewport={scene.animationData?.viewport || { width: 1280, height: 720 }}
+            onChange={handleCameraZoomChange}
+          />
+
+                    {/* Camera Rotation (2D Scene Roll) */}
           <div className="ed-field-group" style={{ margin: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label className="ed-field-label" style={{ margin: 0 }}>Camera Rotation (2D Roll)</label>

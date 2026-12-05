@@ -8,7 +8,7 @@ import {
   FacialExpression,
   MouthShape,
 } from '../manifest';
-import { hasAnyUsableWalkSequence, walkFacingForTravel } from './walk-direction';
+import { hasAnyUsableLocomotionCycle, walkFacingForTravel } from './walk-direction';
 
 export interface EvaluatedCharacterPose {
   x: number;
@@ -28,6 +28,8 @@ export interface EvaluatedCharacterPose {
   rightLegAngle: number;
   chestScaleY: number;
   activeAction: AnimationAction;
+  /** Gait of the active walk clip (walk, run, tiptoe, march). */
+  activeGait?: 'walk' | 'run' | 'tiptoe' | 'march';
   actionElapsedMs: number;
   expression: FacialExpression;
   mouthState: MouthShape;
@@ -75,7 +77,7 @@ export function evaluateCharacterPose(
   // A raster character can walk once it has an approved walk cycle for any direction; the
   // renderer plays the cycle drawn for the direction it travels in (see walk-direction.ts).
   const hasApprovedRasterWalkCycle = Boolean(
-    !isRasterCharacter || hasAnyUsableWalkSequence(instance.animationSequences?.walk as any),
+    !isRasterCharacter || hasAnyUsableLocomotionCycle(instance.animationSequences as any),
   );
 
   // Keep the character at the end of its most recently completed non-looping motion path
@@ -104,6 +106,11 @@ export function evaluateCharacterPose(
   let currentX = completedMotionPathClip?.motionPath?.endX ?? instance.x;
   let currentY = completedMotionPathClip?.motionPath?.endY ?? instance.y;
   let currentScale = instance.scale || 1.0;
+  // A finished walk towards or away from the camera keeps the size it ended at.
+  const baseScale = currentScale;
+  if (completedMotionPathClip?.motionPath?.endScale) {
+    currentScale = baseScale * completedMotionPathClip.motionPath.endScale;
+  }
   let currentRotation = instance.rotation || 0;
   let currentFlipX = completedMotionPathClip?.motionPath
     ? completedMotionPathClip.motionPath.endX < completedMotionPathClip.motionPath.startX
@@ -208,6 +215,11 @@ export function evaluateCharacterPose(
           const progress = evaluateEasing(path.easing, u);
 
           currentX = path.startX + (path.endX - path.startX) * progress;
+          if (path.startScale !== undefined || path.endScale !== undefined) {
+            const fromScale = path.startScale ?? 1;
+            const toScale = path.endScale ?? 1;
+            currentScale = baseScale * (fromScale + (toScale - fromScale) * progress);
+          }
           currentY = path.startY + (path.endY - path.startY) * progress;
 
           if (path.endX < path.startX) {
@@ -455,6 +467,7 @@ export function evaluateCharacterPose(
     rightLegAngle: Math.round(rightLegAngle * 10) / 10,
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
+    activeGait: activeAction === 'walk' ? activeClip?.gait || 'walk' : undefined,
     actionElapsedMs: Math.max(0, sceneRelativeMs - (activeClip?.startMs ?? 0)),
     expression,
     mouthState,

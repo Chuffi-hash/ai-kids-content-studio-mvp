@@ -169,13 +169,13 @@ export class LocationContinuityService {
     if (!text) return 'MORNING';
     const lower = text.toLowerCase();
 
-    if (/रात|night|midnight|starlit|moonlit|moonlight|अंधेरा/i.test(lower)) {
+    if (/रात|night|midnight|starlit|moonlit|moonlight|अंधेर|अँधेर|अंधकार/i.test(lower)) {
       return 'NIGHT';
     }
     if (/golden hour|sunset|गोल्डन|सूर्यास्त|शाम ढल|dusk/i.test(lower)) {
       return 'GOLDEN_HOUR';
     }
-    if (/twilight|संध्या|सांझ/i.test(lower)) {
+    if (/twilight|evening|संध्या|सांझ|साँझ|शाम/i.test(lower)) {
       return 'TWILIGHT';
     }
     if (/dawn|sunrise|भोर|सूर्योदय|सवेरा/i.test(lower)) {
@@ -197,7 +197,7 @@ export class LocationContinuityService {
     if (!text) return 'CLEAR';
     const lower = text.toLowerCase();
 
-    if (/rain|बारिश|वर्षा|बरसात|shower|drizzle|wet leaves|puddle/i.test(lower)) {
+    if (/rain|बारिश|वर्षा|बरसात|बरस|झमाझम|मूसलाधार|storm|thunder|shower|drizzle|wet leaves|puddle/i.test(lower)) {
       return 'RAINY';
     }
     if (/fog|धुंध|mist|misty|कोहरा|haze/i.test(lower)) {
@@ -224,6 +224,14 @@ export class LocationContinuityService {
   public static resolveLighting(timeOfDay: string, weather: string): string {
     const tod = timeOfDay.toUpperCase();
     const w = weather.toUpperCase();
+
+    // Rain changes the light at any hour: no moonlight or golden sun through storm clouds.
+    if (w === 'RAINY' && tod === 'NIGHT') {
+      return "Very dim, cold blue-grey stormy night light, heavy black-grey rain clouds, faint lightning glow, wet reflective surfaces, no moon or stars";
+    }
+    if (w === 'RAINY' && (tod === 'GOLDEN_HOUR' || tod === 'SUNSET' || tod === 'TWILIGHT')) {
+      return "Dim, cool stormy dusk light under heavy dark grey rain clouds, fading daylight, wet reflective surfaces, no sun and no sunset glow";
+    }
 
     if (tod === 'NIGHT') {
       return "Cool deep indigo night illumination, soft silver moonlight casting gentle pale highlights, soft starlight glow";

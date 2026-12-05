@@ -1,4 +1,9 @@
 import { walkSequencesFromReferences } from '../animation/walk-sequences.js';
+import { stageMasterImageUrl } from '../animation/stage-image.js';
+import { normalizeVoiceEngine, voiceForEngine } from '../audio-generation/character-voice.js';
+import { facingFromText, planGestureClips, planWalkClip, viewportForAspectRatio } from './movement-intent.js';
+import { cameraMovementFromDirection, shotTypeFromDirection } from './camera-intent.js';
+import { ENVIRONMENTAL_OVERLAY_TYPES } from '../production-config/video-production-config.service.js';
 import {
   StructuredStory,
   StructuredScene,
@@ -161,6 +166,8 @@ export interface ImportDraftScenesInput {
   title?: string;
   targetDurationSeconds?: number;
   language?: string;
+  /** kokoro (default) or fish_audio: voice engine for new characters and the narrator. */
+  voiceEngine?: string;
   platform?: string;
   aspectRatio?: string;
   targetAudience?: string;
@@ -188,6 +195,19 @@ export interface CreateStoryFromDraftInput {
   visualStyle?: string;
   audience?: string;
   topic?: string;
+  /** kokoro (default) or fish_audio: voice engine for new characters and the narrator. */
+  voiceEngine?: string;
+  /** Production metadata from the parsed script, kept so the story matches what was imported. */
+  platform?: string;
+  aspectRatio?: string;
+  targetAudience?: string;
+  hook?: string;
+  callToAction?: string;
+  originalScript?: string;
+  look?: ProjectLookDNA;
+  bibles?: StoryboardIntermediateRepresentation['bibles'];
+  globalContinuity?: Record<string, any>;
+  endScreen?: StoryboardIntermediateRepresentation['endScreen'];
   characters?: Array<{
     id?: string;
     name: string;
@@ -737,6 +757,11 @@ export class StoryImporterService {
     }
 
     const isHindi = language ? language.toLowerCase().includes('hi') : true;
+    const voiceEngine = normalizeVoiceEngine(input.voiceEngine);
+    const voiceLang: 'hi' | 'en' = isHindi ? 'hi' : 'en';
+    // Narrator first, so characters get the other voices of the engine when there are enough.
+    const takenVoices = new Set<string>();
+    const narratorVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter('Narrator', voiceLang), voiceLang, takenVoices);
 
     // 1. Resolve character names (excluding reserved metadata keys, production labels, and Narrator)
     const charNamesSet = new Set<string>();
@@ -889,9 +914,10 @@ export class StoryImporterService {
           const isSparky = lower === 'sparky' || lower.startsWith('sparky ');
           const isSammy = lower === 'sammy' || lower.startsWith('sammy ');
 
-          const charVoiceId = resolveCanonicalVoiceForCharacter(name, isHindi ? 'hi' : 'en');
+          const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(name, voiceLang), voiceLang, takenVoices);
           const voiceConfig = {
-            voiceId: charVoiceId,
+            voiceId: engineVoice.voiceId,
+            provider: engineVoice.provider,
             lang: isHindi ? 'hi' : 'en',
             speed: 1.0,
             style: 'cheerful',
@@ -944,9 +970,11 @@ export class StoryImporterService {
             personality = 'Adventurous and cheerful young boy';
             distinctiveFeatures = 'Star shirt and sneakers';
           } else {
-            const isBearSpecies = lower.includes('bear') || lower.includes('भालू');
-            const isRobotSpecies = lower.includes('robot') || lower.includes('रोबोट');
-            const isOwlSpecies = lower.includes('owl') || lower.includes('उल्लू');
+            // A family title makes the name a person's nickname: "उल्लू दादाजी" is a grandfather.
+            const isFamilyTitle = /(?:दादा|दादी|नाना|नानी|चाचा|चाची|मामा|मामी|मौसी|बुआ|भैया|दीदी|ताऊ|ताई|अंकल|आंटी)|\b(?:grand(?:pa|ma|father|mother)|uncle|aunt(?:y|ie)?|mr|mrs|miss|teacher|ji)\b/iu.test(lower);
+            const isBearSpecies = !isFamilyTitle && (lower.includes('bear') || lower.includes('भालू'));
+            const isRobotSpecies = !isFamilyTitle && (lower.includes('robot') || lower.includes('रोबोट'));
+            const isOwlSpecies = !isFamilyTitle && (lower.includes('owl') || lower.includes('उल्लू'));
             species = isBearSpecies ? 'bear' : isRobotSpecies ? 'robot' : isOwlSpecies ? 'animal' : 'human';
             app = {
               ...DEFAULT_APPEARANCE,
@@ -1011,7 +1039,8 @@ export class StoryImporterService {
 
       // 5. Create real scenes in database
       for (let i = 0; i < draftScenes.length; i++) {
-        const draft = draftScenes[i];
+        // A scene without its own format uses the story's (a 9:16 script must not become 16:9).
+        const draft = { ...draftScenes[i], aspectRatio: draftScenes[i].aspectRatio || input.aspectRatio };
         const sceneNum = startNumber + i;
         const order = startOrder + i;
         const durationSeconds = draft.durationSeconds || 10;
@@ -1092,7 +1121,8 @@ export class StoryImporterService {
 
           const rig = buildRigFromAppearance(char.id, char.name, app);
           const references = (char.canonicalAppearance as any)?.references || {};
-          const masterImageUrl = char.referenceImageUrl || references.mainUrl || '';
+          // The stage shows the transparent cutout when one was made (Remove background).
+          const masterImageUrl = stageMasterImageUrl(char);
           const directionalViews: Record<string, string> = {};
           if (masterImageUrl) directionalViews.front = masterImageUrl;
           for (const [direction, value] of Object.entries(references.directionalViews || {})) {
@@ -1183,6 +1213,9 @@ export class StoryImporterService {
           }
 
           let charVoice = d.voice;
+          if (!charVoice && isExplicitNarrator && voiceEngine) {
+            charVoice = narratorVoice.voiceId;
+          }
           if (!charVoice) {
             charVoice = resolveDefaultVoiceForCharacter(isExplicitNarrator ? 'Narrator' : matchedChar!.name, isHindi);
           }
@@ -1260,19 +1293,66 @@ export class StoryImporterService {
         }
 
         // Build character animation clips
-        const clips: AnimationClip[] = characterInstances.map((ci) => {
+        const clips: AnimationClip[] = characterInstances.flatMap((ci): AnimationClip[] => {
           const matchingAction = (draft.characterActions || []).find(
             (a) => cleanSpeakerName(a.characterName || '').toLowerCase() === ci.name?.toLowerCase()
           );
           const act = matchingAction?.action || 'idle';
-          return {
+          const beatText = [matchingAction?.action, (matchingAction as any)?.description].filter(Boolean).join(' - ');
+          // "facing front-left" is the stance the character holds when it is not walking somewhere.
+          const stance = act === 'walk' ? undefined : facingFromText(beatText);
+          if (stance) {
+            ci.facingDirection = stance as any;
+            ci.flipX = false;
+          }
+          if (act === 'jump' || act === 'wave' || act === 'point') {
+            // A gesture at its natural length, then idle: one jump stretched over the whole
+            // scene would hang in the air for seconds.
+            return planGestureClips(act, beatText, 0, durationMs, true).map((plan, index) => ({
+              clipId: index === 0 ? `clip-${ci.instanceId}-${act}` : `clip-${ci.instanceId}-${act}-${index}`,
+              instanceId: ci.instanceId,
+              action: plan.action,
+              startMs: plan.startMs,
+              durationMs: plan.durationMs,
+              loop: plan.loop,
+            }));
+          }
+          if (act === 'walk') {
+            // A walk travels once along a path (direction, depth, gait from the beat) and the
+            // character then stands where it arrived; it no longer walks on the spot all scene.
+            const plan = planWalkClip(
+              beatText,
+              { x: ci.x, y: ci.y },
+              viewportForAspectRatio(draft.aspectRatio),
+              Math.min(Math.max(1800, Math.round(durationMs * 0.45)), 3000),
+              durationMs,
+            );
+            const walkClip: AnimationClip = {
+              clipId: `clip-${ci.instanceId}-walk`,
+              instanceId: ci.instanceId,
+              action: 'walk',
+              startMs: 0,
+              durationMs: plan.durationMs,
+              loop: false,
+              speedMultiplier: plan.speedMultiplier,
+              motionMode: 'motion_path',
+              motionPath: plan.motionPath,
+              facingDirection: plan.facingDirection as any,
+              gait: plan.gait,
+            };
+            const restMs = durationMs - plan.durationMs - 100;
+            return restMs > 300
+              ? [walkClip, { clipId: `clip-${ci.instanceId}-idle`, instanceId: ci.instanceId, action: 'idle', startMs: plan.durationMs + 100, durationMs: restMs, loop: true }]
+              : [walkClip];
+          }
+          return [{
             clipId: `clip-${ci.instanceId}-${act}`,
             instanceId: ci.instanceId,
             action: (['idle', 'walk', 'turn', 'wave', 'jump', 'point'].includes(act) ? act : 'idle') as any,
             startMs: 0,
             durationMs,
             loop: true,
-          };
+          }];
         });
 
         const animationData: VectorSceneData = {
@@ -1285,6 +1365,9 @@ export class StoryImporterService {
                 ? { width: 1080, height: 1350 }
                 : { width: 1280, height: 720 },
           activeFormat: draft.aspectRatio as any,
+          // "Wide shot, Slow pan right" from the script, as the editor's camera settings.
+          ...(cameraMovementFromDirection(draft.cameraDirection) ? { cameraMovement: cameraMovementFromDirection(draft.cameraDirection) } : {}),
+          ...(shotTypeFromDirection(draft.cameraDirection) ? { shotType: shotTypeFromDirection(draft.cameraDirection) } : {}),
           characterInstances,
           animationClips: clips,
           expressionCues,
@@ -1307,7 +1390,11 @@ export class StoryImporterService {
             sceneNotes: draft.sceneNotes || [],
             pacing: draft.pacing,
           },
-        };
+          // The narration voice follows the story's voice engine (the inspector reads this).
+          ...(voiceEngine
+            ? { narrationConfig: { provider: narratorVoice.provider, voice: narratorVoice.voiceId, lang: voiceLang } }
+            : {}),
+        } as VectorSceneData;
 
         const sceneId = `${storyId}-scene-${sceneNum}-${randomUUID().slice(0, 6)}`;
         await tx.scene.create({
@@ -1365,6 +1452,20 @@ export class StoryImporterService {
           if (value !== undefined) currentProduction[key] = value;
         }
         if (Object.keys(currentProduction).length > 0) currentBible.scriptProduction = currentProduction;
+        // The script asked for rain, fog, leaves...: show them in the video too, unless this story
+        // already has its own animation settings (the Standard preset would hide them).
+        const asksForEnvironment = draftScenes.some((scene) =>
+          (scene.suggestedOverlays || []).some((overlay: any) => ENVIRONMENTAL_OVERLAY_TYPES.includes(String(overlay?.type))),
+        );
+        const savedProduction = currentBible.productionConfig && typeof currentBible.productionConfig === 'object'
+          ? currentBible.productionConfig
+          : {};
+        if (asksForEnvironment && !savedProduction.animationPreset && !savedProduction.animationCapabilities) {
+          currentBible.productionConfig = {
+            ...savedProduction,
+            animationCapabilities: { environmentalAnimation: true },
+          };
+        }
         if (input.look !== undefined) currentBible.look = input.look;
         if (input.bibles !== undefined) currentBible.bibles = input.bibles;
         if (input.globalContinuity !== undefined) currentBible.globalContinuity = input.globalContinuity;
@@ -1444,6 +1545,10 @@ export class StoryImporterService {
     const storyId = `story-${Date.now()}-${randomUUID().slice(0, 8)}`;
     const language = input.language || 'Hindi';
     const isHindi = language.toLowerCase().includes('hi');
+    const voiceEngine = normalizeVoiceEngine(input.voiceEngine);
+    const voiceLang: 'hi' | 'en' = isHindi ? 'hi' : 'en';
+    const takenVoices = new Set<string>();
+    voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter('Narrator', voiceLang), voiceLang, takenVoices);
 
     // 1. Create story record
     const storyRecord = await createStory({
@@ -1469,9 +1574,10 @@ export class StoryImporterService {
       let charRec = await getCharacterByName(cleanName);
       let charId = charRec?.id;
       if (!charRec) {
-        const charVoiceId = resolveCanonicalVoiceForCharacter(cleanName, isHindi ? 'hi' : 'en');
+        const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(cleanName, voiceLang), voiceLang, takenVoices);
         const voiceConfig = {
-          voiceId: charVoiceId,
+          voiceId: engineVoice.voiceId,
+          provider: engineVoice.provider,
           lang: isHindi ? 'hi' : 'en',
           speed: 1.0,
           style: 'cheerful',
@@ -1520,6 +1626,17 @@ export class StoryImporterService {
       title: input.title,
       targetDurationSeconds: input.targetDurationSeconds,
       language,
+      voiceEngine: input.voiceEngine,
+      platform: input.platform,
+      aspectRatio: input.aspectRatio,
+      targetAudience: input.targetAudience,
+      hook: input.hook,
+      callToAction: input.callToAction,
+      originalScript: input.originalScript,
+      look: input.look,
+      bibles: input.bibles,
+      globalContinuity: input.globalContinuity,
+      endScreen: input.endScreen,
     });
 
     return { storyId, story: storyRecord, scenes };

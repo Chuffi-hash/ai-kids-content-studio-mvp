@@ -136,10 +136,11 @@
         {
           "characterId": "char_001",
           "animation": "walk",
-          "action": "Flies ahead to lead the way",
+          "gait": "run",
+          "travelDirection": "right",
+          "action": "Hurries ahead to lead the way",
           "startPosition": "left",
-          "endPosition": "center",
-          "facingDirection": "right"
+          "endPosition": "center"
         },
         {
           "characterId": "char_002",

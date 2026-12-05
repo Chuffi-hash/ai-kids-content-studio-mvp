@@ -16,6 +16,7 @@ import {
 import type { LipSyncMeta } from '../audio-generation/audio-alignment.provider.js';
 import { calculateExportSceneDurationSeconds } from './video-export-timeline.js';
 import {
+  ENVIRONMENTAL_OVERLAY_TYPES,
   outputFormatToAspectRatio,
   resolveVideoProductionConfig,
 } from '../production-config/video-production-config.service.js';
@@ -182,6 +183,7 @@ export interface RemotionScene {
   cameraMovement?: string;
   cameraRotation?: string;
   cameraRotationDegrees?: number;
+  cameraZoom?: { from: number; to: number; focusX?: number; focusY?: number };
   narration?: {
     url: string;
     startMs?: number;
@@ -1255,7 +1257,10 @@ export class RemotionManifestAdapter {
         loop: clip.loop ?? true,
         speedMultiplier: clip.speedMultiplier ?? 1.0,
         motionMode: clip.motionMode || 'in_place',
+        // motionPath carries startScale/endScale for walks towards or away from the camera.
         motionPath: clip.motionPath,
+        // Without the gait a run would play the walk frames in the MP4.
+        ...(clip.gait ? { gait: clip.gait } : {}),
       }));
 
       // 6. Expression Cues
@@ -1321,23 +1326,19 @@ export class RemotionManifestAdapter {
 
       const finalOverlays = caps.environmentalAnimation
         ? adaptedOverlays
-        : adaptedOverlays.filter(
-            (o: any) =>
-              ![
-                'rain',
-                'snowfall',
-                'wind',
-                'falling_leaves',
-                'sunshine_rays',
-                'heat_shimmer',
-                'fog_mist',
-                'lightning',
-                'water_splashes',
-                'butterflies',
-                'flying_birds',
-                'moving_clouds',
-              ].includes(o.type),
-          );
+        : adaptedOverlays.filter((o: any) => !ENVIRONMENTAL_OVERLAY_TYPES.includes(o.type));
+      const hiddenOverlayTypes = adaptedOverlays
+        .filter((o: any) => !finalOverlays.includes(o))
+        .map((o: any) => String(o.type));
+      if (hiddenOverlayTypes.length > 0) {
+        // The editor canvas still draws them, so say why the video does not.
+        validationWarnings.push({
+          code: 'ENVIRONMENT_OVERLAYS_HIDDEN',
+          severity: 'warning',
+          sceneId: scene.sceneId || scene.id || `scene-${sceneNum}`,
+          message: `Scene ${sceneNum}: ${[...new Set(hiddenOverlayTypes)].join(', ')} will not appear in the video because Environment Animation is off for this story. Turn it on in Story Details (or choose the Full animation preset).`,
+        });
+      }
 
       adaptedScenes.push({
         id: scene.sceneId || scene.id || `scene-${sceneNum}`,
@@ -1349,6 +1350,8 @@ export class RemotionManifestAdapter {
         shots: adaptedShots,
         background: backgroundConfig,
         cameraMovement,
+        // Editor "Camera Zoom": start/end size and the point zoomed into.
+        cameraZoom: caps.cameraMovement ? sanitizeCameraZoom(animData.cameraZoom) : undefined,
         cameraRotation,
         cameraRotationDegrees,
         narration: caps.narration ? narrationConfig : undefined,
@@ -1392,4 +1395,14 @@ export class RemotionManifestAdapter {
       scenes: adaptedScenes,
     };
   }
+}
+
+function sanitizeCameraZoom(raw: any): { from: number; to: number; focusX: number; focusY: number } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const zoom = (value: any) => Math.min(2.5, Math.max(1, Number(value) || 1));
+  const point = (value: any) => Math.min(1, Math.max(0, Number.isFinite(Number(value)) ? Number(value) : 0.5));
+  const from = zoom(raw.from);
+  const to = zoom(raw.to);
+  if (from === 1 && to === 1) return undefined;
+  return { from, to, focusX: point(raw.focusX), focusY: point(raw.focusY) };
 }

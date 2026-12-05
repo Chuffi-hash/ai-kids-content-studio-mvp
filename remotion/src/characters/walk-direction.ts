@@ -89,6 +89,35 @@ export function pickWalkSequence<T extends WalkSequenceLike>(
   return null;
 }
 
+/** Gaits with their own generated cycles (stored under animationSequences[gait]). */
+export const LOCOMOTION_GAITS = ['walk', 'run', 'tiptoe', 'march'] as const;
+export type LocomotionGait = (typeof LOCOMOTION_GAITS)[number];
+
+/**
+ * The cycle for a walk clip: the clip's gait drawn for the travel direction (or 45° away),
+ * else the walk cycle for that direction. A run without run frames still steps, with walk frames.
+ */
+export function pickLocomotionSequence<T extends WalkSequenceLike>(
+  sequences: Partial<Record<string, Partial<Record<string, T>>>> | null | undefined,
+  gait: string | null | undefined,
+  facing?: string | null,
+): { gait: string; direction: WalkFacing; sequence: T } | null {
+  if (!sequences) return null;
+  const order = gait && gait !== 'walk' ? [gait, 'walk'] : ['walk'];
+  for (const key of order) {
+    const pick = pickWalkSequence(sequences[key], facing);
+    if (pick) return { gait: key, ...pick };
+  }
+  return null;
+}
+
+/** True when any gait has an approved cycle in any direction: the character can walk. */
+export function hasAnyUsableLocomotionCycle(
+  sequences: Partial<Record<string, Partial<Record<string, WalkSequenceLike>>>> | null | undefined,
+): boolean {
+  return Boolean(sequences && LOCOMOTION_GAITS.some((gait) => hasAnyUsableWalkSequence(sequences[gait])));
+}
+
 /** True when the character has at least one approved walk cycle (any direction). */
 export function hasAnyUsableWalkSequence(sequences: Partial<Record<string, WalkSequenceLike>> | null | undefined): boolean {
   return Boolean(sequences && Object.values(sequences).some((sequence) => isUsableWalkSequence(sequence)));
@@ -100,24 +129,30 @@ export function isSidedView(view?: string | null): boolean {
 }
 
 /**
- * Walk cycles from a character's saved references, in the shape scene instances use:
- * every direction, not only the front one.
+ * Walk/run/tiptoe/march cycles from a character's saved references, in the shape scene
+ * instances use: every gait and every direction, not only the front walk.
  */
 export function walkSequencesFromReferences(
-  references: { animationSequences?: { walk?: Record<string, any> } } | null | undefined,
-): { walk: Record<string, { frames: string[]; frameDurationMs: number; loop: boolean; validationStatus: string }> } | undefined {
-  const raw = references?.animationSequences?.walk;
-  if (!raw || typeof raw !== 'object') return undefined;
-  const walk: Record<string, { frames: string[]; frameDurationMs: number; loop: boolean; validationStatus: string }> = {};
-  for (const [direction, sequence] of Object.entries(raw)) {
-    if (!sequence || typeof sequence !== 'object') continue;
-    const records = Array.isArray(sequence.frames) ? sequence.frames : [];
-    walk[direction] = {
-      frames: records.map((frame: any) => (typeof frame === 'string' ? frame : frame?.url)).filter(Boolean),
-      frameDurationMs: Number(sequence.frameDurationMs) || 125,
-      loop: sequence.loop !== false,
-      validationStatus: sequence.validationStatus || 'needs_review',
-    };
+  references: { animationSequences?: Record<string, Record<string, any> | undefined> } | null | undefined,
+): Partial<Record<LocomotionGait, Record<string, { frames: string[]; frameDurationMs: number; loop: boolean; validationStatus: string }>>> | undefined {
+  const all = references?.animationSequences;
+  if (!all || typeof all !== 'object') return undefined;
+  const result: Partial<Record<LocomotionGait, Record<string, { frames: string[]; frameDurationMs: number; loop: boolean; validationStatus: string }>>> = {};
+  for (const gait of LOCOMOTION_GAITS) {
+    const raw = all[gait];
+    if (!raw || typeof raw !== 'object') continue;
+    const byDirection: Record<string, { frames: string[]; frameDurationMs: number; loop: boolean; validationStatus: string }> = {};
+    for (const [direction, sequence] of Object.entries(raw)) {
+      if (!sequence || typeof sequence !== 'object') continue;
+      const records = Array.isArray(sequence.frames) ? sequence.frames : [];
+      byDirection[direction] = {
+        frames: records.map((frame: any) => (typeof frame === 'string' ? frame : frame?.url)).filter(Boolean),
+        frameDurationMs: Number(sequence.frameDurationMs) || 125,
+        loop: sequence.loop !== false,
+        validationStatus: sequence.validationStatus || 'needs_review',
+      };
+    }
+    if (Object.keys(byDirection).length) result[gait] = byDirection;
   }
-  return Object.keys(walk).length ? { walk } : undefined;
+  return Object.keys(result).length ? result : undefined;
 }

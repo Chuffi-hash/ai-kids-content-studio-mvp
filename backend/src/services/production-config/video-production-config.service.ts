@@ -62,6 +62,12 @@ export const VISUAL_STYLE_PROFILES: Record<
   },
 };
 
+/** Overlays that animate the environment; they render only when environmentalAnimation is on. */
+export const ENVIRONMENTAL_OVERLAY_TYPES: readonly string[] = [
+  'rain', 'snowfall', 'wind', 'falling_leaves', 'sunshine_rays', 'heat_shimmer',
+  'fog_mist', 'lightning', 'water_splashes', 'butterflies', 'flying_birds', 'moving_clouds',
+];
+
 export function getCapabilitiesForAnimationPreset(
   preset: AnimationPreset,
 ): AnimationCapabilitiesConfig {

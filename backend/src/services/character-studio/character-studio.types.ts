@@ -1,3 +1,13 @@
+/**
+ * Gaits with their own generated frame cycles, stored per direction under
+ * canonicalAppearance.references.animationSequences[gait].
+ */
+export type LocomotionAction = 'walk' | 'run' | 'tiptoe' | 'march';
+export const LOCOMOTION_ACTIONS: LocomotionAction[] = ['walk', 'run', 'tiptoe', 'march'];
+export function isLocomotionAction(value: unknown): value is LocomotionAction {
+  return typeof value === 'string' && (LOCOMOTION_ACTIONS as string[]).includes(value);
+}
+
 import { AssetProvenanceRecord } from '../asset-rights/asset-rights.service.js';
 
 export type CharacterFacingDirection =
@@ -115,7 +125,7 @@ export interface CharacterAssetRecord {
   assetType: GenerationCategory;
   direction?: string;
   action?: string;
-  animationAction?: 'walk';
+  animationAction?: LocomotionAction;
   animationDirection?: string;
   frameIndex?: number;
   frameCount?: number;

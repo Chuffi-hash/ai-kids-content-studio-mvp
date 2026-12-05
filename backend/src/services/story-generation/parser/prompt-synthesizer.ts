@@ -9,6 +9,12 @@
  */
 
 import { createHash } from 'crypto';
+import {
+  deriveSceneAtmosphere,
+  describeAtmosphere,
+  isGloomyAtmosphere,
+  stripConflictingAtmosphere,
+} from '../scene-atmosphere.js';
 import { ProjectLookDNA, ProjectBibles, LocationBibleEntry } from './types.js';
 
 export const DEFAULT_PROJECT_LOOK: ProjectLookDNA = {
@@ -23,6 +29,14 @@ export const DEFAULT_PROJECT_LOOK: ProjectLookDNA = {
   tone: 'Joyful, uplifting, inspiring, educational',
   avoid: 'No characters, people, figures, text, captions, subtitles, logos or watermarks. Backdrop only.',
 };
+
+function framingForAspect(aspect?: string): string {
+  const value = String(aspect || '').trim();
+  if (value === '16:9') return 'Cinematic 16:9 widescreen composition, open central foreground for character animation';
+  if (value === '1:1') return 'Square 1:1 composition, open central foreground for character animation';
+  if (value === '4:5') return 'Vertical 4:5 social composition, open central foreground for character animation';
+  return DEFAULT_PROJECT_LOOK.framing;
+}
 
 export class PromptSynthesizer {
   /**
@@ -170,6 +184,8 @@ export class PromptSynthesizer {
     sceneTitle: string;
     locationName?: string;
     timeOfDay?: string;
+    /** The scene's narration/script (any language): its weather and time decide the sky and light. */
+    sceneText?: string;
     cameraDirection?: string;
     aspectRatio?: string;
     visualStyle?: string;
@@ -182,7 +198,8 @@ export class PromptSynthesizer {
       explicitPrompt,
       sceneTitle,
       locationName,
-      timeOfDay = 'DAY',
+      timeOfDay,
+      sceneText,
       cameraDirection,
       aspectRatio,
       visualStyle,
@@ -192,6 +209,22 @@ export class PromptSynthesizer {
       sourceDimensions,
     } = options;
     const activeLook: ProjectLookDNA = { ...DEFAULT_PROJECT_LOOK, ...(look || {}) };
+    // The framing line must name the story's own format, not the default vertical 9:16.
+    if (!look?.framing) activeLook.framing = framingForAspect(aspectRatio || activeLook.aspect);
+
+    // Rain, dusk or darkness in the story replace the look's sunny defaults.
+    const atmosphere = deriveSceneAtmosphere({
+      primaryText: [sceneTitle, sceneText].filter(Boolean).join(' '),
+      secondaryText: explicitPrompt || '',
+      declaredTimeOfDay: timeOfDay,
+    });
+    const atmosphereKnown = Boolean(atmosphere.timeOfDay || atmosphere.weather || atmosphere.dark);
+    const atmosphereText = describeAtmosphere(atmosphere);
+    const gloomy = isGloomyAtmosphere(atmosphere);
+    if (gloomy) {
+      activeLook.lighting = atmosphereText.lighting;
+      activeLook.palette = stripConflictingAtmosphere(activeLook.palette, atmosphere) || 'Muted natural colours';
+    }
 
     // 1. If explicit prompt is present, combine user prompt with Camera Perspective, Aspect Ratio, and Project Look DNA
     if (explicitPrompt && explicitPrompt.trim().length > 10) {
@@ -301,6 +334,11 @@ export class PromptSynthesizer {
       if (activeLook.lighting && !hasLighting) {
         additions.push(activeLook.lighting);
       }
+      if (gloomy) {
+        prompt = stripConflictingAtmosphere(prompt, atmosphere) || prompt;
+        if (atmosphereText.weather && !/rain|storm|snow|fog|mist|बारिश|तूफ़ान|तूफान/i.test(prompt)) additions.push(atmosphereText.weather);
+        additions.push(atmosphereText.sky);
+      }
       if (activeLook.palette && !hasPalette) {
         additions.push(activeLook.palette);
       }
@@ -355,11 +393,15 @@ export class PromptSynthesizer {
     const location = locationName || sceneTitle;
     const locationDesc = bibles?.locations[location]?.desc || location;
 
-    const todDesc = timeOfDay === 'NIGHT'
-      ? 'peaceful night sky with soft moonlight'
-      : (timeOfDay === 'GOLDEN_HOUR'
-        ? 'warm golden hour sunlight with glowing highlights'
-        : 'bright cheerful daylight');
+    const todDesc = atmosphereKnown && (gloomy || atmosphere.weather)
+      ? [atmosphereText.weather, atmosphereText.lighting, atmosphereText.sky].filter(Boolean).join('. ')
+      : timeOfDay === 'NIGHT' || atmosphere.timeOfDay === 'night'
+        ? 'peaceful night sky with soft moonlight'
+        : timeOfDay === 'GOLDEN_HOUR' || atmosphere.timeOfDay === 'evening'
+          ? 'warm golden hour sunlight with glowing highlights'
+          : atmosphere.timeOfDay === 'dawn'
+            ? 'soft pale dawn light'
+            : 'soft natural daylight';
 
     const promptParts = [
       `Create a cinematic 3D storybook illustration of ${locationDesc}.`,

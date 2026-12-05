@@ -339,6 +339,17 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
       topic,
       characters,
       scenes,
+      voiceEngine,
+      platform,
+      aspectRatio,
+      targetAudience,
+      hook,
+      callToAction,
+      originalScript,
+      look,
+      bibles,
+      globalContinuity,
+      endScreen,
     } = req.body;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
@@ -365,6 +376,17 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
       topic,
       characters,
       scenes,
+      voiceEngine,
+      platform,
+      aspectRatio,
+      targetAudience,
+      hook,
+      callToAction,
+      originalScript,
+      look,
+      bibles,
+      globalContinuity,
+      endScreen,
     });
 
     return res.json({
@@ -2528,7 +2550,8 @@ contentRouter.post("/scenes/:sceneId/background-versions/:versionId/restore", as
 });
 
 contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
-  const { sceneId } = req.params;
+  // Either the scene's sceneId or its row id is accepted; it is saved under its sceneId.
+  let sceneId = req.params.sceneId;
   const {
     description,
     title,
@@ -2568,6 +2591,8 @@ contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
         message: `Scene not found: ${sceneId}`,
       });
     }
+    // Images reference Scene.sceneId: a row id would generate the image and then fail to save it.
+    if (scene?.sceneId) sceneId = scene.sceneId;
 
     const sceneTitle = scene ? scene.title : title || `Scene ${sceneId}`;
     const rawScenePrompt = (
@@ -2750,6 +2775,8 @@ contentRouter.post("/scenes/:sceneId/image", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to generate image",
+      // The provider's reason (rate limit, HTTP status, timeout) so the editor can show it.
+      reason: error instanceof Error ? error.message.replace(/ for prompt "[\s\S]*"$/, "").slice(0, 300) : undefined,
     });
   }
 });

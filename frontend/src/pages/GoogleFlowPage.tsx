@@ -186,27 +186,32 @@ function getCharacterDirectionalPreviewViews(
  * Walk cycles are generated per travel direction: a character walking left needs real
  * left-facing leg poses, not the front cycle (or a mirrored side view).
  */
-const WALK_CYCLE_DIRECTIONS: Array<{ value: string; label: string }> = [
-  { value: "front", label: "Toward camera" },
-  { value: "back", label: "Away from camera" },
-  { value: "left", label: "Left" },
-  { value: "right", label: "Right" },
-  { value: "front-left", label: "Diagonal front-left" },
-  { value: "front-right", label: "Diagonal front-right" },
-  { value: "back-left", label: "Diagonal back-left" },
-  { value: "back-right", label: "Diagonal back-right" },
+const WALK_CYCLE_DIRECTIONS: Array<{ value: string; label: string; arrow: string }> = [
+  { value: "front", label: "Toward camera", arrow: "↓" },
+  { value: "back", label: "Away from camera", arrow: "↑" },
+  { value: "left", label: "Left", arrow: "←" },
+  { value: "right", label: "Right", arrow: "→" },
+  { value: "front-left", label: "Diagonal toward camera, left", arrow: "↙" },
+  { value: "front-right", label: "Diagonal toward camera, right", arrow: "↘" },
+  { value: "back-left", label: "Diagonal away, left", arrow: "↖" },
+  { value: "back-right", label: "Diagonal away, right", arrow: "↗" },
 ];
 
-const WALK_GAITS: Array<{ value: string; label: string }> = [
-  { value: "walk", label: "Walk" },
-  { value: "run", label: "Run" },
-  { value: "tiptoe", label: "Tiptoe" },
-  { value: "march", label: "March" },
+const WALK_GAITS: Array<{ value: string; label: string; icon: string }> = [
+  { value: "walk", label: "Walk", icon: "🚶" },
+  { value: "run", label: "Run", icon: "🏃" },
+  { value: "tiptoe", label: "Tiptoe", icon: "🤫" },
+  { value: "march", label: "March", icon: "🥁" },
 ];
 
-function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem, direction = "front") {
+const walkDirectionLabelOf = (direction: string) =>
+  WALK_CYCLE_DIRECTIONS.find((item) => item.value === direction) || { value: direction, label: direction, arrow: "•" };
+const walkGaitOf = (gait: string) =>
+  WALK_GAITS.find((item) => item.value === gait) || { value: gait, label: gait, icon: "🚶" };
+
+function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem, direction = "front", gait = "walk") {
   const canonical = character.canonicalAppearance || {};
-  const sequence = (canonical.references || {}).animationSequences?.walk?.[direction] || null;
+  const sequence = (canonical.references || {}).animationSequences?.[gait]?.[direction] || null;
   const frameRecords = Array.isArray(sequence?.frames) ? sequence.frames : [];
   const frames = frameRecords.map((frame: any, index: number) => ({
     index,
@@ -226,14 +231,32 @@ function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem, direct
   };
 }
 
-/** Directions whose walk cycle is complete and approved. */
-function getApprovedWalkDirections(character: StoryFlowCharacterItem): string[] {
+/** Directions whose cycle for `gait` is complete and approved. */
+function getApprovedWalkDirections(character: StoryFlowCharacterItem, gait = "walk"): string[] {
   return WALK_CYCLE_DIRECTIONS
     .map(({ value }) => value)
     .filter((direction) => {
-      const sequence = getCharacterWalkCycleSequence(character, direction);
+      const sequence = getCharacterWalkCycleSequence(character, direction, gait);
       return sequence.isComplete && sequence.validationStatus === "validated";
     });
+}
+
+type LocomotionNeedStatus = "approved" | "review" | "partial" | "missing";
+
+/** The cycles the script asks for, with how far each one is. */
+function getLocomotionNeedStatuses(character: StoryFlowCharacterItem) {
+  return (character.locomotionNeeds || []).map((need) => {
+    const sequence = getCharacterWalkCycleSequence(character, need.direction, need.gait);
+    const status: LocomotionNeedStatus =
+      sequence.isComplete && sequence.validationStatus === "validated"
+        ? "approved"
+        : sequence.isComplete
+          ? "review"
+          : sequence.frames.length > 0
+            ? "partial"
+            : "missing";
+    return { ...need, status, frames: sequence.frames.length };
+  });
 }
 
 function getDisplayCharacterSpecies(character: StoryFlowCharacterItem): string {
@@ -1486,8 +1509,7 @@ export default function GoogleFlowPage() {
     direction = "front",
     gait = "walk",
   ) => {
-    const directionLabel =
-      WALK_CYCLE_DIRECTIONS.find((item) => item.value === direction)?.label || direction;
+    const directionLabel = `${walkGaitOf(gait).label} ${walkDirectionLabelOf(direction).label.toLowerCase()}`;
     if (!selectedStoryId) return;
 
     const context = await fetchStoryFlowContext(selectedStoryId);
@@ -1517,7 +1539,7 @@ export default function GoogleFlowPage() {
       return;
     }
 
-    const savedSequence = getCharacterWalkCycleSequence(character, direction);
+    const savedSequence = getCharacterWalkCycleSequence(character, direction, gait);
     const requiredFrameCount = 6;
     const existingIndexes = new Set(
       savedSequence.frames
@@ -1629,10 +1651,10 @@ export default function GoogleFlowPage() {
     }
   };
 
-  const handleApproveCharacterWalkCycle = async (characterId: string, direction = "front") => {
+  const handleApproveCharacterWalkCycle = async (characterId: string, direction = "front", gait = "walk") => {
     try {
       setGeneratingCharIds((prev) => ({ ...prev, [characterId]: true }));
-      await approveCharacterAnimationSequence(characterId, "walk", direction);
+      await approveCharacterAnimationSequence(characterId, gait as "walk" | "run" | "tiptoe" | "march", direction);
       if (selectedStoryId) {
         await loadStoryContext(selectedStoryId);
         getAllCharacters().then(setCharacters);
@@ -4303,12 +4325,15 @@ export default function GoogleFlowPage() {
                               : isGenerating || isBatchCharRunning
                                 ? "Wait for the current character generation to finish."
                                 : "Generate the missing directions; the approved master remains the Front view.";
-                        const walkDirection = walkDirectionByChar[ch.id] || "front";
-                        const walkGait = walkGaitByChar[ch.id] || "walk";
-                        const walkDirectionLabel =
-                          WALK_CYCLE_DIRECTIONS.find((item) => item.value === walkDirection)?.label || walkDirection;
-                        const approvedWalkDirections = getApprovedWalkDirections(ch);
-                        const walkSequence = getCharacterWalkCycleSequence(ch, walkDirection);
+                        // The script decides what to generate: default to the first cycle it needs
+                        // that is not approved yet.
+                        const locomotionNeeds = getLocomotionNeedStatuses(ch);
+                        const nextNeed = locomotionNeeds.find((need) => need.status !== "approved");
+                        const walkDirection = walkDirectionByChar[ch.id] || nextNeed?.direction || "front";
+                        const walkGait = walkGaitByChar[ch.id] || nextNeed?.gait || "walk";
+                        const walkDirectionLabel = `${walkGaitOf(walkGait).label} · ${walkDirectionLabelOf(walkDirection).label}`;
+                        const approvedWalkDirections = getApprovedWalkDirections(ch, walkGait);
+                        const walkSequence = getCharacterWalkCycleSequence(ch, walkDirection, walkGait);
                         const walkCycleApproved =
                           walkSequence.validationStatus === "validated" &&
                           walkSequence.isComplete;
@@ -4800,11 +4825,15 @@ export default function GoogleFlowPage() {
                                 }
                                 title="Each travel direction has its own walk cycle, drawn from that viewpoint."
                               >
-                                {WALK_CYCLE_DIRECTIONS.map((item) => (
-                                  <option key={item.value} value={item.value}>
-                                    {approvedWalkDirections.includes(item.value) ? "✓ " : ""}{item.label}
-                                  </option>
-                                ))}
+                                {WALK_CYCLE_DIRECTIONS.map((item) => {
+                                  const needed = locomotionNeeds.some((need) => need.direction === item.value && need.gait === walkGait);
+                                  return (
+                                    <option key={item.value} value={item.value}>
+                                      {item.arrow} {item.label}
+                                      {approvedWalkDirections.includes(item.value) ? " ✓" : needed ? " • needed" : ""}
+                                    </option>
+                                  );
+                                })}
                               </select>
                               <select
                                 className="flow-select sm"
@@ -4814,10 +4843,13 @@ export default function GoogleFlowPage() {
                                 onChange={(event) =>
                                   setWalkGaitByChar((prev) => ({ ...prev, [ch.id]: event.target.value }))
                                 }
-                                title="Gait used for frames generated next. Frames already saved keep theirs."
+                                title="Walk, run, tiptoe and march are separate cycles: each needs its own six frames per direction."
                               >
                                 {WALK_GAITS.map((item) => (
-                                  <option key={item.value} value={item.value}>{item.label}</option>
+                                  <option key={item.value} value={item.value}>
+                                    {item.icon} {item.label}
+                                    {locomotionNeeds.some((need) => need.gait === item.value) ? " • in script" : ""}
+                                  </option>
                                 ))}
                               </select>
                               <button
@@ -4837,14 +4869,14 @@ export default function GoogleFlowPage() {
                               >
                                 <span>
                                   {isGenerating
-                                    ? "Generating Walk Cycle..."
+                                    ? `Generating ${walkGaitOf(walkGait).label}...`
                                     : walkCycleApproved
-                                      ? "✓ Walk Cycle Ready"
+                                      ? `✓ ${walkGaitOf(walkGait).label} ${walkDirectionLabelOf(walkDirection).arrow} Ready`
                                       : walkCycleComplete
-                                        ? "Review Walk Cycle"
+                                        ? `Review ${walkGaitOf(walkGait).label} Cycle`
                                         : walkSequence.frames.length > 0
-                                          ? `Continue Walk Cycle (${walkSequence.frames.length}/6)`
-                                          : "Generate Walk Cycle"}
+                                          ? `Continue ${walkGaitOf(walkGait).label} ${walkDirectionLabelOf(walkDirection).arrow} (${walkSequence.frames.length}/6)`
+                                          : `Generate ${walkGaitOf(walkGait).label} ${walkDirectionLabelOf(walkDirection).arrow}`}
                                 </span>
                               </button>
 
@@ -4852,14 +4884,14 @@ export default function GoogleFlowPage() {
                                 type="button"
                                 className="flow-btn secondary sm"
                                 disabled={!walkCycleComplete || walkCycleApproved || isGenerating}
-                                onClick={() => handleApproveCharacterWalkCycle(ch.id, walkDirection)}
+                                onClick={() => handleApproveCharacterWalkCycle(ch.id, walkDirection, walkGait)}
                                 title={
                                   walkCycleComplete
                                     ? "Approve the complete six-frame walk cycle for use in the editor."
                                     : "Generate all six walk-cycle frames before approving."
                                 }
                               >
-                                <span>{walkCycleApproved ? "✓ Approved" : "Approve Walk Cycle"}</span>
+                                <span>{walkCycleApproved ? "✓ Approved" : `Approve ${walkGaitOf(walkGait).label} ${walkDirectionLabelOf(walkDirection).arrow}`}</span>
                               </button>
 
                               <button
@@ -4874,6 +4906,59 @@ export default function GoogleFlowPage() {
                                 <span>Studio ↗</span>
                               </button>
                             </div>
+                            {ch.masterReferenceApproved && (
+                              <div className="flow-locomotion-needs" data-testid={`locomotion-needs-${ch.id}`}>
+                                <div className="flow-locomotion-needs-head">
+                                  <strong>🎬 Movement your script needs</strong>
+                                  {locomotionNeeds.length > 0 && (
+                                    <span>
+                                      {locomotionNeeds.filter((need) => need.status === "approved").length}/{locomotionNeeds.length} ready
+                                    </span>
+                                  )}
+                                </div>
+                                {locomotionNeeds.length === 0 ? (
+                                  <p>
+                                    No scene makes {ch.name} walk yet, so nothing is required. Write movement into the script
+                                    (for example "runs toward the camera" or "tiptoes to the left") and it appears here.
+                                  </p>
+                                ) : (
+                                  <div className="flow-locomotion-chips">
+                                    {locomotionNeeds.map((need) => {
+                                      const direction = walkDirectionLabelOf(need.direction);
+                                      const gaitInfo = walkGaitOf(need.gait);
+                                      const selected = need.direction === walkDirection && need.gait === walkGait;
+                                      return (
+                                        <button
+                                          key={`${need.gait}-${need.direction}`}
+                                          type="button"
+                                          className={`flow-locomotion-chip is-${need.status}${selected ? " is-selected" : ""}`}
+                                          disabled={isGenerating}
+                                          onClick={() => {
+                                            setWalkDirectionByChar((prev) => ({ ...prev, [ch.id]: need.direction }));
+                                            setWalkGaitByChar((prev) => ({ ...prev, [ch.id]: need.gait }));
+                                          }}
+                                          title={`Used in ${need.scenes.map((scene) => `Scene ${scene.number}: ${scene.title}`).join(", ")}. Click to select it, then Generate.`}
+                                        >
+                                          <span className="flow-locomotion-chip-main">
+                                            {gaitInfo.icon} {gaitInfo.label} {direction.arrow} {direction.label}
+                                          </span>
+                                          <span className="flow-locomotion-chip-meta">
+                                            {need.status === "approved"
+                                              ? "✓ Ready"
+                                              : need.status === "review"
+                                                ? "Review & approve"
+                                                : need.status === "partial"
+                                                  ? `${need.frames}/6 frames`
+                                                  : "Not generated"}
+                                            {" · "}Scene {need.scenes.map((scene) => scene.number).join(", ")}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                             {walkSequence.frames.length > 0 && (
                               <div className="flow-char-readiness-note" role="status">
                                 <strong>Walk cycle · {walkDirectionLabel} · {walkSequence.frames.length}/6 frames</strong>

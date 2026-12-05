@@ -144,7 +144,9 @@
         "action": { "type": "string", "minLength": 1 },
         "startPosition": { "type": "string", "enum": ["left", "center", "right", "offscreen-left", "offscreen-right"] },
         "endPosition": { "type": "string", "enum": ["left", "center", "right", "offscreen-left", "offscreen-right"] },
-        "facingDirection": { "type": "string", "enum": ["left", "right", "front", "back"] },
+        "gait": { "type": "string", "enum": ["walk", "run", "tiptoe", "march"], "description": "How the character moves when animation is walk. Each gait needs its own generated cycle per direction." },
+        "travelDirection": { "type": "string", "enum": ["front", "front-left", "front-right", "left", "right", "back-left", "back-right", "back"], "description": "Direction of travel as seen by the camera: front = toward the camera (gets bigger), back = away (gets smaller), diagonals combine both." },
+        "facingDirection": { "type": "string", "enum": ["front", "front-left", "front-right", "left", "right", "back-left", "back-right", "back"] },
         "expression": { "$ref": "#/definitions/expression" },
         "bodyMovement": { "type": "string" },
         "extensions": { "$ref": "#/definitions/extensions" }

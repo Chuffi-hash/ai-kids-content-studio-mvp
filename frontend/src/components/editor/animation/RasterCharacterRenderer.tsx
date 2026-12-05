@@ -7,7 +7,7 @@ import {
   withPlacedRasterMouth,
 } from '../../../../../remotion/src/characters/raster-mouth';
 import { RasterMouthOverlay } from '../../../../../remotion/src/characters/RasterMouthOverlay';
-import { isSidedView, pickWalkSequence } from '../../../../../remotion/src/characters/walk-direction';
+import { isSidedView, pickLocomotionSequence } from '../../../../../remotion/src/characters/walk-direction';
 
 interface RasterCharacterRendererProps {
   instance: CharacterInstance;
@@ -50,8 +50,9 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
   // A turn-around uses the saved eight approved directional views in sequence.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
   if ((pose as any).activeAction === 'walk') {
-    // The cycle drawn for the travel direction (or one 45° away); never another side's legs.
-    const walkPick = pickWalkSequence((instance as any).animationSequences?.walk, facing);
+    // The clip's gait (run, tiptoe…) drawn for the travel direction, or one 45° away, else the
+    // walk cycle for it; never another side's legs.
+    const walkPick = pickLocomotionSequence((instance as any).animationSequences, (pose as any).activeGait, facing);
     const walkSequence = walkPick?.sequence as any;
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
     if (walkPick && frames.length >= 4) {

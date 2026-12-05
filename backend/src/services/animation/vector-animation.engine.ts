@@ -31,6 +31,9 @@ export interface MotionPath {
   endX: number;
   endY: number;
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
+  /** Size multipliers along the path (walking towards or away from the camera); 1 when absent. */
+  startScale?: number;
+  endScale?: number;
 }
 
 export type CharacterFacingDirection =
@@ -58,7 +61,7 @@ export interface CharacterInstance {
   imageUrl?: string;
   directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
   /** Approved raster animation frames, grouped by action and facing direction. */
-  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
+  animationSequences?: Partial<Record<'walk' | 'run' | 'tiptoe' | 'march', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
   mouthAnchor?: {
     x: number;
@@ -95,6 +98,8 @@ export interface AnimationClip {
   speedMultiplier?: number;
   motionMode?: 'in_place' | 'motion_path';
   motionPath?: MotionPath;
+  /** walk (default), run, tiptoe or march: picks the matching cycle for walk clips. */
+  gait?: 'walk' | 'run' | 'tiptoe' | 'march';
   facingDirection?: CharacterFacingDirection;
 }
 

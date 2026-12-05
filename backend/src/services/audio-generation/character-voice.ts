@@ -59,3 +59,51 @@ export function resolveCharacterVoiceChoice(input: {
   }
   return { provider: line.provider || scene.provider || character.provider || undefined, source: 'none' };
 }
+
+/** Voice engine chosen for a whole story (import page). */
+export type StoryVoiceEngine = 'kokoro' | 'fish_audio';
+
+export function normalizeVoiceEngine(raw?: string | null): StoryVoiceEngine | undefined {
+  const value = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (value === 'fish' || value === 'fish_audio' || value === 'fishaudio') return 'fish_audio';
+  if (value === 'kokoro') return 'kokoro';
+  return undefined;
+}
+
+/** Fish Audio presets by gender, best match for the language first. */
+const FISH_VOICES_BY_GENDER: Record<'hi' | 'en', Record<'female' | 'male', string[]>> = {
+  hi: {
+    female: ['fish_female_narrator', 'fish_female_bright'],
+    male: ['fish_male_narrator', 'fish_male_storyteller', 'fish_male_friendly'],
+  },
+  en: {
+    female: ['fish_female_bright', 'fish_female_narrator'],
+    male: ['fish_male_friendly', 'fish_male_narrator', 'fish_male_storyteller'],
+  },
+};
+
+/** Gender of a Kokoro voice id (hf_alpha → female, am_adam → male). */
+function kokoroGender(voiceId: string): 'female' | 'male' {
+  return /^[a-z]m_/i.test(voiceId) ? 'male' : 'female';
+}
+
+/**
+ * The voice a new character (or the narrator) starts with for the story's voice engine.
+ * `kokoroVoiceId` is the name-based Kokoro choice; with Fish Audio the same gender is kept
+ * and characters get different voices while there are enough (`taken` is updated).
+ */
+export function voiceForEngine(
+  engine: StoryVoiceEngine | undefined,
+  kokoroVoiceId: string,
+  lang: 'hi' | 'en',
+  taken: Set<string>,
+): { voiceId: string; provider: string } {
+  if (engine !== 'fish_audio') {
+    taken.add(kokoroVoiceId);
+    return { voiceId: kokoroVoiceId, provider: 'kokoro' };
+  }
+  const options = FISH_VOICES_BY_GENDER[lang][kokoroGender(kokoroVoiceId)];
+  const voiceId = options.find((option) => !taken.has(option)) || options[taken.size % options.length];
+  taken.add(voiceId);
+  return { voiceId, provider: 'fish_audio' };
+}

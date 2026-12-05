@@ -45,8 +45,8 @@ test('only views drawn for a side are protected from mirroring', () => {
 
 test('every saved direction is copied into the instance', () => {
   const result = walkSequencesFromReferences({ animationSequences: { walk: { right: { frames: [{ url: '/r.png' }] }, back: cycle() } } });
-  assert.deepEqual(Object.keys(result!.walk).sort(), ['back', 'right']);
-  assert.deepEqual(result!.walk.right.frames, ['/r.png']);
+  assert.deepEqual(Object.keys(result!.walk ?? {}).sort(), ['back', 'right']);
+  assert.deepEqual(result!.walk?.right.frames, ['/r.png']);
 });
 
 test('the MP4 evaluator faces the travel direction during and after a walk', () => {
@@ -68,4 +68,33 @@ test('the MP4 evaluator faces the travel direction during and after a walk', () 
   assert.equal(evaluateCharacterPose(instance, clips, 1000).facingDirection, 'right');
   assert.equal(evaluateCharacterPose(instance, clips, 2500).facingDirection, 'right', 'keeps facing where it went');
   assert.equal(evaluateCharacterPose(instance, clips, 4000).facingDirection, 'back', 'walking up the screen walks away');
+});
+
+test('a run clip plays the run cycle; without one it falls back to the walk cycle', async () => {
+  const { pickLocomotionSequence, hasAnyUsableLocomotionCycle } = await import('./characters/walk-direction');
+  const sequences = { walk: { left: cycle() }, run: { left: cycle() } };
+  assert.equal(pickLocomotionSequence(sequences, 'run', 'left')?.gait, 'run');
+  assert.equal(pickLocomotionSequence({ walk: { left: cycle() } }, 'run', 'left')?.gait, 'walk');
+  assert.equal(pickLocomotionSequence({ run: { right: cycle() } }, 'run', 'left'), null);
+  assert.equal(hasAnyUsableLocomotionCycle({ tiptoe: { back: cycle() } }), true);
+  assert.equal(hasAnyUsableLocomotionCycle({ walk: { left: cycle(false) } }), false);
+});
+
+test('walking toward the camera grows along the path and keeps the size after', () => {
+  const instance: any = {
+    instanceId: 'i2', characterId: 'c2', characterType: 'raster', imageUrl: '/front.png',
+    x: 640, y: 470, scale: 1, facingDirection: 'front',
+    animationSequences: { run: { front: cycle() } },
+  };
+  const clips: any[] = [{
+    clipId: 'r1', instanceId: 'i2', action: 'walk', gait: 'run', startMs: 0, durationMs: 1000,
+    motionMode: 'motion_path', motionPath: { startX: 640, startY: 384, endX: 640, endY: 470, startScale: 0.78, endScale: 1 },
+  }];
+  const start = evaluateCharacterPose(instance, clips, 0);
+  const middle = evaluateCharacterPose(instance, clips, 500);
+  const after = evaluateCharacterPose(instance, clips, 1500);
+  assert.ok(start.scale < middle.scale && middle.scale <= 1);
+  assert.equal(middle.facingDirection, 'front');
+  assert.equal(middle.activeGait, 'run');
+  assert.equal(after.scale, 1);
 });

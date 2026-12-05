@@ -1,4 +1,5 @@
 import React, { useRef, useMemo } from "react";
+import { clampCameraPan, evaluateCameraZoom } from '../../../../../remotion/src/manifest';
 import {
   VectorSceneData,
   CharacterInstance,
@@ -372,12 +373,27 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
     scale = Math.max(scale, 1.12);
   }
 
+  // A custom "Camera Zoom" replaces the movement's zoom and zooms into its focus point,
+  // exactly as the video renderer does.
+  let pivotX = cx;
+  let pivotY = cy;
+  if (animationData.cameraZoom) {
+    const zoom = evaluateCameraZoom(animationData.cameraZoom, t);
+    scale = zoom.scale;
+    pivotX = zoom.originX * canvasWidth;
+    pivotY = zoom.originY * canvasHeight;
+  }
+
+  if (rotationDeg === 0) {
+    ({ dx, dy } = clampCameraPan(dx, dy, scale, pivotX / canvasWidth, pivotY / canvasHeight, canvasWidth, canvasHeight));
+  }
+
   scale = Number(scale.toFixed(4));
   dx = Number(dx.toFixed(2));
   dy = Number(dy.toFixed(2));
   rotationDeg = Number(rotationDeg.toFixed(2));
 
-  const cameraTransform = `translate(${cx + dx}, ${cy + dy}) rotate(${rotationDeg}) scale(${scale}) translate(${-cx}, ${-cy})`;
+  const cameraTransform = `translate(${pivotX + dx}, ${pivotY + dy}) rotate(${rotationDeg}) scale(${scale}) translate(${-pivotX}, ${-pivotY})`;
   const isBgRemoved = Boolean(animationData.background?.removed);
 
   return (

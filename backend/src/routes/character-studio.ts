@@ -15,6 +15,7 @@ import { CharacterReferenceService } from '../services/character-studio/characte
 import {
   CharacterGenerationPrompt,
   GenerationCategory,
+  isLocomotionAction,
 } from '../services/character-studio/character-studio.types.js';
 import {
   createCharacter,
@@ -283,19 +284,19 @@ characterStudioRouter.post('/characters/:id/processed-assets/background-removal'
 characterStudioRouter.post('/characters/:id/animation-sequences/:action/:direction/approve', async (req, res) => {
   try {
     const { id, action, direction } = req.params;
-    if (action !== 'walk') {
-      return res.status(400).json({ message: 'Unsupported animation sequence action.' });
+    if (!isLocomotionAction(action)) {
+      return res.status(400).json({ message: 'Unsupported animation sequence action (walk, run, tiptoe or march).' });
     }
     const result = await referenceService.approveAnimationSequence(
       id,
-      'walk',
+      action,
       String(direction || 'front'),
     );
     return res.json({
       success: true,
       sequence: result.sequence,
       character: result.character,
-      message: 'Walk cycle approved and ready for the editor.',
+      message: `${action.charAt(0).toUpperCase()}${action.slice(1)} cycle approved and ready for the editor.`,
     });
   } catch (err: any) {
     console.error('[CharacterStudio] Animation sequence approval failed:', err);

@@ -148,6 +148,15 @@ export function sanitizeTextForTTS(rawText: string): string {
       continue;
     }
 
+    // Script direction labels ("**Visual Direction:** ...") are never spoken: the label goes,
+    // the sentence after it stays (story scripts often narrate there). A bare label is dropped.
+    const directionLabel = /^(?:visual\s+direction|stage\s+direction|scene\s+direction|scene\s+description|direction|दृश्य\s+निर्देश|निर्देश)\s*(?::|—|-)\s*/i;
+    if (directionLabel.test(stripped)) {
+      const rest = stripped.replace(directionLabel, '').trim();
+      if (rest) cleanLines.push(rest);
+      continue;
+    }
+
     // Strip leading "Narration:" or "Narrator:" label if present
     const narrationPrefixMatch = stripped.match(/^(?:narration|narrator|सूत्रधार|कथावाचक)\s*(?::|—|-)\s*(.+)/i);
     if (narrationPrefixMatch && narrationPrefixMatch[1]) {
@@ -354,13 +363,20 @@ export class AudioGenerationService {
     wordTimingIsApproximate: boolean;
     wordTimingWarning?: string;
   }> {
-    const { sceneId, narration, provider, voice, speed = 1.0, effect = 'normal', lang, emotion = 'neutral', emotionIntensity } = options;
+    const { sceneId, narration, speed = 1.0, effect = 'normal', emotion = 'neutral', emotionIntensity } = options;
 
     if (!narration || narration.trim().length === 0) {
       throw new Error('Narration text is required for audio generation');
     }
 
     const scene = await getSceneBySceneId(sceneId);
+    // A caller that names no voice (bulk generation, render-time regeneration) uses the
+    // narrator voice saved on the scene, e.g. the Fish Audio narrator chosen at import.
+    const savedNarration = (scene?.animationData as any)?.narrationConfig || {};
+    const useSaved = !options.provider && !options.voice;
+    const provider = options.provider || (useSaved ? savedNarration.provider : undefined) || undefined;
+    const voice = options.voice || (useSaved ? savedNarration.voice : undefined) || undefined;
+    const lang = options.lang || (useSaved ? savedNarration.lang : undefined) || undefined;
     const story = scene?.storyId ? await getStoryByStoryId(scene.storyId) : null;
     const effectiveLang = resolveEffectiveLanguage({
       lang,

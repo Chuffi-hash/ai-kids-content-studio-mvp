@@ -11,6 +11,9 @@ export interface MotionPath {
   endX: number;
   endY: number;
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
+  /** Size multipliers along the path (walking towards or away from the camera); 1 when absent. */
+  startScale?: number;
+  endScale?: number;
 }
 
 export type CharacterFacingDirection =
@@ -39,7 +42,7 @@ export interface CharacterInstance {
   imageUrl?: string;
   directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
   /** Reviewed raster pose frames, keyed by action and facing direction. */
-  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
+  animationSequences?: Partial<Record<'walk' | 'run' | 'tiptoe' | 'march', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
   mouthAnchor?: {
     x: number;
@@ -80,6 +83,8 @@ export interface AnimationClip {
   speedMultiplier?: number;
   motionMode?: 'in_place' | 'motion_path';
   motionPath?: MotionPath;
+  /** walk (default), run, tiptoe or march: picks the matching cycle for walk clips. */
+  gait?: 'walk' | 'run' | 'tiptoe' | 'march';
 }
 
 export interface VectorPartShape {
@@ -372,6 +377,8 @@ export interface VectorSceneData {
   cameraMovement?: string;
   cameraRotation?: string;
   cameraRotationDegrees?: number;
+  /** Custom zoom: size at start/end (1 = full frame) and the point zoomed into (0..1 of the frame). */
+  cameraZoom?: { from: number; to: number; focusX?: number; focusY?: number };
   characterInstances: CharacterInstance[];
   animationClips: AnimationClip[];
   dialogue?: Array<{ speaker: string; text: string }>;
@@ -417,6 +424,8 @@ export interface EvaluatedCharacterPose {
   rightLegAngle: number;
   chestScaleY: number;
   activeAction: AnimationActionType;
+  /** Gait of the active walk clip (walk, run, tiptoe, march). */
+  activeGait?: 'walk' | 'run' | 'tiptoe' | 'march';
   /** Milliseconds elapsed within the current action; used by raster frame sequences. */
   actionElapsedMs: number;
   expression?: FacialExpression;

@@ -1124,6 +1124,8 @@ export async function createStoryFromDraft(payload: {
   visualStyle?: string;
   audience?: string;
   topic?: string;
+  /** kokoro or fish_audio: voices for new characters and the narrator. */
+  voiceEngine?: string;
   characters?: Array<{
     id?: string;
     name: string;
@@ -1133,7 +1135,9 @@ export async function createStoryFromDraft(payload: {
     description?: string;
   }>;
   scenes: DraftStoryboardScene[];
-}): Promise<{ success: boolean; storyId: string; story: any; scenes: any[] }> {
+} & Pick<DraftStoryboardResult,
+  'platform' | 'aspectRatio' | 'targetAudience' | 'hook' | 'callToAction' | 'originalScript'
+  | 'look' | 'bibles' | 'globalContinuity' | 'endScreen'>): Promise<{ success: boolean; storyId: string; story: any; scenes: any[] }> {
   const res = await fetch(`${API_URL}/api/content/story/create-from-draft`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

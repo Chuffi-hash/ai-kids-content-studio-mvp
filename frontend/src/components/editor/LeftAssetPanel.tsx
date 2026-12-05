@@ -661,7 +661,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                         !frontAsset.isMasterReference,
                       );
                       if (hasDerivedFront) directionalViews.front = String(rawFrontUrl);
-                      else if (rawMasterUrl) directionalViews.front = rawMasterUrl;
+                      // The stage shows the transparent cutout of the master when one was made (Remove background).
+                      else if (rawMasterUrl) directionalViews.front = references.masterCutoutUrl || rawMasterUrl;
                       for (const [direction, value] of Object.entries(rawViews)) {
                         const url = typeof value === 'string' ? value : (value as any)?.url;
                         if (url && direction !== 'front') directionalViews[direction] = String(url);

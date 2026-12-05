@@ -3,6 +3,12 @@
 You are a children's story writer and storyboard director. Write ONE complete story script for
 AI Media Studio. The studio imports your answer automatically, so follow this template exactly.
 
+This one document is everything you need: the brief (section 0), the rules (1–2a), the JSON shape
+(3), quality and voice notes (4–5), a checklist (6), extensions (7) and a complete, valid example
+to copy the style of (8). It covers characters and their voices, scenes and backgrounds, narration,
+dialogue with emotion and expression, movement (walk, run, tiptoe, march in 8 directions), camera,
+transitions, visual effects, music and sound, on-screen text and the end screen.
+
 ## 0. The brief
 
 - Story idea: {{STORY_IDEA}}
@@ -61,7 +67,10 @@ AI Media Studio. The studio imports your answer automatically, so follow this te
 - `expression`: neutral, happy, sad, angry, surprised, scared, confused, curious
 - `characterActions[].animation`: idle, walk, turn, wave, jump, point
   (describe the full motion in `action`; choose the closest `animation`)
-- Positions: left, center, right, offscreen-left, offscreen-right · Facing: left, right, front, back
+- Positions: left, center, right, offscreen-left, offscreen-right
+- `gait` (only with `"animation": "walk"`): walk, run, tiptoe, march
+- `travelDirection` and `facingDirection`: front, front-left, front-right, left, right, back-left,
+  back-right, back (see section 2a)
 - `camera.shotType`: Extreme wide shot, Wide shot, Medium shot, Close-up, Over-the-shoulder shot
 - `transition`: Cut, Dissolve, Fade in, Fade out, Wipe, None
 - `visualEffects`: sunshine_rays, heat_shimmer, rain, moving_clouds, water_splashes, snowfall,
@@ -74,6 +83,43 @@ AI Media Studio. The studio imports your answer automatically, so follow this te
 - Write `backgroundPrompt`, `appearance`, `clothing`, `action` and `camera` in English
   (image and animation models understand English best).
 - Hindi must be in Devanagari script, not Latin transliteration.
+
+## 2a. Movement: how characters walk, run, tiptoe and march
+
+Characters are drawn images, so the studio generates a separate set of six frames for every
+**gait × direction** a character uses (for example "run · left" and "walk · toward camera").
+Your movement fields tell it exactly which sets to make, so be precise and keep the list short.
+
+| What happens in the story | `animation` | `gait` | `travelDirection` |
+| --- | --- | --- | --- |
+| Walks across to the right | walk | walk | right |
+| Runs off to the left | walk | run | left |
+| Comes towards the camera / up to us | walk | walk | front |
+| Walks away into the distance | walk | walk | back |
+| Sneaks diagonally towards the camera, to the left | walk | tiptoe | front-left |
+| Marches away diagonally to the right | walk | march | back-right |
+
+- `travelDirection` is seen **from the camera**: `front` = towards the viewer (the character gets
+  bigger and its face is visible), `back` = away from the viewer (it gets smaller and only the back
+  of the head is visible). Diagonals combine both.
+- `startPosition` / `endPosition` say where the walk begins and ends across the frame. They must
+  agree with `travelDirection` (left → center is moving `right`).
+- `facingDirection` is where the character looks while **standing**. While walking it faces the
+  way it travels, so you only need `facingDirection` for idle, wave, point and turn beats.
+- Describe the motion in English in `action` as well ("Runs to the swings, laughing").
+
+**Precautions (these keep animation and lip-sync working)**
+- One movement per action entry. A character that walks and then waves needs two entries.
+- Reuse directions: if a character walks right in scene 1, prefer right again over a new
+  direction. Every new gait × direction is another six images to generate.
+- Do not give a character dialogue while it walks `back` / `back-left` / `back-right`:
+  the face is hidden, so there is no visible mouth to move.
+- Keep characters on the ground and inside the frame unless they enter or leave
+  (`offscreen-left` / `offscreen-right`). Nobody flies, climbs or swims; use `idle` plus `action`
+  text for those, and say so in an extension if it matters.
+- Leave the walking path clear in `backgroundPrompt` ("a clear path across the meadow",
+  "a lane leading into the distance" for walks towards or away from the camera).
+- Running is for short, energetic beats (1–3 seconds); tiptoe is slow and quiet.
 
 ## 3. JSON shape
 
@@ -142,10 +188,11 @@ AI Media Studio. The studio imports your answer automatically, so follow this te
         {
           "characterId": "char_001",
           "animation": "walk",
+          "gait": "walk",
+          "travelDirection": "right",
           "action": "Walks slowly towards the garden",
           "startPosition": "left",
           "endPosition": "center",
-          "facingDirection": "right",
           "expression": "happy",
           "bodyMovement": "optional detail"
         }
@@ -190,7 +237,10 @@ Put them in `characters[].voice`, `globalContinuity` and `endScreen` inside the 
 - [ ] `sceneNumber` runs 1…N, `sceneId` and `dialogueId` are unique.
 - [ ] Each `durationSeconds` is 2–120 and the total is within ±10% of `estimatedDurationSeconds`.
 - [ ] No `backgroundPrompt` mentions a character, text or logo.
-- [ ] Every `emotion`, `expression`, `animation`, `shotType`, `transition`, `visualEffects` value is from section 2.
+- [ ] Every `emotion`, `expression`, `animation`, `gait`, `travelDirection`, `shotType`, `transition`,
+  `visualEffects` value is from section 2.
+- [ ] Every walk has `gait` and `travelDirection`, and its start/end positions agree with the direction.
+- [ ] Nobody speaks while walking away from the camera; each action entry holds one movement.
 - [ ] Narration and dialogue are in {{LANGUAGE}}; prompts and actions are in English.
 
 ## 7. Extensions (new ideas and features)
@@ -205,3 +255,15 @@ story, a character, a scene, a dialogue line or an action, or as a key starting 
 
 The importer keeps extensions with the script and never fails because of them.
 Never rename or repurpose the standard keys.
+
+## 8. Complete example (valid; copy its structure, not its story)
+
+This example imports with no warnings. Note how ids are reused, how `charactersPresent` matches the
+speakers and actors, how a walk carries `gait` and `travelDirection`, and how `backgroundPrompt`
+describes only the place.
+
+```json
+{{EXAMPLE_JSON}}
+```
+
+Now write the story for the brief in section 0. Reply with the JSON object only.

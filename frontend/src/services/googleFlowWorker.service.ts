@@ -613,6 +613,8 @@ export interface StoryFlowCharacterItem {
   masterReferenceAssetId: string | null;
   scenesAppearedIn: Array<{ sceneId: string; number: number; title: string }>;
   scenesCount: number;
+  /** Walk/run/tiptoe/march cycles, per travel direction, that this story's scenes use. */
+  locomotionNeeds?: Array<{ gait: string; direction: string; scenes: Array<{ sceneId: string; number: number; title: string }> }>;
   flowMapping?: {
     flowCharacterName: string;
     flowProjectId: string;
@@ -796,7 +798,7 @@ export async function generateCharacterAssetDirect(payload: {
 
 export async function approveCharacterAnimationSequence(
   characterId: string,
-  action: 'walk' = 'walk',
+  action: 'walk' | 'run' | 'tiptoe' | 'march' = 'walk',
   direction: string = 'front',
 ): Promise<any> {
   const apiUrl = getApiUrl();

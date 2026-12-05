@@ -94,18 +94,40 @@ export class PollinationsImageProvider implements ImageGenerationProvider {
         throw new Error(`PollinationsImageProvider: network error while requesting image for prompt "${prompt}": ${error instanceof Error ? error.message : String(error)}`);
       }
 
-      if (response.status !== 429 || attempt === MAX_RATE_LIMIT_RETRIES) {
+      // The free tier answers 402 FREE_LIMIT ("1 image every 45 seconds per IP. Retry after 22s")
+      // rather than 429: wait the time it names, so a run of scene backgrounds still completes.
+      const freeLimitWaitMs = response.status === 402 ? await freeTierWaitMs(response) : null;
+      // 502/503/504 come and go on the free service: a short pause usually gets the image.
+      const isTransient = response.status === 502 || response.status === 503 || response.status === 504;
+      if ((response.status !== 429 && freeLimitWaitMs === null && !isTransient) || attempt === MAX_RATE_LIMIT_RETRIES) {
         return response;
       }
 
       const retryAfterSeconds = Number(response.headers.get("retry-after"));
-      const delayMs = Number.isFinite(retryAfterSeconds)
-        ? Math.min(retryAfterSeconds * 1000, 10000)
-        : 2000 * (attempt + 1);
-      console.warn(`[PollinationsImageProvider] Rate limited; retrying in ${delayMs / 1000}s`);
+      const delayMs = freeLimitWaitMs !== null
+        ? freeLimitWaitMs
+        : isTransient
+          ? 4000 * (attempt + 1)
+          : Number.isFinite(retryAfterSeconds)
+          ? Math.min(retryAfterSeconds * 1000, 10000)
+          : 2000 * (attempt + 1);
+      console.warn(`[PollinationsImageProvider] HTTP ${response.status}; retrying in ${delayMs / 1000}s`);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
 
     throw new Error("PollinationsImageProvider: rate limit retries exhausted");
   }
+}
+
+/**
+ * Milliseconds to wait when the free tier is rate limited (HTTP 402), or null otherwise.
+ * Asked for an image, Pollinations sends a placeholder JPEG with the 402; asked for JSON it
+ * says "FREE_LIMIT ... Retry after 22s". The limit is one image per 45 seconds per IP.
+ */
+async function freeTierWaitMs(response: Response): Promise<number | null> {
+  if (response.status !== 402) return null;
+  const isText = /json|text/i.test(response.headers.get("content-type") || "");
+  const body = isText ? await response.clone().text().catch(() => "") : "";
+  const seconds = Number(/retry after (\d+)\s*s/i.exec(body)?.[1]);
+  return Math.min(Number.isFinite(seconds) && seconds > 0 ? seconds + 2 : 46, 50) * 1000;
 }

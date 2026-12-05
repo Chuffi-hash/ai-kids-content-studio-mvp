@@ -1053,6 +1053,9 @@ export class IntelligentScriptParser {
       const musicCues: string[] = [];
       const dialogueLines: ParsedDialogueLine[] = [];
       const characterActions: Array<{ characterName: string; action: string; description?: string }> = [];
+      // Actions whose actor is only named later in the scene ("Action: Pip runs in." before
+      // Pip's first line): resolved again once the whole scene has been read.
+      const deferredActions: Array<{ actionText: string; value: string; raw: string; line: number }> = [];
       const explicitEffects: string[] = [];
 
       let pendingEmotion: string | undefined;
@@ -1214,15 +1217,7 @@ export class IntelligentScriptParser {
               if (candidates.length === 1) {
                 actor = candidates[0];
               } else {
-                warnings.push({
-                  code: 'UNRESOLVED_ACTION_ACTOR',
-                  message: `Scene ${sceneNumber}: character action "${pi.value}" has no unambiguous actor.`,
-                  line: node.range.start.line,
-                  severity: 'warning',
-                  suggestion: 'Write "Character Action (Character Name): action" or include the character name before the action.',
-                  sourceContext: pi.raw,
-                });
-                sceneNotes.push(`Unassigned character action: ${pi.value}`);
+                deferredActions.push({ actionText, value: pi.value, raw: pi.raw, line: node.range.start.line });
               }
             }
 
@@ -1360,6 +1355,41 @@ export class IntelligentScriptParser {
         }
       }
 
+      // Retry actions whose actor speaks or acts later in the same scene.
+      for (const pending of deferredActions) {
+        const sceneRoster = Array.from(new Set([...Array.from(sceneCharacterNames), ...Array.from(storyCharacterNames)]))
+          .sort((left, right) => right.length - left.length);
+        let actor = '';
+        let actionText = pending.actionText;
+        for (const knownName of sceneRoster) {
+          const match = actionText.match(new RegExp(`^${escapeRegExp(knownName)}\\s+(.*)$`, 'iu'));
+          if (match) {
+            actor = knownName;
+            actionText = match[1].trim();
+            break;
+          }
+        }
+        if (!actor && sceneCharacterNames.size === 1) actor = Array.from(sceneCharacterNames)[0];
+        if (!actor || actor.toLowerCase() === 'narrator' || isReservedMetadataKey(actor)) {
+          warnings.push({
+            code: 'UNRESOLVED_ACTION_ACTOR',
+            message: `Scene ${sceneNumber}: character action "${pending.value}" has no unambiguous actor.`,
+            line: pending.line,
+            severity: 'warning',
+            suggestion: 'Write "Character Action (Character Name): action" or include the character name before the action.',
+            sourceContext: pending.raw,
+          });
+          sceneNotes.push(`Unassigned character action: ${pending.value}`);
+          continue;
+        }
+        sceneCharacterNames.add(actor);
+        const sequence = parseCharacterActionSequence(actionText, pending.line);
+        if (sequence.warning) warnings.push(sequence.warning);
+        for (const step of sequence.steps) {
+          characterActions.push({ characterName: actor, action: step.action, description: step.description || actionText });
+        }
+      }
+
       // If duration was not explicitly specified, calculate based on speech and action pacing
       if (durationConfidence === 'estimated') {
         sceneDuration = estimateSceneDuration({
@@ -1423,6 +1453,7 @@ export class IntelligentScriptParser {
         sceneTitle: titleClean,
         locationName: canonicalLocName,
         timeOfDay: effectiveSceneTime,
+        sceneText: narration,
         cameraDirection: cameraDirection || undefined,
         aspectRatio,
         visualStyle: effectiveVisualStyle,
@@ -2095,11 +2126,15 @@ export class IntelligentScriptParser {
         checkPresence(resolvedActor.name, scenePath + '.characterActions', 'acts');
         const sequence = parseCharacterActionSequence(rawAction, sceneNumber);
         if (sequence.warning) warnings.push(sequence.warning);
+        // With an explicit animation ("walk") the action text ("Runs to the swings") is the
+        // description: it says how the character moves (gait, direction).
+        const describedText = String(descriptionValue || '').trim();
+        const useDescription = sequence.steps.length === 1 && describedText && describedText !== rawAction;
         for (const step of sequence.steps) {
           characterActions.push({
             characterName: resolvedActor.name,
             action: step.action,
-            description: step.description || String(descriptionValue || rawAction),
+            description: useDescription ? describedText : step.description || String(descriptionValue || rawAction),
           });
         }
       };
@@ -2124,6 +2159,9 @@ export class IntelligentScriptParser {
           textOf(rawAction.startPosition) || textOf(rawAction.endPosition)
             ? `from ${textOf(rawAction.startPosition) || 'current position'} to ${textOf(rawAction.endPosition) || 'same position'}`
             : '',
+          // Read back by movement-intent.ts: "gait run", "travel front-left".
+          textOf(rawAction.gait) ? `gait ${textOf(rawAction.gait).toLowerCase()}` : '',
+          textOf(rawAction.travelDirection) ? `travel ${textOf(rawAction.travelDirection).toLowerCase().replace(/\s+/g, '-')}` : '',
           textOf(rawAction.facingDirection) ? `facing ${textOf(rawAction.facingDirection).replace(/^facing\s+/i, '')}` : '',
           textOf(rawAction.expression) ? `expression ${textOf(rawAction.expression)}` : '',
         ], '; ');
@@ -2182,6 +2220,7 @@ export class IntelligentScriptParser {
         sceneTitle,
         locationName: location,
         timeOfDay,
+        sceneText: narration,
         cameraDirection: cameraDirection || undefined,
         aspectRatio,
         visualStyle: storyObj.visualStyle || json.visualStyle || options.look?.format,

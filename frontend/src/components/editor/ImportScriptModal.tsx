@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { SCRIPT_TEMPLATE_FILES } from '../../utils/scriptTemplates';
+import { ScriptTemplateWizard } from '../story/ScriptTemplateWizard';
 import {
   DraftStoryboardResult,
   DraftStoryboardScene,
@@ -24,228 +26,7 @@ interface ImportScriptModalProps {
   onImportSuccess: (importedScenes: EditorScene[], updatedTitle?: string) => void;
 }
 
-const SAMPLE_HINDI_SCRIPT = `# Title: Earth's Promise: The Four Seasons
-Target Duration: 60s
-Language: Hindi
-Logline: Earth teaches children how the four seasons bring balance, beauty, and life to our planet.
-Lesson: Every season has a special purpose in nature.
-
-## Characters
-- Earth (Protagonist): Our smiling, wise living planet with blue oceans and green continents.
-
-## Scene 1: Golden Summer (15s)
-Visual: Sun-drenched golden meadows with distant mountains, vibrant sunshine rays and heat shimmer.
-Narration: ग्रीष्म ऋतु में सूरज अपनी सुनहरी किरणें बिखेरता है और प्रकृति खिल उठती है।
-Earth: नमस्ते नन्हे दोस्तों! मैं तुम्हारी पृथ्वी हूँ। देखो, सूरज की धूप फसलों को पका रही है! (Emotion: happy)
-Effects: sunshine_rays, heat_shimmer
-
-## Scene 2: The Monsoon Rain (15s)
-Visual: Lush green hills and valleys covered in fresh gentle monsoon rain, rolling clouds and water splashes.
-Narration: वर्षा ऋतु में काले बादल गरजते हैं और ठंडी बारिश सूखी धरती को नया जीवन देती है।
-Earth: आहा! बारिश की हर बूंद नदियों और झरनों में नई जान फूंक देती है। (Emotion: excited)
-Effects: rain, moving_clouds, water_splashes
-
-## Scene 3: Peaceful Winter (15s)
-Visual: Serene snowy forest with pine trees covered in soft snowfall, gentle fog and mist.
-Narration: शीत ऋतु में बर्फ की सफेद चादर बिछ जाती है और पेड़-पौधे विश्राम करते हैं।
-Earth: सर्दी हमें सिखाती है कि नए जीवन की तैयारी के लिए विश्राम भी जरूरी है। (Emotion: calm)
-Effects: snowfall, fog_mist
-
-## Scene 4: Colorful Autumn (15s)
-Visual: Forest hills with golden falling leaves swirling in the breeze and flying birds in the sky.
-Narration: शरद ऋतु में पत्ते सुनहरे होकर गिरते हैं और पक्षी सुहाने मौसम में उड़ते हैं।
-Earth: पतझड़ के बाद नया बसंत आता है! प्रकृति का यह चक्र हमेशा मुस्कुराता रहता है। (Emotion: cheerful)
-Effects: falling_leaves, flying_birds
-`;
-
-const SAMPLE_HINDI_JSON = JSON.stringify(
-  {
-    schemaVersion: '1.0',
-    story: {
-      title: 'पृथ्वी का वादा: चार ऋतुएं',
-      language: 'Hindi',
-      targetDurationSeconds: 60,
-      genre: 'Educational',
-      logline: 'पृथ्वी बच्चों को सिखाती है कि चार ऋतुएं हमारे ग्रह पर जीवन का संतुलन कैसे बनाती हैं।',
-      lesson: 'प्रकृति की हर ऋतु का एक विशेष उद्देश्य होता है।',
-      visualStyle: '3D Storybook Animation',
-    },
-    characters: [
-      {
-        characterKey: 'earth',
-        name: 'Earth',
-        role: 'protagonist',
-        species: 'earth',
-        description: 'Smiling, wise living planet with blue oceans and green continents.',
-      },
-    ],
-    scenes: [
-      {
-        sceneNumber: 1,
-        title: 'सुनहरी गर्मियां',
-        durationSeconds: 15,
-        location: 'धूप से सराबोर घास का मैदान',
-        charactersPresent: ['earth'],
-        narration: 'ग्रीष्म ऋतु में सूरज अपनी सुनहरी किरणें बिखेरता है और प्रकृति खिल उठती है।',
-        dialogue: [
-          {
-            speakerKey: 'earth',
-            text: 'नमस्ते नन्हे दोस्तों! मैं तुम्हारी पृथ्वी हूँ। देखो, सूरज की धूप फसलों को पका रही है!',
-            emotion: 'happy',
-          },
-        ],
-        characterActions: [
-          {
-            characterKey: 'earth',
-            action: 'wave',
-            description: 'हाथ हिलाकर मुस्कुराती है',
-          },
-        ],
-        background: {
-          prompt: 'Sun-drenched golden meadows with distant mountains, vibrant sunshine rays and heat shimmer',
-          style: '3D Storybook Animation',
-        },
-      },
-      {
-        sceneNumber: 2,
-        title: 'मानसून की फुहारें',
-        durationSeconds: 15,
-        location: 'हरी-भरी वादियां और झरने',
-        charactersPresent: ['earth'],
-        narration: 'वर्षा ऋतु में काले बादल गरजते हैं और ठंडी बारिश सूखी धरती को नया जीवन देती है।',
-        dialogue: [
-          {
-            speakerKey: 'earth',
-            text: 'आहा! बारिश की हर बूंद नदियों और झरनों में नई जान फूंक देती है।',
-            emotion: 'excited',
-          },
-        ],
-        characterActions: [
-          {
-            characterKey: 'earth',
-            action: 'jump',
-            description: 'उछलकर खुशी मनाती है',
-          },
-        ],
-        background: {
-          prompt: 'Lush green hills and valleys covered in fresh gentle monsoon rain, rolling clouds and water splashes',
-          style: '3D Storybook Animation',
-        },
-      },
-    ],
-    endScreen: {
-      text: 'प्रकृति के और रोमांचक पाठों के लिए जुड़े रहें!',
-    },
-  },
-  null,
-  2
-);
-
-const SAMPLE_ENGLISH_JSON = JSON.stringify(
-  {
-    schemaVersion: '1.0',
-    story: {
-      title: "Pip & Barnaby's Great Adventure",
-      language: 'English',
-      targetDurationSeconds: 45,
-      genre: 'Adventure',
-      logline: 'Pip the little fox and Barnaby the wise owl search for the ancient golden acorn.',
-      lesson: 'Patience and observation lead to great discoveries.',
-      visualStyle: '3D Storybook Animation',
-    },
-    characters: [
-      {
-        characterKey: 'pip',
-        name: 'Pip',
-        role: 'protagonist',
-        species: 'fox',
-        description: 'Curious golden-furred fox cub wearing a red bandana.',
-      },
-      {
-        characterKey: 'barnaby',
-        name: 'Barnaby',
-        role: 'sidekick',
-        species: 'owl',
-        description: 'Wise barn owl wearing round spectacles.',
-      },
-    ],
-    scenes: [
-      {
-        sceneNumber: 1,
-        title: 'The Whispering Glade',
-        durationSeconds: 15,
-        location: 'Ancient mossy forest glade',
-        charactersPresent: ['pip', 'barnaby'],
-        narration: 'Early in the morning, Pip and Barnaby gathered by the hollow tree.',
-        dialogue: [
-          {
-            speakerKey: 'pip',
-            text: 'Barnaby, the map says the golden acorn is near the crystalline stream!',
-            emotion: 'excited',
-          },
-          {
-            speakerKey: 'barnaby',
-            text: 'Hoo! We must watch our step carefully and look for glowing moss.',
-            emotion: 'calm',
-          },
-        ],
-        characterActions: [
-          {
-            characterKey: 'pip',
-            action: 'point',
-            description: 'points towards the winding path',
-          },
-        ],
-        background: {
-          prompt: 'Enchanted ancient woodland glade with ancient mossy roots, gentle shafts of morning sunlight',
-          style: '3D Storybook Animation',
-        },
-      },
-      {
-        sceneNumber: 2,
-        title: 'The River Crossing',
-        durationSeconds: 15,
-        location: 'Sparkling forest river',
-        charactersPresent: ['barnaby'],
-        narration: 'Barnaby flew up to scout the riverbank from above.',
-        dialogue: [
-          {
-            speakerKey: 'barnaby',
-            text: 'The stepping stones are safe, young fox! Follow my path.',
-            emotion: 'wise',
-          },
-        ],
-        characterActions: [
-          {
-            characterKey: 'barnaby',
-            action: 'idle',
-            description: 'perches on a mossy branch observing the river',
-          },
-        ],
-        background: 'A clear bubbling forest river with smooth stepping stones, emerald water and reeds',
-      },
-    ],
-    endScreen: {
-      text: 'Subscribe for more Pip and Barnaby adventures!',
-    },
-  },
-  null,
-  2
-);
-
-/** Served from frontend/public/script-templates; the schema mirrors backend script-schema. */
-export const SCRIPT_TEMPLATE_FILES = {
-  prompt: 'ai-story-script-template.md',
-  schema: 'story-script.schema.json',
-  example: 'story-script.example.json',
-} as const;
-
-async function fetchScriptTemplateFile(fileName: string): Promise<string> {
-  const base = (import.meta as any).env?.BASE_URL || '/';
-  const response = await fetch(`${base}script-templates/${fileName}`);
-  if (!response.ok) throw new Error(`Could not load ${fileName} (HTTP ${response.status}).`);
-  return response.text();
-}
+export { SCRIPT_TEMPLATE_FILES };
 
 const AVAILABLE_OVERLAY_TYPES = [
   { type: 'sunshine_rays', label: 'Sunshine Rays', color: '#fef08a' },
@@ -274,11 +55,7 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
   const [targetDurationSeconds, setTargetDurationSeconds] = useState<number>(0);
   const [isParsing, setIsParsing] = useState<boolean>(false);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
-  const [showFormatGuide, setShowFormatGuide] = useState<boolean>(false);
-  const [storyIdea, setStoryIdea] = useState<string>('');
   const [templateAspectRatio, setTemplateAspectRatio] = useState<'16:9' | '9:16' | '1:1' | '4:5'>('16:9');
-  const [templateError, setTemplateError] = useState<string | null>(null);
 
   // Review step state
   const [draftResult, setDraftResult] = useState<DraftStoryboardResult | null>(null);
@@ -294,7 +71,6 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
     setStep('input');
     setParseError(null);
     setImportError(null);
-    setCopiedPrompt(false);
   }, [isOpen]);
 
   // Escape closes modal unless parsing or importing
@@ -310,63 +86,6 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
   }, [isOpen, isParsing, isImporting, onClose]);
 
   if (!isOpen) return null;
-
-  const fillTemplate = (markdown: string): string => {
-    const duration = targetDurationSeconds > 0 ? targetDurationSeconds : 60;
-    const sceneHint = Math.max(2, Math.round(duration / 15));
-    const idea = storyIdea.trim() || 'Write an original, kind story suitable for young children.';
-    return markdown
-      .split('{{LANGUAGE}}').join(selectedLanguage)
-      .split('{{TARGET_DURATION_SECONDS}}').join(String(duration))
-      .split('{{SCENE_COUNT_HINT}}').join(String(sceneHint))
-      .split('{{ASPECT_RATIO}}').join(templateAspectRatio)
-      .split('{{STORY_IDEA}}').join(idea);
-  };
-
-  const downloadText = (fileName: string, text: string, mimeType: string) => {
-    const blob = new Blob([text], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const runTemplateAction = async (action: () => Promise<void>) => {
-    setTemplateError(null);
-    try {
-      await action();
-    } catch (err: any) {
-      setTemplateError(err?.message || 'The script template could not be loaded.');
-    }
-  };
-
-  const handleCopyAiPrompt = () => runTemplateAction(async () => {
-    const promptText = fillTemplate(await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.prompt));
-    if (!navigator.clipboard?.writeText) throw new Error('Clipboard is unavailable; use Download AI Template instead.');
-    await navigator.clipboard.writeText(promptText);
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 2500);
-  });
-
-  const handleDownloadTemplate = () => runTemplateAction(async () => {
-    const promptText = fillTemplate(await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.prompt));
-    downloadText('ai-story-script-template.md', promptText, 'text/markdown;charset=utf-8');
-  });
-
-  const handleDownloadSchema = () => runTemplateAction(async () => {
-    downloadText('story-script.schema.json', await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.schema), 'application/json');
-  });
-
-  const handleDownloadExample = () => runTemplateAction(async () => {
-    downloadText('story-script.example.json', await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.example), 'application/json');
-  });
-
-  const handleLoadExample = () => runTemplateAction(async () => {
-    setRawText(await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.example));
-    setSelectedLanguage('Hindi');
-  });
 
   const handleRemoveCharacter = (idx: number) => {
     if (!draftResult) return;
@@ -696,7 +415,7 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
                       onChange={(e) => setSelectedLanguage(e.target.value as any)}
                       style={{ padding: '4px 10px', fontSize: '12px' }}
                     >
-                      <option value="Hindi">Hindi (हिंदी) - Female Voice (hf_alpha)</option>
+                      <option value="Hindi">Hindi (हिंदी)</option>
                       <option value="English">English</option>
                     </select>
                   </label>
@@ -721,13 +440,13 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
                   </label>
 
                   <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    Aspect:
+                    Format:
                     <select
                       className="ed-select"
                       value={templateAspectRatio}
                       onChange={(e) => setTemplateAspectRatio(e.target.value as typeof templateAspectRatio)}
                       style={{ padding: '4px 8px', fontSize: '12px' }}
-                      title="Aspect ratio written into the AI template"
+                      title="Video format written into the AI template"
                     >
                       <option value="16:9">16:9</option>
                       <option value="9:16">9:16</option>
@@ -736,108 +455,9 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
                     </select>
                   </label>
 
-                  <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 260px' }}>
-                    Story idea:
-                    <input
-                      type="text"
-                      className="ed-input"
-                      value={storyIdea}
-                      onChange={(e) => setStoryIdea(e.target.value)}
-                      placeholder="Optional - filled into the AI template"
-                      style={{ flex: 1, minWidth: 0, padding: '4px 8px', fontSize: '12px' }}
-                    />
-                  </label>
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={handleCopyAiPrompt}
-                    style={{ fontSize: '11px', padding: '4px 10px', color: copiedPrompt ? '#34d399' : '#818cf8', borderColor: copiedPrompt ? '#10b981' : '#6366f1' }}
-                    title="Copy the full schema 2.0 story template (with your language, duration and idea) for ChatGPT, Claude or Gemini"
-                  >
-                    {copiedPrompt ? '✓ Copied AI Template!' : '📋 Copy AI Template'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={handleDownloadTemplate}
-                    style={{ fontSize: '11px', padding: '4px 10px' }}
-                    title="Download the AI instruction template (.md) to send to any AI agent"
-                  >
-                    ⬇️ AI Template (.md)
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={handleDownloadSchema}
-                    style={{ fontSize: '11px', padding: '4px 10px' }}
-                    title="Download the JSON Schema 2.0 that the script must satisfy"
-                  >
-                    ⬇️ JSON Schema
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={handleDownloadExample}
-                    style={{ fontSize: '11px', padding: '4px 10px' }}
-                    title="Download a complete, valid example script"
-                  >
-                    ⬇️ Example
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={handleLoadExample}
-                    style={{ fontSize: '11px', padding: '4px 8px', color: '#34d399', borderColor: '#10b981' }}
-                    title="Load the schema 2.0 example into the editor"
-                  >
-                    Load v2 Example
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={() => {
-                      setRawText(SAMPLE_HINDI_JSON);
-                      setSelectedLanguage('Hindi');
-                    }}
-                    style={{ fontSize: '11px', padding: '4px 8px', color: '#c084fc', borderColor: '#8b5cf6' }}
-                    title="Load valid Hindi Canonical JSON script"
-                  >
-                    Load Hindi JSON
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={() => {
-                      setRawText(SAMPLE_ENGLISH_JSON);
-                      setSelectedLanguage('English');
-                    }}
-                    style={{ fontSize: '11px', padding: '4px 8px', color: '#38bdf8', borderColor: '#0284c7' }}
-                    title="Load valid English Canonical JSON script"
-                  >
-                    Load English JSON
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={() => {
-                      setRawText(SAMPLE_HINDI_SCRIPT);
-                      setSelectedLanguage('Hindi');
-                    }}
-                    style={{ fontSize: '11px', padding: '4px 8px' }}
-                  >
-                    Load Markdown Script
-                  </button>
-                  <button
-                    type="button"
-                    className="ed-tool-btn"
-                    onClick={() => setShowFormatGuide(!showFormatGuide)}
-                    style={{ fontSize: '11px', padding: '4px 8px', color: showFormatGuide ? '#f59e0b' : 'inherit' }}
-                  >
-                    {showFormatGuide ? 'Hide Format Guide' : 'Format Guide'}
-                  </button>
                   {rawText && (
                     <button
                       type="button"
@@ -851,51 +471,16 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
                 </div>
               </div>
 
-              {templateError && (
-                <div role="alert" style={{ marginBottom: '10px', fontSize: '12px', color: '#f87171' }}>
-                  {templateError}
-                </div>
-              )}
-
-              {/* Format Guide Drawer */}
-              {showFormatGuide && (
-                <div
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: '8px',
-                    background: 'var(--ed-surface-elevated)',
-                    border: '1px solid #8b5cf6',
-                    marginBottom: '14px',
-                    fontSize: '12px',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <strong style={{ color: '#c084fc', fontSize: '13px' }}>📐 Standard AI Script Formats Supported:</strong>
-                    <button
-                      type="button"
-                      onClick={() => setShowFormatGuide(false)}
-                      style={{ background: 'transparent', border: 'none', color: 'var(--ed-text-muted)', cursor: 'pointer' }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-                    <div>
-                      <strong style={{ color: 'var(--ed-text)', display: 'block', marginBottom: '4px' }}>1. Structured JSON Schema 2.0 (Recommended)</strong>
-                      <p style={{ margin: 0, color: 'var(--ed-text-secondary)', fontSize: '11.5px' }}>
-                        Use <strong>Copy AI Template</strong> or download it and send it to any AI agent. The reply uses <code>schemaVersion: "2.0"</code> with stable ids (<code>char_001</code>, <code>scene_001</code>, <code>dlg_001_01</code>), <code>dialogueLines</code>, <code>characterActions</code>, <code>backgroundPrompt</code> and <code>camera</code>. New ideas go in <code>extensions</code>. Schema 1.0 scripts still import.
-                      </p>
-                    </div>
-                    <div>
-                      <strong style={{ color: 'var(--ed-text)', display: 'block', marginBottom: '4px' }}>2. Screenplay Markdown / Fountain</strong>
-                      <p style={{ margin: 0, color: 'var(--ed-text-secondary)', fontSize: '11.5px' }}>
-                        Start with <code># Title: ...</code>, followed by <code>## Characters</code> (e.g. <code>- Pip: Fox</code>), and <code>## Scene 1: ...</code>. Production labels like <code>Visual: ...</code>, <code>Characters Present: ...</code>, <code>Effects: ...</code>, and <code>Character Action: ...</code> are strictly parsed.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <ScriptTemplateWizard
+                compact
+                language={selectedLanguage}
+                targetDurationSeconds={targetDurationSeconds}
+                aspectRatio={templateAspectRatio}
+                onLoadExample={(text) => {
+                  setRawText(text);
+                  setSelectedLanguage('Hindi');
+                }}
+              />
 
               {/* Text Area */}
               <div style={{ position: 'relative' }}>

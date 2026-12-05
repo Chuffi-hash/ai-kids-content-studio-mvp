@@ -13,6 +13,30 @@ import {
   outputFormatToAspectRatio,
   VISUAL_STYLE_PROFILES,
 } from '../production-config/video-production-config.service.js';
+import {
+  SceneAtmosphere,
+  deriveSceneAtmosphere,
+  describeAtmosphere,
+  isGloomyAtmosphere,
+  stripAutoPromptBoilerplate,
+  stripConflictingAtmosphere,
+  tidyPromptText,
+} from '../story-generation/scene-atmosphere.js';
+
+/** Prompts this app wrote itself (not typed by a person): they never outrank the story text. */
+const AUTO_PROMPT_START = /^(?:Create (?:a|one) (?:premium )?cinematic (?:3D )?storybook (?:environment )?illustration of|STRICT INSTRUCTION)/i;
+const squashText = (text?: string | null) => String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Fields of the first atmosphere win; the second fills what it leaves open. */
+function mergeAtmosphere(first: SceneAtmosphere, second: SceneAtmosphere): SceneAtmosphere {
+  return {
+    timeOfDay: first.timeOfDay || second.timeOfDay,
+    weather: first.weather || second.weather,
+    dark: first.dark || (!first.timeOfDay && !first.weather && second.dark),
+    mood: first.mood || second.mood,
+    location: first.location || second.location,
+  };
+}
 
 export interface CanonicalCharacterIdentity {
   characterId?: string;
@@ -453,6 +477,10 @@ export function formatCanonicalIdentitySection(
   return lines.join('\n');
 }
 
+function capitalize(text: string): string {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
 export interface BackgroundPromptResult {
   prompt: string;
   negativePrompt: string;
@@ -552,10 +580,42 @@ export class GenerationPromptService {
       /^Create one premium cinematic storybook environment illustration/i.test(rawOverride) ||
       /STRICT INSTRUCTION:\s*Environment only!/i.test(rawOverride);
 
+    // A prompt typed by a person leads; the scene's own stored (auto-written) prompt sent back
+    // by the editor does not — it may carry stale "bright cheerful daylight" boilerplate.
+    const userOverride =
+      rawOverride &&
+      !isAlreadyRenderedProviderPrompt &&
+      !AUTO_PROMPT_START.test(rawOverride) &&
+      squashText(rawOverride) !== squashText(scene.visualPrompt)
+        ? rawOverride
+        : '';
+    const ai = userOverride ? undefined : scene.aiVisualDescription || undefined;
+
+    // What the story itself says decides the sky, weather and light.
+    const overlayTypes = Array.isArray(scene.animationData?.overlays)
+      ? scene.animationData!.overlays.map((overlay: any) => String(overlay?.type || ''))
+      : [];
+    const storyAtmosphere = deriveSceneAtmosphere({
+      primaryText: [scene.title, scene.narration].filter(Boolean).join(' '),
+      secondaryText: scene.visualPrompt,
+      overlays: overlayTypes,
+      declaredTimeOfDay: scene.timeOfDay,
+    });
+    const atmosphere = userOverride
+      ? mergeAtmosphere(deriveSceneAtmosphere({ primaryText: userOverride }), storyAtmosphere)
+      : storyAtmosphere;
+    const atmosphereDirectives = describeAtmosphere(atmosphere);
+    const atmosphereKnown = Boolean(atmosphere.timeOfDay || atmosphere.weather || atmosphere.dark);
+
+    const aiEnvironment = ai
+      ? [ai.description, ai.details?.length ? `Key details: ${ai.details.join(', ')}.` : '', ai.palette ? `Colour palette: ${ai.palette}.` : '']
+        .filter(Boolean)
+        .join(' ')
+      : '';
     const rawEnvironmentSource =
-      (!isAlreadyRenderedProviderPrompt && rawOverride) ||
-      scene.visualPrompt ||
-      scene.environmentDescription ||
+      userOverride ||
+      aiEnvironment ||
+      stripAutoPromptBoilerplate(scene.visualPrompt) ||
       (scene.narration
         ? scene.narration.replace(/["“”][^"“”]{1,200}["“”]/g, ' ').replace(/\s{2,}/g, ' ').trim()
         : '') ||
@@ -563,7 +623,9 @@ export class GenerationPromptService {
       scene.title ||
       'the scene';
 
-    const sceneDescription = normalizeBackgroundDescription(rawEnvironmentSource);
+    const sceneDescription = tidyPromptText(
+      stripConflictingAtmosphere(normalizeBackgroundDescription(rawEnvironmentSource), atmosphere),
+    );
 
     const prodConfig = story.productionConfig;
     const prodProfile = prodConfig?.visualStyle
@@ -585,13 +647,30 @@ export class GenerationPromptService {
           ? `${preset.name} visual style. ${preset.rendering}. ${preset.texture}.`
           : buildBackgroundStyleDirective(stylePreset);
 
+    const gloomy = isGloomyAtmosphere(atmosphere);
+    const genericLocation = !scene.location || /^Scenic Outdoor Environment$/i.test(scene.location);
+    const settingName = (!genericLocation && scene.location) || ai?.setting || (atmosphere.location ? capitalize(atmosphere.location) : '') || scene.location || '';
+    // Text the story states outranks the AI's guess, which outranks the scene's stored labels.
+    const timeLabel = atmosphere.timeOfDay || atmosphere.dark ? atmosphereDirectives.timeOfDay : ai?.timeOfDay || scene.timeOfDay || atmosphereDirectives.timeOfDay;
+    const weatherLabel = atmosphere.weather ? atmosphereDirectives.weather : ai?.weather || scene.weather || '';
+    const lightingLabel = atmosphereKnown ? atmosphereDirectives.lighting : ai?.lighting || scene.lighting || atmosphereDirectives.lighting;
+    const skyLabel = atmosphereKnown ? atmosphereDirectives.sky : ai?.sky || '';
+    const moodLabel = atmosphereDirectives.mood || ai?.mood || '';
     const sceneCues = [
-      scene.location ? `Setting: ${scene.location}` : '',
-      scene.timeOfDay ? `Time of day: ${scene.timeOfDay}` : '',
-      scene.lighting ? `Lighting: ${scene.lighting}` : '',
-      scene.weather ? `Weather: ${scene.weather}` : '',
+      settingName ? `Setting: ${settingName}` : '',
+      timeLabel ? `Time of day: ${timeLabel}` : '',
+      weatherLabel ? `Weather: ${weatherLabel}` : '',
+      lightingLabel ? `Lighting: ${lightingLabel}` : '',
+      skyLabel ? `Sky: ${skyLabel}` : '',
+      moodLabel ? `Mood: ${moodLabel}` : '',
       scene.cameraDirection ? `Camera: ${scene.cameraDirection}` : 'Camera: Eye-level wide establishing shot',
     ].filter(Boolean).join('. ');
+    const atmosphereLock = gloomy
+      ? `The weather and light above are part of the story: keep the whole image ${[
+        atmosphere.weather === 'storm' || atmosphere.weather === 'rain' ? 'rainy and wet' : '',
+        atmosphere.timeOfDay === 'night' || atmosphere.dark ? 'dark' : atmosphere.timeOfDay === 'evening' ? 'in dusk light' : 'overcast',
+      ].filter(Boolean).join(', ')}, with no sunshine and no bright blue sky.`
+      : '';
 
     const isPortrait = aspectRatio === '9:16' || aspectRatio === '4:5';
     const formatInstruction = isPortrait
@@ -612,11 +691,12 @@ export class GenerationPromptService {
       : [];
     const continuity = buildLocationContinuityDirective(scene.location, otherScenesHere);
 
-    const prompt = [
-      `Create one premium cinematic storybook environment illustration of ${scene.location || scene.title || 'the scene'}.`,
-      `Style: ${style}`,
+    const prompt = tidyPromptText([
+      `Create one premium cinematic storybook environment illustration of ${settingName || scene.title || 'the scene'}.`,
+      `Style: ${stripConflictingAtmosphere(style, atmosphere)}`,
       sceneDescription ? `Environment & Setting: ${sceneDescription}.` : '',
       sceneCues ? `Atmosphere & Conditions: ${sceneCues}.` : '',
+      atmosphereLock,
       formatInstruction,
       compositionInstruction,
       ...stagingDirectives,
@@ -624,10 +704,12 @@ export class GenerationPromptService {
       formatExtraDirectives(options.extraDirectives),
       `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
       `Keep foreground and central areas uncluttered and suitable for independently animated characters.`
-    ].filter(Boolean).join(' ');
+    ].filter(Boolean).join(' '));
 
-    const negativePrompt =
-      'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, character shadows, reflections, body parts, faces, hands, limbs, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise, tilted horizon, fisheye distortion, top-down view, cluttered foreground, blocked path';
+    const negativePrompt = [
+      'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, character shadows, reflections, body parts, faces, hands, limbs, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise, tilted horizon, fisheye distortion, top-down view, cluttered foreground, blocked path',
+      ...atmosphereDirectives.avoid,
+    ].join(', ');
 
     return {
       prompt,

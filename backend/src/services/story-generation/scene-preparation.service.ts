@@ -1,5 +1,8 @@
 import { randomUUID } from 'crypto';
 import { walkSequencesFromReferences } from '../animation/walk-sequences.js';
+import { stageMasterImageUrl } from '../animation/stage-image.js';
+import { cameraMovementFromDirection, shotTypeFromDirection } from './camera-intent.js';
+import { GAIT_SPEED, facingFromText, interpretMovement, motionPathForMovement, planGestureClips, travelDirectionForPath } from './movement-intent.js';
 import { StructuredScene } from './story-generation.types.js';
 import { ResolvedCharacterInfo, CharacterResolutionService } from './character-resolution.service.js';
 import {
@@ -25,6 +28,9 @@ import {
   resolveEffectiveLanguage,
   resolveEffectiveVoice,
 } from '../audio-generation/language-resolver.service.js';
+
+/** Staging hints the parser writes for the schema fields gait and travelDirection. */
+const MOVEMENT_HINT_PATTERN = /\b(?:gait (?:walk|run|tiptoe|march)|travel (?:front-left|front-right|back-left|back-right|front|back|left|right))\b/giu;
 
 export type SupportedActionType = 'idle' | 'walk' | 'turn' | 'wave' | 'jump' | 'point';
 
@@ -174,7 +180,8 @@ export class ScenePreparationService {
 
         const rig = buildRigFromAppearance(char.id, char.name, app);
         const references = (char.canonicalAppearance as any)?.references || {};
-        const masterImageUrl = char.referenceImageUrl || references.mainUrl || '';
+        // The stage shows the transparent cutout when one was made (Remove background).
+        const masterImageUrl = stageMasterImageUrl(char);
         const directionalViews: Record<string, string> = {};
         if (masterImageUrl) directionalViews.front = masterImageUrl;
         const rawDirectionalViews = references.directionalViews || {};
@@ -397,9 +404,27 @@ export class ScenePreparationService {
         const rawCharacterSteps = (sc.characterActions || []).filter(
           (action) => action.characterName.trim().toLocaleLowerCase() === charName,
         );
+        // "facing front-left" is the stance the character holds when it is not walking somewhere.
+        const stance = rawCharacterSteps
+          .map((step) => facingFromText([step.pose, step.description].filter(Boolean).join(' ')))
+          .find(Boolean);
+        if (stance) {
+          inst.facingDirection = stance as CharacterFacingDirection;
+          inst.flipX = false;
+        }
         const characterSteps = rawCharacterSteps.flatMap((step) => {
           const rawDescription = [step.pose, step.description].filter(Boolean).join(' ').trim();
-          const parsedDescription = parseCharacterActionSequence(rawDescription);
+          // Schema staging hints ("gait run; travel front") describe the movement, they are not
+          // extra beats: keep them out of the sequence split and give them to every step.
+          const movementHints = (rawDescription.match(MOVEMENT_HINT_PATTERN) || []).join('; ');
+          const parsedDescription = parseCharacterActionSequence(
+            rawDescription.replace(MOVEMENT_HINT_PATTERN, ' ').replace(/[\s;,-]+$/u, '').trim(),
+          );
+          if (movementHints) {
+            for (const parsedStep of parsedDescription.steps) {
+              parsedStep.description = [parsedStep.description, movementHints].filter(Boolean).join(' - ');
+            }
+          }
           const normalizedBase = normalizeAnimationAction(String(step.action || 'idle'));
           if (parsedDescription.steps.length === 0) {
             if (normalizedBase.warning) {
@@ -447,19 +472,30 @@ export class ScenePreparationService {
           const remainingMs = Math.max(500, finalDurationMs - nextStartMs);
 
           if (action === 'walk') {
-            const walkLeft = /\b(left|leftward|to the left|west)\b|(?:बाएं|बाईं ओर|बायीं ओर)/u.test(actionText);
-            const walkRight = /\b(right|rightward|to the right|east)\b|(?:दाएं|दाईं ओर|दायीं ओर)/u.test(actionText);
-            const walkDurationMs = isCompoundSequence
+            // Gait (walk/run/tiptoe/march), direction in 8 ways and depth come from the beat
+            // ("runs toward the camera", "दबे पाँव बाईं ओर") or the schema fields in it.
+            const movement = interpretMovement(actionText);
+            const viewport = sc.aspectRatio === '9:16'
+              ? { width: 720, height: 1280 }
+              : sc.aspectRatio === '1:1'
+                ? { width: 1080, height: 1080 }
+                : sc.aspectRatio === '4:5'
+                  ? { width: 1080, height: 1350 }
+                  : { width: 1280, height: 720 };
+            const plan = motionPathForMovement(movement, { x: inst.x, y: inst.y }, viewport);
+            const baseWalkMs = isCompoundSequence
               ? Math.min(compoundActionDuration, remainingMs)
               : Math.min(Math.max(1800, Math.round(finalDurationMs * 0.45)), 3000);
-            const direction = walkLeft ? -1 : 1;
-            const motionPath: MotionPath = {
-              startX: inst.x - (direction * 120),
-              startY: inst.y,
-              endX: inst.x,
-              endY: inst.y,
-              easing: 'easeInOut',
-            };
+            // Running covers the ground faster; tiptoeing takes longer.
+            const walkDurationMs = Math.min(
+              remainingMs,
+              Math.max(600, Math.round(baseWalkMs / Math.sqrt(GAIT_SPEED[movement.gait]))),
+            );
+            const motionPath: MotionPath = plan;
+            const facing =
+              movement.direction ||
+              travelDirectionForPath(plan.endX - plan.startX, plan.endY - plan.startY) ||
+              'right';
             animationClips.push({
               clipId,
               instanceId: inst.instanceId,
@@ -467,10 +503,11 @@ export class ScenePreparationService {
               startMs: nextStartMs,
               durationMs: walkDurationMs,
               loop: false,
-              speedMultiplier: 1,
+              speedMultiplier: GAIT_SPEED[movement.gait],
               motionMode: 'motion_path',
               motionPath,
-              facingDirection: walkLeft ? 'left' : walkRight ? 'right' : 'right',
+              facingDirection: facing as CharacterFacingDirection,
+              gait: movement.gait,
             });
             nextStartMs += walkDurationMs + 100;
             return;
@@ -500,6 +537,23 @@ export class ScenePreparationService {
               facingDirection: targetDirection,
             });
             nextStartMs += turnDurationMs + 80;
+            return;
+          }
+
+          if (action === 'jump' && isFinalStep) {
+            // A last jump plays at its natural length, then the character idles: a jump given
+            // the whole remaining scene would float in the air for seconds.
+            planGestureClips(action, actionText, nextStartMs, remainingMs, true).forEach((plan, planIndex) => {
+              animationClips.push({
+                clipId: planIndex === 0 ? clipId : [clipId, String(planIndex)].join('-'),
+                instanceId: inst.instanceId,
+                action: plan.action,
+                startMs: plan.startMs,
+                durationMs: plan.durationMs,
+                loop: plan.loop,
+              });
+            });
+            nextStartMs += remainingMs;
             return;
           }
 
@@ -543,6 +597,9 @@ export class ScenePreparationService {
               ? { width: 1080, height: 1350 }
               : { width: 1280, height: 720 },
         activeFormat: sc.aspectRatio as any,
+        // "Wide shot, Slow pan right" from the script, as the editor's camera settings.
+        ...(cameraMovementFromDirection(sc.cameraDirection) ? { cameraMovement: cameraMovementFromDirection(sc.cameraDirection) } : {}),
+        ...(shotTypeFromDirection(sc.cameraDirection) ? { shotType: shotTypeFromDirection(sc.cameraDirection) } : {}),
         background: undefined,
         productionMetadata: {
           aspectRatio: sc.aspectRatio,

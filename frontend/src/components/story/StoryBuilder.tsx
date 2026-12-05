@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ScriptTemplateWizard } from "./ScriptTemplateWizard";
 import { Character } from "../../services/character.service";
 import { MusicTrackInfo } from "../../services/editor.service";
 import { AIDirectorNewCharacterInput } from "../../types/editor";
@@ -58,6 +59,8 @@ interface StoryBuilderProps {
     format?: string;
     genre?: string;
     targetDurationSeconds?: number;
+    /** kokoro or fish_audio: voices given to new characters and the narrator. */
+    voiceEngine?: string;
   }) => void;
 }
 
@@ -264,6 +267,7 @@ export default function StoryBuilder({
   const [importText, setImportText] = useState<string>("");
   const [importTitle, setImportTitle] = useState<string>("");
   const [importLanguage, setImportLanguage] = useState<string>("Hindi");
+  const [importVoiceEngine, setImportVoiceEngine] = useState<"kokoro" | "fish_audio">("kokoro");
   const [importDuration, setImportDuration] = useState<number>(0); // 0 = No Limit (Auto / Full Script Length)
   const [isCustomDuration, setIsCustomDuration] = useState<boolean>(false);
   const [customDurationInput, setCustomDurationInput] = useState<string>("120");
@@ -292,46 +296,6 @@ export default function StoryBuilder({
     }
   }, [initialState]);
 
-  const SAMPLE_FOUR_SEASONS = `# Title: Earth's Promise: The Four Seasons
-Logline: Earth teaches children how the four seasons bring balance, beauty, and life to our planet.
-Lesson: Every season has a special purpose in nature.
-
-## Characters
-- Earth (Protagonist): Our smiling, wise living planet with blue oceans and green continents.
-
-## Scene 1: Golden Summer
-Visual: Sun-drenched golden meadows with distant mountains, vibrant sunshine rays and heat shimmer.
-Narration: ग्रीष्म ऋतु में सूरज अपनी सुनहरी किरणें बिखेरता है और प्रकृति खिल उठती है।
-Earth: नमस्ते नन्हे दोस्तों! मैं तुम्हारी पृथ्वी हूँ। देखो, सूरज की धूप फसलों को पका रही है! (Emotion: happy)
-
-## Scene 2: The Monsoon Rain
-Visual: Lush green hills and valleys covered in fresh gentle monsoon rain, rolling clouds and water splashes.
-Narration: वर्षा ऋतु में काले बादल गरजते हैं और ठंडी बारिश सूखी धरती को नया जीवन देती है।
-Earth: आहा! बारिश की हर बूंद नदियों और झरनों में नई जान फूंक देती है। (Emotion: excited)
-
-## Scene 3: Peaceful Winter
-Visual: Serene snowy forest with pine trees covered in soft snowfall, gentle fog and mist.
-Narration: शीत ऋतु में बर्फ की सफेद चादर बिछ जाती है और पेड़-पौधे विश्राम करते हैं।
-Earth: सर्दी हमें सिखाती है कि नए जीवन की तैयारी के लिए विश्राम भी जरूरी है। (Emotion: calm)
-
-## Scene 4: Colorful Autumn
-Visual: Forest hills with golden falling leaves swirling in the breeze and flying birds in the sky.
-Narration: शरद ऋतु में पत्ते सुनहरे होकर गिरते हैं और पक्षी सुहाने मौसम में उड़ते हैं।
-Earth: पतझड़ के बाद नया बसंत आता है! प्रकृति का यह चक्र हमेशा मुस्कुराता रहता है। (Emotion: cheerful)
-`;
-
-  function handleLoadSample() {
-    setImportTitle("Earth's Promise: The Four Seasons");
-    setImportText(SAMPLE_FOUR_SEASONS);
-    setImportLanguage("Hindi");
-    setImportDuration(0); // 0 = No Limit (Auto)
-    setIsCustomDuration(false);
-    setImportGenre("Auto"); // Auto = Auto-Detect from Script (No Limit)
-    setIsCustomGenre(false);
-    setCustomGenreInput("");
-    setImportError(null);
-  }
-
   function handleImportSubmit() {
     if (!importText.trim()) {
       setImportError("Please enter or paste your story script.");
@@ -356,6 +320,7 @@ Earth: पतझड़ के बाद नया बसंत आता है!
         format: importFormat,
         genre: effectiveGenre,
         targetDurationSeconds: effectiveDuration,
+        voiceEngine: importVoiceEngine,
       });
     }
   }
@@ -444,13 +409,6 @@ Earth: पतझड़ के बाद नया बसंत आता है!
             <div className="studio-import-actions">
               <button
                 type="button"
-                className="studio-btn-sample"
-                onClick={handleLoadSample}
-              >
-                🌍 Load "Earth's Four Seasons" Sample
-              </button>
-              <button
-                type="button"
                 className="studio-btn-clear"
                 onClick={() => {
                   setImportText("");
@@ -495,8 +453,29 @@ Earth: पतझड़ के बाद नया बसंत आता है!
                 value={importLanguage}
                 onChange={(e) => setImportLanguage(e.target.value)}
               >
-                <option value="Hindi">Hindi (Default • Kokoro hf_alpha)</option>
-                <option value="English">English (Kokoro 28 Voices)</option>
+                <option value="Hindi">Hindi (हिन्दी)</option>
+                <option value="English">English</option>
+              </select>
+            </div>
+
+            <div className="studio-field">
+              <label className="studio-label" htmlFor="import-voice-engine">
+                Voice Engine
+              </label>
+              <select
+                id="import-voice-engine"
+                className="studio-input"
+                data-testid="import-voice-engine"
+                value={importVoiceEngine}
+                onChange={(e) => setImportVoiceEngine(e.target.value as "kokoro" | "fish_audio")}
+                title="Voices given to new characters and the narrator. Each character keeps its voice in every scene; change it later in the editor."
+              >
+                <option value="kokoro">
+                  Kokoro (Local, free){importLanguage === "Hindi" ? " • Hindi voices" : " • 28 English voices"}
+                </option>
+                <option value="fish_audio">
+                  Fish Audio (Cloud, expressive){importLanguage === "Hindi" ? " • Pooja, Kabir, Rajnish" : " • Aria, Leo"}
+                </option>
               </select>
             </div>
 
@@ -604,6 +583,16 @@ Earth: पतझड़ के बाद नया बसंत आता है!
               )}
             </div>
           </div>
+
+          <ScriptTemplateWizard
+            language={importLanguage}
+            targetDurationSeconds={importDuration}
+            aspectRatio={importFormat}
+            onLoadExample={(text) => {
+              setImportText(text);
+              setImportError(null);
+            }}
+          />
 
           <div className="studio-field">
             <div

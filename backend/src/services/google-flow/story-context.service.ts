@@ -1,10 +1,18 @@
 import { prisma } from '../database/database.service.js';
+import { analyzeLocomotionNeeds } from '../story-generation/movement-intent.js';
 import { isReservedMetadataKey, cleanSpeakerName } from '../story-generation/story-importer.service.js';
 import {
   outputFormatToAspectRatio,
   resolveVideoProductionConfig,
 } from '../production-config/video-production-config.service.js';
 import { VideoProductionConfig } from '../production-config/video-production-config.types.js';
+import {
+  SceneAtmosphere,
+  deriveSceneAtmosphere,
+  describeAtmosphere,
+  isGloomyAtmosphere,
+} from '../story-generation/scene-atmosphere.js';
+import { SceneVisualDescription, currentDescription } from './scene-visual-describer.service.js';
 
 const GENERIC_PLACEHOLDER_PATTERNS = [
   /^storybook\s+character$/i,
@@ -450,6 +458,8 @@ export interface SceneContextItem {
   characterIds: string[];
   charactersInScene: Array<{ id: string; name: string; species?: string }>;
   animationData: Record<string, any> | null;
+  /** AI-written environment description for this scene's text, when one is cached and current. */
+  aiVisualDescription?: SceneVisualDescription | null;
 }
 
 export interface CharacterContextItem {
@@ -469,6 +479,8 @@ export interface CharacterContextItem {
   masterReferenceAssetId: string | null;
   scenesAppearedIn: Array<{ sceneId: string; number: number; title: string }>;
   scenesCount: number;
+  /** Walk/run/tiptoe/march cycles, per travel direction, that this story's scenes use. */
+  locomotionNeeds?: Array<{ gait: string; direction: string; scenes: Array<{ sceneId: string; number: number; title: string }> }>;
   flowMapping?: {
     flowCharacterName: string;
     flowProjectId: string;
@@ -567,6 +579,8 @@ export class StoryContextService {
         ? outputFormatToAspectRatio(productionConfig.activeOutputFormat)
         : null) ||
       visualBible.projectVisualSettings?.aspectRatio ||
+      // The format the imported script asked for.
+      visualBible.scriptProduction?.aspectRatio ||
       visualBible.compositionRules?.defaultAspectRatio ||
       visualBible.aspectRatio ||
       outputFormatToAspectRatio(productionConfig.activeOutputFormat) ||
@@ -881,10 +895,18 @@ export class StoryContextService {
       const promptText = scene.visualPrompt || scene.narration || '';
       const cleanNarration = stripMarkdownProductionLabels(scene.narration || '');
       const cleanPrompt = stripMarkdownProductionLabels(scene.visualPrompt || scene.narration || '');
-      const location = extractLocation(promptText, scene.title);
-      const timeOfDay = extractTimeOfDay(promptText);
-      const lighting = extractLighting(promptText, timeOfDay);
-      const weather = extractWeather(promptText);
+      // The narration decides (it may be Hindi); an older generated prompt only fills gaps.
+      const atmosphere = deriveSceneAtmosphere({
+        primaryText: `${scene.title || ''} ${scene.narration || ''}`,
+        secondaryText: scene.visualPrompt || '',
+        overlays: Array.isArray(animData?.overlays) ? animData.overlays.map((overlay: any) => String(overlay?.type || '')) : [],
+      });
+      const atmosphereText = describeAtmosphere(atmosphere);
+      const location = extractLocation(promptText, scene.title, deriveSceneAtmosphere({ primaryText: `${scene.title || ''} ${scene.narration || ''}` }).location);
+      const timeOfDay = atmosphereText.timeOfDay;
+      const lighting = extractLighting(promptText, atmosphere, atmosphereText.lighting);
+      const weather = atmosphereText.weather || '';
+      const cachedDescription = bgData?.visualDescription;
 
       sceneItems.push({
         sceneId: scene.sceneId,
@@ -969,11 +991,22 @@ export class StoryContextService {
         characterIds: sceneCharIds,
         charactersInScene,
         animationData: stripProviderMetadataFromAnimationBackground(animData),
+        aiVisualDescription: currentDescription(cachedDescription, {
+          title: scene.title,
+          narration: cleanNarration,
+          visualPrompt: cleanPrompt,
+        }),
       });
     }
 
     // 5. Build summary metrics
     const characterList = Array.from(charactersMap.values());
+    const locomotionNeeds = analyzeLocomotionNeeds(sceneItems as any);
+    for (const character of characterList) {
+      character.locomotionNeeds = locomotionNeeds
+        .filter((need) => need.characterId === character.id)
+        .map(({ gait, direction, scenes }) => ({ gait, direction, scenes }));
+    }
     const scenesWithBg = sceneItems.filter((s) => s.hasBackground).length;
     const missingBgScenes = sceneItems.filter((s) => !s.hasBackground).map((s) => s.sceneId);
     const charsWithMaster = characterList.filter((c) => c.hasMasterReference).length;
@@ -1015,12 +1048,15 @@ export class StoryContextService {
 // Natural Language Environmental Extraction Helpers
 // ----------------------------------------------------
 
-function extractLocation(text: string, title?: string): string {
-  const lower = `${title || ''} ${text}`.toLowerCase();
+function extractLocation(text: string, title?: string, fromStory?: string): string {
+  // The place the story itself names (जंगल, गाँव...) wins over words in an older generated prompt.
+  if (fromStory) return fromStory.replace(/\b\w/g, (letter) => letter.toUpperCase());
+  // "depth of field" is a lens phrase, not a field.
+  const lower = `${title || ''} ${text}`.toLowerCase().replace(/depth\s+of\s+field/g, '');
   if (lower.includes('forest') || lower.includes('woods')) return 'Lush Storybook Forest';
   if (lower.includes('village') || lower.includes('town')) return 'Quaint Village';
   if (lower.includes('cottage') || lower.includes('bedroom') || lower.includes('kitchen') || lower.includes('house')) return 'Cozy Cottage';
-  if (lower.includes('meadow') || lower.includes('field') || lower.includes('hill')) return 'Sunny Meadow';
+  if (lower.includes('meadow') || lower.includes('field') || lower.includes('hill')) return 'Open Meadow';
   if (lower.includes('river') || lower.includes('lake') || lower.includes('pond')) return 'Sparkling Riverbank';
   if (lower.includes('beach') || lower.includes('ocean') || lower.includes('sea')) return 'Sandy Ocean Beach';
   if (lower.includes('castle') || lower.includes('palace') || lower.includes('kingdom')) return 'Fairytale Castle';
@@ -1030,32 +1066,13 @@ function extractLocation(text: string, title?: string): string {
   return 'Scenic Outdoor Environment';
 }
 
-function extractTimeOfDay(text: string): string {
-  const lower = text.toLowerCase();
-  if (lower.includes('night') || lower.includes('midnight') || lower.includes('moonlight') || lower.includes('stars')) return 'Night';
-  if (lower.includes('sunset') || lower.includes('dusk') || lower.includes('twilight') || lower.includes('golden hour')) return 'Golden Hour / Sunset';
-  if (lower.includes('sunrise') || lower.includes('dawn') || lower.includes('early morning')) return 'Dawn / Early Morning';
-  if (lower.includes('afternoon')) return 'Warm Afternoon';
-  return 'Bright Daytime';
-}
-
-function extractLighting(text: string, timeOfDay: string): string {
+/** Special light the text names (lanterns, a magical glow); otherwise the light of its weather and time. */
+function extractLighting(text: string, atmosphere: SceneAtmosphere, fallback: string): string {
   const lower = text.toLowerCase();
   if (lower.includes('magical glow') || lower.includes('luminescent') || lower.includes('sparkl')) return 'Magical Bioluminescent Glow';
-  if (lower.includes('sunbeam') || lower.includes('sunlight') || lower.includes('bright sun')) return 'Dappled Sunlight & Sunbeams';
-  if (lower.includes('cozy fireplace') || lower.includes('candle') || lower.includes('lantern')) return 'Warm Lantern & Hearth Light';
-  if (timeOfDay === 'Night') return 'Soft Moonlit Glow with Twinkling Starlight';
-  if (timeOfDay.includes('Sunset') || timeOfDay.includes('Golden')) return 'Warm Amber Sunset Rays';
-  return 'Soft Natural Ambient Light';
-}
-
-function extractWeather(text: string): string {
-  const lower = text.toLowerCase();
-  if (lower.includes('rain') || lower.includes('drizzle')) return 'Gentle Rain Shower';
-  if (lower.includes('snow') || lower.includes('winter') || lower.includes('frost')) return 'Crisp Light Snowfall';
-  if (lower.includes('mist') || lower.includes('fog')) return 'Dreamy Misty Air';
-  if (lower.includes('breeze') || lower.includes('wind')) return 'Pleasant Gentle Breeze';
-  return 'Clear & Sunny';
+  if (lower.includes('cozy fireplace') || lower.includes('candle') || lower.includes('lantern') || /लालटेन|दीया|दीये/.test(text)) return 'Warm Lantern & Hearth Light';
+  if (!isGloomyAtmosphere(atmosphere) && (lower.includes('sunbeam') || lower.includes('sunlight') || lower.includes('bright sun'))) return 'Dappled Sunlight & Sunbeams';
+  return fallback;
 }
 
 export function stripMarkdownProductionLabels(text: string): string {

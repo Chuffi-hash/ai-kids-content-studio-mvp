@@ -2,6 +2,8 @@ import {
   CharacterAssetRecord,
   GenerationCategory,
   BodyPoseAction,
+  LocomotionAction,
+  isLocomotionAction,
 } from './character-studio.types.js';
 import {
   getCharacterById,
@@ -228,8 +230,9 @@ export class CharacterReferenceService {
       updatedRefs.directionalViewMetadata = directionalViewMetadata;
     }
 
-    if (fullAsset.animationAction === 'walk') {
-      const action = 'walk';
+    if (isLocomotionAction(fullAsset.animationAction)) {
+      // walk, run, tiptoe and march each keep their own cycle per direction.
+      const action = fullAsset.animationAction;
       const direction = fullAsset.animationDirection || 'front';
       const frameIndex = Number(fullAsset.frameIndex);
       const frameCount = Number(fullAsset.frameCount);
@@ -417,7 +420,7 @@ export class CharacterReferenceService {
    */
   public async approveAnimationSequence(
     characterId: string,
-    action: 'walk',
+    action: LocomotionAction,
     direction: string = 'front',
   ): Promise<{ character: any; sequence: any }> {
     const character = await getCharacterById(characterId);

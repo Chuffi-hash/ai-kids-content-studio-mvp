@@ -3555,3 +3555,76 @@ html[data-theme="light"] .flow-select option {
   border-color: rgba(217, 119, 6, 0.4);
   background: rgba(245, 158, 11, 0.12);
 }
+
+/* Movement the script needs (walk/run/tiptoe/march per direction) */
+.flow-locomotion-needs {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(124, 58, 237, 0.25);
+  background: rgba(124, 58, 237, 0.05);
+  font-size: 11px;
+  color: var(--color-text-secondary, #64748b);
+}
+.flow-locomotion-needs p {
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+.flow-locomotion-needs-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.flow-locomotion-needs-head strong {
+  color: var(--color-text, #1e293b);
+  font-size: 11.5px;
+}
+.flow-locomotion-needs-head span {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #7c3aed;
+}
+.flow-locomotion-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.flow-locomotion-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  background: var(--color-surface, #fff);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.flow-locomotion-chip:hover:not(:disabled) {
+  border-color: #8b5cf6;
+}
+.flow-locomotion-chip:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.flow-locomotion-chip.is-selected {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.18);
+}
+.flow-locomotion-chip-main {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text, #1e293b);
+}
+.flow-locomotion-chip-meta {
+  font-size: 9.5px;
+}
+.flow-locomotion-chip.is-approved .flow-locomotion-chip-meta { color: #059669; }
+.flow-locomotion-chip.is-review .flow-locomotion-chip-meta { color: #2563eb; }
+.flow-locomotion-chip.is-partial .flow-locomotion-chip-meta { color: #d97706; }
+.flow-locomotion-chip.is-missing .flow-locomotion-chip-meta { color: #b45309; }

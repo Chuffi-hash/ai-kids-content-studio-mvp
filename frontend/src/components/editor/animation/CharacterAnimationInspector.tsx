@@ -1,4 +1,4 @@
-import { hasAnyUsableWalkSequence, isUsableWalkSequence, pickWalkSequence, walkFacingForTravel } from '../../../../../remotion/src/characters/walk-direction';
+import { LOCOMOTION_GAITS, hasAnyUsableLocomotionCycle, isUsableWalkSequence, pickLocomotionSequence, walkFacingForTravel } from '../../../../../remotion/src/characters/walk-direction';
 import { MouthAnchorControls } from './MouthAnchorControls';
 import { inferVoiceProvider } from '../../../utils/characterVoice';
 import React, { useState, useEffect, useRef } from 'react';
@@ -197,10 +197,13 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   const rig = getVectorRig(instance.characterId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
   const linkedDirectionalViewCount = Object.keys(instance.directionalViews || {}).length;
-  // Walk cycles are approved per travel direction; any one of them enables Walk.
-  const walkCycles = (instance.animationSequences?.walk || {}) as Record<string, any>;
-  const hasApprovedWalkCycle = hasAnyUsableWalkSequence(walkCycles);
-  const approvedWalkDirections = Object.keys(walkCycles).filter((direction) => isUsableWalkSequence(walkCycles[direction]));
+  // Cycles are approved per gait and travel direction; any one of them enables Walk.
+  const locomotionCycles = (instance.animationSequences || {}) as Record<string, Record<string, any> | undefined>;
+  const hasApprovedWalkCycle = hasAnyUsableLocomotionCycle(locomotionCycles);
+  const approvedWalkDirections = LOCOMOTION_GAITS.flatMap((gait) =>
+    Object.keys(locomotionCycles[gait] || {})
+      .filter((direction) => isUsableWalkSequence(locomotionCycles[gait]?.[direction]))
+      .map((direction) => (gait === 'walk' ? direction : `${gait} ${direction}`)));
   const facingDirections = ['front', 'front-left', 'front-right', 'left', 'right', 'back-left', 'back-right', 'back'];
   const hasCompleteTurnaround = isRasterCharacter && facingDirections.every(
     (direction) => Boolean(instance.directionalViews?.[direction as CharacterFacingDirection]),
@@ -2050,12 +2053,13 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
           const path = clip.motionPath;
           const travel = clip.facingDirection || walkFacingForTravel(path.endX - path.startX, path.endY - path.startY);
           if (!travel) return null;
-          const pick = pickWalkSequence(walkCycles, travel);
+          const gait = clip.gait || 'walk';
+          const pick = pickLocomotionSequence(locomotionCycles, gait, travel);
           return (
             <div role="status" data-testid="walk-direction-status" style={{ fontSize: '10px', lineHeight: 1.45, color: pick ? 'var(--ed-text-muted)' : '#b45309', padding: '7px 9px', borderRadius: '6px', background: pick ? 'transparent' : 'rgba(245,158,11,.1)', marginBottom: '9px' }}>
               {pick
-                ? `Walks ${travel.replace('-', ' ')} with the ${pick.direction.replace('-', ' ')} walk cycle.`
-                : `Walks ${travel.replace('-', ' ')}, but no walk cycle is approved for that direction (approved: ${approvedWalkDirections.join(', ') || 'none'}). The ${travel.replace('-', ' ')} view moves without stepping; generate a ${travel.replace('-', ' ')} walk cycle in Flow.`}
+                ? `${gait === 'walk' ? 'Walks' : gait.charAt(0).toUpperCase() + gait.slice(1) + 's'} ${travel.replace('-', ' ')} with the ${pick.direction.replace('-', ' ')} ${pick.gait} cycle${pick.gait !== gait ? ` (no ${gait} cycle yet)` : ''}.`
+                : `Moves ${travel.replace('-', ' ')} (${gait}), but no cycle is approved for that direction (approved: ${approvedWalkDirections.join(', ') || 'none'}). The ${travel.replace('-', ' ')} view moves without stepping; generate a ${travel.replace('-', ' ')} ${gait} cycle in Flow.`}
             </div>
           );
         })()}

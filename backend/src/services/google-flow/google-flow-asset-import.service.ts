@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { LocomotionAction, isLocomotionAction } from "../character-studio/character-studio.types.js";
 import path from "path";
 import { prisma } from "../database/database.service.js";
 import { LocalStorageService } from "../storage/local-storage.service.js";
@@ -60,7 +61,7 @@ export interface ImportAssetOptions {
   view?: string;
   isMasterReference?: boolean;
   assetType?: 'main' | 'turnaround' | 'expression' | 'pose' | 'custom';
-  animationAction?: 'walk';
+  animationAction?: LocomotionAction;
   animationDirection?: string;
   frameIndex?: number;
   frameCount?: number;
@@ -651,17 +652,17 @@ export class GoogleFlowAssetImportService {
         options.isMasterReference || target === "character_reference",
       );
       const isAnimationFrame = Boolean(
-        options.animationAction === 'walk' &&
+        isLocomotionAction(options.animationAction) &&
         Number.isInteger(options.frameIndex) &&
         Number.isInteger(options.frameCount) &&
         Number(options.frameIndex) >= 0 &&
         Number(options.frameIndex) < Number(options.frameCount),
       );
       if (options.animationAction && !isAnimationFrame) {
-        throw new Error('Invalid animation frame metadata. A walk frame requires a valid frameIndex and frameCount.');
+        throw new Error('Invalid animation frame metadata. A walk/run/tiptoe/march frame requires a valid frameIndex and frameCount.');
       }
       const assetId = isAnimationFrame
-        ? `flow-${options.characterId}-walk-${options.animationDirection || view}-${options.frameIndex}-${Date.now()}`
+        ? `flow-${options.characterId}-${options.animationAction}-${options.animationDirection || view}-${options.frameIndex}-${Date.now()}`
         : `flow-${options.characterId}-${view}-${Date.now()}`;
 
       const provider = options.provider || "google_flow";

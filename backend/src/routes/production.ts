@@ -428,6 +428,8 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     const effectiveFps = fps || productionConfig.renderSettings.fps || 30;
     const legacyAspectRatio =
       (story.visualBible as any)?.projectVisualSettings?.aspectRatio ||
+      // The format the imported script asked for.
+      (story.visualBible as any)?.scriptProduction?.aspectRatio ||
       (story.visualBible as any)?.compositionRules?.defaultAspectRatio ||
       (story.visualBible as any)?.aspectRatio;
     const savedFormat = (story.visualBible as any)?.productionConfig?.activeOutputFormat

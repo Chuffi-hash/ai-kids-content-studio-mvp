@@ -22,6 +22,8 @@ import {
   VideoManifest,
   ChannelBrandingConfig,
   normalizeCameraMovement,
+  evaluateCameraZoom,
+  clampCameraPan,
 } from './manifest';
 import { evaluateCharacterPose } from './characters/animation-evaluator';
 import { resolveSpeakerBubblePlacement } from './speaker-bubble';
@@ -711,7 +713,7 @@ function SceneView({
     cameraProgress = Math.min(1, Math.max(0, (sceneRelativeMs - activeShot.startMs) / (activeShot.endMs - activeShot.startMs)));
   }
 
-  const { scale, dx, dy, rotationDeg } = computeCameraTransform({
+  const cameraTransform = computeCameraTransform({
     movement: rawMovement,
     rotation: rawRotation,
     rotationDegrees: rawDegrees,
@@ -721,6 +723,17 @@ function SceneView({
     width,
     height,
   });
+  // A custom zoom (editor "Camera Zoom") replaces the movement's zoom and zooms into its focus point.
+  const customZoom = scene.cameraZoom ? evaluateCameraZoom(scene.cameraZoom, cameraProgress) : null;
+  const { rotationDeg } = cameraTransform;
+  const scale = customZoom ? customZoom.scale : cameraTransform.scale;
+  const originX = customZoom ? customZoom.originX : 0.5;
+  const originY = customZoom ? customZoom.originY : 0.5;
+  const cameraOrigin = `${originX * 100}% ${originY * 100}%`;
+  // A pan never uncovers the frame's edge (the zoom margin limits how far it can shift).
+  const { dx, dy } = rotationDeg === 0
+    ? clampCameraPan(cameraTransform.dx, cameraTransform.dy, scale, originX, originY, width, height)
+    : cameraTransform;
 
   // Background resolution (active shot backgroundUrl takes precedence if set)
   const bg = scene.background;
@@ -1004,7 +1017,7 @@ function SceneView({
           height: '100%',
           position: 'absolute',
           transform: `translate(${dx}px, ${dy}px) scale(${scale}) rotate(${rotationDeg}deg)`,
-          transformOrigin: '50% 50%',
+          transformOrigin: cameraOrigin,
         }}
       >
         {/* Layer 1: Background Container (zIndex: 1) */}

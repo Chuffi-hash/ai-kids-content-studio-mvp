@@ -93,6 +93,9 @@ export interface MotionPath {
   endX: number;
   endY: number;
   easing?: 'linear' | 'easeInOut' | 'easeIn' | 'easeOut';
+  /** Size multipliers along the path (walking towards or away from the camera); 1 when absent. */
+  startScale?: number;
+  endScale?: number;
 }
 
 export interface RasterAnimationSequence {
@@ -108,7 +111,7 @@ export interface CharacterInstance {
   characterType?: 'vector' | 'raster';
   imageUrl?: string;
   directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
-  animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
+  animationSequences?: Partial<Record<'walk' | 'run' | 'tiptoe' | 'march', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
   mouthAnchor?: {
     x: number;
@@ -148,6 +151,8 @@ export interface AnimationClip {
   speedMultiplier?: number;
   motionMode?: 'in_place' | 'motion_path';
   motionPath?: MotionPath;
+  /** walk (default), run, tiptoe or march: picks the matching cycle for walk clips. */
+  gait?: 'walk' | 'run' | 'tiptoe' | 'march';
 }
 
 export interface ExpressionCue {
@@ -331,6 +336,53 @@ export function normalizeCameraMovement(raw?: string): CameraMovementType {
   return 'static';
 }
 
+/**
+ * A scene's camera zoom: size at the start and the end (1 = full frame, 1.5 = 150%) and the
+ * point it zooms into, as fractions of the frame (0.5, 0.5 = centre).
+ */
+export interface CameraZoom {
+  from: number;
+  to: number;
+  focusX?: number;
+  focusY?: number;
+}
+
+export const CAMERA_ZOOM_MIN = 1;
+export const CAMERA_ZOOM_MAX = 2.5;
+
+/** Zoom and transform origin at progress t (0..1), eased so it starts and settles gently. */
+export function evaluateCameraZoom(zoom: CameraZoom, t: number): { scale: number; originX: number; originY: number } {
+  const clampZoom = (value: number) => Math.min(CAMERA_ZOOM_MAX, Math.max(CAMERA_ZOOM_MIN, Number.isFinite(value) ? value : 1));
+  const clamp01 = (value: number | undefined) => Math.min(1, Math.max(0, Number.isFinite(value as number) ? (value as number) : 0.5));
+  const p = Math.min(1, Math.max(0, t));
+  const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+  const from = clampZoom(zoom.from);
+  const to = clampZoom(zoom.to);
+  return { scale: from + (to - from) * eased, originX: clamp01(zoom.focusX), originY: clamp01(zoom.focusY) };
+}
+
+/**
+ * Keeps a panned, zoomed picture covering the whole frame: the shift is limited to the margin
+ * the zoom creates around its origin, so no empty edge ever shows.
+ */
+export function clampCameraPan(
+  dx: number,
+  dy: number,
+  scale: number,
+  originX: number,
+  originY: number,
+  width: number,
+  height: number,
+): { dx: number; dy: number } {
+  const s = Math.max(1, scale);
+  const clampAxis = (shift: number, origin: number, size: number) => {
+    const max = origin * size * (s - 1);
+    const min = -(1 - origin) * size * (s - 1);
+    return Math.min(max, Math.max(min, shift));
+  };
+  return { dx: clampAxis(dx, originX, width), dy: clampAxis(dy, originY, height) };
+}
+
 export interface CameraConfig {
   movement?: string;
   rotation?: string;
@@ -469,7 +521,7 @@ export interface SceneShot {
     characterType?: 'vector' | 'raster';
     imageUrl?: string;
     directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
-    animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
+    animationSequences?: Partial<Record<'walk' | 'run' | 'tiptoe' | 'march', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
     name?: string;
     x: number;
     y: number;
@@ -501,6 +553,8 @@ export interface Scene {
   cameraMovement?: string;
   cameraRotation?: string;
   cameraRotationDegrees?: number;
+  /** Custom zoom over the scene, into a focus point; overrides the movement's own zoom. */
+  cameraZoom?: CameraZoom;
   narration?: NarrationConfig;
   dialogues?: DialogueLine[];
   audioSchedule?: AudioSegment[];
