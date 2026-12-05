@@ -20,6 +20,29 @@ import {
   resolveVideoProductionConfig,
 } from '../production-config/video-production-config.service.js';
 
+/**
+ * A dialogue line keeps a characterInstanceId after its character was removed and added
+ * back under a new instance id; the evaluator then finds no speaker and the mouth never
+ * moves. Re-point such orphaned ids only when the scene has exactly one instance of that
+ * character (same rule as the editor preview); otherwise keep the id unchanged.
+ */
+export function repairOrphanedDialogueInstanceId(
+  line: { characterInstanceId?: string; characterId?: string; characterName?: string },
+  instances: Array<{ instanceId?: string; characterId?: string; name?: string }>,
+): string | undefined {
+  const instanceId = line.characterInstanceId;
+  if (!instanceId || !Array.isArray(instances) || instances.length === 0) return instanceId;
+  if (instances.some((instance) => instance?.instanceId === instanceId)) return instanceId;
+  const byCharacter = line.characterId
+    ? instances.filter((instance) => instance?.characterId === line.characterId)
+    : [];
+  const name = (line.characterName || '').trim().toLowerCase();
+  const candidates = byCharacter.length > 0
+    ? byCharacter
+    : instances.filter((instance) => Boolean(name) && (instance?.name || '').trim().toLowerCase() === name);
+  return candidates.length === 1 && candidates[0].instanceId ? candidates[0].instanceId : instanceId;
+}
+
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
 
 export interface AudioSegment {
@@ -206,7 +229,17 @@ export interface RemotionScene {
     characterType?: 'vector' | 'raster';
     imageUrl?: string;
     directionalViews?: Record<string, string>;
-    mouthAnchor?: { x: number; y: number; size?: number };
+    mouthAnchor?: {
+      x: number;
+      y: number;
+      size?: number;
+      /** Placed by the user or auto-detect (never treated as the old chest default). */
+      placed?: boolean;
+      /** Skin colour around the mouth; hides the painted mouth while talking. */
+      skin?: string;
+      /** Mouth position per facing view (side views frame the face differently). */
+      views?: Partial<Record<string, { x: number; y: number; size?: number; placed?: boolean; skin?: string }>>;
+    };
     facingDirection?: string;
     isSpeaker?: boolean;
     name?: string;
@@ -804,6 +837,7 @@ export class RemotionManifestAdapter {
 
       // 2. Authoritative Audio Scheduling & Overlap Prevention Model
       const SCENE_END_BUFFER_MS = 500;
+      const sceneInstancesForDialogue: any[] = animData.characterInstances || scene.characterInstances || (scene as any).characters || [];
       const rawDialogues = Array.isArray(animData.dialogueLines)
         ? animData.dialogueLines
         : (Array.isArray(animData.dialogues) ? animData.dialogues : []);
@@ -1071,7 +1105,7 @@ export class RemotionManifestAdapter {
           id: lineId,
           speakerType: adaptedSpeakerType,
           characterName: adaptedSpeakerType === 'narrator' ? 'Narrator' : (line.characterName || 'Character'),
-          characterInstanceId: adaptedSpeakerType === 'narrator' ? undefined : line.characterInstanceId,
+          characterInstanceId: adaptedSpeakerType === 'narrator' ? undefined : repairOrphanedDialogueInstanceId(line, sceneInstancesForDialogue),
           characterId: adaptedSpeakerType === 'narrator' ? undefined : line.characterId,
           text: line.text || '',
           url: resolvedAudio,

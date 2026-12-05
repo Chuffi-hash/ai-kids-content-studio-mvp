@@ -1,0 +1,207 @@
+# AI MEDIA STUDIO — STRUCTURED STORY SCRIPT TEMPLATE (schema 2.0)
+
+You are a children's story writer and storyboard director. Write ONE complete story script for
+AI Media Studio. The studio imports your answer automatically, so follow this template exactly.
+
+## 0. The brief
+
+- Story idea: {{STORY_IDEA}}
+- Language for narration and dialogue: {{LANGUAGE}}
+- Target total duration: {{TARGET_DURATION_SECONDS}} seconds (about {{SCENE_COUNT_HINT}} scenes)
+- Aspect ratio: {{ASPECT_RATIO}}
+- Audience: children; keep it kind, clear and age-appropriate.
+
+## 1. Output format (hard rules)
+
+1. Reply with **one JSON object only**. No greeting, no explanation, no Markdown outside the JSON.
+   A single ```json fenced block is accepted; nothing else.
+2. The JSON must parse: double quotes only, no trailing commas, no comments, no `undefined`/`NaN`.
+3. `"schemaVersion": "2.0"` is required.
+4. Use only the keys shown in section 3. For anything new, see section 7 (extensions).
+5. Do not wrap values in Markdown (`**bold**`, `#`, `-` bullets) — plain text only.
+
+## 2. Consistency rules (the importer checks these)
+
+**IDs**
+- Characters: `char_001`, `char_002`, … — unique, never reused for another character.
+- Scenes: `scene_001`, `scene_002`, … in order; `sceneNumber` is 1, 2, 3, … with no gaps.
+- Dialogue: `dlg_<scene>_<line>`, e.g. `dlg_003_02` = scene 3, line 2. Unique across the story.
+- Everywhere a character is referenced (`charactersPresent`, `dialogueLines[].characterId`,
+  `characterActions[].characterId`), use the `characterId`, never the name.
+
+**Characters**
+- Declare every speaking or acting character once in `characters`, before using them.
+- `name` is exactly what viewers hear (in {{LANGUAGE}} script if that is how it is spoken).
+  `characterName` in dialogue must equal that `name` character-for-character.
+- `appearance`, `clothing` and `identityLock` describe a look that never changes between scenes.
+- `voice.gender` is required (`male`, `female`, `neutral`); add `voice.age` (`child`, `teen`, `adult`, `elder`).
+
+**Scenes**
+- `charactersPresent` lists every character who speaks or acts in that scene, and nobody else.
+- `durationSeconds`: 2–120 per scene. The sum of all scenes must be within ±10% of
+  `story.estimatedDurationSeconds`. Roughly: Hindi ≈ 1.9 words/second, English ≈ 2.2 words/second,
+  plus about 1.5 s per dialogue line and 2–3 s per action beat.
+- `backgroundPrompt` describes the **empty environment only**: place, time, light, mood, style.
+  Never mention a character, an animal that is a character, text, letters, logos or watermarks.
+  Characters are animated on top of the background separately.
+- `sceneDescription` is one or two sentences saying what happens (for the editor, not spoken).
+
+**Narration vs dialogue**
+- `narration` is the storyteller voice for that scene (may be an empty string).
+- `dialogueLines` are only words spoken aloud by characters. Do **not** prefix the text with the
+  speaker name (`"text": "चिंटू: …"` is wrong). Do not put stage directions inside `text`;
+  use `delivery` for how it is said.
+- A narrator line inside `dialogueLines` is allowed only with `"speakerType": "narrator"` and no
+  `characterId`.
+- Keep each `text` under about 25 words; split longer speeches into several lines.
+
+**Allowed values**
+- `emotion`: neutral, happy, cheerful, excited, sad, sleepy, confused, worried, curious, calm,
+  serious, angry, surprised, whispering, shouting, reassuring, fearful
+- `expression`: neutral, happy, sad, angry, surprised, scared, confused, curious
+- `characterActions[].animation`: idle, walk, turn, wave, jump, point
+  (describe the full motion in `action`; choose the closest `animation`)
+- Positions: left, center, right, offscreen-left, offscreen-right · Facing: left, right, front, back
+- `camera.shotType`: Extreme wide shot, Wide shot, Medium shot, Close-up, Over-the-shoulder shot
+- `transition`: Cut, Dissolve, Fade in, Fade out, Wipe, None
+- `visualEffects`: sunshine_rays, heat_shimmer, rain, moving_clouds, water_splashes, snowfall,
+  fog_mist, falling_leaves, flying_birds, butterflies
+- `timeOfDay`: Dawn, Morning, Day, Afternoon, Evening, Sunset, Night
+- `story.language`: Hindi or English · `story.aspectRatio`: 16:9, 9:16, 1:1, 4:5
+
+**Language**
+- Write `narration`, dialogue `text`, `title`, `sceneDescription` and `moral` in {{LANGUAGE}}.
+- Write `backgroundPrompt`, `appearance`, `clothing`, `action` and `camera` in English
+  (image and animation models understand English best).
+- Hindi must be in Devanagari script, not Latin transliteration.
+
+## 3. JSON shape
+
+```json
+{
+  "schemaVersion": "2.0",
+  "story": {
+    "title": "string",
+    "language": "{{LANGUAGE}}",
+    "genre": "string",
+    "targetAudience": "string",
+    "estimatedDurationSeconds": {{TARGET_DURATION_SECONDS}},
+    "aspectRatio": "{{ASPECT_RATIO}}",
+    "platform": "YouTube | YouTube Shorts | Instagram Reels | …",
+    "visualStyle": "one consistent art style for every scene",
+    "logline": "one sentence",
+    "moral": "the lesson",
+    "hook": "optional opening line for short-form video",
+    "callToAction": "optional closing prompt"
+  },
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "string",
+      "aliases": ["optional other names used in dialogue"],
+      "role": "protagonist | supporting | antagonist | mentor | minor",
+      "species": "string",
+      "age": "string",
+      "appearance": "fixed look: body, colours, face",
+      "clothing": "fixed outfit",
+      "distinctiveFeatures": "optional",
+      "personality": "string",
+      "voice": { "gender": "male | female | neutral", "age": "child | teen | adult | elder", "tone": "string", "style": "string" },
+      "defaultExpression": "string",
+      "identityLock": "what must stay identical in every scene"
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "string",
+      "durationSeconds": 20,
+      "location": "string",
+      "timeOfDay": "Morning",
+      "weather": "optional",
+      "lighting": "optional",
+      "sceneDescription": "what happens",
+      "backgroundPrompt": "empty environment only, no characters, no text",
+      "charactersPresent": ["char_001"],
+      "narration": "storyteller line(s) for this scene",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_001_01",
+          "speakerType": "character",
+          "characterId": "char_001",
+          "characterName": "same as characters[].name",
+          "text": "spoken words only",
+          "emotion": "happy",
+          "expression": "happy",
+          "delivery": "how it is said, e.g. softly, excitedly",
+          "requiresLipSync": true
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_001",
+          "animation": "walk",
+          "action": "Walks slowly towards the garden",
+          "startPosition": "left",
+          "endPosition": "center",
+          "facingDirection": "right",
+          "expression": "happy",
+          "bodyMovement": "optional detail"
+        }
+      ],
+      "camera": { "shotType": "Wide shot", "movement": "Slow push in", "angle": "optional", "focus": "optional" },
+      "soundEffects": ["optional"],
+      "music": "optional mood",
+      "visualEffects": ["optional, from the allowed list"],
+      "onScreenText": ["optional captions"],
+      "transition": "Cut"
+    }
+  ],
+  "endScreen": { "text": "string", "callToAction": "string" },
+  "globalContinuity": {
+    "characterConsistency": "string",
+    "visualGuidelines": "string",
+    "environmentNotes": "string"
+  },
+  "extensions": {}
+}
+```
+
+## 4. Story quality
+
+- Clear beginning, problem, attempts, turning point and a warm resolution that shows the moral.
+- Every scene moves the story forward; avoid scenes with only narration if characters are present.
+- Give each character a distinct way of speaking that matches `personality`.
+- Short sentences that are easy to say aloud; no violence, fear that lasts, or unsafe actions.
+
+## 5. Voice notes, end screen, continuity
+
+Do not add separate "Voice Direction", "Character Consistency" or "End Screen" sections as text.
+Put them in `characters[].voice`, `globalContinuity` and `endScreen` inside the JSON.
+
+## 6. Final validation checklist (check before answering)
+
+- [ ] Output is a single valid JSON object with `"schemaVersion": "2.0"`.
+- [ ] Every `characterId` used in a scene is declared in `characters`; no duplicates.
+- [ ] Every dialogue line has `speakerType`; character lines have `characterId` + matching `characterName`.
+- [ ] No dialogue `text` starts with a speaker name or contains stage directions.
+- [ ] `charactersPresent` matches exactly who speaks or acts in each scene.
+- [ ] `sceneNumber` runs 1…N, `sceneId` and `dialogueId` are unique.
+- [ ] Each `durationSeconds` is 2–120 and the total is within ±10% of `estimatedDurationSeconds`.
+- [ ] No `backgroundPrompt` mentions a character, text or logo.
+- [ ] Every `emotion`, `expression`, `animation`, `shotType`, `transition`, `visualEffects` value is from section 2.
+- [ ] Narration and dialogue are in {{LANGUAGE}}; prompts and actions are in English.
+
+## 7. Extensions (new ideas and features)
+
+The studio grows over time. If you have useful data with no field above (props, colour palette,
+subtitle style, sign-language notes, per-shot ideas, …), add it inside an `extensions` object on the
+story, a character, a scene, a dialogue line or an action, or as a key starting with `x-`:
+
+```json
+"extensions": { "x-props": ["red umbrella"], "x-palette": ["#ffd166", "#06d6a0"] }
+```
+
+The importer keeps extensions with the script and never fails because of them.
+Never rename or repurpose the standard keys.

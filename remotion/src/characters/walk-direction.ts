@@ -1,0 +1,123 @@
+/**
+ * Direction-aware walking for image-based (raster) characters.
+ *
+ * A raster character is a set of drawings, so walking in a direction needs drawings made
+ * from that direction: a walk cycle per travel direction (generated in Google Flow) and
+ * the directional views. Mirroring one side view to fake the other side is avoided: a
+ * view drawn for the side the character faces is never flipped.
+ *
+ * Screen convention: x grows to the right, y grows downwards. Moving down the screen is
+ * walking towards the camera (front), moving up is walking away (back).
+ */
+export type WalkFacing =
+  | 'front'
+  | 'front-left'
+  | 'front-right'
+  | 'left'
+  | 'right'
+  | 'back-left'
+  | 'back-right'
+  | 'back';
+
+/** Compass order, clockwise as seen from above, starting at the camera. */
+export const WALK_FACING_RING: WalkFacing[] = [
+  'front',
+  'front-right',
+  'right',
+  'back-right',
+  'back',
+  'back-left',
+  'left',
+  'front-left',
+];
+
+export interface WalkSequenceLike {
+  frames?: unknown[];
+  frameDurationMs?: number;
+  loop?: boolean;
+  validationStatus?: string;
+}
+
+/** tan(22.5°): the boundary between a straight and a diagonal direction. */
+const DIAGONAL_RATIO = Math.tan(Math.PI / 8);
+
+/**
+ * The direction a character faces while travelling by (dx, dy) on screen, or null when it
+ * hardly moves. A walk with a small vertical drift stays a side walk.
+ */
+export function walkFacingForTravel(dx: number, dy: number): WalkFacing | null {
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  if (ax < 1 && ay < 1) return null;
+  const towardCamera = dy > 0;
+  const side = dx < 0 ? 'left' : 'right';
+  if (ay <= ax * DIAGONAL_RATIO) return side;
+  if (ax <= ay * DIAGONAL_RATIO) return towardCamera ? 'front' : 'back';
+  return `${towardCamera ? 'front' : 'back'}-${side}` as WalkFacing;
+}
+
+export function isUsableWalkSequence(sequence?: WalkSequenceLike | null): boolean {
+  return Boolean(
+    sequence &&
+    sequence.validationStatus === 'validated' &&
+    Array.isArray(sequence.frames) &&
+    sequence.frames.filter(Boolean).length >= 4,
+  );
+}
+
+/**
+ * The approved walk cycle to play for `facing`: the cycle drawn for that direction, else
+ * one drawn 45° away (front-left for left, before back-left). A cycle from a further
+ * direction would show the legs from the wrong side, so none is returned and the
+ * renderer moves the directional view instead.
+ */
+export function pickWalkSequence<T extends WalkSequenceLike>(
+  sequences: Partial<Record<string, T>> | null | undefined,
+  facing?: string | null,
+): { direction: WalkFacing; sequence: T } | null {
+  if (!sequences) return null;
+  const wanted = (WALK_FACING_RING as string[]).includes(facing || '') ? (facing as WalkFacing) : 'front';
+  const index = WALK_FACING_RING.indexOf(wanted);
+  const n = WALK_FACING_RING.length;
+  const neighbours = [WALK_FACING_RING[(index + n - 1) % n], WALK_FACING_RING[(index + 1) % n]]
+    // Prefer the neighbour turned towards the camera: more of the face stays visible.
+    .sort((a, b) => Number(b.startsWith('front')) - Number(a.startsWith('front')));
+  for (const direction of [wanted, ...neighbours]) {
+    const sequence = sequences[direction];
+    if (sequence && isUsableWalkSequence(sequence)) return { direction, sequence };
+  }
+  return null;
+}
+
+/** True when the character has at least one approved walk cycle (any direction). */
+export function hasAnyUsableWalkSequence(sequences: Partial<Record<string, WalkSequenceLike>> | null | undefined): boolean {
+  return Boolean(sequences && Object.values(sequences).some((sequence) => isUsableWalkSequence(sequence)));
+}
+
+/** A view drawn for one side (left, right or a diagonal) already faces the right way: never mirror it. */
+export function isSidedView(view?: string | null): boolean {
+  return Boolean(view && (view.includes('left') || view.includes('right')));
+}
+
+/**
+ * Walk cycles from a character's saved references, in the shape scene instances use:
+ * every direction, not only the front one.
+ */
+export function walkSequencesFromReferences(
+  references: { animationSequences?: { walk?: Record<string, any> } } | null | undefined,
+): { walk: Record<string, { frames: string[]; frameDurationMs: number; loop: boolean; validationStatus: string }> } | undefined {
+  const raw = references?.animationSequences?.walk;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const walk: Record<string, { frames: string[]; frameDurationMs: number; loop: boolean; validationStatus: string }> = {};
+  for (const [direction, sequence] of Object.entries(raw)) {
+    if (!sequence || typeof sequence !== 'object') continue;
+    const records = Array.isArray(sequence.frames) ? sequence.frames : [];
+    walk[direction] = {
+      frames: records.map((frame: any) => (typeof frame === 'string' ? frame : frame?.url)).filter(Boolean),
+      frameDurationMs: Number(sequence.frameDurationMs) || 125,
+      loop: sequence.loop !== false,
+      validationStatus: sequence.validationStatus || 'needs_review',
+    };
+  }
+  return Object.keys(walk).length ? { walk } : undefined;
+}

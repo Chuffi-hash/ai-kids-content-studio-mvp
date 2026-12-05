@@ -8,6 +8,10 @@ import {
   PlusIcon,
 } from '../common/Icons';
 
+/** Timeline zoom range. The low end lets Fit show a long story in one view. */
+export const TL_MIN_PX_PER_SEC = 2;
+export const TL_MAX_PX_PER_SEC = 160;
+
 export function formatTimelineClock(ms: number, withCentiseconds = true): string {
   const safe = Math.max(0, Number.isFinite(ms) ? ms : 0);
   const totalSeconds = Math.floor(safe / 1000);
@@ -356,10 +360,11 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = ({
         <div className="ed-timeline-zoom-slider">
           <input
             type="range"
-            min={15}
-            max={160}
+            min={TL_MIN_PX_PER_SEC}
+            max={TL_MAX_PX_PER_SEC}
             step={1}
             value={pxPerSec}
+            style={{ ['--fill' as any]: `${Math.min(100, Math.max(0, ((pxPerSec - TL_MIN_PX_PER_SEC) / (TL_MAX_PX_PER_SEC - TL_MIN_PX_PER_SEC)) * 100))}%` }}
             aria-label="Timeline zoom"
             onChange={(e) => onChangeZoom(Number(e.target.value))}
           />

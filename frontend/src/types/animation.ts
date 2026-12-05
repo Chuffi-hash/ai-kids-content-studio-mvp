@@ -41,7 +41,17 @@ export interface CharacterInstance {
   /** Reviewed raster pose frames, keyed by action and facing direction. */
   animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
-  mouthAnchor?: { x: number; y: number; size?: number };
+  mouthAnchor?: {
+    x: number;
+    y: number;
+    size?: number;
+    /** Placed by the user or auto-detect (never treated as the old chest default). */
+    placed?: boolean;
+    /** Skin colour around the mouth; hides the painted mouth while talking. */
+    skin?: string;
+    /** Mouth position per facing view (side views frame the face differently). */
+    views?: Partial<Record<string, { x: number; y: number; size?: number; placed?: boolean; skin?: string }>>;
+  };
   name: string;
   x: number;
   y: number;
@@ -184,6 +194,11 @@ export interface SceneDialogue {
   text: string;
   lang?: string;
   voice?: string;
+  /**
+   * The voice was picked for this line only. Without it the line is spoken with the
+   * character's saved voice, so a character sounds the same in every scene.
+   */
+  voiceOverride?: boolean;
   provider?: 'kokoro' | 'fish_audio' | 'google' | string;
   model?: string;
   speakingDirection?: SpeakingDirection;

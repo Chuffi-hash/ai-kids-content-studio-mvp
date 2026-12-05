@@ -14,6 +14,7 @@ import { brandingRouter } from "./routes/branding.js";
 import { googleFlowRouter } from "./routes/google-flow.js";
 import { initializeDatabase } from "./services/database/database.service.js";
 import { GoogleFlowCredentialService } from "./services/google-flow/google-flow-credential.service.js";
+import { WhisperXForcedAlignmentProvider } from "./services/audio-generation/audio-alignment.provider.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 5001);
@@ -83,7 +84,26 @@ async function startServer() {
 
   app.listen(port, "0.0.0.0", () => {
     console.log(`API running on http://127.0.0.1:${port}`);
+    reportWordAlignmentStatus();
   });
+}
+
+/** Startup check: say plainly whether subtitles get real word timing or estimates. */
+function reportWordAlignmentStatus(): void {
+  if (process.env.WHISPERX_ENABLED?.trim().toLowerCase() !== 'true') {
+    console.log('[WhisperX] Disabled (WHISPERX_ENABLED is not true); word timing will be estimated.');
+    return;
+  }
+  const provider = WhisperXForcedAlignmentProvider.getInstance();
+  provider.healthCheck()
+    .then((health) => {
+      if (health.workerResponding && !health.error) {
+        console.log(`[WhisperX] Ready: whisperx ${health.whisperxVersion}, torch ${health.torchVersion}, device ${health.device} (${health.pythonExecutable}).`);
+      } else {
+        console.warn(`[WhisperX] Not active, word timing will be estimated: ${health.error || 'unknown error'} (python: ${health.pythonExecutable}).`);
+      }
+    })
+    .catch((error) => console.warn('[WhisperX] Startup check failed:', error?.message || error));
 }
 
 startServer().catch((err) => {

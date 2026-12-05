@@ -8,6 +8,7 @@ import {
   FacialExpression,
   MouthShape,
 } from '../manifest';
+import { hasAnyUsableWalkSequence, walkFacingForTravel } from './walk-direction';
 
 export interface EvaluatedCharacterPose {
   x: number;
@@ -71,14 +72,10 @@ export function evaluateCharacterPose(
 ): EvaluatedCharacterPose {
   const instanceClips = clips.filter((c) => c.instanceId === instance.instanceId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
-  const rasterWalkSequence = instance.animationSequences?.walk?.[instance.facingDirection || 'front'] || instance.animationSequences?.walk?.front;
+  // A raster character can walk once it has an approved walk cycle for any direction; the
+  // renderer plays the cycle drawn for the direction it travels in (see walk-direction.ts).
   const hasApprovedRasterWalkCycle = Boolean(
-    !isRasterCharacter ||
-    (
-      rasterWalkSequence?.validationStatus === 'validated' &&
-      Array.isArray(rasterWalkSequence.frames) &&
-      rasterWalkSequence.frames.length >= 4
-    ),
+    !isRasterCharacter || hasAnyUsableWalkSequence(instance.animationSequences?.walk as any),
   );
 
   // Keep the character at the end of its most recently completed non-looping motion path
@@ -115,6 +112,11 @@ export function evaluateCharacterPose(
         ? false
         : instance.flipX || false
     : instance.flipX || false;
+  // Facing follows the direction of travel: after a walk the character keeps facing where it went.
+  const completedWalkPath = completedMotionPathClip?.motionPath;
+  let travelFacing: CharacterFacingDirection | null = completedWalkPath
+    ? walkFacingForTravel(completedWalkPath.endX - completedWalkPath.startX, completedWalkPath.endY - completedWalkPath.startY)
+    : null;
 
   let torsoBobY = 0;
   let torsoAngle = 0;
@@ -213,6 +215,7 @@ export function evaluateCharacterPose(
           } else if (path.endX > path.startX) {
             currentFlipX = false;
           }
+          travelFacing = walkFacingForTravel(path.endX - path.startX, path.endY - path.startY) || travelFacing;
         }
         break;
       }
@@ -420,22 +423,17 @@ export function evaluateCharacterPose(
     return 'rest';
   })();
 
+  // The talking mouth stays on for the whole active line; visemes drive its shape,
+  // and "rest" gaps between words close it instead of hiding the overlay.
   const speaking = Boolean(
     activeDialogue &&
     activeDialogue.audioStatus !== 'failed' &&
-    hasTrustedLipSyncMetadata(activeDialogue) &&
-    (activeDialogue.visemeCues || []).some((viseme) => {
-      const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
-      return (
-        viseme.shape !== 'rest' &&
-        dialogueOffsetMs >= viseme.timeMs &&
-        dialogueOffsetMs < viseme.timeMs + viseme.durationMs
-      );
-    })
+    hasTrustedLipSyncMetadata(activeDialogue)
   );
 
   const effectiveFacing: CharacterFacingDirection =
     activeClip?.facingDirection ||
+    travelFacing ||
     (instance as any).facingDirection ||
     'front';
 

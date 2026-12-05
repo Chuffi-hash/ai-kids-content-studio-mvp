@@ -445,7 +445,11 @@ test('editor.css enforces responsive drawer breakpoints, stage sizing, and stick
 
   const timelineSource = fs.readFileSync(path.resolve('src/components/editor/Timeline.tsx'), 'utf8');
   assert.doesNotMatch(timelineSource, /height:\s*'34px'/);
-  assert.match(timelineSource, /className="ed-track-row track-branding"[\s\S]*?top:\s*'50%'[\s\S]*?transform:\s*'translateY\(-50%\)'/);
+  // The branding row must sit in normal flow under its header; a top:50% offset pushed it
+  // half the lane column down in stories with many dialogue lanes.
+  const brandingRowStyle = timelineSource.match(/className="ed-track-row track-branding"\s*style=\{\{([\s\S]*?)\}\}/)?.[1] ?? '';
+  assert.ok(brandingRowStyle, 'branding row style found');
+  assert.doesNotMatch(brandingRowStyle, /top:\s*'50%'|translateY/);
 
   assert.match(css, /--ed-range-track:\s*#cbd5e1/);
   assert.match(css, /\.ed-inspector-slider,[\s\S]*?background:\s*var\(--ed-range-track\)/);

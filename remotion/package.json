@@ -5,7 +5,7 @@
   "scripts": {
     "render": "tsx src/render.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/manifest.test.ts src/characters/animation-evaluator.test.ts",
+    "test": "tsx --test src/manifest.test.ts src/characters/animation-evaluator.test.ts src/speaker-bubble.test.ts src/raster-mouth.test.ts src/walk-direction.test.ts",
     "ensure-browser": "tsx src/ensure-browser.ts"
   },
   "dependencies": {

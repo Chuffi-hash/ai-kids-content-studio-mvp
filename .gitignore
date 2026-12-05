@@ -52,3 +52,6 @@ venv/
 __pycache__/
 *.pyc
 
+
+# WhisperX Python environment
+.venv-whisperx/

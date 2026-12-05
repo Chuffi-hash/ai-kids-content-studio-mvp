@@ -14,6 +14,7 @@ import {
   buildLipSyncMeta,
 } from './audio-alignment.provider.js';
 import { SceneDialogue, SpeakingDirection, FacialExpression } from '../animation/vector-animation.engine.js';
+import { resolveCharacterVoiceChoice } from './character-voice.js';
 import { EMOTION_DELIVERY_MAP, SpeakingEmotion, calculateEmotionDelivery, normalizeEmotionIntensity } from './emotion-suggester.service.js';
 import {
   resolveEffectiveLanguage,
@@ -575,6 +576,8 @@ export class AudioGenerationService {
     lang?: string;
     allowSimultaneous?: boolean;
     alignmentProvider?: AudioAlignmentProvider;
+    /** The user chose this line's voice for this line only; it beats the character's voice. */
+    voiceOverride?: boolean;
   }): Promise<SceneDialogue> {
     const {
       id,
@@ -644,6 +647,10 @@ export class AudioGenerationService {
       console.warn(`[AudioGeneration] Could not fetch character ${characterId || characterName} for voiceConfig:`, err);
     }
 
+    // The character's own saved voice, before any name-based guess below.
+    const savedCharVoiceId = charVoiceId && charVoiceId !== 'default' ? charVoiceId : undefined;
+    const savedCharProvider = savedCharVoiceId ? charProvider : undefined;
+
     // Character default voice heuristics based on species/name if no explicit voiceConfig
     const textHasDevanagari = /[\u0900-\u097F]/.test(textToSpeak);
     if (!charVoiceId || charVoiceId === 'default') {
@@ -695,7 +702,16 @@ export class AudioGenerationService {
     const lineEmotion = emotion || speakingDirection;
     const lineIntensity = emotionIntensity;
     const lineEffect = (effect && effect !== 'normal') ? effect : undefined;
-    const effectiveProvider = provider || sceneProvider || charProvider || undefined;
+    // A character sounds the same in every scene: its saved voice beats copies stored on
+    // the line or the scene, unless the user picked this line's voice on purpose.
+    const voiceChoice = resolveCharacterVoiceChoice({
+      line: { voice: lineVoiceId, provider, voiceOverride: options.voiceOverride },
+      scene: { voiceId: sceneVoiceId, provider: sceneProvider },
+      character: { voiceId: savedCharVoiceId, provider: savedCharProvider },
+    });
+    const effectiveProvider = voiceChoice.source === 'none'
+      ? (provider || sceneProvider || charProvider || undefined)
+      : voiceChoice.provider;
 
     // Effective language resolution: Line override -> Scene override -> Character setting -> Text content -> Story project -> Default Hindi
     const effectiveLang = resolveEffectiveLanguage({
@@ -707,7 +723,7 @@ export class AudioGenerationService {
 
     // Effective voice resolution with strict language compatibility (never allows English voice for Hindi)
     const effectiveVoice = resolveEffectiveVoice({
-      requestedVoice: lineVoiceId || sceneVoiceId || charVoiceId,
+      requestedVoice: voiceChoice.voice || charVoiceId,
       characterName: characterName || (fetchedChar as any)?.name,
       species: (fetchedChar as any)?.species,
       lang: effectiveLang,
@@ -741,6 +757,12 @@ export class AudioGenerationService {
       `[AudioGeneration] Generating dialogue for character "${characterName}": "${textToSpeak.slice(0, 40)}..." (lang: ${effectiveLang}, voice: ${effectiveVoice}, provider: ${effectiveProvider || 'default'}, speed: ${delivery.calibratedSpeed}, effect: ${delivery.effectiveEffect}, emotion: ${effectiveEmotion}, intensity: ${delivery.intensity}%)`
     );
 
+    // Emotion changes pace and pauses, never pitch, for characters: a pitch shift per
+    // emotion made the same character sound like a different person from scene to scene.
+    const isNarratorSpeakerLine =
+      speakerType === 'narrator' ||
+      (!characterId && !characterInstanceId && characterName?.trim().toLowerCase() === 'narrator');
+
     // 2. Synthesize speech using TTS provider (Kokoro-82M by default or Fish Audio)
     const providerInstance = await TTSProviderFactory.getProvider(effectiveProvider);
     let ttsResult;
@@ -759,7 +781,7 @@ export class AudioGenerationService {
         emotionIntensity: delivery.intensity,
         sentencePause: delivery.sentencePause,
         clausePause: delivery.clausePause,
-        pitchShiftSemitones: delivery.pitchShiftSemitones,
+        pitchShiftSemitones: isNarratorSpeakerLine ? delivery.pitchShiftSemitones : 0,
         presenceGainDb: delivery.presenceGainDb,
       });
       actualVoice = ttsResult.voice || effectiveVoice;
@@ -897,6 +919,7 @@ export class AudioGenerationService {
       requestedVoice: effectiveVoice,
       actualVoice,
       allowSimultaneous: Boolean(allowSimultaneous),
+      voiceOverride: options.voiceOverride === true && voiceChoice.source === 'line-override',
       audioMeta: {
         text: textToSpeak,
         lang: effectiveLang,
@@ -1111,16 +1134,19 @@ export class AudioGenerationService {
           char = await getCharacterByName(line.characterName);
         }
         charCfg = (char?.canonicalAppearance as any)?.voiceConfig || (char as any)?.voiceConfig;
-        if (options.forceRegenerate || !lineVoice || lineVoice === 'default') {
-          if (charCfg?.voiceId) {
-            lineVoice = charCfg.voiceId;
-          }
-        }
       } catch {
         // keep existing lineVoice
       }
+      // Same rule as single-line generation: the character's saved voice wins unless the
+      // line was overridden on purpose, so stale per-line copies are regenerated.
+      const isNarratorLine = line.speakerType === 'narrator';
+      const voiceChoice = resolveCharacterVoiceChoice({
+        line: { voice: line.voice, provider: line.provider, voiceOverride: (line as any).voiceOverride },
+        character: isNarratorLine ? null : { voiceId: charCfg?.voiceId, provider: charCfg?.provider },
+      });
+      if (voiceChoice.voice) lineVoice = voiceChoice.voice;
 
-      const effectiveLineProvider = options.provider || line.provider || charCfg?.provider;
+      const effectiveLineProvider = options.provider || voiceChoice.provider || line.provider || charCfg?.provider;
 
       // Skip only when audio exists on disk, did not previously fail, and settings match
       if (line.audioUrl && line.audioStatus !== 'failed' && !options.forceRegenerate) {
@@ -1134,7 +1160,7 @@ export class AudioGenerationService {
           projectLang,
         });
         const targetVoice = resolveEffectiveVoice({
-          requestedVoice: line.voice || lineVoice,
+          requestedVoice: lineVoice,
           characterName: line.characterName,
           lang: targetLang,
           provider: effectiveLineProvider,
@@ -1170,6 +1196,7 @@ export class AudioGenerationService {
           text: line.text,
           lang: line.lang,
           voice: lineVoice,
+          voiceOverride: (line as any).voiceOverride === true,
           speakingDirection: line.speakingDirection,
           emotion: line.emotion,
           emotionIntensity: line.emotionIntensity,
@@ -1507,6 +1534,7 @@ export class AudioGenerationService {
             characterName: dlg.characterName,
             text: dlg.text,
             voice: dlg.voice,
+            voiceOverride: (dlg as any).voiceOverride === true,
             speakingDirection: dlg.speakingDirection,
             emotion: dlg.emotion,
             emotionIntensity: dlg.emotionIntensity,

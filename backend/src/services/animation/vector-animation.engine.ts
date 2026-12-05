@@ -60,7 +60,17 @@ export interface CharacterInstance {
   /** Approved raster animation frames, grouped by action and facing direction. */
   animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
-  mouthAnchor?: { x: number; y: number; size?: number };
+  mouthAnchor?: {
+    x: number;
+    y: number;
+    size?: number;
+    /** Placed by the user or auto-detect (never treated as the old chest default). */
+    placed?: boolean;
+    /** Skin colour around the mouth; hides the painted mouth while talking. */
+    skin?: string;
+    /** Mouth position per facing view (side views frame the face differently). */
+    views?: Partial<Record<string, { x: number; y: number; size?: number; placed?: boolean; skin?: string }>>;
+  };
   facingDirection?: CharacterFacingDirection;
   isSpeaker?: boolean;
   name?: string;
@@ -169,6 +179,8 @@ export interface SceneDialogue {
   effect?: AudioEffectType;
   volume?: number; // 0.0 - 2.0 (default 1.0)
   allowSimultaneous?: boolean;
+  /** Voice chosen for this line only; otherwise the character's saved voice is used. */
+  voiceOverride?: boolean;
   isFallback?: boolean;
   fallbackReason?: string;
   requestedVoice?: string;
@@ -820,18 +832,12 @@ export function evaluatePose(
       );
       return activeViseme?.shape || 'rest';
     })(),
+    // The talking mouth stays on for the whole active line; visemes drive its shape,
+    // and "rest" gaps between words close it instead of hiding the overlay.
     speaking: Boolean(
       activeDialogue &&
       activeDialogue.audioStatus !== 'failed' &&
-      hasTrustedLipSyncMetadata(activeDialogue) &&
-      (activeDialogue.visemeCues || []).some((viseme) => {
-        const dialogueOffsetMs = sceneRelativeMs - activeDialogue.startMs;
-        return (
-          viseme.shape !== 'rest' &&
-          dialogueOffsetMs >= viseme.timeMs &&
-          dialogueOffsetMs < viseme.timeMs + viseme.durationMs
-        );
-      })
+      hasTrustedLipSyncMetadata(activeDialogue)
     ),
   };
 }

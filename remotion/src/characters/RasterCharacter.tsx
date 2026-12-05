@@ -1,4 +1,7 @@
 import React from 'react';
+import { rasterViewKeyFor, resolveRasterMouthAnchor } from './raster-mouth';
+import { RasterMouthOverlay } from './RasterMouthOverlay';
+import { isSidedView, pickWalkSequence } from './walk-direction';
 import { CharacterInstance, CharacterFacingDirection } from '../manifest';
 import { EvaluatedCharacterPose } from './animation-evaluator';
 
@@ -18,14 +21,18 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   // 4. Default instance imageUrl
   let activeSrc: string | undefined = views[facing];
   const isDirectMatch = Boolean(activeSrc);
+  let shownView: string = rasterViewKeyFor(views, facing);
 
   // Real raster walk cycle: switch complete, reference-conditioned pose frames.
   // A turn-around uses the saved eight approved directional views in sequence.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
   if ((pose as any).activeAction === 'walk') {
-    const walkSequence = (instance as any).animationSequences?.walk?.[facing];
+    // The cycle drawn for the travel direction (or one 45° away); never another side's legs.
+    const walkPick = pickWalkSequence((instance as any).animationSequences?.walk, facing);
+    const walkSequence = walkPick?.sequence as any;
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
-    if (frames.length >= 4 && walkSequence?.validationStatus === 'validated') {
+    if (walkPick && frames.length >= 4) {
+      shownView = walkPick.direction;
       const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
       const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
       const frameIndex = walkSequence.loop === false
@@ -69,12 +76,14 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   const charWidth = 280;
   const charHeight = 360;
 
-  const flipX = pose.flipX;
+  // Mirroring is only a fallback for a front/back image. A view drawn for one side already
+  // faces the way the character moves; flipping it would turn it around.
+  const flipX = Boolean(pose.flipX) && !isSidedView(shownView);
   const scale = pose.scale ?? 1.0;
   const rotation = pose.rotation ?? 0;
   const opacity = (instance as any).opacity ?? 1.0;
-  const mouthAnchor = instance.mouthAnchor || { x: 0, y: -28, size: 11 };
-  const mouthSize = Math.max(4, Math.min(28, mouthAnchor.size || 10));
+  const mouthAnchor = resolveRasterMouthAnchor(instance.mouthAnchor, rasterViewKeyFor(views, facing));
+  const mouthSize = Math.max(4, Math.min(40, mouthAnchor.size));
   const mouthState = pose.mouthState || 'rest';
   const isBackFacing = facing === 'back' || facing === 'back-left' || facing === 'back-right';
 
@@ -115,38 +124,8 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
         height={charHeight}
         preserveAspectRatio="xMidYMid meet"
       />
-      {pose.speaking && !isBackFacing && mouthState !== 'rest' && (
-        <g transform={`translate(${mouthAnchor.x}, ${mouthAnchor.y})`} pointerEvents="none">
-          {mouthState === 'closed' ? (
-            <path
-              d={`M ${-mouthSize} 0 L ${mouthSize} 0`}
-              fill="none"
-              stroke="#3b1820"
-              strokeWidth={Math.max(2, mouthSize * 0.3)}
-              strokeLinecap="round"
-            />
-          ) : (
-            <g>
-              <ellipse
-                cx={0}
-                cy={0}
-                rx={mouthState === 'wide' ? mouthSize * 1.25 : mouthState === 'round' ? mouthSize * 0.7 : mouthSize}
-                ry={mouthState === 'wide' ? mouthSize * 0.55 : mouthState === 'round' ? mouthSize * 0.95 : mouthSize * 1.05}
-                fill="#32131c"
-                stroke="#5b2630"
-                strokeWidth={1}
-              />
-              <ellipse
-                cx={0}
-                cy={mouthSize * 0.48}
-                rx={mouthSize * 0.55}
-                ry={mouthSize * 0.28}
-                fill="#e87991"
-                opacity={0.95}
-              />
-            </g>
-          )}
-        </g>
+      {pose.speaking && !isBackFacing && (
+        <RasterMouthOverlay x={mouthAnchor.x} y={mouthAnchor.y} size={mouthSize} skin={mouthAnchor.skin} mouthState={mouthState} />
       )}
 
       {/* 4. Missing-view Fallback Status Indicator Badge */}

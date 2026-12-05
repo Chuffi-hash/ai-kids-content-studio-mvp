@@ -337,7 +337,33 @@ type WhisperXPendingRequest = {
   resolve: (words: Array<{ text: string; startMs: number; endMs: number }>) => void;
   reject: (error: Error) => void;
   timeout: ReturnType<typeof setTimeout>;
+  /** Health-check requests receive the raw worker response instead of word timings. */
+  resolveRaw?: (response: Record<string, unknown>) => void;
 };
+
+export interface WhisperXHealth {
+  enabled: boolean;
+  pythonExecutable: string;
+  workerScript?: string;
+  importable: boolean;
+  workerResponding: boolean;
+  whisperxVersion?: string;
+  torchVersion?: string;
+  device?: string;
+  ffmpegOnWorkerPath?: boolean;
+  loadedLanguages: string[];
+  warmedLanguages: string[];
+  error?: string;
+}
+
+const WHISPERX_NEGATIVE_PROBE_TTL_MS = 60_000;
+
+function backendRootDir(): string {
+  const cwd = process.cwd();
+  return fs.existsSync(path.join(cwd, 'scripts', 'whisperx-align-worker.py')) || !fs.existsSync(path.join(cwd, 'backend'))
+    ? cwd
+    : path.join(cwd, 'backend');
+}
 
 /**
  * Optional local forced aligner for exact TTS transcripts.
@@ -356,6 +382,7 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
   private worker?: ChildProcessWithoutNullStreams;
   private startup?: Promise<void>;
   private available?: Promise<boolean>;
+  private availableCheckedAt = 0;
   private requestQueue: Promise<void> = Promise.resolve();
   private pending = new Map<string, WhisperXPendingRequest>();
 
@@ -364,13 +391,42 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
     return this.singleton;
   }
 
-  private getPythonExecutable(): string {
-    return process.env.WHISPERX_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  /**
+   * WHISPERX_PYTHON may be relative ("./.venv-whisperx/Scripts/python.exe"); it is resolved
+   * against the backend folder so the worker starts no matter where the server was launched.
+   * Without it, a backend/.venv-whisperx interpreter is used when present.
+   */
+  public getPythonExecutable(): string {
+    const configured = process.env.WHISPERX_PYTHON?.trim();
+    if (configured) {
+      const looksLikePath = configured.includes('/') || configured.includes('\\') || configured.startsWith('.');
+      return looksLikePath ? path.resolve(backendRootDir(), configured) : configured;
+    }
+    const venvPython = process.platform === 'win32'
+      ? path.join(backendRootDir(), '.venv-whisperx', 'Scripts', 'python.exe')
+      : path.join(backendRootDir(), '.venv-whisperx', 'bin', 'python');
+    if (fs.existsSync(venvPython)) return venvPython;
+    return process.platform === 'win32' ? 'python' : 'python3';
   }
 
-  private getWorkerScript(): string | undefined {
+  /** whisperx.load_audio shells out to `ffmpeg`; expose the bundled binary and force UTF-8 pipes. */
+  private getWorkerEnv(): NodeJS.ProcessEnv {
+    const ffmpegBinary = (ffmpegStatic as any)?.path as string | undefined;
+    const ffmpegDir = ffmpegBinary && fs.existsSync(ffmpegBinary) ? path.dirname(ffmpegBinary) : '';
+    const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') || 'PATH';
+    const currentPath = process.env[pathKey] || '';
+    return {
+      ...process.env,
+      [pathKey]: ffmpegDir ? `${ffmpegDir}${path.delimiter}${currentPath}` : currentPath,
+      PYTHONIOENCODING: 'utf-8',
+      PYTHONUTF8: '1',
+    };
+  }
+
+  public getWorkerScript(): string | undefined {
     const candidates = [
       process.env.WHISPERX_ALIGN_WORKER,
+      path.resolve(backendRootDir(), 'scripts', 'whisperx-align-worker.py'),
       path.resolve(process.cwd(), 'scripts', 'whisperx-align-worker.py'),
       path.resolve(process.cwd(), 'backend', 'scripts', 'whisperx-align-worker.py'),
     ].filter((value): value is string => Boolean(value && value.trim()));
@@ -381,17 +437,27 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
   public async isAvailable(): Promise<boolean> {
     // Explicit opt-in: WhisperX downloads sizeable language models and can be CPU/GPU intensive.
     if (process.env.WHISPERX_ENABLED?.trim().toLowerCase() !== 'true') return false;
+    // A failed probe is retried after a minute, so installing WhisperX needs no restart.
+    if (this.available && Date.now() - this.availableCheckedAt > WHISPERX_NEGATIVE_PROBE_TTL_MS) {
+      const previous = await this.available;
+      if (!previous) this.available = undefined;
+    }
     if (!this.available) {
+      this.availableCheckedAt = Date.now();
       this.available = (async () => {
         const script = this.getWorkerScript();
         if (!script) return false;
         try {
+          // Importing torch + whisperx on CPU Windows routinely takes 10-40s on a cold start.
           await execFileAsync(this.getPythonExecutable(), ['-c', 'import whisperx'], {
-            timeout: Number(process.env.WHISPERX_PROBE_TIMEOUT_MS) || 8000,
+            timeout: Number(process.env.WHISPERX_PROBE_TIMEOUT_MS) || 90_000,
             maxBuffer: 1024 * 1024,
+            env: this.getWorkerEnv(),
+            windowsHide: true,
           });
           return true;
-        } catch {
+        } catch (error: any) {
+          console.warn('[WhisperX] Python probe failed:', String(error?.stderr || error?.message || error).slice(0, 600));
           return false;
         }
       })();
@@ -420,7 +486,7 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
 
       const child = spawn(this.getPythonExecutable(), [script], {
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: process.env,
+        env: this.getWorkerEnv(),
         windowsHide: true,
       }) as ChildProcessWithoutNullStreams;
       this.worker = child;
@@ -438,6 +504,10 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
         if (!pending) return;
         clearTimeout(pending.timeout);
         this.pending.delete(String(response.id));
+        if (pending.resolveRaw) {
+          pending.resolveRaw(response);
+          return;
+        }
         if (!response.ok) {
           pending.reject(new Error(String(response.error || 'WhisperX alignment failed.')));
           return;
@@ -530,6 +600,66 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
     } finally {
       if (tempDir) await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
     }
+  }
+
+  /**
+   * Real health check: starts the persistent worker and asks it for versions, device and
+   * ffmpeg visibility. warmupLanguages loads (and on first use downloads) those models.
+   */
+  public async healthCheck(options: { warmupLanguages?: string[]; timeoutMs?: number } = {}): Promise<WhisperXHealth> {
+    const health: WhisperXHealth = {
+      enabled: process.env.WHISPERX_ENABLED?.trim().toLowerCase() === 'true',
+      pythonExecutable: this.getPythonExecutable(),
+      workerScript: this.getWorkerScript(),
+      importable: false,
+      workerResponding: false,
+      loadedLanguages: [],
+      warmedLanguages: [],
+    };
+    if (!health.enabled) {
+      health.error = 'WHISPERX_ENABLED is not true.';
+      return health;
+    }
+    health.importable = await this.isAvailable();
+    if (!health.importable) {
+      health.error = 'The configured Python cannot import whisperx (see backend log for the probe error).';
+      return health;
+    }
+    const run = async () => {
+      await this.ensureWorker();
+      const child = this.worker;
+      if (!child || !child.stdin.writable) throw new Error('WhisperX worker is not accepting requests.');
+      const id = randomUUID();
+      const timeoutMs = options.timeoutMs ?? (options.warmupLanguages?.length ? 900_000 : 120_000);
+      return new Promise<Record<string, unknown>>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          this.pending.delete(id);
+          reject(new Error(`WhisperX health check timed out after ${timeoutMs}ms.`));
+        }, timeoutMs);
+        this.pending.set(id, { resolve: () => undefined, resolveRaw: resolve, reject, timeout });
+        child.stdin.write(JSON.stringify({ id, op: 'ping', warmupLanguages: options.warmupLanguages || [] }) + String.fromCharCode(10));
+      });
+    };
+    const operation = this.requestQueue.then(run);
+    this.requestQueue = operation.then(() => undefined, () => undefined);
+    try {
+      const response = await operation;
+      if (!response.ok) {
+        health.error = String(response.error || 'WhisperX worker reported an error.');
+        return health;
+      }
+      health.workerResponding = true;
+      health.whisperxVersion = String(response.whisperxVersion || '');
+      health.torchVersion = String(response.torchVersion || '');
+      health.device = String(response.device || '');
+      health.ffmpegOnWorkerPath = Boolean(response.ffmpeg);
+      health.loadedLanguages = Array.isArray(response.loadedLanguages) ? response.loadedLanguages.map(String) : [];
+      health.warmedLanguages = Array.isArray(response.warmedLanguages) ? response.warmedLanguages.map(String) : [];
+      if (!health.ffmpegOnWorkerPath) health.error = 'ffmpeg is not visible to the WhisperX worker; audio cannot be decoded.';
+    } catch (error: any) {
+      health.error = error?.message || String(error);
+    }
+    return health;
   }
 
   public align(input: AudioAlignmentInput): Promise<AudioAlignmentResult> {

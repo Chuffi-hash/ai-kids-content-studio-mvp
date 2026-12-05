@@ -1,12 +1,21 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { CharacterInstance, EvaluatedCharacterPose, CharacterFacingDirection } from '../../../types/animation';
 import { resolveAssetUrl } from '../../../utils/urlHelper';
+import {
+  rasterViewKeyFor,
+  resolveRasterMouthAnchor,
+  withPlacedRasterMouth,
+} from '../../../../../remotion/src/characters/raster-mouth';
+import { RasterMouthOverlay } from '../../../../../remotion/src/characters/RasterMouthOverlay';
+import { isSidedView, pickWalkSequence } from '../../../../../remotion/src/characters/walk-direction';
 
 interface RasterCharacterRendererProps {
   instance: CharacterInstance;
   pose: EvaluatedCharacterPose;
   isSelected?: boolean;
   onClick?: (e: React.MouseEvent) => void;
+  /** Drag the mouth marker (or double-click the face) to place the talking mouth. */
+  onMouthAnchorChange?: (anchor: NonNullable<CharacterInstance['mouthAnchor']>) => void;
 }
 
 export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = ({
@@ -14,7 +23,17 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
   pose,
   isSelected = false,
   onClick,
+  onMouthAnchorChange,
 }) => {
+  const rootRef = useRef<SVGGElement | null>(null);
+  const [dragPoint, setDragPoint] = useState<{ x: number; y: number } | null>(null);
+  // Pointer position in the character's own box coordinates (undoes camera, scale, flip, rotation).
+  const toCharacterBox = (clientX: number, clientY: number) => {
+    const ctm = rootRef.current?.getScreenCTM();
+    if (!ctm) return null;
+    const point = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+    return { x: point.x, y: point.y };
+  };
   const facing: CharacterFacingDirection = (pose.facingDirection as CharacterFacingDirection) || 'front';
   const views: Partial<Record<CharacterFacingDirection, string>> = (instance as any).directionalViews || {};
 
@@ -25,14 +44,18 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
   // 4. Default instance imageUrl
   let activeSrc: string | undefined = views[facing];
   const isDirectMatch = Boolean(activeSrc);
+  let shownView: string = rasterViewKeyFor(views, facing);
 
   // Real raster walk cycle: switch complete, reference-conditioned pose frames.
   // A turn-around uses the saved eight approved directional views in sequence.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
   if ((pose as any).activeAction === 'walk') {
-    const walkSequence = (instance as any).animationSequences?.walk?.[facing];
+    // The cycle drawn for the travel direction (or one 45° away); never another side's legs.
+    const walkPick = pickWalkSequence((instance as any).animationSequences?.walk, facing);
+    const walkSequence = walkPick?.sequence as any;
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
-    if (frames.length >= 4 && walkSequence?.validationStatus === 'validated') {
+    if (walkPick && frames.length >= 4) {
+      shownView = walkPick.direction;
       const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
       const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
       const frameIndex = walkSequence.loop === false
@@ -77,12 +100,22 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
   const charWidth = 280;
   const charHeight = 360;
 
-  const flipX = pose.flipX;
+  // Mirroring is only a fallback for a front/back image. A view drawn for one side already
+  // faces the way the character moves; flipping it would turn it around.
+  const flipX = Boolean(pose.flipX) && !isSidedView(shownView);
   const scale = pose.scale ?? 1.0;
   const rotation = pose.rotation ?? 0;
   const opacity = (instance as any).opacity ?? 1.0;
-  const mouthAnchor = instance.mouthAnchor || { x: 0, y: -28, size: 11 };
-  const mouthSize = Math.max(4, Math.min(28, mouthAnchor.size || 10));
+  const mouthView = rasterViewKeyFor(views, facing);
+  const savedMouth = resolveRasterMouthAnchor(instance.mouthAnchor, mouthView);
+  const mouthAnchor = dragPoint ? { ...savedMouth, ...dragPoint } : savedMouth;
+  const canPlaceMouth = Boolean(isSelected && onMouthAnchorChange);
+  const commitMouth = (point: { x: number; y: number }) => {
+    onMouthAnchorChange?.(
+      withPlacedRasterMouth(instance.mouthAnchor, { ...point, size: savedMouth.size }, mouthView, mouthView !== 'front'),
+    );
+  };
+  const mouthSize = Math.max(4, Math.min(40, mouthAnchor.size));
   const mouthState = (pose as any).mouthState || 'rest';
   const isBackFacing = facing === 'back' || facing === 'back-left' || facing === 'back-right';
 
@@ -90,10 +123,16 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
 
   return (
     <g
+      ref={rootRef}
       className={`raster-character-instance ${isSelected ? 'selected' : ''}`}
       transform={transform}
       opacity={opacity}
       onClick={onClick}
+      onDoubleClick={canPlaceMouth && !isBackFacing ? (event) => {
+        event.stopPropagation();
+        const point = toCharacterBox(event.clientX, event.clientY);
+        if (point) commitMouth(point);
+      } : undefined}
       style={{ cursor: 'pointer' }}
     >
       {/* 1. Ground Contact Shadow */}
@@ -151,47 +190,42 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
       {/* Viseme-driven mouth overlay for raster images. The mouth anchor is
           editable in the inspector because generated character framing varies. */}
       {Boolean((pose as any).speaking) && !isBackFacing && (
+        <RasterMouthOverlay x={mouthAnchor.x} y={mouthAnchor.y} size={mouthSize} skin={mouthAnchor.skin} mouthState={mouthState} />
+      )}
+
+      {/* Mouth marker while selected: drag it onto the face (or double-click the face).
+          Each facing view keeps its own position because side views frame the face differently. */}
+      {isSelected && !isBackFacing && (
         <g
           transform={`translate(${mouthAnchor.x}, ${mouthAnchor.y})`}
-          pointerEvents="none"
+          pointerEvents={canPlaceMouth ? 'all' : 'none'}
+          data-testid="mouth-guide"
+          data-mouth-view={mouthView}
+          style={{ cursor: canPlaceMouth ? (dragPoint ? 'grabbing' : 'grab') : undefined }}
+          onClick={(event) => event.stopPropagation()}
+          onPointerDown={canPlaceMouth ? (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+            setDragPoint({ x: savedMouth.x, y: savedMouth.y });
+          } : undefined}
+          onPointerMove={dragPoint ? (event) => {
+            event.stopPropagation();
+            const point = toCharacterBox(event.clientX, event.clientY);
+            if (point) setDragPoint(point);
+          } : undefined}
+          onPointerUp={dragPoint ? (event) => {
+            event.stopPropagation();
+            const point = toCharacterBox(event.clientX, event.clientY) || dragPoint;
+            setDragPoint(null);
+            commitMouth(point);
+          } : undefined}
+          onPointerCancel={() => setDragPoint(null)}
         >
-          {mouthState === 'rest' ? (
-            <path
-              d={`M ${-mouthSize} 0 Q 0 ${mouthSize * 0.65} ${mouthSize} 0`}
-              fill="none"
-              stroke="#4b1d1d"
-              strokeWidth={Math.max(1.5, mouthSize * 0.22)}
-              strokeLinecap="round"
-            />
-          ) : mouthState === 'closed' ? (
-            <path
-              d={`M ${-mouthSize} 0 L ${mouthSize} 0`}
-              fill="none"
-              stroke="#3b1820"
-              strokeWidth={Math.max(2, mouthSize * 0.3)}
-              strokeLinecap="round"
-            />
-          ) : (
-            <g>
-              <ellipse
-                cx={0}
-                cy={0}
-                rx={mouthState === 'wide' ? mouthSize * 1.25 : mouthState === 'round' ? mouthSize * 0.7 : mouthSize}
-                ry={mouthState === 'wide' ? mouthSize * 0.55 : mouthState === 'round' ? mouthSize * 0.95 : mouthSize * 1.05}
-                fill="#32131c"
-                stroke="#5b2630"
-                strokeWidth={1}
-              />
-              <ellipse
-                cx={0}
-                cy={mouthSize * 0.48}
-                rx={mouthSize * 0.55}
-                ry={mouthSize * 0.28}
-                fill="#e87991"
-                opacity={0.95}
-              />
-            </g>
-          )}
+          <circle cx={0} cy={0} r={Math.max(14, mouthSize * 2)} fill="transparent" />
+          <ellipse cx={0} cy={0} rx={mouthSize * 1.25} ry={mouthSize * 0.8} fill="rgba(56, 189, 248, 0.18)" stroke="#38bdf8" strokeWidth={1.5} strokeDasharray="3 2" pointerEvents="none" />
+          <line x1={-mouthSize * 1.6} y1={0} x2={mouthSize * 1.6} y2={0} stroke="#38bdf8" strokeWidth={1} opacity={0.8} pointerEvents="none" />
+          <line x1={0} y1={-mouthSize * 1.2} x2={0} y2={mouthSize * 1.2} stroke="#38bdf8" strokeWidth={1} opacity={0.8} pointerEvents="none" />
         </g>
       )}
 

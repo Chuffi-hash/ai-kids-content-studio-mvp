@@ -17,6 +17,8 @@ import { TransformGizmo } from "./TransformGizmo";
 import { OverlayGizmo } from "./OverlayGizmo";
 import { renderEducationalOverlayXml } from "../../../utils/educationalOverlayRenderer";
 import { resolveAssetUrl } from "../../../utils/urlHelper";
+import { findDialogueSpeakerInstance } from "../../../utils/dialoguePlayback";
+import { resolveSpeakerBubblePlacement } from "../../../../../remotion/src/speaker-bubble";
 
 interface VectorSceneCanvasProps {
   animationData: VectorSceneData;
@@ -37,6 +39,8 @@ interface VectorSceneCanvasProps {
     updates: Partial<EducationalOverlay>,
   ) => void;
   onUpdateAnimationData?: (newData: VectorSceneData) => void;
+  /** Character lines appear as a bubble from the speaker's mouth for the speech-bubble theme. */
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
 }
 
 export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
@@ -52,6 +56,7 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
   onSelectOverlay,
   onUpdateOverlay,
   onUpdateAnimationData,
+  subtitleTheme = 'speech-bubble',
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -552,6 +557,7 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
               instance={instance}
               pose={pose}
               isSelected={isSelected}
+              onMouthAnchorChange={(mouthAnchor) => onUpdateInstance(instance.instanceId, { mouthAnchor })}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectInstance(instance.instanceId);
@@ -620,6 +626,93 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
           />
         );
       })}
+
+      {/* 4b. Speech bubble from the speaking character's mouth (matches export) */}
+      {subtitleTheme === 'speech-bubble' && (() => {
+        const lines = animationData.dialogueLines || [];
+        const activeLine = lines.find(
+          (line) =>
+            line.speakerType !== 'narrator' &&
+            line.text?.trim() &&
+            sceneRelativeMs >= line.startMs &&
+            sceneRelativeMs < line.startMs + line.durationMs,
+        );
+        const speaker = findDialogueSpeakerInstance(activeLine, sortedInstances);
+        if (!activeLine || !speaker) return null;
+        const pose = evaluateCharacterPose(speaker, scaledClips, sceneRelativeMs, animationData.expressionCues, lines);
+        const isRasterSpeaker = (speaker as any).characterType === 'raster' || Boolean((speaker as any).imageUrl) || Boolean((speaker as any).directionalViews);
+        const isVertical = canvasHeight > canvasWidth;
+        const placement = resolveSpeakerBubblePlacement({
+          pose,
+          mouthAnchor: speaker.mouthAnchor,
+          directionalViews: (speaker as any).directionalViews,
+          isRaster: isRasterSpeaker,
+          width: canvasWidth,
+          height: canvasHeight,
+          camera: { dx: 0, dy: 0, scale: 1, rotationDeg: 0 },
+          maxWidth: Math.round(canvasWidth * (isVertical ? 0.78 : 0.42)),
+        });
+        if (!placement) return null;
+        const fontSize = Math.round(Math.max(16, canvasWidth * (isVertical ? 0.036 : 0.019)));
+        const boxHeight = Math.round(canvasHeight * 0.4);
+        const boxTop = placement.mode === 'above' ? placement.top - boxHeight : placement.top;
+        const tailX = Math.max(-placement.maxWidth / 2 + 24, Math.min(placement.maxWidth / 2 - 24, placement.tailOffsetX));
+        return (
+          <foreignObject
+            x={placement.left - placement.maxWidth / 2}
+            y={boxTop}
+            width={placement.maxWidth}
+            height={boxHeight}
+            pointerEvents="none"
+            data-testid="speaker-bubble"
+          >
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: placement.mode === 'above' ? 'flex-end' : 'flex-start',
+              }}
+            >
+              <div
+                style={{
+                  background: '#ffffff',
+                  color: '#0f172a',
+                  border: '2px solid rgba(37, 99, 235, 0.35)',
+                  borderRadius: 18,
+                  padding: '8px 18px',
+                  maxWidth: '100%',
+                  textAlign: 'center',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+                  fontFamily: "'Noto Sans Devanagari', 'Nirmala UI', system-ui, sans-serif",
+                }}
+              >
+                <div style={{ fontSize: Math.round(fontSize * 0.62), fontWeight: 700, color: '#1d4ed8', letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 2 }}>
+                  {speaker.name || activeLine.characterName}
+                </div>
+                <div style={{ fontSize, fontWeight: 600, lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+                  {activeLine.text}
+                </div>
+              </div>
+              {placement.mode === 'above' && (
+                <div
+                  style={{
+                    width: 0,
+                    height: 0,
+                    marginTop: -1,
+                    transform: `translateX(${tailX}px)`,
+                    borderLeft: '11px solid transparent',
+                    borderRight: '11px solid transparent',
+                    borderTop: '16px solid #ffffff',
+                  }}
+                />
+              )}
+            </div>
+          </foreignObject>
+        );
+      })()}
 
       {/* 5. Interactive Transform Gizmo Overlay */}
       {selectedInstance && (() => {

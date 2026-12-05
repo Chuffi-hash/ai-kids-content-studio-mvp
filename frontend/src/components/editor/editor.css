@@ -6043,13 +6043,300 @@ body.theme-light .ed-timeline-container {
 }
 
 /* ============================================================
-   Timeline consistency pass
-   One lane grid: 48px tracks, 36px clips inset 6px, sentence-case
-   track labels. Must stay in sync with TL_* constants in Timeline.tsx.
+   Timeline design reference (Timeline-html/Main.dc.html)
+   Header 168 / scenes row 34 / ruler 24 / Visuals track 44 /
+   other tracks 32 / clip inset 4 / clip radius 6.
+   Every clip shares one anatomy coloured by its track (--k):
+   dashed + stripes = estimated, solid = measured, accent ring = selected.
+   Sizes must stay in sync with the TL_* constants in Timeline.tsx.
    ============================================================ */
+.ed-timeline-container {
+  --tl-header-w: 168px;
+  --tl-ac: #a08aff;
+  --tl-ac2: #d3c8ff;
+  --tl-onac: #150a35;
+  --tl-surf: #131a33;
+  --tl-head: #0f152b;
+  --tl-ink: #e9edfb;
+  --tl-ink2: #b6bfda;
+  --tl-ink3: #98a2c2;
+  --tl-line: #232b4a;
+  --tl-line2: #323c63;
+  --tl-hov: rgba(255, 255, 255, .08);
+  --tl-play: #ff6b72;
+  --tl-onplay: #2a0a0d;
+  --tl-mb: #131a33;
+  --tl-mf: #fff;
+  --tl-pb: 22%;
+  --tl-pd: 50%;
+  --tl-pf: 36%;
+  --tl-soft: color-mix(in srgb, var(--tl-ac) 12%, var(--tl-surf));
+  --tl-aline: color-mix(in srgb, var(--tl-ac) 45%, var(--tl-surf));
+  --tl-wash: color-mix(in srgb, var(--tl-ac) 7%, transparent);
+  /* Feed the existing timeline tokens from the design palette. */
+  --tl-bg: var(--tl-surf);
+  --tl-bar-bg: var(--tl-surf);
+  --tl-hd-bg: var(--tl-head);
+  --tl-ln-bg: var(--tl-surf);
+  --tl-rl-bg: var(--tl-head);
+  --tl-border: var(--tl-line);
+  --tl-tick-line: var(--tl-line2);
+  --tl-text: var(--tl-ink);
+  --tl-text-2: var(--tl-ink2);
+  --tl-text-3: var(--tl-ink3);
+  --tl-btn-hover: var(--tl-hov);
+  --tl-btn-hover-text: var(--tl-ink);
+  --tl-on-bg: var(--tl-soft);
+  --tl-on-text: var(--tl-ac2);
+  --tl-kbd-border: var(--tl-line2);
+  --tl-mm-bg: var(--tl-surf);
+  --tl-mm-border: var(--tl-line2);
+  --tl-mm-act-bg: var(--tl-soft);
+  --tl-mm-act-border: var(--tl-ac);
+  --tl-playhead: var(--tl-play);
+  --tl-playhead-text: var(--tl-onplay);
+  font: 500 12px/1.35 Inter, 'Noto Sans Devanagari', system-ui, sans-serif;
+  border-top: 1px solid var(--tl-line2);
+}
+
+[data-theme="light"] .ed-timeline-container,
+body.theme-light .ed-timeline-container {
+  --tl-ac: #6d3df5;
+  --tl-ac2: #5528d6;
+  --tl-onac: #fff;
+  --tl-surf: #fff;
+  --tl-head: #f6f7fb;
+  --tl-ink: #161b33;
+  --tl-ink2: #4a5476;
+  --tl-ink3: #636c89;
+  --tl-line: #e4e7f1;
+  --tl-line2: #d3d8e8;
+  --tl-hov: rgba(22, 27, 51, .06);
+  --tl-play: #d92d3a;
+  --tl-onplay: #fff;
+  --tl-mb: #fff;
+  --tl-mf: #000;
+  --tl-pb: 12%;
+  --tl-pd: 46%;
+  --tl-pf: 60%;
+}
+
+/* Track colours */
+.ed-timeline-container .track-visuals { --k: #64748b; }
+.ed-timeline-container .track-rig { --k: #8b5cf6; }
+.ed-timeline-container .track-narration { --k: #0d9488; }
+.ed-timeline-container .track-dialogue { --k: #db2777; }
+.ed-timeline-container .track-overlays { --k: #ea580c; }
+.ed-timeline-container .track-soundtrack { --k: #2563eb; }
+.ed-timeline-container .track-branding { --k: #65a30d; }
+
+/* ---------- Toolbar (42px) ---------- */
+.ed-timeline-container .ed-timeline-toolbar {
+  height: 42px;
+  min-height: 42px;
+  gap: 4px;
+  padding: 0 10px;
+  background: var(--tl-surf);
+  border-bottom: 1px solid var(--tl-line);
+}
+
+.ed-timeline-container .ed-tl-btn {
+  height: 30px;
+  padding: 0 10px;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tl-ink2);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.ed-timeline-container .ed-tl-btn:hover:not(:disabled) {
+  background: var(--tl-hov);
+  color: var(--tl-ink);
+}
+
+.ed-timeline-container .ed-tl-btn:disabled {
+  opacity: .4;
+}
+
+.ed-timeline-container .ed-tl-btn.on {
+  background: var(--tl-soft);
+  color: var(--tl-ac2);
+  box-shadow: inset 0 0 0 1px var(--tl-aline);
+}
+
+.ed-timeline-container .ed-tl-btn.ed-tl-play,
+.ed-timeline-container .ed-tl-btn.ed-tl-play:hover {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--tl-ac);
+  color: var(--tl-onac);
+}
+
+.ed-timeline-container .ed-tl-btn.ed-tl-play:hover {
+  filter: brightness(1.1);
+}
+
+.ed-timeline-container .ed-tl-btn-fit {
+  height: 28px;
+  margin-left: 4px;
+  box-shadow: inset 0 0 0 1px var(--tl-line2);
+}
+
+.ed-timeline-container .ed-tl-kbd {
+  padding: 2px 5px;
+  border: 1px solid var(--tl-line2);
+  border-radius: 4px;
+  background: var(--tl-surf);
+  color: var(--tl-ink3);
+  font: 600 10px/1 Inter, system-ui, sans-serif;
+}
+
+.ed-timeline-container .ed-tl-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 8px;
+  background: var(--tl-line2);
+}
+
+.ed-timeline-container .ed-tl-tc {
+  margin: 0 4px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ed-timeline-container .ed-tl-zoom-px {
+  min-width: 48px;
+  margin-left: 6px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--tl-ink3);
+}
+
+/* ---------- Sliders: the thumb travels the whole painted track ---------- */
+.ed-timeline-container .ed-timeline-zoom-slider {
+  min-width: 0;
+  padding: 0;
+}
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"],
+.ed-scrubber,
+.ed-volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+  accent-color: auto;
+  box-shadow: none;
+  background: linear-gradient(90deg,
+    var(--ed-accent, #8b5cf6) 0,
+    var(--ed-accent, #8b5cf6) var(--fill, 0%),
+    var(--ed-range-track, #cbd5e1) var(--fill, 0%),
+    var(--ed-range-track, #cbd5e1) 100%);
+}
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"] {
+  width: 132px;
+  margin: 0 6px;
+  background: linear-gradient(90deg,
+    var(--tl-ac) 0, var(--tl-ac) var(--fill, 0%),
+    var(--tl-line2) var(--fill, 0%), var(--tl-line2) 100%);
+}
+
+.ed-scrubber {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.ed-volume-slider:hover {
+  filter: brightness(1.08);
+}
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"]::-webkit-slider-runnable-track,
+.ed-scrubber::-webkit-slider-runnable-track,
+.ed-volume-slider::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+  border: 0;
+}
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"]::-webkit-slider-thumb,
+.ed-scrubber::-webkit-slider-thumb,
+.ed-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--ed-accent, #8b5cf6);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  cursor: pointer;
+  transition: transform .1s ease;
+}
+
+.ed-scrubber::-webkit-slider-thumb { margin-top: -4px; }
+.ed-volume-slider::-webkit-slider-thumb,
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"]::-webkit-slider-thumb { margin-top: -5px; }
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"]::-webkit-slider-thumb {
+  border-color: var(--tl-ac);
+}
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"]::-webkit-slider-thumb:hover,
+.ed-scrubber::-webkit-slider-thumb:hover,
+.ed-volume-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"]::-moz-range-track,
+.ed-scrubber::-moz-range-track,
+.ed-volume-slider::-moz-range-track {
+  height: 100%;
+  background: transparent;
+  border: 0;
+}
+
+.ed-timeline-container .ed-timeline-zoom-slider input[type="range"]::-moz-range-thumb,
+.ed-scrubber::-moz-range-thumb,
+.ed-volume-slider::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--ed-accent, #8b5cf6);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  cursor: pointer;
+}
+
+/* ---------- Track headers ---------- */
+.ed-timeline-container .ed-tracks-headers {
+  width: var(--tl-header-w);
+  min-width: var(--tl-header-w);
+  background: var(--tl-head);
+  border-right: 1px solid var(--tl-line2);
+  box-shadow: none;
+}
+
 .ed-timeline-container .ed-track-header {
-  gap: 8px;
-  padding: 0 6px 0 14px;
+  position: relative;
+  gap: 4px;
+  padding: 0 6px 0 12px;
+  background: var(--tl-head);
+  border-bottom: 1px solid var(--tl-line);
+  color: var(--tl-ink);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
@@ -6057,40 +6344,92 @@ body.theme-light .ed-timeline-container {
   line-height: 1.2;
 }
 
-.ed-timeline-container .ed-track-header > svg {
-  flex-shrink: 0;
-  color: var(--tl-text-3);
+.ed-timeline-container .ed-track-header:hover {
+  background: var(--tl-head);
+  color: var(--tl-ink);
 }
 
-.ed-timeline-container .ed-track-header:hover > svg {
-  color: var(--tl-text);
+.ed-timeline-container .ed-tl-track-accent {
+  width: 3px;
+  background: var(--k);
+}
+
+/* Track icon in a 20px tinted tile */
+.ed-timeline-container .ed-track-header > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 3.5px;
+  border-radius: 6px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--k) 16%, var(--tl-mb));
+  color: color-mix(in srgb, var(--k) var(--tl-pf), var(--tl-mf));
 }
 
 .ed-timeline-container .ed-track-header .ed-tl-track-name {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
+  color: var(--tl-ink);
+}
+
+.ed-timeline-container .ed-track-header.is-track-hidden .ed-tl-track-name {
+  color: var(--tl-ink3);
+}
+
+.ed-timeline-container .ed-track-header .ed-tl-spacer {
+  min-width: 0;
+}
+
+.ed-timeline-container .ed-track-header > svg + .ed-tl-track-name {
+  margin-left: 2px;
 }
 
 .ed-timeline-container .ed-track-header .ed-tl-mini-btn {
-  opacity: .55;
-  transition: opacity .12s ease, background .12s ease, color .12s ease;
-}
-
-.ed-timeline-container .ed-track-header:hover .ed-tl-mini-btn,
-.ed-timeline-container .ed-track-header .ed-tl-mini-btn.is-active {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 6px;
+  color: var(--tl-ink3);
   opacity: 1;
 }
 
-.ed-timeline-container .ed-tl-tracks-kicker {
-  font-size: 10px;
-  letter-spacing: .08em;
-  text-transform: uppercase;
+.ed-timeline-container .ed-track-header .ed-tl-mini-btn:hover {
+  background: var(--tl-hov);
+  color: var(--tl-ink);
 }
 
-/* Fixed single-lane tracks share one height (narration/dialogue are sized inline). */
+.ed-timeline-container .ed-track-header .ed-tl-mini-btn.is-active {
+  background: var(--tl-soft);
+  color: var(--tl-ac2);
+}
+
+.ed-timeline-container .ed-tl-tracks-kicker {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--tl-ink3);
+}
+
+/* ---------- Row heights ---------- */
+.ed-timeline-container .ed-track-header.ruler-header,
+.ed-timeline-container .ed-time-ruler {
+  height: 24px !important;
+  min-height: 24px !important;
+  max-height: 24px !important;
+}
+
 .ed-timeline-container .ed-track-header.track-visuals,
-.ed-timeline-container .ed-track-row.track-visuals,
+.ed-timeline-container .ed-track-row.track-visuals {
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+}
+
 .ed-timeline-container .ed-track-header.track-rig,
 .ed-timeline-container .ed-track-row.track-rig,
 .ed-timeline-container .ed-track-header.track-overlays,
@@ -6099,28 +6438,144 @@ body.theme-light .ed-timeline-container {
 .ed-timeline-container .ed-track-row.track-soundtrack,
 .ed-timeline-container .ed-track-header.track-branding,
 .ed-timeline-container .ed-track-row.track-branding {
-  height: 48px !important;
-  min-height: 48px !important;
-  max-height: 48px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
 }
 
+/* Narration/dialogue grow by lanes (sized inline); keep the label on the first lane. */
 .ed-timeline-container .ed-track-header.track-narration,
 .ed-timeline-container .ed-track-header.track-dialogue {
   align-items: flex-start;
-  padding-top: 15px;
+  padding-top: 6px;
 }
 
-/* Every clip: 36px tall, 6px from the lane top, same radius and type. */
-.ed-timeline-container .ed-clip.ed-tl-clip-v,
-.ed-timeline-container .ed-char-block.ed-tl-clip-r,
-.ed-timeline-container .ed-music-block.ed-tl-clip-m,
-.ed-timeline-container .ed-overlay-group-badge.ed-tl-clip-o {
-  top: 6px;
-  bottom: auto;
-  height: 36px;
-  transform: none;
+/* ---------- Lanes ---------- */
+.ed-timeline-container .ed-track-row {
+  background-color: var(--tl-surf);
+  border-bottom: 1px solid var(--tl-line);
 }
 
+.ed-timeline-container .ed-track-row.is-track-hidden .ed-tl-clip-v,
+.ed-timeline-container .ed-track-row.is-track-hidden .ed-tl-clip-r,
+.ed-timeline-container .ed-track-row.is-track-hidden .ed-tl-clip-n,
+.ed-timeline-container .ed-track-row.is-track-hidden .ed-tl-clip-dlg,
+.ed-timeline-container .ed-track-row.is-track-hidden .ed-tl-clip-o,
+.ed-timeline-container .ed-track-row.is-track-hidden .ed-tl-clip-m,
+.ed-timeline-container .ed-track-row.is-track-hidden .ed-tl-clip-b {
+  opacity: .38;
+  filter: saturate(.2);
+}
+
+/* ---------- Ruler ---------- */
+.ed-timeline-container .ed-time-ruler {
+  background: var(--tl-head);
+  border-bottom: 1px solid var(--tl-line2);
+}
+
+.ed-timeline-container .ed-ruler-tick {
+  padding: 3px 0 0 4px;
+  border-left-color: var(--tl-line2);
+  font-size: 10.5px;
+  color: var(--tl-ink3);
+}
+
+.ed-timeline-container .ed-tl-ruler-flag {
+  top: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--tl-ac);
+  color: var(--tl-onac);
+  font: 700 10px/14px Inter, system-ui, sans-serif;
+}
+
+.ed-timeline-container .ed-playhead-pill {
+  min-width: 0;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--tl-play);
+  color: var(--tl-onplay);
+  font: 700 11px/18px Inter, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.ed-timeline-container .ed-tl-scene-divider {
+  border-left: 1px dashed var(--tl-aline);
+}
+
+/* ---------- Scenes strip (34px) ---------- */
+.ed-timeline-container .ed-tl-minimap-row {
+  height: 34px;
+  min-height: 34px;
+  background: var(--tl-surf);
+  border-bottom: 1px solid var(--tl-line);
+}
+
+.ed-timeline-container .ed-tl-minimap-hd {
+  padding: 0 6px 0 12px;
+  background: var(--tl-head);
+  border-right: 1px solid var(--tl-line2);
+}
+
+.ed-timeline-container .ed-tl-minimap-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tl-ink);
+}
+
+.ed-timeline-container .ed-tl-minimap-meta {
+  font-size: 11px;
+  color: var(--tl-ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ed-timeline-container .ed-tl-minimap-scene {
+  height: 24px;
+  align-self: center;
+  border: 1px solid var(--tl-line2);
+  border-radius: 6px;
+  background: var(--tl-surf);
+  color: var(--tl-ink2);
+  font-size: 12px;
+}
+
+.ed-timeline-container .ed-tl-minimap-scene:hover {
+  border-color: var(--tl-ink3);
+  color: var(--tl-ink);
+}
+
+.ed-timeline-container .ed-tl-minimap-scene.act {
+  border-color: var(--tl-ac);
+  background: var(--tl-soft);
+  color: var(--tl-ink);
+  font-weight: 600;
+}
+
+.ed-timeline-container .ed-tl-minimap-scene b {
+  color: var(--tl-ink3);
+}
+
+.ed-timeline-container .ed-tl-minimap-scene.act b {
+  color: var(--tl-ac2);
+}
+
+.ed-timeline-container .ed-tl-minimap-thumb {
+  width: 28px;
+}
+
+.ed-timeline-container .ed-tl-minimap-viewport {
+  border: 2px solid var(--tl-ink);
+  background: transparent;
+}
+
+.ed-timeline-container .ed-tl-minimap-playhead {
+  background: var(--tl-play);
+}
+
+/* ---------- Clips: one anatomy for every track ---------- */
 .ed-timeline-container .ed-clip.ed-tl-clip-v,
 .ed-timeline-container .ed-char-block.ed-tl-clip-r,
 .ed-timeline-container .ed-audio-block.ed-tl-clip-n,
@@ -6130,53 +6585,225 @@ body.theme-light .ed-timeline-container {
 .ed-timeline-container .ed-music-block.ed-tl-clip-m,
 .ed-timeline-container .ed-branding-clip.ed-tl-clip-b {
   box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--k) var(--tl-pd), var(--tl-mb));
   border-radius: 6px;
-  font-size: 11px;
+  background-color: color-mix(in srgb, var(--k) var(--tl-pb), var(--tl-mb));
+  color: color-mix(in srgb, var(--k) var(--tl-pf), var(--tl-mf));
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.2;
+  box-shadow: none;
+}
+
+.ed-timeline-container .ed-tl-clip-v:hover,
+.ed-timeline-container .ed-tl-clip-r:hover,
+.ed-timeline-container .ed-tl-clip-n:hover,
+.ed-timeline-container .ed-tl-clip-dlg:hover,
+.ed-timeline-container .ed-tl-clip-o:hover,
+.ed-timeline-container .ed-tl-clip-m:hover,
+.ed-timeline-container .ed-tl-clip-b:hover {
+  border-color: color-mix(in srgb, var(--k) 75%, var(--tl-mb));
+}
+
+/* Estimated timing: dashed border with a light stripe. */
+.ed-timeline-container .ed-tl-clip-n.is-estimated,
+.ed-timeline-container .ed-tl-clip-dlg.is-estimated {
+  border-style: dashed;
+  background-image: repeating-linear-gradient(135deg,
+    color-mix(in srgb, var(--k) 12%, transparent) 0 4px, transparent 4px 9px);
+}
+
+/* Over-long audio stays red so it can't be missed. */
+.ed-timeline-container .ed-tl-clip-n.overflow,
+.ed-timeline-container .ed-tl-clip-dlg.overflow {
+  --k: #dc2626;
+}
+
+.ed-timeline-container .ed-tl-clip-v.sel,
+.ed-timeline-container .ed-tl-clip-r.sel,
+.ed-timeline-container .ed-tl-clip-n.sel,
+.ed-timeline-container .ed-tl-clip-dlg.sel,
+.ed-timeline-container .ed-tl-clip-o.sel,
+.ed-timeline-container .ed-tl-clip-m.sel,
+.ed-timeline-container .ed-tl-clip-b.sel {
+  border-color: var(--tl-ac);
+  box-shadow: 0 0 0 2px var(--tl-ac);
+  z-index: 3;
+}
+
+/* Visuals: 36px clip in the 44px lane, 54px thumbnail. */
+.ed-timeline-container .ed-clip.ed-tl-clip-v {
+  top: 4px;
+  bottom: auto;
+  height: 36px;
+  transform: none;
+  gap: 8px;
+  padding-left: 0;
 }
 
 .ed-timeline-container .ed-clip.ed-tl-clip-v .ed-clip-thumb {
-  width: 40px;
+  align-self: stretch;
+  width: 54px;
+  height: auto;
   border-radius: 5px 0 0 5px;
 }
 
-/* Waveform / flatline sit neatly inside the 36px narration pill. */
+/* Single-lane 32px tracks: 24px clips inset 4px. */
+.ed-timeline-container .ed-char-block.ed-tl-clip-r,
+.ed-timeline-container .ed-music-block.ed-tl-clip-m,
+.ed-timeline-container .ed-overlay-group-badge.ed-tl-clip-o {
+  top: 4px;
+  bottom: auto;
+  height: 24px;
+  transform: none;
+}
+
+/* Narration is one row in a 24px clip; a tick strip replaces the waveform. */
 .ed-timeline-container .ed-audio-block.ed-tl-clip-n {
-  padding: 3px 8px;
-  gap: 1px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 6px;
+  overflow: hidden;
 }
 
-.ed-timeline-container .ed-audio-block.ed-tl-clip-n .ed-tl-waveform {
-  height: 11px;
+.ed-timeline-container .ed-audio-block.ed-tl-clip-n .ed-tl-clip-row {
+  flex: 1;
+  min-width: 0;
 }
 
+.ed-timeline-container .ed-audio-block.ed-tl-clip-n .ed-tl-waveform,
 .ed-timeline-container .ed-audio-block.ed-tl-clip-n .ed-tl-flatline {
-  margin: 3px 0 1px;
+  display: none;
 }
 
-/* Status chips inside clips share one look. */
+.ed-timeline-container .ed-audio-block.ed-tl-clip-n.is-generated::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: linear-gradient(90deg, currentColor 1px, transparent 1px) 0 100% / 14px 4px repeat-x;
+  opacity: .35;
+  pointer-events: none;
+}
+
+.ed-timeline-container .ed-dialogue-block.ed-tl-clip-dlg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.ed-timeline-container .ed-tl-clip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Meta chips share one look. */
 .ed-timeline-container .ed-tl-chip-dur,
 .ed-timeline-container .ed-tl-viseme-pill,
+.ed-timeline-container .ed-timeline-timing-pill,
 .ed-timeline-container .ed-clip.ed-tl-clip-v .ed-clip-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   height: 16px;
   padding: 0 6px;
-  font-size: 9.5px;
-  line-height: 16px;
-  border-radius: 999px;
-}
-
-/* Transition handle: smaller and centred on the cut, so it doesn't cover clip text. */
-.ed-timeline-container .ed-tl-transition-btn {
-  width: 18px;
-  height: 18px;
-  margin: -9px 0 0 -9px;
-  border: 2px solid var(--tl-ln-bg);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, .25);
-}
-
-/* Playhead pill: keep it readable at 0:00 instead of half-hidden under the headers. */
-.ed-timeline-container .ed-playhead-pill {
-  min-width: 44px;
-  padding: 1px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--k, #64748b) 14%, var(--tl-mb));
+  color: inherit;
   font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  line-height: 16px;
+}
+
+.ed-timeline-container .ed-tl-gen-btn {
+  flex: none;
+  height: 18px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--k) 78%, #000);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.ed-timeline-container .ed-tl-gen-btn:hover {
+  filter: brightness(1.12);
+}
+
+/* Transition handle: round, centred on the cut. */
+.ed-timeline-container .ed-tl-transition-btn {
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--tl-surf);
+  color: var(--tl-ac2);
+  box-shadow: 0 0 0 1.5px var(--tl-ac), 0 1px 3px rgba(0, 0, 0, .2);
+}
+
+.ed-timeline-container .ed-tl-transition-btn:hover {
+  background: var(--tl-soft);
+}
+
+/* ---------- Status bar (24px) ---------- */
+.ed-timeline-container .ed-timeline-statusbar {
+  height: 24px;
+  min-height: 24px;
+  gap: 14px;
+  padding: 0 12px;
+  background: var(--tl-head);
+  border-top: 1px solid var(--tl-line);
+  font-size: 11px;
+  color: var(--tl-ink3);
+}
+
+.ed-timeline-container .ed-tl-status-name {
+  font-weight: 600;
+  color: var(--tl-ink);
+}
+
+/* Clip text, durations and ruler labels use the panel font with tabular digits (no monospace). */
+.ed-timeline-container .ed-tl-clip-v,
+.ed-timeline-container .ed-tl-clip-r,
+.ed-timeline-container .ed-tl-clip-n,
+.ed-timeline-container .ed-tl-clip-dlg,
+.ed-timeline-container .ed-tl-clip-o,
+.ed-timeline-container .ed-tl-clip-m,
+.ed-timeline-container .ed-tl-clip-b,
+.ed-timeline-container .ed-clip-duration,
+.ed-timeline-container .ed-tl-clip-label,
+.ed-timeline-container .ed-tl-clip-dur,
+.ed-timeline-container .ed-tl-chip-dur,
+.ed-timeline-container .ed-tl-viseme-pill,
+.ed-timeline-container .ed-timeline-timing-pill,
+.ed-timeline-container .ed-ruler-tick,
+.ed-timeline-container .ed-tl-tc,
+.ed-timeline-container .ed-tl-status-range {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fit the timeline panel to its tracks: it grows with dialogue lanes up to the
+   previous fixed height and scrolls beyond that, so no empty band sits under Branding. */
+.ed-timeline-container {
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: clamp(285px, 37vh, 420px);
+}
+
+@media (max-height: 760px) {
+  .ed-timeline-container {
+    max-height: clamp(220px, 31vh, 300px);
+  }
 }

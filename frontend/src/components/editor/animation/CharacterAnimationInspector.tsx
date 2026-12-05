@@ -1,3 +1,6 @@
+import { hasAnyUsableWalkSequence, isUsableWalkSequence, pickWalkSequence, walkFacingForTravel } from '../../../../../remotion/src/characters/walk-direction';
+import { MouthAnchorControls } from './MouthAnchorControls';
+import { inferVoiceProvider } from '../../../utils/characterVoice';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   CharacterInstance,
@@ -51,6 +54,8 @@ export interface CharacterAnimationInspectorProps {
   onUpdateAnimationData: (newData: VectorSceneData) => void;
   onRemoveInstance: (instanceId: string) => void;
   onOpenFlowWorkspace?: (characterId: string) => void;
+  /** Saves the character's voice for every scene (keeps the story's character list in sync). */
+  onSaveCharacterDefault?: (characterId: string, settings: { provider?: string; model?: string; voice?: string; lang?: string; emotion?: SpeakingEmotion; emotionIntensity?: number }) => Promise<void>;
 }
 
 const FACIAL_EXPRESSIONS: Array<{ id: FacialExpression; label: string; emoji: string; desc: string }> = [
@@ -160,6 +165,20 @@ const SPEAKING_DIRECTIONS: Array<{ id: SpeakingDirection; label: string; emoji: 
   { id: 'serious', label: 'Serious', emoji: '😐' },
 ];
 
+/** Voice, provider and language shown for an instance: the character's saved voice first. */
+function resolveVoiceIdentity(
+  scenePerformance: { voiceId?: string; lang?: string; provider?: string } | undefined,
+  config: CharacterVoiceConfig | undefined,
+): { voiceId: string; provider: 'kokoro' | 'fish_audio'; lang: 'hi' | 'en' } {
+  const saved = config?.voiceId && config.voiceId !== 'default' ? config.voiceId : undefined;
+  const lang: 'hi' | 'en' = (saved ? config?.lang : (scenePerformance?.lang || config?.lang)) === 'en' ? 'en' : 'hi';
+  const voiceId = saved || scenePerformance?.voiceId || (lang === 'hi' ? 'hf_alpha' : 'af_heart');
+  const provider = saved
+    ? (config?.provider || inferVoiceProvider(saved))
+    : ((scenePerformance as any)?.provider || inferVoiceProvider(voiceId));
+  return { voiceId, provider: provider === 'fish_audio' ? 'fish_audio' : 'kokoro', lang };
+}
+
 export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorProps> = ({
   instance,
   animationData,
@@ -173,16 +192,15 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   onUpdateAnimationData,
   onRemoveInstance,
   onOpenFlowWorkspace,
+  onSaveCharacterDefault,
 }) => {
   const rig = getVectorRig(instance.characterId);
   const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
   const linkedDirectionalViewCount = Object.keys(instance.directionalViews || {}).length;
-  const walkFacingDirection = instance.facingDirection || 'front';
-  const savedWalkSequence = instance.animationSequences?.walk?.[walkFacingDirection];
-  const hasApprovedWalkCycle = Boolean(
-    savedWalkSequence?.validationStatus === 'validated' &&
-    savedWalkSequence.frames?.length >= 4,
-  );
+  // Walk cycles are approved per travel direction; any one of them enables Walk.
+  const walkCycles = (instance.animationSequences?.walk || {}) as Record<string, any>;
+  const hasApprovedWalkCycle = hasAnyUsableWalkSequence(walkCycles);
+  const approvedWalkDirections = Object.keys(walkCycles).filter((direction) => isUsableWalkSequence(walkCycles[direction]));
   const facingDirections = ['front', 'front-left', 'front-right', 'left', 'right', 'back-left', 'back-right', 'back'];
   const hasCompleteTurnaround = isRasterCharacter && facingDirections.every(
     (direction) => Boolean(instance.directionalViews?.[direction as CharacterFacingDirection]),
@@ -372,14 +390,13 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       effect: 'normal',
     };
 
-  const initialLang: 'hi' | 'en' =
-    (scenePerformance?.lang === 'en' || initialVoiceConfig.lang === 'en') ? 'en' : 'hi';
+  // The character's saved voice is used in every scene (the server applies the same rule),
+  // so it is what this panel shows; a per-scene voice only applies to characters without one.
+  const initialIdentity = resolveVoiceIdentity(scenePerformance, initialVoiceConfig);
 
-  const [voiceProvider, setVoiceProvider] = useState<'kokoro' | 'fish_audio'>(
-    ((scenePerformance as any)?.provider || initialVoiceConfig.provider === 'fish_audio') ? 'fish_audio' : 'kokoro'
-  );
-  const [voiceLang, setVoiceLang] = useState<'hi' | 'en'>(initialLang);
-  const [voiceId, setVoiceId] = useState<string>(scenePerformance?.voiceId || initialVoiceConfig.voiceId || 'hf_alpha');
+  const [voiceProvider, setVoiceProvider] = useState<'kokoro' | 'fish_audio'>(initialIdentity.provider);
+  const [voiceLang, setVoiceLang] = useState<'hi' | 'en'>(initialIdentity.lang);
+  const [voiceId, setVoiceId] = useState<string>(initialIdentity.voiceId);
   const [voiceEmotion, setVoiceEmotion] = useState<SpeakingEmotion>(scenePerformance?.emotion || initialVoiceConfig.emotion || 'neutral');
   const [voiceEmotionIntensity, setVoiceEmotionIntensity] = useState<number>(
     scenePerformance?.emotionIntensity ?? initialVoiceConfig.emotionIntensity ?? (initialVoiceConfig.emotion === 'neutral' ? 0 : 15)
@@ -401,15 +418,15 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       matchedChar?.canonicalAppearance?.voiceConfig ||
       instance.appearance?.voiceConfig;
     
-    const effLang: 'hi' | 'en' = (override?.lang === 'en' || config?.lang === 'en') ? 'en' : 'hi';
-    const effVoice = override?.voiceId || config?.voiceId || (effLang === 'hi' ? 'hf_alpha' : 'af_heart');
+    const identity = resolveVoiceIdentity(override, config);
+    const effLang = identity.lang;
+    const effVoice = identity.voiceId;
     const effEmotion = override?.emotion || config?.emotion || 'neutral';
     const effIntensity = override?.emotionIntensity ?? config?.emotionIntensity ?? (effEmotion === 'neutral' ? 0 : 15);
     const effSpeed = override?.speed ?? config?.speed ?? 1.0;
     const effEffect = override?.effect || config?.effect || 'normal';
 
-    const effProvider: 'kokoro' | 'fish_audio' = (override as any)?.provider || config?.provider === 'fish_audio' ? 'fish_audio' : 'kokoro';
-    setVoiceProvider(effProvider);
+    setVoiceProvider(identity.provider);
     setVoiceLang(effLang);
     setVoiceId(effVoice);
     setVoiceEmotion(effEmotion);
@@ -451,6 +468,36 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
         [instance.instanceId]: updatedPerformance,
       },
     });
+
+    // Voice, provider and language are the character's identity: changing them here changes
+    // the character's voice in every scene, so the character never sounds different per scene.
+    // Emotion, intensity, speed and effect stay per scene.
+    const identityChanged = updates.voiceId !== undefined || (updates as any).provider !== undefined || updates.lang !== undefined;
+    if (identityChanged && instance.characterId) {
+      const nextProvider = (updates as any).provider ?? voiceProvider;
+      const save = onSaveCharacterDefault
+        ? onSaveCharacterDefault(instance.characterId, {
+          provider: nextProvider,
+          model: nextProvider === 'fish_audio' ? 's2.1-pro-free' : undefined,
+          voice: nextVoice,
+          lang: nextLang,
+          emotion: initialVoiceConfig.emotion,
+          emotionIntensity: initialVoiceConfig.emotionIntensity,
+        })
+        : updateCharacterVoice(instance.characterId, {
+          ...initialVoiceConfig,
+          provider: nextProvider,
+          model: nextProvider === 'fish_audio' ? 's2.1-pro-free' : undefined,
+          lang: nextLang,
+          voiceId: nextVoice,
+        } as CharacterVoiceConfig).then(() => undefined);
+      save
+        .then(() => {
+          setVoiceSavedMsg(`${instance.name || 'Character'} now uses ${nextVoice} in every scene. Regenerate dialogue audio to hear it.`);
+          setTimeout(() => setVoiceSavedMsg(null), 4000);
+        })
+        .catch(() => setVoiceSavedMsg('Could not save the character voice'));
+    }
   };
 
   const handleUpdateScenePerformance = handleUpdateSceneVoice;
@@ -664,7 +711,6 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
       onUpdateInstance(instance.instanceId, {
         imageUrl: directionToProcess === 'front' ? nextUrl : (instance.imageUrl || nextUrl),
         directionalViews: nextViews,
-        mouthAnchor: instance.mouthAnchor || { x: 0, y: -88, size: 11 },
       });
       setRasterImageError(
         `Background removed from the ${directionToProcess} view. Original reference preserved; transparent cutout saved as a new asset.`,
@@ -822,62 +868,10 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
               Current view: {(instance.facingDirection || 'front').replace('-', ' ')}
             </span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '7px', marginTop: '10px' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <span style={{ fontSize: '9px', color: 'var(--ed-text-muted)' }}>Mouth X</span>
-              <input
-                className="ed-input"
-                type="number"
-                min="-140"
-                max="140"
-                value={instance.mouthAnchor?.x ?? 0}
-                onChange={(event) => onUpdateInstance(instance.instanceId, {
-                  mouthAnchor: {
-                    x: Math.max(-140, Math.min(140, Number(event.target.value) || 0)),
-                    y: instance.mouthAnchor?.y ?? -28,
-                    size: instance.mouthAnchor?.size ?? 10,
-                  },
-                })}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <span style={{ fontSize: '9px', color: 'var(--ed-text-muted)' }}>Mouth Y</span>
-              <input
-                className="ed-input"
-                type="number"
-                min="-180"
-                max="180"
-                value={instance.mouthAnchor?.y ?? -28}
-                onChange={(event) => onUpdateInstance(instance.instanceId, {
-                  mouthAnchor: {
-                    x: instance.mouthAnchor?.x ?? 0,
-                    y: Math.max(-180, Math.min(180, Number(event.target.value) || 0)),
-                    size: instance.mouthAnchor?.size ?? 10,
-                  },
-                })}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-              <span style={{ fontSize: '9px', color: 'var(--ed-text-muted)' }}>Mouth Size</span>
-              <input
-                className="ed-input"
-                type="number"
-                min="4"
-                max="28"
-                value={instance.mouthAnchor?.size ?? 10}
-                onChange={(event) => onUpdateInstance(instance.instanceId, {
-                  mouthAnchor: {
-                    x: instance.mouthAnchor?.x ?? 0,
-                    y: instance.mouthAnchor?.y ?? -28,
-                    size: Math.max(4, Math.min(28, Number(event.target.value) || 10)),
-                  },
-                })}
-              />
-            </label>
-          </div>
-          <div style={{ fontSize: '9.5px', color: 'var(--ed-text-muted)', marginTop: '4px' }}>
-            Adjust Mouth X/Y/Size to align the talking mouth with the face. Coordinates are relative to the 280×360 character image.
-          </div>
+          <MouthAnchorControls
+            instance={instance}
+            onChange={(mouthAnchor) => onUpdateInstance(instance.instanceId, { mouthAnchor })}
+          />
           {rasterImageError && (
             <div role="status" style={{ marginTop: '7px', fontSize: '10px', lineHeight: 1.45, color: rasterImageError.startsWith('Background removed') ? '#059669' : '#b45309' }}>
               {rasterImageError}
@@ -2051,6 +2045,20 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
             )}
           </div>
         )}
+        {(() => {
+          if (!isRasterCharacter || clip?.action !== 'walk' || !hasApprovedWalkCycle || !clip.motionPath) return null;
+          const path = clip.motionPath;
+          const travel = clip.facingDirection || walkFacingForTravel(path.endX - path.startX, path.endY - path.startY);
+          if (!travel) return null;
+          const pick = pickWalkSequence(walkCycles, travel);
+          return (
+            <div role="status" data-testid="walk-direction-status" style={{ fontSize: '10px', lineHeight: 1.45, color: pick ? 'var(--ed-text-muted)' : '#b45309', padding: '7px 9px', borderRadius: '6px', background: pick ? 'transparent' : 'rgba(245,158,11,.1)', marginBottom: '9px' }}>
+              {pick
+                ? `Walks ${travel.replace('-', ' ')} with the ${pick.direction.replace('-', ' ')} walk cycle.`
+                : `Walks ${travel.replace('-', ' ')}, but no walk cycle is approved for that direction (approved: ${approvedWalkDirections.join(', ') || 'none'}). The ${travel.replace('-', ' ')} view moves without stepping; generate a ${travel.replace('-', ' ')} walk cycle in Flow.`}
+            </div>
+          );
+        })()}
         {isRasterCharacter && clip?.action === 'walk' && !hasApprovedWalkCycle && (
           <div role="alert" style={{ fontSize: '10px', lineHeight: 1.45, color: '#b45309', padding: '7px 9px', borderRadius: '6px', background: 'rgba(245,158,11,.1)', marginBottom: '9px' }}>
             This scene has an old raster Walk clip but no approved pose frames. It will be treated as idle until a real walk cycle is approved.

@@ -1195,10 +1195,18 @@ contentRouter.post("/scenes/:sceneId/versions/:versionId/restore", async (req, r
 });
 
 // Report whether optional local forced word alignment is actually available.
-contentRouter.get("/audio/alignment/status", async (_req, res) => {
+// ?deep=1 starts the worker and pings it; ?warmup=hi,en also loads those alignment models.
+contentRouter.get("/audio/alignment/status", async (req, res) => {
   try {
     const enabled = process.env.WHISPERX_ENABLED?.trim().toLowerCase() === 'true';
-    const available = await WhisperXForcedAlignmentProvider.getInstance().isAvailable();
+    const provider = WhisperXForcedAlignmentProvider.getInstance();
+    const available = await provider.isAvailable();
+    const warmupLanguages = String(req.query.warmup || '')
+      .split(',')
+      .map((value) => value.trim().toLowerCase())
+      .filter((value) => value === 'hi' || value === 'en');
+    const deep = req.query.deep === '1' || req.query.deep === 'true' || warmupLanguages.length > 0;
+    const health = deep && enabled ? await provider.healthCheck({ warmupLanguages }) : undefined;
     return res.json({
       success: true,
       wordAlignment: {
@@ -1208,6 +1216,9 @@ contentRouter.get("/audio/alignment/status", async (_req, res) => {
         status: available ? 'ready' : (enabled ? 'unavailable' : 'disabled'),
         languages: ['en', 'hi'],
         timingSource: 'forced_aligner',
+        pythonExecutable: provider.getPythonExecutable(),
+        workerScript: provider.getWorkerScript() || null,
+        health: health || null,
         message: available
           ? 'Word-level forced alignment is ready for supported English and Hindi Devanagari transcripts.'
           : (enabled
@@ -1419,6 +1430,7 @@ contentRouter.post("/scenes/:sceneId/dialogue/generate", async (req, res) => {
       provider,
       lang,
       allowSimultaneous: typeof allowSimultaneous === "boolean" ? allowSimultaneous : Boolean(previousDialogue?.allowSimultaneous),
+      voiceOverride: typeof req.body.voiceOverride === "boolean" ? req.body.voiceOverride : previousDialogue?.voiceOverride === true,
     });
 
     const lineId = req.body.id || req.body.dialogueId || previousDialogue?.id;

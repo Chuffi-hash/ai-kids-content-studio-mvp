@@ -766,6 +766,8 @@ export async function generateCharacterAssetDirect(payload: {
   animationDirection?: string;
   frameIndex?: number;
   frameCount?: number;
+  /** walk | run | tiptoe | march: the backend builds the frame prompt for it. */
+  gait?: string;
 }): Promise<any> {
   const apiUrl = getApiUrl();
   const res = await fetch(

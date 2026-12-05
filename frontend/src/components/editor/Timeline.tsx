@@ -49,16 +49,21 @@ import {
   TimelineTagIcon,
   formatTimelineClock,
   getSpeakerBadgePalette,
+  TL_MIN_PX_PER_SEC,
+  TL_MAX_PX_PER_SEC,
 } from './TimelineVisualParts';
 
 // Shared lane geometry: every track is 48px tall and every clip is a 36px
 // pill inset 6px from the lane top, so all rows read as one consistent grid.
-const TL_TRACK_H = 48;
-const TL_CLIP_H = 36;
-const TL_CLIP_INSET = 6;
+// Track grid from the Timeline design reference (Timeline-html/Main.dc.html):
+// Visuals 44px, every other track 32px, clips inset 4px. Keep in sync with the
+// "Timeline design reference" block at the end of editor.css.
+const TL_TRACK_H = 32;
+const TL_CLIP_H = 24;
+const TL_CLIP_INSET = 4;
 const TL_LANE_PITCH = TL_CLIP_H + TL_CLIP_INSET;
 
-const TRACK_HEADER_WIDTH_PX = 184;
+const TRACK_HEADER_WIDTH_PX = 168;
 
 function getExpressionEmoji(expr?: string): string {
   switch (expr) {
@@ -578,13 +583,13 @@ export const Timeline: React.FC<TimelineProps> = ({
   const overlayTrackHeight = TL_TRACK_H;
 
   // Zoom controls
-  const handleZoomIn = () => setPxPerSec((prev) => Math.min(160, Math.round(prev * 1.3)));
-  const handleZoomOut = () => setPxPerSec((prev) => Math.max(15, Math.round(prev / 1.3)));
+  const handleZoomIn = () => setPxPerSec((prev) => Math.min(TL_MAX_PX_PER_SEC, Math.max(prev + 1, Math.round(prev * 1.3))));
+  const handleZoomOut = () => setPxPerSec((prev) => Math.max(TL_MIN_PX_PER_SEC, Math.min(prev - 1, Math.round(prev / 1.3))));
   const handleZoomFit = () => {
     if (!scrollContainerRef.current) return;
     const availableWidth = Math.max(240, scrollContainerRef.current.clientWidth - TRACK_HEADER_WIDTH_PX - 24);
     const totalSecs = Math.max(10, totalDurationMs / 1000);
-    const fitPx = Math.max(15, Math.min(120, Math.floor(availableWidth / totalSecs)));
+    const fitPx = Math.max(TL_MIN_PX_PER_SEC, Math.min(120, Math.floor(availableWidth / totalSecs)));
     setPxPerSec(fitPx);
   };
 
@@ -981,7 +986,8 @@ export const Timeline: React.FC<TimelineProps> = ({
 
   // Generate ruler tick marks
   const totalSeconds = Math.ceil(totalDurationMs / 1000) + 10;
-  const tickIntervalSec = pxPerSec > 80 ? 1 : pxPerSec > 35 ? 2 : 5;
+  // Smallest "nice" interval that keeps ruler labels at least ~56px apart at any zoom.
+  const tickIntervalSec = [1, 2, 5, 10, 15, 30, 60, 120].find((sec) => sec * pxPerSec >= 56) ?? 120;
   const rulerTicks = [];
   for (let s = 0; s <= totalSeconds; s += tickIntervalSec) {
     rulerTicks.push(s);
@@ -1190,7 +1196,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-visuals', sceneId: activeSceneId || undefined } });
             }}
           >
-            <b className="ed-tl-track-accent" style={{ background: '#94a3b8' }} aria-hidden="true" />
+            <b className="ed-tl-track-accent" aria-hidden="true" />
             <ImageIcon size={14} />
             <span className="ed-tl-track-name">Visuals</span>
             <span className="ed-tl-spacer" />
@@ -1232,7 +1238,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-rig', sceneId: activeSceneId || undefined } });
             }}
           >
-            <b className="ed-tl-track-accent" style={{ background: '#a78bfa' }} aria-hidden="true" />
+            <b className="ed-tl-track-accent" aria-hidden="true" />
             <TimelineRigIcon size={14} />
             <span className="ed-tl-track-name">2D Rig</span>
             <span className="ed-tl-spacer" />
@@ -1276,7 +1282,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-narration', sceneId: activeSceneId || undefined } });
             }}
           >
-            <b className="ed-tl-track-accent" style={{ background: '#2fb8aa' }} aria-hidden="true" />
+            <b className="ed-tl-track-accent" aria-hidden="true" />
             <MicIcon size={14} />
             <span className="ed-tl-track-name">Narration</span>
             <span className="ed-tl-spacer" />
@@ -1316,7 +1322,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-dialogue', sceneId: activeSceneId || undefined } });
             }}
           >
-            <b className="ed-tl-track-accent" style={{ background: '#f472b6' }} aria-hidden="true" />
+            <b className="ed-tl-track-accent" aria-hidden="true" />
             <UsersIcon size={14} />
             <span className="ed-tl-track-name" title="Character dialogue">Dialogue</span>
             <span className="ed-tl-spacer" />
@@ -1369,7 +1375,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-overlays', sceneId: activeSceneId || undefined } });
             }}
           >
-            <b className="ed-tl-track-accent" style={{ background: '#fb923c' }} aria-hidden="true" />
+            <b className="ed-tl-track-accent" aria-hidden="true" />
             <LayersIcon size={14} />
             <span className="ed-tl-track-name">Overlays</span>
             <span className="ed-tl-spacer" />
@@ -1409,7 +1415,7 @@ export const Timeline: React.FC<TimelineProps> = ({
               setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-soundtrack', sceneId: activeSceneId || undefined } });
             }}
           >
-            <b className="ed-tl-track-accent" style={{ background: '#38bdf8' }} aria-hidden="true" />
+            <b className="ed-tl-track-accent" aria-hidden="true" />
             <MusicIcon size={14} />
             <span className="ed-tl-track-name">Soundtrack</span>
             <span className="ed-tl-spacer" />
@@ -1443,7 +1449,7 @@ export const Timeline: React.FC<TimelineProps> = ({
             onClick={() => onOpenBrandingModal?.()}
             title="Click to configure Channel Logo and Branding overlay"
           >
-            <b className="ed-tl-track-accent" style={{ background: '#a3e635' }} aria-hidden="true" />
+            <b className="ed-tl-track-accent" aria-hidden="true" />
             <TimelineTagIcon size={14} />
             <span className="ed-tl-track-name">Branding</span>
             <span className="ed-tl-spacer" />
@@ -2272,8 +2278,6 @@ export const Timeline: React.FC<TimelineProps> = ({
             className="ed-track-row track-branding"
             style={{
               position: 'relative',
-              top: '50%',
-              transform: 'translateY(-50%)',
               opacity: hiddenTracks.branding ? 0.38 : 1,
             }}
             onClick={handleTrackRowClick}

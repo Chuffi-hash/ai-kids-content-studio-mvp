@@ -5889,10 +5889,16 @@ export class FlowBrowserWorker {
           if (chooser && typeof chooser.setFiles === "function") {
             await chooser.setFiles(uploadedRefs);
             fileChooserUsed = true;
-            fileChooserElement =
-              typeof chooser.element === "function"
-                ? await chooser.element().catch(() => null)
-                : null;
+            // Playwright's FileChooser.element() returns the ElementHandle directly
+            // (not a promise), so it has no .catch(); Promise.resolve covers both.
+            fileChooserElement = null;
+            if (typeof chooser.element === "function") {
+              try {
+                fileChooserElement = await Promise.resolve(chooser.element());
+              } catch {
+                fileChooserElement = null;
+              }
+            }
           } else {
             // A few Flow builds mount the real prompt input only after the
             // Upload menu item is clicked and do not dispatch a filechooser event.

@@ -483,17 +483,33 @@ googleFlowRouter.post('/regenerate/background', async (req: Request, res: Respon
 
 googleFlowRouter.post('/generate/character', async (req: Request, res: Response) => {
   try {
-    const { storyId, characterId, provider, assetType, variation, promptOverride } = req.body;
+    const {
+      storyId, characterId, provider, assetType, variation, promptOverride,
+      animationAction, animationDirection, frameIndex, frameCount, gait, extraDirectives,
+    } = req.body;
     if (!storyId || !characterId) {
       return res.status(400).json({ success: false, message: 'storyId and characterId are required' });
     }
+    const isWalkFrame = animationAction === 'walk';
     const result = await GenerationOrchestratorService.generateCharacterAsset({
       storyId,
       characterId,
       provider: provider || 'gemini_api',
-      assetType: assetType || 'master_reference',
+      assetType: isWalkFrame ? 'pose' : (assetType || 'master_reference'),
       variation,
       promptOverride,
+      // Walk-cycle frames: without these the frame is saved as a loose pose and never
+      // joins the character's walk sequence for that direction.
+      ...(isWalkFrame
+        ? {
+          animationAction: 'walk' as const,
+          animationDirection: typeof animationDirection === 'string' ? animationDirection : 'front',
+          frameIndex: Number(frameIndex),
+          frameCount: Number(frameCount) || 6,
+          gait: typeof gait === 'string' ? gait : undefined,
+          extraDirectives: Array.isArray(extraDirectives) ? extraDirectives.map(String) : undefined,
+        }
+        : {}),
     });
     res.json({ success: true, asset: result });
   } catch (err: any) {

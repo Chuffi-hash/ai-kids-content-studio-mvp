@@ -1,0 +1,171 @@
+{
+  "schemaVersion": "2.0",
+  "story": {
+    "title": "चिंटू जुगनू की छोटी-सी रोशनी",
+    "language": "Hindi",
+    "genre": "Adventure",
+    "targetAudience": "Children 4-8",
+    "estimatedDurationSeconds": 60,
+    "aspectRatio": "16:9",
+    "platform": "YouTube",
+    "visualStyle": "Soft 2D storybook cartoon, warm colours, clean outlines",
+    "logline": "एक शर्मीला जुगनू अपनी छोटी-सी रोशनी से एक खोए हुए खरगोश को घर पहुँचाता है।",
+    "moral": "छोटी-सी मदद भी किसी के लिए बहुत बड़ी होती है।"
+  },
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "चिंटू",
+      "role": "protagonist",
+      "species": "firefly",
+      "age": "young",
+      "appearance": "Tiny round firefly with big shy eyes and a softly glowing yellow tail",
+      "clothing": "Small green scarf",
+      "personality": "Shy at first, kind and brave",
+      "voice": { "gender": "male", "age": "child", "tone": "soft", "style": "gentle Hindi" },
+      "defaultExpression": "shy smile",
+      "identityLock": "Same round body, green scarf and yellow glow in every scene"
+    },
+    {
+      "characterId": "char_002",
+      "name": "मिली",
+      "role": "supporting",
+      "species": "squirrel",
+      "age": "young",
+      "appearance": "Brown squirrel with a fluffy striped tail and bright eyes",
+      "clothing": "Red bow on one ear",
+      "personality": "Friendly, clever and encouraging",
+      "voice": { "gender": "female", "age": "child", "tone": "bright", "style": "cheerful Hindi" },
+      "defaultExpression": "warm smile",
+      "identityLock": "Same red bow and striped tail in every scene"
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "अँधेरे जंगल में",
+      "durationSeconds": 30,
+      "location": "Forest path at night",
+      "timeOfDay": "Night",
+      "weather": "Light drizzle",
+      "lighting": "Dim blue moonlight",
+      "sceneDescription": "मिली को अँधेरे में रास्ता नहीं दिखता; चिंटू हिम्मत करके अपनी रोशनी जलाता है।",
+      "backgroundPrompt": "A quiet forest path at night with tall trees, wet leaves and a faint blue moonlight, empty foreground, no animals, no text",
+      "charactersPresent": ["char_001", "char_002"],
+      "narration": "उस रात जंगल में बहुत अँधेरा था।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_001_01",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "मिली",
+          "text": "काश! हमारे पास कोई रोशनी होती।",
+          "emotion": "worried",
+          "delivery": "softly, looking around"
+        },
+        {
+          "dialogueId": "dlg_001_02",
+          "speakerType": "character",
+          "characterId": "char_001",
+          "characterName": "चिंटू",
+          "text": "मैं... मैं रोशनी कर सकता हूँ!",
+          "emotion": "excited",
+          "delivery": "nervous, then brave"
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "action": "Looks around the dark path",
+          "startPosition": "center",
+          "endPosition": "center",
+          "facingDirection": "left",
+          "expression": "worried"
+        },
+        {
+          "characterId": "char_001",
+          "animation": "jump",
+          "action": "Hops up and lights his tail",
+          "startPosition": "right",
+          "endPosition": "right",
+          "facingDirection": "left",
+          "expression": "happy"
+        }
+      ],
+      "camera": { "shotType": "Wide shot", "movement": "Slow push in", "focus": "चिंटू" },
+      "soundEffects": ["crickets", "light rain"],
+      "music": "Soft mysterious night theme",
+      "visualEffects": ["rain", "fog_mist"],
+      "transition": "Dissolve"
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "रोशनी का रास्ता",
+      "durationSeconds": 30,
+      "location": "Forest clearing near a big banyan tree",
+      "timeOfDay": "Night",
+      "lighting": "Warm glow from fireflies",
+      "sceneDescription": "चिंटू की रोशनी में दोनों दोस्त बरगद के पेड़ तक पहुँच जाते हैं।",
+      "backgroundPrompt": "A forest clearing at night beside a huge banyan tree, warm golden glow floating in the air, empty ground, no animals, no text",
+      "charactersPresent": ["char_001", "char_002"],
+      "narration": "छोटी-सी रोशनी ने पूरा रास्ता रोशन कर दिया।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_002_01",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "मिली",
+          "text": "वाह चिंटू! तुम्हारी रोशनी से रास्ता साफ दिख रहा है!",
+          "emotion": "happy",
+          "delivery": "amazed"
+        },
+        {
+          "dialogueId": "dlg_002_02",
+          "speakerType": "character",
+          "characterId": "char_001",
+          "characterName": "चिंटू",
+          "text": "अब मुझे अपनी छोटी रोशनी पर गर्व है!",
+          "emotion": "cheerful",
+          "delivery": "proud and warm"
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_001",
+          "animation": "walk",
+          "action": "Flies ahead to lead the way",
+          "startPosition": "left",
+          "endPosition": "center",
+          "facingDirection": "right"
+        },
+        {
+          "characterId": "char_002",
+          "animation": "wave",
+          "action": "Waves happily",
+          "startPosition": "left",
+          "endPosition": "left",
+          "facingDirection": "right",
+          "expression": "happy"
+        }
+      ],
+      "camera": { "shotType": "Medium shot", "movement": "Slow pan right" },
+      "soundEffects": ["soft chimes"],
+      "music": "Warm hopeful theme",
+      "transition": "Fade out"
+    }
+  ],
+  "endScreen": {
+    "text": "छोटी मदद, बड़ी खुशी!",
+    "callToAction": "ऐसी और कहानियों के लिए जुड़े रहें!"
+  },
+  "globalContinuity": {
+    "characterConsistency": "Characters keep the same colours, outfits and proportions in every scene.",
+    "visualGuidelines": "Soft storybook lighting; night scenes stay blue with warm firefly glow."
+  },
+  "extensions": {
+    "x-author-notes": "Unknown keys inside extensions are kept with the script and ignored by the importer."
+  }
+}

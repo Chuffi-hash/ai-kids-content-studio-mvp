@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState } from "react";
+import { prepareSceneDialogueForPlayback } from '../../utils/dialoguePlayback';
 import { EditorScene, WordAlignmentStatusResponse } from "../../types/editor";
 import { CharacterInstance, VectorSceneData, AspectRatioType } from "../../types/animation";
 import { VectorSceneCanvas } from "./animation/VectorSceneCanvas";
@@ -246,6 +247,8 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
     activeScene?.animationData
       ? {
           ...activeScene.animationData,
+          // Same timing as the audio the editor plays, with orphaned speaker ids repaired.
+          dialogueLines: prepareSceneDialogueForPlayback(activeScene),
           background: isBgExplicitlyRemoved
             ? { imageUrl: "", fit: "cover", removed: true }
             : activeScene.animationData.background?.imageUrl
@@ -620,6 +623,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
         ) : hasAnimation && !forceStillPreview && effectiveAnimationData ? (
           <VectorSceneCanvas
             animationData={effectiveAnimationData}
+            subtitleTheme={subtitleTheme}
             currentTimeMs={currentTimeMs}
             sceneStartMs={
               (activeScene as any)?.startTimeMs ?? activeScene?.startMs ?? 0
@@ -740,6 +744,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
             max={Math.max(1, totalDurationMs)}
             step="1"
             value={isScrubbing ? scrubValue : currentTimeMs}
+            style={{ ['--fill' as any]: `${Math.min(100, Math.max(0, ((isScrubbing ? scrubValue : currentTimeMs) / Math.max(1, totalDurationMs)) * 100))}%` }}
             onPointerDown={() => setIsScrubbing(true)}
             onPointerUp={() => {
               setIsScrubbing(false);
@@ -821,6 +826,7 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({
               max="1"
               step="0.01"
               value={isMuted ? 0 : masterVolume}
+              style={{ ['--fill' as any]: `${Math.round((isMuted ? 0 : masterVolume) * 100)}%` }}
               onChange={(e) => {
                 const val = parseFloat(e.target.value);
                 if (onVolumeChange) onVolumeChange(val);

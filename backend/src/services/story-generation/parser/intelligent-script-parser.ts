@@ -419,6 +419,114 @@ function parseDurationSeconds(raw: string | number | undefined): number | undefi
   return Number.isFinite(numeric) && numeric > 0 ? numeric : undefined;
 }
 
+const SUPPORTED_SPEAKING_EMOTIONS = new Set([
+  'neutral', 'happy', 'cheerful', 'excited', 'sad', 'sleepy', 'confused', 'worried', 'curious',
+  'calm', 'serious', 'angry', 'surprised', 'whispering', 'shouting', 'reassuring', 'fearful',
+]);
+
+const EMOTION_SYNONYMS: Array<[RegExp, string]> = [
+  [/joy|glad|delight|pleased|smil|खुश|प्रसन्न/u, 'happy'],
+  [/cheer|playful|friendly|warm|प्यार/u, 'cheerful'],
+  [/thrill|eager|enthusias|energetic|amaz|उत्साह|उत्सुक/u, 'excited'],
+  [/scare|afraid|fright|terrif|fear|डर/u, 'fearful'],
+  [/nervous|anxious|concern|worr|चिंत|घबरा/u, 'worried'],
+  [/mad|furious|annoy|irritat|angry|गुस्स|नाराज़?/u, 'angry'],
+  [/shock|astonish|surpris|आश्चर्य|हैरान/u, 'surprised'],
+  [/peace|gentle|soft|relax|calm|शांत/u, 'calm'],
+  [/puzzl|confus|unsure|उलझ/u, 'confused'],
+  [/tired|sleep|yawn|drows|नींद/u, 'sleepy'],
+  [/whisper|फुसफुस/u, 'whispering'],
+  [/shout|yell|scream|चिल्ला/u, 'shouting'],
+  [/comfort|reassur|encourag|kind|सांत्वना/u, 'reassuring'],
+  [/wonder|interest|inquisit|curious|जिज्ञास/u, 'curious'],
+  [/sad|unhappy|upset|lonely|cry|उदास|दुखी/u, 'sad'],
+  [/serious|firm|stern|wise|गंभीर/u, 'serious'],
+];
+
+/** Maps free-form emotions ("Joyful", "Excitedly", "डरा हुआ") onto the voice/animation vocabulary. */
+export function normalizeSpeakingEmotion(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const clean = raw.normalize('NFC').toLowerCase().trim();
+  if (!clean) return undefined;
+  if (SUPPORTED_SPEAKING_EMOTIONS.has(clean)) return clean;
+  for (const [pattern, emotion] of EMOTION_SYNONYMS) {
+    if (pattern.test(clean)) return emotion;
+  }
+  return clean;
+}
+
+/** Kokoro voice ids encode language and gender: hf_/hm_ Hindi, af_/am_/bf_/bm_ English. */
+function resolveVoiceFromProfile(
+  voice: unknown,
+  characterName: string,
+  language: string,
+  fallback: (name: string, lang: string) => string,
+): string {
+  if (typeof voice === 'string' && voice.trim()) return voice.trim();
+  const profile = voice && typeof voice === 'object' ? voice as Record<string, unknown> : {};
+  const explicit = [profile.voiceId, profile.id, profile.kokoroVoice, profile.ttsVoice]
+    .find((value) => typeof value === 'string' && value.trim());
+  if (typeof explicit === 'string') return explicit.trim();
+  const base = fallback(characterName, language);
+  const gender = String(profile.gender || '').toLowerCase().trim();
+  const wanted = /^(f|female|woman|girl|स्त्री|महिला)/u.test(gender)
+    ? 'f'
+    : (/^(m|male|man|boy|पुरुष)/u.test(gender) ? 'm' : '');
+  if (!wanted || base.charAt(1) === wanted) return base;
+  const isHindi = /^h/.test(base) || /hi|हिं/i.test(language || '');
+  if (isHindi) return wanted === 'f' ? 'hf_beta' : 'hm_omega';
+  return wanted === 'f' ? 'af_bella' : 'am_adam';
+}
+
+function describeVoiceProfile(voice: unknown): string {
+  if (!voice || typeof voice !== 'object') return '';
+  const profile = voice as Record<string, unknown>;
+  return ['gender', 'age', 'tone', 'style', 'pitch', 'pace', 'accent']
+    .map((key) => (typeof profile[key] === 'string' && String(profile[key]).trim() ? `${key}: ${String(profile[key]).trim()}` : ''))
+    .filter(Boolean)
+    .join(', ');
+}
+
+function textOf(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const nested = record.description ?? record.text ?? record.prompt ?? record.value;
+    return typeof nested === 'string' ? nested.trim() : '';
+  }
+  return '';
+}
+
+function joinDistinct(parts: string[], separator = '. '): string {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of parts) {
+    const part = (raw || '').trim().replace(/[.।]+$/u, '');
+    const key = part.toLowerCase();
+    if (!part || seen.has(key)) continue;
+    seen.add(key);
+    result.push(part);
+  }
+  return result.join(separator);
+}
+
+function mapShotSize(shotType: string): string | undefined {
+  const value = (shotType || '').toLowerCase();
+  if (!value) return undefined;
+  if (/extreme\s*wide|establishing|aerial|bird/.test(value)) return 'EXTREME_WIDE';
+  if (/close|detail|insert/.test(value)) return 'CLOSE_UP';
+  if (/medium|mid|waist|two[-\s]?shot|over[-\s]?the[-\s]?shoulder/.test(value)) return 'MEDIUM';
+  if (/wide|long|full/.test(value)) return 'WIDE';
+  return undefined;
+}
+
+function nameAppearsIn(name: string, text: string): boolean {
+  if (!name || name.length < 3 || !text) return false;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
 }
@@ -426,9 +534,16 @@ function escapeRegExp(value: string): string {
 function extractCanonicalJson(raw: string): any | null {
   const trimmed = (raw || '').replace(/^\uFEFF/, '').trim();
   if (!trimmed) return null;
-  const fenced = trimmed.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i);
-  const candidate = (fenced?.[1] || trimmed).trim();
-  if (!candidate.startsWith('{')) return null;
+  const fenced = trimmed.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i)
+    // AI agents often wrap the JSON in a sentence and a fenced block.
+    || trimmed.match(/\x60{3}json\s*(\{[\s\S]*?\})\s*\x60{3}/i);
+  let candidate = (fenced?.[1] || trimmed).trim();
+  if (!candidate.startsWith('{')) {
+    // "Here is your script: { ... }" - only when it clearly carries a scenes array.
+    const firstBrace = candidate.indexOf('{');
+    if (firstBrace < 0 || !/"scenes"\s*:/.test(candidate.slice(firstBrace))) return null;
+    candidate = candidate.slice(firstBrace);
+  }
   let depth = 0;
   let inString = false;
   let escaped = false;
@@ -456,9 +571,19 @@ function extractCanonicalJson(raw: string): any | null {
     (error as any).code = 'INVALID_JSON_SCRIPT';
     throw error;
   }
+  const body = candidate.slice(0, end);
   try {
-    return JSON.parse(candidate.slice(0, end));
+    return JSON.parse(body);
   } catch (err: any) {
+    // Trailing commas are the most common LLM JSON slip; retry once without them.
+    const withoutTrailingCommas = body.replace(/,(\s*[}\]])/g, '$1');
+    if (withoutTrailingCommas !== body) {
+      try {
+        return JSON.parse(withoutTrailingCommas);
+      } catch {
+        // fall through to the original error
+      }
+    }
     const error = new Error('Invalid JSON script format: ' + (err && err.message ? err.message : 'invalid JSON'));
     (error as any).code = 'INVALID_JSON_SCRIPT';
     throw error;
@@ -1446,7 +1571,8 @@ export class IntelligentScriptParser {
     const language = options.language || storyObj.language || json.language || 'Hindi';
     const rawTargetDuration =
       options.targetDurationSeconds || options.desiredDurationSeconds || options.targetDuration ||
-      storyObj.targetDurationSeconds || storyObj.targetDuration || json.targetDurationSeconds;
+      storyObj.targetDurationSeconds || storyObj.targetDuration || storyObj.estimatedDurationSeconds ||
+      json.targetDurationSeconds || json.estimatedDurationSeconds;
     let targetDurationSeconds = parseDurationSeconds(rawTargetDuration) || 0;
     const platform = options.platform || storyObj.platform || json.platform || '';
     const aspectRatio = options.aspectRatio || storyObj.aspectRatio || storyObj.aspect_ratio ||
@@ -1455,9 +1581,24 @@ export class IntelligentScriptParser {
     let hook = storyObj.hook || storyObj.openingHook || json.hook || '';
     let callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
     const genre = options.genre || storyObj.genre || json.genre || 'Educational';
-    const logline = storyObj.logline || storyObj.synopsis || json.logline || '';
+    const logline = storyObj.logline || storyObj.synopsis || storyObj.summary || json.logline || '';
     const lesson = storyObj.lesson || storyObj.moral || json.lesson || '';
     const warnings: ScriptWarning[] = [];
+    const warnAt = (
+      path: string,
+      code: string,
+      severity: ScriptWarning['severity'],
+      message: string,
+      line = 1,
+      suggestion?: string,
+    ) => {
+      warnings.push({ code, message, line, severity, suggestion, sourceContext: path });
+    };
+    const declaredSchemaVersion = json.schemaVersion ?? storyObj.schemaVersion;
+    if (declaredSchemaVersion !== undefined && !['1.0', '2.0'].includes(String(declaredSchemaVersion))) {
+      warnAt('schemaVersion', 'UNKNOWN_SCHEMA_VERSION', 'info',
+        'schemaVersion "' + declaredSchemaVersion + '" is not recognised; the script was read with the 2.0 rules.');
+    }
 
     // Characters map
     const declaredCharacters: Array<{
@@ -1509,21 +1650,68 @@ export class IntelligentScriptParser {
     const canonicalCharacters = Array.isArray(json.characters) && json.characters.length > 0
       ? json.characters
       : (Array.isArray(storyObj.characters) ? storyObj.characters : (Array.isArray(json.cast) ? json.cast : []));
-    for (const ch of canonicalCharacters) {
-      if (!ch || typeof ch !== 'object') continue;
+    const seenCharacterKeys = new Map<string, number>();
+    const seenCharacterNames = new Map<string, number>();
+    canonicalCharacters.forEach((ch: any, characterIndex: number) => {
+      const path = `characters[${characterIndex}]`;
+      if (!ch || typeof ch !== 'object') {
+        warnAt(path, 'INVALID_CHARACTER', 'error', 'Character ' + (characterIndex + 1) + ' is not an object and was ignored.');
+        return;
+      }
       const rawName = String(ch.name || ch.characterName || ch.displayName || '').trim();
-      if (!rawName) continue;
-      const characterKey = String(ch.characterKey || ch.key || rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '_'));
-      const charVoice = ch.voice || IntelligentScriptParser.resolveDefaultVoice(rawName, language);
+      if (!rawName) {
+        warnAt(path + '.name', 'MISSING_CHARACTER_NAME', 'error', 'Character ' + (characterIndex + 1) + ' has no name and was ignored.');
+        return;
+      }
+      // characterId ("char_001") is a script-local reference, not a database id.
+      const localCharacterId = typeof ch.characterId === 'string' ? ch.characterId.trim() : '';
+      const characterKey = String(ch.characterKey || ch.key || localCharacterId || rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '_'));
+      const normalizedKey = normalizeCharacterKey(characterKey);
+      if (seenCharacterKeys.has(normalizedKey)) {
+        warnAt(path + '.characterId', 'DUPLICATE_CHARACTER_ID', 'error',
+          'Character "' + rawName + '" reuses the id "' + characterKey + '" of characters[' + seenCharacterKeys.get(normalizedKey) + ']. References to it cannot be resolved reliably.',
+          1, 'Give every character a unique characterId such as char_001, char_002.');
+      } else {
+        seenCharacterKeys.set(normalizedKey, characterIndex);
+      }
+      const normalizedName = normalizeCharacterKey(rawName);
+      if (seenCharacterNames.has(normalizedName)) {
+        warnAt(path + '.name', 'DUPLICATE_CHARACTER_NAME', 'warning',
+          'Character name "' + rawName + '" is declared twice (characters[' + seenCharacterNames.get(normalizedName) + '] and ' + path + ').');
+      } else {
+        seenCharacterNames.set(normalizedName, characterIndex);
+      }
+      const appearanceText = textOf(ch.appearance);
+      const clothingText = textOf(ch.clothing ?? ch.outfit ?? ch.costume);
+      const ageText = textOf(ch.age);
+      const description = joinDistinct([
+        textOf(ch.description),
+        appearanceText,
+        clothingText ? `Wearing ${clothingText.replace(/^wearing\s+/i, '')}` : '',
+        textOf(ch.distinctiveFeatures),
+        ageText ? `Age ${ageText.replace(/^age\s+/i, '')}` : '',
+      ]) || `Character ${rawName}`;
+      const charVoice = resolveVoiceFromProfile(ch.voice, rawName, language, IntelligentScriptParser.resolveDefaultVoice);
+      const appearance = ch.appearance && typeof ch.appearance === 'object'
+        ? ch.appearance
+        : {
+          description: appearanceText || undefined,
+          clothing: clothingText || undefined,
+          age: ageText || undefined,
+          personality: textOf(ch.personality) || undefined,
+          defaultExpression: textOf(ch.defaultExpression) || undefined,
+          identityLock: textOf(ch.identityLock) || undefined,
+          voiceProfile: describeVoiceProfile(ch.voice) || undefined,
+        };
       const charEntry = {
         id: typeof ch.id === 'string' && ch.id.trim() ? ch.id.trim() : undefined,
         characterKey,
         name: rawName,
-        role: ch.role || 'protagonist',
-        description: ch.description || ch.distinctiveFeatures || ch.appearance?.description || `Character ${rawName}`,
+        role: ch.role || (characterIndex === 0 ? 'protagonist' : 'supporting'),
+        description,
         voice: charVoice,
         species: ch.species || ch.appearance?.species || 'human',
-        appearance: ch.appearance,
+        appearance,
         aliases: Array.isArray(ch.aliases)
           ? ch.aliases.filter((alias: any) => typeof alias === 'string' && alias.trim())
           : (typeof ch.aliases === 'string' ? splitMetadataValues(ch.aliases) : []),
@@ -1538,10 +1726,11 @@ export class IntelligentScriptParser {
         role: charEntry.role,
       };
       registerCharacterKey(characterKey, mapped);
+      if (localCharacterId && localCharacterId !== characterKey) registerCharacterKey(localCharacterId, mapped);
       registerCharacterKey(rawName, mapped);
       for (const alias of charEntry.aliases || []) registerCharacterKey(alias, mapped);
       if (charEntry.id) idToCharMap.set(charEntry.id, mapped);
-    }
+    });
 
     const resolveDeclaredCharacter = (
       keyOrName: string
@@ -1591,9 +1780,33 @@ export class IntelligentScriptParser {
       throw new Error('Canonical JSON script must contain at least one scene in "scenes" array.');
     }
 
-    scenesArray.forEach((sc: any, index: number) => {
+    const seenSceneIds = new Map<string, number>();
+    const seenSceneNumbers = new Set<number>();
+    const seenDialogueIds = new Map<string, string>();
+    scenesArray.forEach((rawScene: any, index: number) => {
+      const scenePath = `scenes[${index}]`;
+      const sc = rawScene && typeof rawScene === 'object' ? rawScene : {};
       const parsedSceneNumber = Number(sc.sceneNumber ?? sc.number);
       const sceneNumber = Number.isFinite(parsedSceneNumber) && parsedSceneNumber > 0 ? parsedSceneNumber : index + 1;
+      if (sc.sceneNumber !== undefined && sceneNumber !== index + 1) {
+        warnAt(scenePath + '.sceneNumber', 'SCENE_NUMBER_SEQUENCE', 'warning',
+          'Scene at position ' + (index + 1) + ' is numbered ' + sceneNumber + '; scenes are imported in array order.',
+          sceneNumber, 'Number scenes 1, 2, 3 ... in the order they appear.');
+      }
+      if (seenSceneNumbers.has(sceneNumber)) {
+        warnAt(scenePath + '.sceneNumber', 'DUPLICATE_SCENE_NUMBER', 'warning', 'Scene number ' + sceneNumber + ' is used more than once.', sceneNumber);
+      }
+      seenSceneNumbers.add(sceneNumber);
+      const sceneId = typeof sc.sceneId === 'string' ? sc.sceneId.trim() : '';
+      if (sceneId) {
+        if (seenSceneIds.has(sceneId)) {
+          warnAt(scenePath + '.sceneId', 'DUPLICATE_SCENE_ID', 'warning',
+            'sceneId "' + sceneId + '" is also used by scenes[' + seenSceneIds.get(sceneId) + '].', sceneNumber);
+        } else {
+          seenSceneIds.set(sceneId, index);
+        }
+      }
+      const sceneSummary = textOf(sc.sceneDescription ?? sc.summary ?? sc.description);
       const sceneTitle = sc.title || sc.heading || sc.name || `Scene ${sceneNumber}`;
       const location = sc.location || sc.place || sceneTitle;
       const locationId = PromptSynthesizer.generateLocationId(location);
@@ -1603,9 +1816,29 @@ export class IntelligentScriptParser {
       let durationSeconds = parseDurationSeconds(rawDurationSeconds) ||
         (Number.isFinite(rawDurationMs) && rawDurationMs > 0 ? rawDurationMs / 1000 : 0);
       let durationConfidence: 'explicit' | 'estimated' = durationSeconds > 0 ? 'explicit' : 'estimated';
+      if (rawDurationSeconds !== undefined && rawDurationSeconds !== null && rawDurationSeconds !== '' && !(durationSeconds > 0)) {
+        warnAt(scenePath + '.durationSeconds', 'INVALID_SCENE_DURATION', 'warning',
+          'Scene ' + sceneNumber + ': durationSeconds "' + rawDurationSeconds + '" is not a positive number; the duration will be estimated.', sceneNumber);
+      } else if (durationSeconds > 0 && durationSeconds < 2) {
+        warnAt(scenePath + '.durationSeconds', 'SCENE_TOO_SHORT', 'warning',
+          'Scene ' + sceneNumber + ' lasts ' + durationSeconds + 's; the editor minimum is 2s.', sceneNumber);
+      } else if (durationSeconds > 120) {
+        warnAt(scenePath + '.durationSeconds', 'SCENE_EXCEEDS_EXPORT_LIMIT', 'warning',
+          'Scene ' + sceneNumber + ' lasts ' + durationSeconds + 's; scenes longer than 120s cannot be exported.', sceneNumber,
+          'Split the scene into shorter scenes.');
+      }
+      const cameraObject = sc.camera && typeof sc.camera === 'object' ? sc.camera : null;
       const cameraDirection = typeof sc.camera === 'string'
         ? sc.camera
-        : sc.camera?.direction || sc.camera?.movement || sc.camera?.angle || sc.cameraDirection || '';
+        : (cameraObject
+          ? joinDistinct([
+            textOf(cameraObject.direction),
+            textOf(cameraObject.shotType ?? cameraObject.shot),
+            textOf(cameraObject.angle),
+            textOf(cameraObject.movement),
+            textOf(cameraObject.focus) ? `focus on ${textOf(cameraObject.focus).replace(/^focus\s+on\s+/i, '')}` : '',
+          ], ', ')
+          : '') || sc.cameraDirection || '';
       let narration = typeof sc.narration === 'string' ? sc.narration : (sc.narration?.text || sc.voiceOver || sc.voiceover || sc.voiceOverText || '');
 
       const sceneCharNames = new Set<string>();
@@ -1618,6 +1851,7 @@ export class IntelligentScriptParser {
       const canonicalCharactersPresent = Array.isArray(sc.charactersPresent)
         ? sc.charactersPresent.map((value: any) => typeof value === 'string' ? value : String(value?.name || value?.characterName || value?.key || value?.characterKey || value?.id || value?.characterId || '')).filter(Boolean)
         : (typeof sc.charactersPresent === 'string' ? splitCharacterReferences(sc.charactersPresent, canonicalRoster) : []);
+      const explicitPresent = new Set<string>();
       if (canonicalCharactersPresent.length > 0) {
         for (const cp of canonicalCharactersPresent) {
           const res = resolveDeclaredCharacter(cp);
@@ -1635,12 +1869,22 @@ export class IntelligentScriptParser {
             }
             continue;
           }
-          if (res.speakerType !== 'narrator' && res.name) sceneCharNames.add(res.name);
+          if (res.speakerType !== 'narrator' && res.name) {
+            sceneCharNames.add(res.name);
+            explicitPresent.add(res.name);
+          }
         }
       }
+      const checkPresence = (name: string, path: string, what: string) => {
+        if (explicitPresent.size === 0 || explicitPresent.has(name)) return;
+        explicitPresent.add(name);
+        warnAt(path, 'CHARACTER_NOT_IN_SCENE', 'warning',
+          'Scene ' + sceneNumber + ': ' + name + ' ' + what + ' but is not listed in charactersPresent; added to the scene.', sceneNumber,
+          'List every character who speaks or acts in charactersPresent.');
+      };
       // Auto-associate characters mentioned in scene narration or title if not explicitly provided
       if (sceneCharNames.size === 0 && declaredCharacters.length > 0) {
-        const fullSceneText = `${sceneTitle} ${sc.background?.prompt || sc.visualPrompt || ''} ${Array.isArray(sc.characterActions) ? sc.characterActions.map((a: any) => a.description || a.action || '').join(' ') : ''}`;
+        const fullSceneText = `${sceneTitle} ${sceneSummary} ${sc.background?.prompt || sc.visualPrompt || ''} ${Array.isArray(sc.characterActions) ? sc.characterActions.map((a: any) => a.description || a.action || '').join(' ') : ''}`;
         for (const decChar of declaredCharacters) {
           if (!decChar.name || decChar.name.length < 2) continue;
           const escapedName = decChar.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1653,7 +1897,9 @@ export class IntelligentScriptParser {
 
       // 2. Process dialogue (strictly rejects undeclared speakers and invalid characterIds)
       const dialogueLines: ParsedDialogueLine[] = [];
-      const rawDialogue = Array.isArray(sc.dialogue)
+      const rawDialogue = Array.isArray(sc.dialogueLines)
+        ? sc.dialogueLines
+        : Array.isArray(sc.dialogue)
         ? sc.dialogue
         : (Array.isArray(sc.dialogues) ? sc.dialogues : (Array.isArray(sc.lines) ? sc.lines : (typeof (sc.dialogue ?? sc.dialogues ?? sc.lines) === 'string' ? String(sc.dialogue ?? sc.dialogues ?? sc.lines).split(/\r?\n/).filter((line: string) => line.trim()) : [])));
       const canonicalDialogue = rawDialogue.map((rawLine: any) => {
@@ -1661,20 +1907,48 @@ export class IntelligentScriptParser {
         const match = rawLine.match(/^\s*([^:：]+?)\s*[:：]\s*(.+)$/u);
         return match ? { speaker: match[1].trim(), text: match[2].trim() } : { text: rawLine };
       });
+      const dialogueKey = Array.isArray(sc.dialogueLines) ? 'dialogueLines' : 'dialogue';
       if (canonicalDialogue.length > 0) {
-        for (const dlg of canonicalDialogue) {
+        for (const [dialogueIndex, dlg] of canonicalDialogue.entries()) {
+          const dialoguePath = `${scenePath}.${dialogueKey}[${dialogueIndex}]`;
+          const sourceDialogueId = String(dlg.dialogueId || dlg.lineId || '').trim();
+          if (sourceDialogueId) {
+            if (seenDialogueIds.has(sourceDialogueId)) {
+              warnAt(dialoguePath + '.dialogueId', 'DUPLICATE_DIALOGUE_ID', 'warning',
+                'Scene ' + sceneNumber + ': dialogueId "' + sourceDialogueId + '" is also used at ' + seenDialogueIds.get(sourceDialogueId) + '.', sceneNumber);
+            } else {
+              seenDialogueIds.set(sourceDialogueId, dialoguePath);
+            }
+          }
+          const lineEmotion = normalizeSpeakingEmotion(dlg.emotion) || normalizeSpeakingEmotion(dlg.delivery) || 'cheerful';
+          // speakingDirection is an emotion enum downstream; free-text delivery only fills a missing emotion.
+          const directionCandidate = normalizeSpeakingEmotion(dlg.speakingDirection);
+          const lineDirection = directionCandidate && SUPPORTED_SPEAKING_EMOTIONS.has(directionCandidate) ? directionCandidate : undefined;
           const speakerObject = dlg.speaker && typeof dlg.speaker === 'object' ? dlg.speaker : {};
           const preservedId = typeof dlg.id === 'string' && dlg.id.trim() ? dlg.id.trim() : randomUUID();
           const explicitCharacterId = String(dlg.characterId || dlg.character_id || dlg.speakerId || speakerObject.characterId || speakerObject.id || '').trim();
           const explicitInstanceId = String(dlg.characterInstanceId || dlg.instanceId || '').trim() || undefined;
-          const speakerRaw = String(dlg.speakerKey || dlg.characterName || (typeof dlg.speaker === 'string' ? dlg.speaker : '') || speakerObject.name || speakerObject.key || speakerObject.characterName || dlg.actor || '').trim();
+          let speakerRaw = String(dlg.speakerKey || dlg.characterName || (typeof dlg.speaker === 'string' ? dlg.speaker : '') || speakerObject.name || speakerObject.key || speakerObject.characterName || dlg.actor || '').trim();
           const dialogueText = dlg.text ?? dlg.speech ?? dlg.content ?? dlg.line ?? '';
-          const textValue = typeof dialogueText === 'string' ? dialogueText.trim() : '';
+          let textValue = typeof dialogueText === 'string' ? dialogueText.trim() : '';
+          // "चिंटू: मैं रोशनी कर सकता हूँ" - a speaker name baked into the text.
+          const prefixMatch = textValue.match(/^[-*•\s]*\*{0,2}([^:：*\n]{1,40}?)\*{0,2}\s*[:：]\s*(\S[\s\S]*)$/u);
+          if (prefixMatch) {
+            const prefixSpeaker = prefixMatch[1].trim();
+            const prefixRes = resolveDeclaredCharacter(prefixSpeaker);
+            if (!prefixRes.unresolved && prefixRes.name) {
+              textValue = prefixMatch[2].trim();
+              if (!speakerRaw && !explicitCharacterId) speakerRaw = prefixSpeaker;
+              warnAt(dialoguePath + '.text', 'DIALOGUE_TEXT_HAS_SPEAKER_PREFIX', 'warning',
+                'Scene ' + sceneNumber + ': dialogue text started with "' + prefixSpeaker + ':"; the prefix was removed from the spoken text.', sceneNumber,
+                'Put the speaker in characterId/characterName and only spoken words in text.');
+            }
+          }
           const declaredSpeakerType = String(dlg.speakerType || dlg.speaker_type || speakerObject.type || '').toLowerCase();
           const isExplicitNarrator = declaredSpeakerType === 'narrator' || isNarratorSpeaker(speakerRaw);
 
           if (!textValue) {
-            warnings.push({ code: 'EMPTY_DIALOGUE_TEXT', message: 'Scene ' + sceneNumber + ': empty dialogue line was ignored.', line: sceneNumber, severity: 'warning' });
+            warnAt(dialoguePath + '.text', 'EMPTY_DIALOGUE_TEXT', 'warning', 'Scene ' + sceneNumber + ': empty dialogue line was ignored.', sceneNumber);
             continue;
           }
           if (isExplicitNarrator) {
@@ -1693,26 +1967,48 @@ export class IntelligentScriptParser {
               characterName: 'Narrator',
               text: textValue,
               lang: dlg.lang || dlg.language,
-              emotion: dlg.emotion || 'cheerful',
+              emotion: lineEmotion,
               expression: dlg.expression || dlg.facialExpression,
-              speakingDirection: dlg.speakingDirection,
-              voice: dlg.voice || IntelligentScriptParser.resolveDefaultVoice('Narrator', language),
+              speakingDirection: lineDirection,
+              voice: typeof dlg.voice === 'string' && dlg.voice.trim() ? dlg.voice.trim() : IntelligentScriptParser.resolveDefaultVoice('Narrator', language),
             });
             continue;
           }
 
           if (explicitCharacterId) {
             const matchedById = idToCharMap.get(explicitCharacterId) || options.existingCharacters?.find((character) => character.id === explicitCharacterId);
-            if (!matchedById) {
-              warnings.push({ code: 'INVALID_CHARACTER_ID', message: 'Scene ' + sceneNumber + ': Dialogue references unknown characterId "' + explicitCharacterId + '".', line: sceneNumber, severity: 'error' });
+            // Script-local ids ("char_001") resolve through the declared cast.
+            const matchedByLocalId = matchedById ? null : resolveDeclaredCharacter(explicitCharacterId);
+            const localMatch = matchedByLocalId && !matchedByLocalId.unresolved && matchedByLocalId.speakerType === 'character' && matchedByLocalId.name
+              ? matchedByLocalId
+              : null;
+            if (!matchedById && !localMatch) {
+              warnAt(dialoguePath + '.characterId', 'INVALID_CHARACTER_ID', 'error',
+                'Scene ' + sceneNumber + ': Dialogue references unknown characterId "' + explicitCharacterId + '".', sceneNumber,
+                'Use a characterId declared in the characters array.');
               continue;
             }
-            sceneCharNames.add(matchedById.name);
+            const speakerName = matchedById ? matchedById.name : localMatch!.name;
+            const declaredName = String(dlg.characterName || (typeof dlg.speaker === 'string' ? dlg.speaker : '') || '').trim();
+            if (declaredName && !isNarratorSpeaker(declaredName)) {
+              const declaredRes = resolveDeclaredCharacter(declaredName);
+              if (declaredRes.name && declaredRes.name !== speakerName) {
+                warnAt(dialoguePath + '.characterName', 'SPEAKER_NAME_MISMATCH', 'warning',
+                  'Scene ' + sceneNumber + ': characterName "' + declaredName + '" does not match characterId "' + explicitCharacterId + '" (' + speakerName + '); the characterId was used.', sceneNumber);
+              }
+            }
+            sceneCharNames.add(speakerName);
+            checkPresence(speakerName, dialoguePath, 'speaks');
             dialogueLines.push({
-              id: preservedId, speakerType: 'character', characterId: explicitCharacterId, characterInstanceId: explicitInstanceId,
-              characterName: matchedById.name, text: textValue, lang: dlg.lang || dlg.language,
-              emotion: dlg.emotion || 'cheerful', expression: dlg.expression || dlg.facialExpression,
-              speakingDirection: dlg.speakingDirection, voice: dlg.voice || matchedById.voice || IntelligentScriptParser.resolveDefaultVoice(matchedById.name, language),
+              id: preservedId, speakerType: 'character',
+              characterId: matchedById ? explicitCharacterId : localMatch!.id,
+              characterInstanceId: explicitInstanceId,
+              characterName: speakerName, text: textValue, lang: dlg.lang || dlg.language,
+              emotion: lineEmotion, expression: dlg.expression || dlg.facialExpression,
+              speakingDirection: lineDirection,
+              voice: (typeof dlg.voice === 'string' && dlg.voice.trim() ? dlg.voice.trim() : '')
+                || (matchedById ? matchedById.voice : localMatch!.voice)
+                || IntelligentScriptParser.resolveDefaultVoice(speakerName, language),
             });
             continue;
           }
@@ -1735,11 +2031,12 @@ export class IntelligentScriptParser {
             continue;
           }
           sceneCharNames.add(res.name);
+          checkPresence(res.name, dialoguePath, 'speaks');
           dialogueLines.push({
             id: preservedId, speakerType: 'character', characterId: res.id, characterInstanceId: explicitInstanceId,
             characterName: res.name, text: textValue, lang: dlg.lang || dlg.language,
-            emotion: dlg.emotion || 'cheerful', expression: dlg.expression || dlg.facialExpression,
-            speakingDirection: dlg.speakingDirection, voice: dlg.voice || res.voice,
+            emotion: lineEmotion, expression: dlg.expression || dlg.facialExpression,
+            speakingDirection: lineDirection, voice: (typeof dlg.voice === 'string' && dlg.voice.trim() ? dlg.voice.trim() : '') || res.voice,
           });
         }
       }
@@ -1795,6 +2092,7 @@ export class IntelligentScriptParser {
         }
 
         sceneCharNames.add(resolvedActor.name);
+        checkPresence(resolvedActor.name, scenePath + '.characterActions', 'acts');
         const sequence = parseCharacterActionSequence(rawAction, sceneNumber);
         if (sequence.warning) warnings.push(sequence.warning);
         for (const step of sequence.steps) {
@@ -1812,11 +2110,29 @@ export class IntelligentScriptParser {
           continue;
         }
         if (!rawAction || typeof rawAction !== 'object') continue;
+        const before = characterActions.length;
+        const actionText = textOf(rawAction.action || rawAction.actions || rawAction.description || rawAction.pose);
+        const explicitAnimation = String(rawAction.animation || '').toLowerCase().trim();
         processCanonicalAction(
-          rawAction.characterKey || rawAction.characterName || rawAction.actor || rawAction.character,
-          rawAction.action || rawAction.actions || rawAction.description || rawAction.pose,
-          rawAction.description,
+          rawAction.characterId || rawAction.characterKey || rawAction.characterName || rawAction.actor || rawAction.character,
+          (SUPPORTED_ANIMATION_ACTIONS as readonly string[]).includes(explicitAnimation) ? explicitAnimation : actionText,
+          rawAction.description || actionText,
         );
+        // Staging detail (positions, facing, expression) travels with the beat description.
+        const staging = joinDistinct([
+          textOf(rawAction.bodyMovement),
+          textOf(rawAction.startPosition) || textOf(rawAction.endPosition)
+            ? `from ${textOf(rawAction.startPosition) || 'current position'} to ${textOf(rawAction.endPosition) || 'same position'}`
+            : '',
+          textOf(rawAction.facingDirection) ? `facing ${textOf(rawAction.facingDirection).replace(/^facing\s+/i, '')}` : '',
+          textOf(rawAction.expression) ? `expression ${textOf(rawAction.expression)}` : '',
+        ], '; ');
+        if (staging) {
+          for (let actionIndex = before; actionIndex < characterActions.length; actionIndex += 1) {
+            const entry = characterActions[actionIndex];
+            entry.description = joinDistinct([entry.description || entry.action, staging], ' - ');
+          }
+        }
       }
       // If no character action provided for this scene but characters present, add default idle
       if (characterActions.length === 0 && sceneCharNames.size > 0) {
@@ -1850,6 +2166,17 @@ export class IntelligentScriptParser {
             ? sc.background
             : sc.backgroundPrompt || sc.environmentPrompt || sc.imagePrompt || sc.visualPrompt || sc.visualDescription || '';
 
+      if (!explicitPrompt) {
+        warnAt(scenePath + '.backgroundPrompt', 'MISSING_BACKGROUND_PROMPT', 'info',
+          'Scene ' + sceneNumber + ' has no backgroundPrompt; one was composed from the title and location.', sceneNumber);
+      } else {
+        const mentioned = declaredCharacters.filter((character) => nameAppearsIn(character.name, String(explicitPrompt)));
+        if (mentioned.length > 0) {
+          warnAt(scenePath + '.backgroundPrompt', 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
+            'Scene ' + sceneNumber + ': backgroundPrompt mentions ' + mentioned.map((character) => character.name).join(', ') + '. Backgrounds are rendered as empty plates; characters are added separately.',
+            sceneNumber, 'Describe only the environment in backgroundPrompt and put staging in characterActions.');
+        }
+      }
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt,
         sceneTitle,
@@ -1883,14 +2210,17 @@ export class IntelligentScriptParser {
       const cameraObj = sc.camera || {};
       const shots = breakdown.shots.map((s) => ({
         num: s.num,
-        size: typeof cameraObj === 'object' && cameraObj.perspective ? cameraObj.perspective : s.size,
-        move: typeof cameraObj === 'object' && cameraObj.movement ? cameraObj.movement : (cameraDirection || s.move),
+        size: typeof cameraObj === 'object' && cameraObj.perspective
+          ? cameraObj.perspective
+          : (typeof cameraObj === 'object' && mapShotSize(textOf(cameraObj.shotType ?? cameraObj.shot))) || s.size,
+        move: typeof cameraObj === 'object' && cameraObj.movement ? textOf(cameraObj.movement) : (cameraDirection || s.move),
         desc: s.desc || '',
       }));
 
       parsedScenes.push({
         sceneNumber,
         title: sceneTitle,
+        summary: sceneSummary || undefined,
         slugline: sc.slugline,
         intExt: sc.intExt,
         location,
@@ -1904,9 +2234,9 @@ export class IntelligentScriptParser {
         characterActions,
         charactersPresent: Array.from(sceneCharNames),
         cameraDirection: cameraDirection || undefined,
-        transition: sc.transition || sc.transitionOut || undefined,
-        soundEffects: toMetadataList(sc.soundEffects ?? sc.effects ?? sc.sfx),
-        musicCues: toMetadataList(sc.musicCues ?? sc.music ?? sc.backgroundMusic),
+        transition: textOf(sc.transition ?? sc.transitionOut) || (typeof sc.transition?.type === 'string' ? sc.transition.type : undefined) || undefined,
+        soundEffects: toMetadataList(sc.soundEffects ?? sc.audio?.soundEffects ?? sc.effects ?? sc.sfx),
+        musicCues: toMetadataList(sc.musicCues ?? sc.music ?? sc.audio?.music ?? sc.backgroundMusic),
         captions: toStringArray(sc.captions ?? sc.openingCaption ?? sc.hook),
         onScreenText: toStringArray(sc.onScreenText ?? sc.subtitles ?? sc.textOverlays),
         weather: sc.weather || undefined,

@@ -14,6 +14,7 @@ worker aligns the intended words rather than replacing them with ASR transcripti
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -39,14 +40,9 @@ def get_alignment_model(language: str):
     if language in _ALIGN_MODELS:
         return _ALIGN_MODELS[language]
 
-    import torch
     import whisperx
 
-    requested_device = (os.environ.get("WHISPERX_DEVICE") or "auto").strip().lower()
-    if requested_device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    else:
-        device = requested_device
+    device = resolve_device()
 
     model, metadata = whisperx.load_align_model(
         language_code=language,
@@ -54,6 +50,44 @@ def get_alignment_model(language: str):
     )
     _ALIGN_MODELS[language] = (model, metadata, device)
     return _ALIGN_MODELS[language]
+
+
+def resolve_device() -> str:
+    import torch
+
+    requested_device = (os.environ.get("WHISPERX_DEVICE") or "auto").strip().lower()
+    if requested_device == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    return requested_device
+
+
+def ping_request(payload: dict[str, Any]) -> dict[str, Any]:
+    """Health check: reports versions and, with warmupLanguages, loads those models."""
+    import shutil
+
+    import torch
+    import whisperx
+
+    try:
+        from importlib.metadata import version as package_version
+        whisperx_version = package_version("whisperx")
+    except Exception:
+        whisperx_version = getattr(whisperx, "__version__", "unknown")
+
+    warmed: list[str] = []
+    for language in payload.get("warmupLanguages") or []:
+        code = normalize_language(str(language))
+        get_alignment_model(code)
+        warmed.append(code)
+
+    return {
+        "whisperxVersion": whisperx_version,
+        "torchVersion": torch.__version__,
+        "device": resolve_device(),
+        "ffmpeg": shutil.which("ffmpeg") is not None,
+        "loadedLanguages": sorted(_ALIGN_MODELS.keys()),
+        "warmedLanguages": warmed,
+    }
 
 
 def align_request(payload: dict[str, Any]) -> dict[str, Any]:
@@ -121,6 +155,12 @@ def align_request(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> None:
+    # Hindi transcripts must survive the pipe: never fall back to the Windows ANSI code page.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
     # stdout is reserved for machine-readable responses. Diagnostics go to stderr.
     for raw_line in sys.stdin:
         line = raw_line.strip()
@@ -130,7 +170,12 @@ def main() -> None:
         try:
             payload = json.loads(line)
             request_id = payload.get("id")
-            aligned = align_request(payload)
+            # Libraries print progress to stdout; keep stdout for JSON responses only.
+            with contextlib.redirect_stdout(sys.stderr):
+                if payload.get("op") == "ping":
+                    aligned = ping_request(payload)
+                else:
+                    aligned = align_request(payload)
             response = {"id": request_id, "ok": True, **aligned}
         except Exception as error:  # keep the persistent process alive for later requests
             response = {

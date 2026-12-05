@@ -110,7 +110,17 @@ export interface CharacterInstance {
   directionalViews?: Partial<Record<CharacterFacingDirection, string>>;
   animationSequences?: Partial<Record<'walk', Partial<Record<CharacterFacingDirection, RasterAnimationSequence>>>>;
   /** Mouth position in the 280×360 raster character coordinate space. */
-  mouthAnchor?: { x: number; y: number; size?: number };
+  mouthAnchor?: {
+    x: number;
+    y: number;
+    size?: number;
+    /** Placed by the user or auto-detect (never treated as the old chest default). */
+    placed?: boolean;
+    /** Skin colour around the mouth; hides the painted mouth while talking. */
+    skin?: string;
+    /** Mouth position per facing view (side views frame the face differently). */
+    views?: Partial<Record<string, { x: number; y: number; size?: number; placed?: boolean; skin?: string }>>;
+  };
   assetType?: string;
   name?: string;
   x: number;

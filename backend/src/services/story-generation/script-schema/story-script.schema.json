@@ -1,148 +1,197 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://aikidscontent.studio/schemas/story-script.1.0.json",
-  "title": "AI Kids Content Studio Canonical Story Script",
-  "description": "Standardized canonical JSON script schema for AI story generation, validation, and deterministic storyboard import.",
+  "$id": "https://aikidscontent.studio/schemas/story-script.2.0.json",
+  "title": "AI Media Studio Structured Story Script",
+  "description": "Schema 2.0 for story scripts written by AI agents and imported by AI Media Studio. Core objects are strict; put new ideas in an `extensions` object or in keys starting with `x-`, which the importer keeps and ignores.",
   "type": "object",
   "required": ["schemaVersion", "story", "characters", "scenes"],
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
   "properties": {
-    "schemaVersion": {
-      "type": "string",
-      "enum": ["1.0"]
-    },
+    "schemaVersion": { "type": "string", "enum": ["2.0"] },
     "story": {
       "type": "object",
-      "required": ["title", "language"],
+      "required": ["title", "language", "estimatedDurationSeconds", "aspectRatio", "visualStyle"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
       "properties": {
-        "title": { "type": "string", "minLength": 1 },
-        "language": { "type": "string", "default": "Hindi" },
-        "targetDurationSeconds": { "type": "number", "minimum": 10, "maximum": 600 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "language": { "type": "string", "enum": ["Hindi", "English"] },
         "genre": { "type": "string" },
         "targetAudience": { "type": "string" },
+        "estimatedDurationSeconds": { "type": "number", "minimum": 10, "maximum": 1800 },
+        "aspectRatio": { "type": "string", "enum": ["16:9", "9:16", "1:1", "4:5"] },
+        "platform": { "type": "string" },
+        "visualStyle": { "type": "string", "minLength": 3 },
         "logline": { "type": "string" },
-        "theme": { "type": "string" },
-        "lesson": { "type": "string" },
-        "visualStyle": { "type": "string" },
-        "aspectRatio": {
-          "type": "string",
-          "enum": ["16:9", "9:16", "1:1", "4:5"],
-          "default": "16:9"
-        }
+        "moral": { "type": "string" },
+        "hook": { "type": "string" },
+        "callToAction": { "type": "string" },
+        "extensions": { "$ref": "#/definitions/extensions" }
       }
     },
     "characters": {
       "type": "array",
       "minItems": 0,
-      "items": {
-        "type": "object",
-        "required": ["characterKey", "name"],
-        "properties": {
-          "characterKey": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+$" },
-          "name": { "type": "string", "minLength": 1 },
-          "role": { "type": "string" },
-          "species": { "type": "string" },
-          "description": { "type": "string" },
-          "appearance": { "type": ["string", "object"] },
-          "clothing": { "type": "string" },
-          "distinctiveFeatures": { "type": "string" },
-          "personality": { "type": "string" },
-          "voice": { "type": "string" }
-        }
-      }
+      "maxItems": 12,
+      "items": { "$ref": "#/definitions/character" }
     },
     "scenes": {
       "type": "array",
       "minItems": 1,
-      "items": {
-        "type": "object",
-        "required": ["sceneNumber", "title"],
-        "properties": {
-          "sceneNumber": { "type": "integer", "minimum": 1 },
-          "title": { "type": "string", "minLength": 1 },
-          "durationSeconds": { "type": "number", "minimum": 2, "maximum": 120 },
-          "summary": { "type": "string" },
-          "location": { "type": "string" },
-          "timeOfDay": { "type": "string" },
-          "weather": { "type": "string" },
-          "lighting": { "type": "string" },
-          "charactersPresent": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
-          "background": {
-            "type": ["object", "string"],
-            "properties": {
-              "prompt": { "type": "string" },
-              "style": { "type": "string" }
-            }
-          },
-          "camera": {
-            "type": ["object", "string"],
-            "properties": {
-              "direction": { "type": "string" },
-              "perspective": { "type": "string" },
-              "movement": { "type": "string" },
-              "angle": { "type": "string" }
-            }
-          },
-          "narration": { "type": "string" },
-          "dialogue": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["speakerKey", "text"],
-              "properties": {
-                "speakerKey": { "type": "string" },
-                "text": { "type": "string", "minLength": 1 },
-                "emotion": { "type": "string" },
-                "expression": { "type": "string" },
-                "voice": { "type": "string" }
-              }
-            }
-          },
-          "characterActions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["characterKey", "action"],
-              "properties": {
-                "characterKey": { "type": "string" },
-                "action": {
-                  "type": "string",
-                  "enum": ["idle", "walk", "wave", "jump", "point"]
-                },
-                "description": { "type": "string" }
-              }
-            }
-          },
-          "soundEffects": {
-            "type": ["array", "string"],
-            "items": { "type": "string" }
-          },
-          "visualEffects": {
-            "type": ["array", "string"],
-            "items": { "type": "string" }
-          },
-          "music": { "type": ["string", "object"] },
-          "transitionOut": { "type": "string" },
-          "onScreenText": { "type": "string" }
-        }
+      "items": { "$ref": "#/definitions/scene" }
+    },
+    "endScreen": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "text": { "type": "string" },
+        "callToAction": { "type": "string" },
+        "extensions": { "$ref": "#/definitions/extensions" }
       }
     },
     "globalContinuity": {
       "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
       "properties": {
-        "visualGuidelines": { "type": "string" },
         "characterConsistency": { "type": "string" },
-        "environmentNotes": { "type": "string" }
+        "visualGuidelines": { "type": "string" },
+        "environmentNotes": { "type": "string" },
+        "extensions": { "$ref": "#/definitions/extensions" }
       }
     },
-    "endScreen": {
+    "extensions": { "$ref": "#/definitions/extensions" }
+  },
+  "definitions": {
+    "extensions": {
+      "description": "Free-form, namespaced data for features the importer does not know yet. Kept with the script, never interpreted.",
+      "type": "object"
+    },
+    "characterId": { "type": "string", "pattern": "^char_[0-9]{3}$" },
+    "emotion": {
+      "type": "string",
+      "enum": ["neutral", "happy", "cheerful", "excited", "sad", "sleepy", "confused", "worried", "curious", "calm", "serious", "angry", "surprised", "whispering", "shouting", "reassuring", "fearful"]
+    },
+    "expression": {
+      "type": "string",
+      "enum": ["neutral", "happy", "sad", "angry", "surprised", "scared", "confused", "curious"]
+    },
+    "character": {
       "type": "object",
+      "required": ["characterId", "name", "species", "appearance", "voice"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
       "properties": {
-        "text": { "type": "string" },
-        "callToAction": { "type": "string" },
-        "channelBranding": { "type": "string" }
+        "characterId": { "$ref": "#/definitions/characterId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "role": { "type": "string", "enum": ["protagonist", "supporting", "antagonist", "mentor", "minor"] },
+        "species": { "type": "string", "minLength": 1 },
+        "age": { "type": "string" },
+        "appearance": { "type": "string", "minLength": 10 },
+        "clothing": { "type": "string" },
+        "distinctiveFeatures": { "type": "string" },
+        "personality": { "type": "string" },
+        "voice": {
+          "type": "object",
+          "required": ["gender"],
+          "additionalProperties": false,
+          "patternProperties": { "^x-": {} },
+          "properties": {
+            "gender": { "type": "string", "enum": ["male", "female", "neutral"] },
+            "age": { "type": "string", "enum": ["child", "teen", "adult", "elder"] },
+            "tone": { "type": "string" },
+            "style": { "type": "string" },
+            "voiceId": { "type": "string", "description": "Optional exact TTS voice id, e.g. hf_alpha, hf_beta, hm_omega, hm_psi, af_heart, am_adam." }
+          }
+        },
+        "defaultExpression": { "type": "string" },
+        "identityLock": { "type": "string" },
+        "extensions": { "$ref": "#/definitions/extensions" }
+      }
+    },
+    "dialogueLine": {
+      "type": "object",
+      "required": ["dialogueId", "speakerType", "text", "emotion"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "dialogueId": { "type": "string", "pattern": "^dlg_[0-9]{3}_[0-9]{2}$" },
+        "speakerType": { "type": "string", "enum": ["character", "narrator"] },
+        "characterId": { "$ref": "#/definitions/characterId" },
+        "characterName": { "type": "string" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "emotion": { "$ref": "#/definitions/emotion" },
+        "expression": { "$ref": "#/definitions/expression" },
+        "delivery": { "type": "string" },
+        "requiresLipSync": { "type": "boolean" },
+        "extensions": { "$ref": "#/definitions/extensions" }
+      },
+      "if": { "properties": { "speakerType": { "const": "character" } } },
+      "then": { "required": ["characterId", "characterName"] },
+      "else": { "not": { "required": ["characterId"] } }
+    },
+    "characterAction": {
+      "type": "object",
+      "required": ["characterId", "animation", "action"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "characterId": { "$ref": "#/definitions/characterId" },
+        "animation": { "type": "string", "enum": ["idle", "walk", "turn", "wave", "jump", "point"] },
+        "action": { "type": "string", "minLength": 1 },
+        "startPosition": { "type": "string", "enum": ["left", "center", "right", "offscreen-left", "offscreen-right"] },
+        "endPosition": { "type": "string", "enum": ["left", "center", "right", "offscreen-left", "offscreen-right"] },
+        "facingDirection": { "type": "string", "enum": ["left", "right", "front", "back"] },
+        "expression": { "$ref": "#/definitions/expression" },
+        "bodyMovement": { "type": "string" },
+        "extensions": { "$ref": "#/definitions/extensions" }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "required": ["sceneId", "sceneNumber", "title", "durationSeconds", "location", "timeOfDay", "sceneDescription", "backgroundPrompt", "charactersPresent", "narration", "dialogueLines", "characterActions", "camera"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "sceneId": { "type": "string", "pattern": "^scene_[0-9]{3}$" },
+        "sceneNumber": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "durationSeconds": { "type": "number", "minimum": 2, "maximum": 120 },
+        "location": { "type": "string", "minLength": 1 },
+        "timeOfDay": { "type": "string", "enum": ["Dawn", "Morning", "Day", "Afternoon", "Evening", "Sunset", "Night"] },
+        "weather": { "type": "string" },
+        "lighting": { "type": "string" },
+        "sceneDescription": { "type": "string", "minLength": 1 },
+        "backgroundPrompt": { "type": "string", "minLength": 20 },
+        "charactersPresent": { "type": "array", "items": { "$ref": "#/definitions/characterId" }, "uniqueItems": true },
+        "narration": { "type": "string" },
+        "dialogueLines": { "type": "array", "items": { "$ref": "#/definitions/dialogueLine" } },
+        "characterActions": { "type": "array", "items": { "$ref": "#/definitions/characterAction" } },
+        "camera": {
+          "type": "object",
+          "required": ["shotType"],
+          "additionalProperties": false,
+          "patternProperties": { "^x-": {} },
+          "properties": {
+            "shotType": { "type": "string", "enum": ["Extreme wide shot", "Wide shot", "Medium shot", "Close-up", "Over-the-shoulder shot"] },
+            "movement": { "type": "string" },
+            "angle": { "type": "string" },
+            "focus": { "type": "string" }
+          }
+        },
+        "soundEffects": { "type": "array", "items": { "type": "string" } },
+        "music": { "type": "string" },
+        "visualEffects": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["sunshine_rays", "heat_shimmer", "rain", "moving_clouds", "water_splashes", "snowfall", "fog_mist", "falling_leaves", "flying_birds", "butterflies"] },
+          "uniqueItems": true
+        },
+        "onScreenText": { "type": "array", "items": { "type": "string" } },
+        "transition": { "type": "string", "enum": ["Cut", "Dissolve", "Fade in", "Fade out", "Wipe", "None"] },
+        "extensions": { "$ref": "#/definitions/extensions" }
       }
     }
   }

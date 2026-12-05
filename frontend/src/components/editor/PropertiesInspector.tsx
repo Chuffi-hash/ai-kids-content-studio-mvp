@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { walkSequencesFromReferences } from '../../../../remotion/src/characters/walk-direction';
 import { EditorScene, EditorCharacter, SceneVersionItem, WordAlignmentStatusResponse } from '../../types/editor';
 import {
   estimateSpeechDurationMs,
@@ -1710,22 +1711,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
           if (url && direction !== 'front') directionalViews[direction] = String(url);
         }
       }
-      const rawWalkSequence = references.animationSequences?.walk?.front;
-      const walkFrameRecords = Array.isArray(rawWalkSequence?.frames) ? rawWalkSequence.frames : [];
-      const animationSequences = rawWalkSequence
-        ? {
-            walk: {
-              front: {
-                frames: walkFrameRecords.map((frame: any) =>
-                  typeof frame === 'string' ? frame : frame?.url,
-                ).filter(Boolean),
-                frameDurationMs: Number(rawWalkSequence.frameDurationMs) || 125,
-                loop: rawWalkSequence.loop !== false,
-                validationStatus: rawWalkSequence.validationStatus || 'needs_review',
-              },
-            },
-          }
-        : undefined;
+      // Every direction's walk cycle, so the character walks with the legs drawn for where it goes.
+      const animationSequences = walkSequencesFromReferences(references);
 
       // When an approved master exists, place it as a raster character. If it
       // is still under review, place a vector fallback instead of a blank layer.
@@ -4389,6 +4376,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                     onUpdateAnimationData={(newData) => onUpdateAnimationData && onUpdateAnimationData(scene.sceneId, newData)}
                     onRemoveInstance={(id) => onRemoveCharacterFromScene && onRemoveCharacterFromScene(scene.sceneId, id)}
                     onOpenFlowWorkspace={onOpenFlowWorkspace}
+                    onSaveCharacterDefault={onSaveCharacterDefault}
                   />
                 );
               })()}

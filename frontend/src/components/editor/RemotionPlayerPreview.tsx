@@ -43,6 +43,15 @@ interface PreviewSettings {
   subtitleTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
 }
 
+/**
+ * While the Player is playing, the editor only needs the time for the playhead and the
+ * active scene. Sending it every frame re-rendered the whole editor 30 times a second,
+ * which made the Remotion preview stutter. Seeks, pauses and the end are sent at once.
+ */
+export const REMOTION_PLAYBACK_TIME_UPDATE_INTERVAL_MS = 100;
+
+const PLAYER_STYLE: React.CSSProperties = { width: '100%', height: '100%' };
+
 const DEFAULT_SETTINGS: PreviewSettings = {
   resolution: '720p',
   fps: 30,
@@ -50,7 +59,7 @@ const DEFAULT_SETTINGS: PreviewSettings = {
   subtitleTheme: 'speech-bubble',
 };
 
-export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
+const RemotionPlayerPreviewInner: React.FC<RemotionPlayerPreviewProps> = ({
   storyId,
   format,
   refreshTrigger,
@@ -159,6 +168,9 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
     };
   }, [manifest, previewSettings.fps]);
 
+  // A new inputProps object makes the Player re-render the whole composition.
+  const inputProps = useMemo(() => ({ manifest: manifest as VideoManifest }), [manifest]);
+
   // Keep Remotion's full composition audio under the same master volume and mute
   // controls as the rest of the editor. The Player ref controls every Audio track.
   useEffect(() => {
@@ -222,28 +234,46 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
     const player = playerRef.current;
     if (!player || !config) return;
 
-    const emitFrame = (frameValue: unknown) => {
+    let lastEmitAt = 0;
+    const emitFrame = (frameValue: unknown, immediate: boolean) => {
       const frame = Number(frameValue);
       if (!Number.isFinite(frame)) return;
       const safeFrame = Math.max(0, Math.min(config.durationInFrames - 1, Math.round(frame)));
       if (safeFrame === lastEmittedFrameRef.current) return;
+      const now = performance.now();
+      if (!immediate && now - lastEmitAt < REMOTION_PLAYBACK_TIME_UPDATE_INTERVAL_MS) return;
 
+      lastEmitAt = now;
       lastEmittedFrameRef.current = safeFrame;
       callbacksRef.current.onTimeUpdate?.(remotionFrameToTimeMs(safeFrame, config.fps));
     };
 
     const handlePlay = () => callbacksRef.current.onPlayStateChange?.(true);
-    const handlePause = () => callbacksRef.current.onPlayStateChange?.(false);
+    const handlePause = () => {
+      try {
+        emitFrame(player.getCurrentFrame(), true);
+      } catch {
+        // Player may be unmounting.
+      }
+      callbacksRef.current.onPlayStateChange?.(false);
+    };
     const handleFrameUpdate = (event: { detail?: { frame?: number } }) => {
-      emitFrame(event.detail?.frame);
+      // Frame updates while paused come from scrubbing the Player's own seek bar.
+      let playing = true;
+      try {
+        playing = player.isPlaying();
+      } catch {
+        // keep throttling
+      }
+      emitFrame(event.detail?.frame, !playing);
     };
     const handleSeeked = (event: { detail?: { frame?: number } }) => {
-      emitFrame(event.detail?.frame);
+      emitFrame(event.detail?.frame, true);
     };
     const handleEnded = () => {
       callbacksRef.current.onPlayStateChange?.(false);
       // Keep the final frame visible so a user can inspect the end of the movie.
-      emitFrame(config.durationInFrames - 1);
+      emitFrame(config.durationInFrames - 1, true);
     };
 
     player.addEventListener('play', handlePlay);
@@ -487,7 +517,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         key={playerKey}
         ref={playerRef}
         component={StoryVideo}
-        inputProps={{ manifest }}
+        inputProps={inputProps}
         durationInFrames={config.durationInFrames}
         compositionWidth={config.width}
         compositionHeight={config.height}
@@ -497,7 +527,7 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
         clickToPlay
         doubleClickToFullscreen
         spaceKeyToPlayOrPause={false}
-        style={{ width: '100%', height: '100%' }}
+        style={PLAYER_STYLE}
         errorFallback={({ error: playerError }: { error: Error }) => {
           const errorMsg = playerError?.message || playerError?.name || 'Failed to render Remotion composition';
           console.error('[RemotionPlayerPreview] Composition error caught:', playerError);
@@ -525,3 +555,15 @@ export const RemotionPlayerPreview: React.FC<RemotionPlayerPreviewProps> = ({
     </div>
   );
 };
+
+/**
+ * The editor page re-renders on every playhead change. Callbacks are read through a ref,
+ * so only real prop changes re-render the Player.
+ */
+export const RemotionPlayerPreview = React.memo(
+  RemotionPlayerPreviewInner,
+  (prev, next) => {
+    const keys = Object.keys({ ...prev, ...next }) as Array<keyof RemotionPlayerPreviewProps>;
+    return keys.every((key) => key === 'onTimeUpdate' || key === 'onPlayStateChange' || prev[key] === next[key]);
+  },
+);

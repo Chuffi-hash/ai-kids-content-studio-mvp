@@ -57,6 +57,42 @@ export interface FountainParserResult {
   titlePage: Record<string, string>;
 }
 
+const LIST_INSTRUCTION_KEYS = new Set([
+  'characters_present',
+  'effects',
+  'sound_effects',
+  'music',
+  'scene_notes',
+  'caption',
+  'on_screen_text',
+]);
+const LIST_BULLET_PATTERN = /^(?:[-*•▪◦]|\d{1,2}[.)])\s+(.+)$/u;
+
+type AppendixKind = 'end_screen' | 'continuity' | 'notes';
+
+const APPENDIX_SECTIONS: Array<[RegExp, AppendixKind]> = [
+  [/^(?:end\s*screen(?:\s*text)?|closing\s*screen|outro(?:\s*screen)?|अंत(?:िम)?\s*स्क्रीन)$/iu, 'end_screen'],
+  [/^(?:(?:character|visual)\s*consistency(?:\s*notes?)?|consistency\s*notes?|continuity(?:\s*notes?)?|पात्र\s*(?:स्थिरता|निरंतरता))$/iu, 'continuity'],
+  [/^(?:voice\s*(?:over\s*)?(?:direction|notes?|guide|casting|style|acting\s*notes?)s?|voice\s*acting\s*notes?|production\s*notes?|director'?s?\s*notes?|notes?|music\s*(?:notes?|direction)|sound\s*design(?:\s*notes?)?|appendix|आवाज़?\s*(?:निर्देश|नोट्स?)|निर्देशक\s*नोट्स?)$/iu, 'notes'],
+];
+
+/** A heading or bold label with no inline value that opens a non-scene section. */
+function matchAppendixHeader(trimmed: string): { kind: AppendixKind; label: string } | null {
+  const isHeading = /^#{1,6}\s+/.test(trimmed);
+  const isBoldLabel = /^\*{1,2}[^*]+\*{1,2}\s*:?\s*$/.test(trimmed) || /^\*{1,2}[^*]+:\*{1,2}\s*$/.test(trimmed);
+  if (!isHeading && !isBoldLabel) return null;
+  const label = trimmed
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/\*{1,2}/g, '')
+    .replace(/[:：]\s*$/u, '')
+    .replace(/^[\d.)\s]+/, '')
+    .trim();
+  for (const [pattern, kind] of APPENDIX_SECTIONS) {
+    if (pattern.test(label)) return { kind, label };
+  }
+  return null;
+}
+
 export class FountainParser {
   private nodes: FountainNode[] = [];
   private warnings: ScriptWarning[] = [];
@@ -111,9 +147,15 @@ export class FountainParser {
       pendingDialogueLines = [];
     };
 
+    // Trailing non-scene sections (End Screen, Voice Direction, Character Consistency ...).
+    let appendixKind: AppendixKind | null = null;
+    let continuityNode: ProductionInstructionNode | null = null;
     let pendingInstruction: ProductionInstructionNode | null = null;
+    // A list label with no inline value ("Characters Present:") followed by bullet lines.
+    let pendingListInstruction: ProductionInstructionNode | null = null;
     const flushPendingInstruction = () => {
       pendingInstruction = null;
+      pendingListInstruction = null;
     };
 
     for (let i = 0; i < this.rawLines.length; i++) {
@@ -127,6 +169,9 @@ export class FountainParser {
           continue;
         }
         if (pendingInstruction && !pendingInstruction.value) {
+          continue;
+        }
+        if (pendingListInstruction && !pendingListInstruction.value) {
           continue;
         }
         flushPendingDialogue(lineNum);
@@ -189,6 +234,76 @@ export class FountainParser {
         }
       }
 
+      // 2b. Horizontal rules are layout only.
+      // A bare "Dialogue:" / "संवाद:" block label introduces the lines below it; it is not narration.
+      if (
+        /^(?:-{3,}|\*{3,}|_{3,}|={3,})$/.test(trimmed) ||
+        /^(?:#{1,6}\s*)?\*{0,2}\s*(?:dialogues?|conversation|संवाद|बातचीत)\s*\*{0,2}\s*[:：]?\s*\*{0,2}$/iu.test(trimmed)
+      ) {
+        flushPendingDialogue(lineNum);
+        flushPendingInstruction();
+        continue;
+      }
+
+      // 2c. Appendix sections after the scenes must never become dialogue or narration.
+      const appendixHeader = matchAppendixHeader(trimmed);
+      if (appendixHeader) {
+        flushPendingDialogue(lineNum);
+        flushPendingInstruction();
+        appendixKind = appendixHeader.kind;
+        continuityNode = null;
+        if (appendixKind === 'notes') {
+          this.warnings.push({
+            code: 'APPENDIX_SECTION_SKIPPED',
+            message: `Line ${lineNum}: "${appendixHeader.label}" section was read as production notes, not as scene dialogue.`,
+            line: lineNum,
+            severity: 'info',
+            sourceContext: rawLine,
+          });
+        }
+        continue;
+      }
+      if (appendixKind) {
+        if (this.matchSceneHeading(trimmed, lineNum, range, rawLine)) {
+          appendixKind = null;
+          continuityNode = null;
+        } else {
+          const value = trimmed
+            .replace(/^(?:[-*•▪◦]|\d{1,2}[.)])\s+/u, '')
+            .replace(/\*{1,2}/g, '')
+            .replace(/^["“”']+|["“”']+$/g, '')
+            .trim();
+          if (value && appendixKind === 'end_screen') {
+            this.nodes.push({
+              type: 'production_instruction',
+              key: 'end_screen_text',
+              value,
+              text: `end_screen_text: ${value}`,
+              raw: rawLine,
+              range,
+              metadata: { originalKey: 'End Screen', category: 'end_screen_text' },
+            } as ProductionInstructionNode);
+          } else if (value && appendixKind === 'continuity') {
+            if (continuityNode) {
+              continuityNode.value = `${continuityNode.value} ${value}`;
+              continuityNode.text = `character_consistency: ${continuityNode.value}`;
+            } else {
+              continuityNode = {
+                type: 'production_instruction',
+                key: 'character_consistency',
+                value,
+                text: `character_consistency: ${value}`,
+                raw: rawLine,
+                range,
+                metadata: { originalKey: 'Character Consistency', category: 'character_consistency' },
+              } as ProductionInstructionNode;
+              this.nodes.push(continuityNode);
+            }
+          }
+          continue;
+        }
+      }
+
       // 3. Scene Heading Check
       const sceneHeading = this.matchSceneHeading(trimmed, lineNum, range, rawLine);
       if (sceneHeading) {
@@ -196,6 +311,27 @@ export class FountainParser {
         flushPendingInstruction();
         this.nodes.push(sceneHeading);
         continue;
+      }
+
+      // 3b. Bullet items that belong to a preceding list label.
+      if (pendingListInstruction) {
+        const bullet = trimmed.match(LIST_BULLET_PATTERN);
+        if (bullet) {
+          let item = bullet[1].replace(/^\*{1,2}|\*{1,2}$/g, '').trim();
+          if (pendingListInstruction.key === 'characters_present') {
+            // "- Devon (protagonist): boy in a blue cap" -> "Devon"
+            item = item.split(/\s*[:：(（—–]\s*/u)[0].trim();
+          }
+          if (item) {
+            pendingListInstruction.value = pendingListInstruction.value
+              ? `${pendingListInstruction.value}
+${item}`
+              : item;
+            pendingListInstruction.text = `${pendingListInstruction.key}: ${pendingListInstruction.value}`;
+          }
+          continue;
+        }
+        pendingListInstruction = null;
       }
 
       // 4. Explicit Production Instruction or Block Dialogue Header
@@ -237,6 +373,8 @@ export class FountainParser {
             prodOrCue.key === 'facial_expression'
           )) {
             pendingInstruction = prodOrCue;
+          } else if (!prodOrCue.value && LIST_INSTRUCTION_KEYS.has(prodOrCue.key)) {
+            pendingListInstruction = prodOrCue;
           }
         }
         continue;

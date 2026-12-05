@@ -32,6 +32,7 @@ import {
 import { formatDurationHuman } from '../../../utils/timingEngine';
 import { FISH_VOICES_CATALOG } from '../../characters/CharacterBuilderModal';
 import { previewCoordinator } from '../../../utils/previewPlaybackCoordinator';
+import { inferVoiceProvider } from '../../../utils/characterVoice';
 
 interface DialogueInspectorProps {
   scene: EditorScene;
@@ -305,6 +306,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
       characterName: target.characterName,
       voice: target.voiceId || undefined,
       provider: target.provider || selectedDialogue.provider,
+      voiceOverride: false,
       audioUrl: undefined,
       audioMeta: undefined,
       visemeCues: undefined,
@@ -322,40 +324,80 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
     );
   }, [selectedCharacter]);
 
+  // A character line speaks with the character's saved voice unless this line was
+  // overridden on purpose (same rule as audio generation on the server).
+  const usesCharacterVoice = Boolean(
+    selectedDialogue &&
+    selectedDialogue.speakerType !== 'narrator' &&
+    !selectedDialogue.voiceOverride &&
+    characterVoiceConfig?.voiceId &&
+    characterVoiceConfig.voiceId !== 'default',
+  );
+
   // Resolve active provider
   const currentProvider: 'kokoro' | 'fish_audio' | 'google' = useMemo(() => {
+    if (usesCharacterVoice) {
+      return (characterVoiceConfig?.provider || inferVoiceProvider(characterVoiceConfig?.voiceId) || 'kokoro') as any;
+    }
     if (selectedDialogue?.provider) return selectedDialogue.provider as any;
     if (selectedDialogue?.audioMeta?.provider) return selectedDialogue.audioMeta.provider as any;
     if (characterVoiceConfig?.provider) return characterVoiceConfig.provider as any;
     return 'kokoro';
-  }, [selectedDialogue, characterVoiceConfig]);
+  }, [selectedDialogue, characterVoiceConfig, usesCharacterVoice]);
+
+  const fallbackVoiceFor = (providerId: string, lang: string) =>
+    providerId === 'fish_audio' ? 'fish_default' : (lang === 'hi' ? 'hf_alpha' : 'af_heart');
+  const effectiveLineVoice = usesCharacterVoice
+    ? (characterVoiceConfig!.voiceId as string)
+    : (selectedDialogue?.voice || fallbackVoiceFor(currentProvider, selectedDialogue?.lang || 'hi'));
+
+  const saveVoiceAsCharacterDefault = (settings: { provider: string; voice: string; lang: string }) => {
+    if (!selectedDialogue?.characterId || !onSaveCharacterDefault) return;
+    void onSaveCharacterDefault(selectedDialogue.characterId, {
+      provider: settings.provider,
+      model: settings.provider === 'fish_audio' ? 's2.1-pro-free' : undefined,
+      voice: settings.voice,
+      lang: settings.lang,
+      emotion: selectedDialogue.emotion,
+      emotionIntensity: selectedDialogue.emotionIntensity,
+    });
+  };
 
   // Handle provider switching safely
   const handleSelectProvider = (newProvider: 'kokoro' | 'fish_audio' | 'google') => {
     if (!selectedDialogue || newProvider === currentProvider) return;
     const currentLang = selectedDialogue.lang || 'hi';
 
+    // Switching provider changes the voice: for "This Line Only" it marks the line as an
+    // override; for "Character Default" it becomes the character's voice everywhere.
+    const voiceOverride = editScope === 'line';
     if (newProvider === 'fish_audio') {
       const nextVoice = characterVoiceConfig?.voiceId?.startsWith('fish_')
         ? characterVoiceConfig.voiceId
-        : 'fish_female_narrator';
+        : 'fish_default';
       const nextIntensity = selectedDialogue.emotion === 'neutral' ? 0 : 15;
       onUpdateDialogue(selectedDialogue.id, {
         provider: 'fish_audio',
         model: 's2.1-pro-free',
         voice: nextVoice,
+        voiceOverride,
         emotionIntensity: nextIntensity,
       });
+      if (!voiceOverride) saveVoiceAsCharacterDefault({ provider: 'fish_audio', voice: nextVoice, lang: currentLang });
     } else if (newProvider === 'kokoro') {
       const nextVoice = currentLang === 'hi' ? 'hf_alpha' : 'af_heart';
       onUpdateDialogue(selectedDialogue.id, {
         provider: 'kokoro',
         model: undefined,
         voice: nextVoice,
+        voiceOverride,
       });
+      if (!voiceOverride) saveVoiceAsCharacterDefault({ provider: 'kokoro', voice: nextVoice, lang: currentLang });
     } else {
       const nextVoice = currentLang === 'hi' ? 'hi-IN-Standard-A' : 'en-US-Standard-C';
+      if (!voiceOverride) saveVoiceAsCharacterDefault({ provider: 'google', voice: nextVoice, lang: currentLang });
       onUpdateDialogue(selectedDialogue.id, {
+        voiceOverride,
         provider: 'google',
         model: undefined,
         voice: nextVoice,
@@ -456,8 +498,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
 
   // Preview voice sample
   const handlePreviewVoice = async () => {
-    const defaultVoice = currentProvider === 'fish_audio' ? 'fish_default' : (currentLang === 'hi' ? 'hf_alpha' : 'af_heart');
-    const voiceId = selectedDialogue?.voice || defaultVoice;
+    const voiceId = effectiveLineVoice;
     setIsPreviewingVoice(true);
     try {
       const sampleText = currentLang === 'hi'
@@ -507,8 +548,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
     setSuccessNotice(null);
 
     try {
-      const defaultVoice = currentProvider === 'fish_audio' ? 'fish_default' : (currentLang === 'hi' ? 'hf_alpha' : 'af_heart');
-      const voice = selectedDialogue.voice || defaultVoice;
+      const voice = effectiveLineVoice;
       const emotion = selectedDialogue.emotion || 'neutral';
       const intensity = typeof selectedDialogue.emotionIntensity === 'number'
         ? selectedDialogue.emotionIntensity
@@ -525,6 +565,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
         voice,
         provider: currentProvider,
         model: currentProvider === 'fish_audio' ? 's2.1-pro-free' : undefined,
+        voiceOverride: !usesCharacterVoice && selectedDialogue.voiceOverride === true,
         emotion,
         emotionIntensity: intensity,
         facialExpression: selectedDialogue.facialExpression,
@@ -539,6 +580,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
           provider: res.dialogue.provider || currentProvider,
           model: res.dialogue.model || (currentProvider === 'fish_audio' ? 's2.1-pro-free' : undefined),
           voice: res.dialogue.voice || voice,
+          voiceOverride: res.dialogue.voiceOverride === true,
           audioUrl: res.dialogue.audioUrl,
           durationMs: res.dialogue.durationMs,
           visemeCues: res.dialogue.visemeCues,
@@ -1169,10 +1211,10 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
               </div>
               <select
                 className="ed-select"
-                value={selectedDialogue.voice || (currentProvider === 'fish_audio' ? 'fish_default' : (currentLang === 'hi' ? 'hf_alpha' : 'af_heart'))}
+                value={effectiveLineVoice}
                 onChange={(e) => {
                   const newVoice = e.target.value;
-                  onUpdateDialogue(selectedDialogue.id, { voice: newVoice });
+                  onUpdateDialogue(selectedDialogue.id, { voice: newVoice, voiceOverride: editScope === 'line' });
                   if (editScope === 'char_default' && selectedDialogue.characterId && onSaveCharacterDefault) {
                     onSaveCharacterDefault(selectedDialogue.characterId, {
                       provider: currentProvider,
@@ -1199,6 +1241,29 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
                   ))
                 )}
               </select>
+              {selectedDialogue.speakerType !== 'narrator' && selectedDialogue.characterId && (
+                <div data-testid="voice-source-note" style={{ marginTop: '4px', fontSize: '10px', color: 'var(--ed-text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {usesCharacterVoice ? (
+                    <span>Uses {selectedDialogue.characterName}'s voice in every scene. Change it with "Character Default".</span>
+                  ) : selectedDialogue.voiceOverride ? (
+                    <>
+                      <span style={{ color: '#f59e0b' }}>This line uses its own voice.</span>
+                      {characterVoiceConfig?.voiceId && (
+                        <button
+                          type="button"
+                          className="ed-tool-btn"
+                          style={{ fontSize: '10px', padding: '1px 6px' }}
+                          onClick={() => onUpdateDialogue(selectedDialogue.id, { voiceOverride: false })}
+                        >
+                          Use character voice
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span>No saved voice for {selectedDialogue.characterName} yet. Pick one with "Character Default" so every scene matches.</span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

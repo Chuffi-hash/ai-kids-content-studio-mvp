@@ -24,6 +24,7 @@ import {
   normalizeCameraMovement,
 } from './manifest';
 import { evaluateCharacterPose } from './characters/animation-evaluator';
+import { resolveSpeakerBubblePlacement } from './speaker-bubble';
 import { getVectorRig } from './characters/rigs';
 import { VectorCharacter } from './characters/VectorCharacter';
 import { RasterCharacter } from './characters/RasterCharacter';
@@ -596,6 +597,14 @@ function StorybookScenicBackdrop({
   );
 }
 
+/**
+ * Mount the next scene (background image/video, characters) and each audio clip a little
+ * before it starts, so the Player has loaded them by the time they play. Without it the
+ * preview stalls at every scene change and dialogue start while media loads.
+ */
+const SCENE_PREMOUNT_FRAMES = (fps: number) => Math.max(1, Math.round(fps * 1.5));
+const AUDIO_PREMOUNT_FRAMES = (fps: number) => Math.max(1, Math.round(fps * 1));
+
 function SceneView({
   scene,
   format,
@@ -954,6 +963,37 @@ function SceneView({
     format,
     captionPosition: formatVariant?.captionPosition,
   });
+
+  // Speech-bubble theme: a character's line comes out of that character's mouth.
+  const speakerBubble = (() => {
+    if (subtitleTheme !== 'speech-bubble' || !activeSubtitle || activeSubtitle.type !== 'dialogue' || !activeDialogue) {
+      return null;
+    }
+    if (isCrossfading) return null;
+    const speaker = (() => {
+      if (activeDialogue.characterInstanceId) {
+        return sortedIncomingInstances.find((inst) => inst.instanceId === activeDialogue.characterInstanceId);
+      }
+      const matches = activeDialogue.characterId
+        ? sortedIncomingInstances.filter((inst) => inst.characterId === activeDialogue.characterId)
+        : sortedIncomingInstances.filter((inst) =>
+          (inst as any).name?.trim().toLowerCase() === activeDialogue.characterName?.trim().toLowerCase());
+      return matches.length === 1 ? matches[0] : undefined;
+    })();
+    if (!speaker) return null;
+    const pose = evaluateCharacterPose(speaker, scaledClips, sceneRelativeMs, scene.expressionCues || [], dialogues);
+    const isRaster = (speaker as any).characterType === 'raster' || Boolean((speaker as any).imageUrl) || Boolean((speaker as any).directionalViews);
+    return resolveSpeakerBubblePlacement({
+      pose,
+      mouthAnchor: (speaker as any).mouthAnchor,
+      directionalViews: (speaker as any).directionalViews,
+      isRaster,
+      width,
+      height,
+      camera: { dx, dy, scale, rotationDeg },
+      maxWidth: Math.min(Number(subtitleLayout.maxWidth) || width * 0.42, Math.round(width * (subtitleLayout.isVertical ? 0.78 : 0.42))),
+    });
+  })();
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#101726', overflow: 'hidden', opacity: sceneOpacity }}>
@@ -1343,15 +1383,25 @@ function SceneView({
           <div
             style={{
               position: 'absolute',
-              ...(subtitleLayout.top !== undefined ? { top: subtitleLayout.top } : {}),
-              ...(subtitleLayout.bottom !== undefined ? { bottom: subtitleLayout.bottom } : {}),
-              ...(subtitleLayout.transform ? { transform: subtitleLayout.transform } : {}),
-              left: subtitleLayout.left,
-              right: subtitleLayout.right,
+              ...(speakerBubble
+                ? {
+                    left: speakerBubble.left,
+                    top: speakerBubble.top,
+                    width: speakerBubble.maxWidth,
+                    transform: speakerBubble.mode === 'above' ? 'translate(-50%, -100%)' : 'translateX(-50%)',
+                  }
+                : {
+                    ...(subtitleLayout.top !== undefined ? { top: subtitleLayout.top } : {}),
+                    ...(subtitleLayout.bottom !== undefined ? { bottom: subtitleLayout.bottom } : {}),
+                    ...(subtitleLayout.transform ? { transform: subtitleLayout.transform } : {}),
+                    left: subtitleLayout.left,
+                    right: subtitleLayout.right,
+                  }),
               display: 'flex',
               justifyContent: 'center',
               pointerEvents: 'none',
               zIndex: 40,
+              ...(speakerBubble ? { flexDirection: 'column' as const, alignItems: 'center' } : {}),
             }}
           >
             <div
@@ -1359,7 +1409,9 @@ function SceneView({
                 backgroundColor: containerBackground,
                 border: containerBorder,
                 color: baseTextColor,
-                borderRadius: isBubble
+                borderRadius: speakerBubble
+                  ? 18
+                  : isBubble
                   ? (isNarratorSubtitle ? 14 : '18px 18px 18px 4px')
                   : isMinimal
                     ? 6
@@ -1367,7 +1419,7 @@ function SceneView({
                       ? 14
                       : 6,
                 padding: isMinimal ? '8px 14px' : '10px 22px',
-                maxWidth: subtitleLayout.maxWidth,
+                maxWidth: speakerBubble ? speakerBubble.maxWidth : subtitleLayout.maxWidth,
                 maxHeight: subtitleLayout.maxHeight,
                 overflow: 'hidden',
                 textAlign: 'center',
@@ -1446,6 +1498,21 @@ function SceneView({
                 )}
               </div>
             </div>
+            {speakerBubble && speakerBubble.mode === 'above' && (
+              <div
+                aria-hidden="true"
+                style={{
+                  width: 0,
+                  height: 0,
+                  marginTop: -1,
+                  transform: `translateX(${Math.max(-speakerBubble.maxWidth / 2 + 24, Math.min(speakerBubble.maxWidth / 2 - 24, speakerBubble.tailOffsetX))}px)`,
+                  borderLeft: '12px solid transparent',
+                  borderRight: '12px solid transparent',
+                  borderTop: `18px solid ${containerBackground}`,
+                  filter: 'drop-shadow(0 3px 2px rgba(0, 0, 0, 0.25))',
+                }}
+              />
+            )}
           </div>
         );
       })()}
@@ -1455,6 +1522,7 @@ function SceneView({
         <Sequence
           from={transitionInFrames + frames(scene.narration?.startMs || 0, fps)}
           durationInFrames={frames(scene.narration?.durationMs || scene.durationMs, fps)}
+          premountFor={AUDIO_PREMOUNT_FRAMES(fps)}
         >
           <Audio
             src={narrationUrl}
@@ -1475,6 +1543,7 @@ function SceneView({
             key={d.id}
             from={fromFrame}
             durationInFrames={durationFrames}
+            premountFor={AUDIO_PREMOUNT_FRAMES(fps)}
           >
             <Audio
               src={audioSrc}
@@ -1491,6 +1560,7 @@ function SceneView({
           key={`scene-audio-track-${i}`}
           from={transitionInFrames + frames(track.startMs, fps)}
           durationInFrames={frames(track.durationMs, fps)}
+          premountFor={AUDIO_PREMOUNT_FRAMES(fps)}
         >
           <Audio
             src={track.src.startsWith('http') || track.src.startsWith('data:') ? track.src : staticFile(track.src)}
@@ -1541,6 +1611,7 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
             key={scene.id}
             from={layout.from}
             durationInFrames={layout.durationInFrames}
+            premountFor={SCENE_PREMOUNT_FRAMES(fps)}
           >
             <SceneView
               scene={scene}

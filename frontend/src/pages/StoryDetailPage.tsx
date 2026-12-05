@@ -1,4 +1,6 @@
+import { shareMouthAnchorAcrossScenes } from '../utils/mouthAnchorSync';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { DEFAULT_RASTER_MOUTH_ANCHOR } from '../../../remotion/src/characters/raster-mouth';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   EditorStory,
@@ -1601,9 +1603,24 @@ export default function StoryDetailPage() {
         format: targetFormat,
       });
 
+      const sourceInstance = (targetScene.animationData.characterInstances || []).find((i) => i.instanceId === instanceId);
+      if (updates.mouthAnchor && sourceInstance) {
+        // One mouth placement serves the character in every scene (same images).
+        const currentScenes = latestScenesRef.current;
+        pushHistorySnapshot(currentScenes);
+        const withActive = currentScenes.map((s) =>
+          s.sceneId === activeSceneId ? { ...s, animationData: updatedAnimData } : s,
+        );
+        const updatedScenes = shareMouthAnchorAcrossScenes(withActive, sourceInstance, updates.mouthAnchor);
+        latestScenesRef.current = updatedScenes;
+        setScenes(updatedScenes);
+        triggerDebouncedSave(updatedScenes);
+        return;
+      }
+
       handleUpdateAnimationData(activeSceneId, updatedAnimData);
     },
-    [activeSceneId, scenes, previewFormat, handleUpdateAnimationData]
+    [activeSceneId, scenes, previewFormat, handleUpdateAnimationData, pushHistorySnapshot, triggerDebouncedSave]
   );
 
   const handleResetCharacterOverride = useCallback(
@@ -1757,7 +1774,7 @@ export default function StoryDetailPage() {
         imageUrl: customData?.imageUrl,
         directionalViews: customData?.directionalViews,
         animationSequences: customData?.animationSequences,
-        mouthAnchor: isRasterCharacter ? { x: 0, y: -28, size: 11 } : undefined,
+        mouthAnchor: isRasterCharacter ? { ...DEFAULT_RASTER_MOUTH_ANCHOR } : undefined,
         name: newName,
         x: Math.max(200, Math.min(1080, initialX)),
         y: 460,

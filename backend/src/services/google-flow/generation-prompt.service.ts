@@ -3,6 +3,13 @@ import { VisualStylesService } from '../visual-styles/visual-styles.service.js';
 import { CharacterFacingDirection } from '../character-studio/character-studio.types.js';
 import { VideoProductionConfig } from '../production-config/video-production-config.types.js';
 import {
+  CHARACTER_FRAMING_LOCK,
+  analyzeSceneStaging,
+  buildBackgroundStagingDirectives,
+  buildLocationContinuityDirective,
+  formatExtraDirectives,
+} from './flow-prompt-directives.js';
+import {
   outputFormatToAspectRatio,
   VISUAL_STYLE_PROFILES,
 } from '../production-config/video-production-config.service.js';
@@ -526,7 +533,13 @@ export class GenerationPromptService {
     },
     scene: SceneContextItem,
     promptOverride?: string,
-    stylePreset: ImageStylePreset = 'cinematic_storybook_balanced'
+    stylePreset: ImageStylePreset = 'cinematic_storybook_balanced',
+    options: {
+      /** Every scene of the story, for location continuity. */
+      storyScenes?: SceneContextItem[];
+      /** Extra creative directions (props, mood, seasonal details); never override the rules. */
+      extraDirectives?: string[];
+    } = {},
   ): BackgroundPromptResult {
     const configuredAspectRatio = story.productionConfig?.activeOutputFormat
       ? outputFormatToAspectRatio(story.productionConfig.activeOutputFormat)
@@ -588,6 +601,17 @@ export class GenerationPromptService {
       ? `Composition: Vertical framing with grounded foreground floor/path in the lower third, open central vertical corridor for character staging, and rich vertical sky/architecture above.`
       : `Composition: Wide scenic backdrop with open central foreground and middle-ground space reserved for character staging.`;
 
+    // Leave the ground, horizon and space the scene's animated characters actually need.
+    const staging = analyzeSceneStaging(scene.animationData);
+    const stagingDirectives = buildBackgroundStagingDirectives(staging, { isPortrait });
+    const sameLocation = normalizeLocationKey(scene.location);
+    const otherScenesHere = sameLocation
+      ? (options.storyScenes || [])
+        .filter((other) => other.sceneId !== scene.sceneId && normalizeLocationKey(other.location) === sameLocation)
+        .map((other) => `scene ${other.number}${other.title ? ` "${other.title}"` : ''}`)
+      : [];
+    const continuity = buildLocationContinuityDirective(scene.location, otherScenesHere);
+
     const prompt = [
       `Create one premium cinematic storybook environment illustration of ${scene.location || scene.title || 'the scene'}.`,
       `Style: ${style}`,
@@ -595,12 +619,15 @@ export class GenerationPromptService {
       sceneCues ? `Atmosphere & Conditions: ${sceneCues}.` : '',
       formatInstruction,
       compositionInstruction,
+      ...stagingDirectives,
+      continuity,
+      formatExtraDirectives(options.extraDirectives),
       `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
       `Keep foreground and central areas uncluttered and suitable for independently animated characters.`
     ].filter(Boolean).join(' ');
 
     const negativePrompt =
-      'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, character shadows, reflections, body parts, faces, hands, limbs, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise';
+      'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, character shadows, reflections, body parts, faces, hands, limbs, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise, tilted horizon, fisheye distortion, top-down view, cluttered foreground, blocked path';
 
     return {
       prompt,
@@ -679,6 +706,7 @@ export class GenerationPromptService {
       assetType === 'pose'
         ? `POSE AND COMPOSITION:\nCreate the requested action pose: ${String(options?.variation || 'a natural full-body pose')}. Do not force a neutral standing pose. Keep the complete body visible, especially both legs and feet, with clear readable limb separation. Preserve the exact canonical identity, clothing, silhouette, and proportions. Center the character at a consistent scale.`
         : 'POSE AND COMPOSITION:\nFull body visible from head to feet in the same neutral standing pose.\nAnatomically correct body proportions with arms and legs clearly visible.\nCharacter centred in the frame with comfortable margin around head, hands, and feet.\nConsistent character scale across all references.',
+      assetType === 'expression' ? '' : CHARACTER_FRAMING_LOCK,
         `VISUAL STYLE:\nRender this character in the selected story-level production style: ${artStyle}.\nApply the requested 2D, 3D, cinematic-hybrid, or reference-matched rendering treatment consistently. Keep the canonical face, anatomy, outfit, accessories, and identity-defining colours unchanged.`,
       'BACKGROUND:\nSimple plain white or uniform neutral studio background. No scenery, no furniture, no additional characters, no unnecessary props.',
       'STRICT RESTRICTIONS:\nCreate exactly ONE image of ONE character.\nThe character name is application metadata only. Never write the name inside the image.\nNo text, letters, numbers, typography, titles, labels, captions, logos, signatures, or watermarks.\nDo not redesign the character, change clothing, add accessories, change hairstyle, or change age or proportions.\nDo not introduce another character or generate multi-angle grids or split panels.',
@@ -904,9 +932,10 @@ export class GenerationPromptService {
       fullBody
         ? assetType === 'pose'
           ? `Full-body action pose: ${variation || 'a natural readable body pose'}. This is NOT a neutral turnaround stance. Show the requested leg, arm and torso posture clearly. Both feet must remain visible, with the complete silhouette centered and at the same scale as the canonical reference.`
-          : 'Neutral standing pose, arms relaxed slightly away from body, hands and both feet fully visible. Show the complete character from head to toe, centered at eye level with consistent scale.'
+          : 'Neutral standing pose, arms relaxed slightly away from body, hands and both feet fully visible. Show the complete character from head to toe, centered at eye level, ~80% of image height, feet on one ground line, same scale in every view.'
         : 'Keep the same face identity, hairstyle, colours and clothing; change only the facial expression.',
-      `STYLE LOCK: Render using the selected story-level production style: ${artStyle}. Keep the canonical face, anatomy, outfit, accessories, and identity-defining colours unchanged. Plain warm off-white studio background, no scenery or props.`,
+      assetType === 'pose' ? CHARACTER_FRAMING_LOCK : '',
+      `STYLE LOCK: Render using the selected story-level production style: ${artStyle}, keeping identity-defining colours unchanged. Plain warm off-white studio background, no scenery or props.`,
       customDetail,
       'One character, one view, no text, no labels, no watermark, no panels.',
     ].filter(Boolean);
@@ -937,6 +966,10 @@ export class GenerationPromptService {
     };
   }
 
+}
+
+function normalizeLocationKey(location?: string | null): string {
+  return String(location || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 }
 
 function getDimensionsForRatio(ratio: string): { width: number; height: number } {

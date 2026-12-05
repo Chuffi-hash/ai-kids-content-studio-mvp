@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { walkSequencesFromReferences } from '../../../../remotion/src/characters/walk-direction';
 import { EditorStory, EditorScene, EditorCharacter } from '../../types/editor';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
@@ -666,22 +667,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                         if (url && direction !== 'front') directionalViews[direction] = String(url);
                       }
                       const viewCount = Object.keys(directionalViews).length;
-                      const rawWalkSequence = references.animationSequences?.walk?.front;
-                      const walkFrameRecords = Array.isArray(rawWalkSequence?.frames) ? rawWalkSequence.frames : [];
-                      const animationSequences = rawWalkSequence
-                        ? {
-                            walk: {
-                              front: {
-                                frames: walkFrameRecords.map((frame: any) =>
-                                  typeof frame === 'string' ? frame : frame?.url,
-                                ).filter(Boolean),
-                                frameDurationMs: Number(rawWalkSequence.frameDurationMs) || 125,
-                                loop: rawWalkSequence.loop !== false,
-                                validationStatus: rawWalkSequence.validationStatus || 'needs_review',
-                              },
-                            },
-                          }
-                        : undefined;
+                      // Every direction's walk cycle, so the character walks with the legs drawn for where it goes.
+                      const animationSequences = walkSequencesFromReferences(references);
 
                       const handleToggleStoryCharacter = () => {
                         if (!activeScene) return;

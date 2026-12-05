@@ -11,7 +11,17 @@ label {
   color: var(--color-text-secondary);
 }
 
-input:not([type="checkbox"]):not([type="radio"]),
+/* Range sliders are excluded: padding/border would inset the track so the thumb
+   could never reach either end of the painted bar. */
+:where(input[type="range"]) {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 select,
 textarea {
   width: 100%;
@@ -184,14 +194,14 @@ body.theme-light :-ms-input-placeholder {
   opacity: 1 !important;
 }
 
-input:not([type="checkbox"]):not([type="radio"]):hover,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover,
 select:hover,
 textarea:hover {
   border-color: var(--color-border-strong);
   background: var(--color-surface-hover);
 }
 
-input:not([type="checkbox"]):not([type="radio"]):focus,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
 select:focus,
 textarea:focus {
   border-color: var(--color-border-focus);

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "node ../backend/node_modules/tsx/dist/cli.mjs --test tests/remotionPlayerSync.test.ts tests/videoVariations.test.ts tests/dialogueAndViseme.test.ts tests/timelineTrackLayout.test.ts tests/editorLayoutAndUi.test.ts tests/topToolbar.test.ts tests/aiDirectorAndSubtitles.test.ts tests/editorAutosave.test.ts tests/editorTimingAndFormats.test.ts",
+    "test": "node ../backend/node_modules/tsx/dist/cli.mjs --test tests/remotionPlayerSync.test.ts tests/videoVariations.test.ts tests/dialogueAndViseme.test.ts tests/timelineTrackLayout.test.ts tests/editorLayoutAndUi.test.ts tests/topToolbar.test.ts tests/aiDirectorAndSubtitles.test.ts tests/editorAutosave.test.ts tests/editorTimingAndFormats.test.ts tests/dialoguePlayback.test.ts tests/voiceAndPlayback.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

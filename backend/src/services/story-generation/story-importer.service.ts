@@ -1,3 +1,4 @@
+import { walkSequencesFromReferences } from '../animation/walk-sequences.js';
 import {
   StructuredStory,
   StructuredScene,
@@ -1098,22 +1099,8 @@ export class StoryImporterService {
             const url = typeof value === 'string' ? value : (value as any)?.url;
             if (url && direction !== 'front') directionalViews[direction] = String(url);
           }
-          const rawWalkSequence = references.animationSequences?.walk?.front;
-          const walkFrameRecords = Array.isArray(rawWalkSequence?.frames) ? rawWalkSequence.frames : [];
-          const animationSequences = rawWalkSequence
-            ? {
-                walk: {
-                  front: {
-                    frames: walkFrameRecords.map((frame: any) =>
-                      typeof frame === 'string' ? frame : frame?.url,
-                    ).filter(Boolean),
-                    frameDurationMs: Number(rawWalkSequence.frameDurationMs) || 125,
-                    loop: rawWalkSequence.loop !== false,
-                    validationStatus: rawWalkSequence.validationStatus || 'needs_review',
-                  },
-                },
-              }
-            : undefined;
+          // Every direction's walk cycle, so the character walks with the legs drawn for where it goes.
+          const animationSequences = walkSequencesFromReferences(references);
           const isRasterCharacter = Boolean(masterImageUrl);
 
           return {

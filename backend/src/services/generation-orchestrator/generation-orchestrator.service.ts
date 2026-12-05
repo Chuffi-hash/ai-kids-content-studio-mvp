@@ -1,3 +1,4 @@
+import { buildWalkCycleFramePrompt, normalizeGait } from '../google-flow/flow-prompt-directives.js';
 import { createHash, randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
@@ -478,6 +479,8 @@ export class GenerationOrchestratorService {
       },
       scene,
       promptOverride,
+      undefined,
+      { storyScenes: context.scenes },
     );
 
     const jobId = `job-bg-${Date.now()}-${randomUUID().slice(0, 6)}`;
@@ -939,6 +942,8 @@ export class GenerationOrchestratorService {
       },
       scene,
       promptOverride,
+      undefined,
+      { storyScenes: context.scenes },
     );
 
     const jobId = `job-bg-regen-${Date.now()}-${randomUUID().slice(0, 6)}`;
@@ -1180,6 +1185,10 @@ export class GenerationOrchestratorService {
     animationDirection?: string;
     frameIndex?: number;
     frameCount?: number;
+    /** walk (default), run, tiptoe or march. */
+    gait?: string;
+    /** Extra creative directions for walk frames; never change identity, direction or framing. */
+    extraDirectives?: string[];
     testMockBuffer?: Buffer;
   }): Promise<ImportAssetResult> {
     const {
@@ -1187,14 +1196,37 @@ export class GenerationOrchestratorService {
       characterId,
       provider = "gemini_api",
       assetType = "master_reference",
-      variation,
-      promptOverride,
       animationAction,
-      animationDirection,
       frameIndex,
       frameCount,
       testMockBuffer,
     } = params;
+    let { variation, promptOverride, animationDirection } = params;
+
+    // Walk-cycle frames are described by the server for the direction the character
+    // travels (perspective-correct legs, no mirrored side view). Text sent by the client
+    // is kept only as an extra direction.
+    if (animationAction === "walk") {
+      const direction = normalizeCharacterFacingDirection(animationDirection || "front");
+      const count = Number(frameCount);
+      const index = Number(frameIndex);
+      if (!Number.isInteger(count) || count < 4 || count > 12 || !Number.isInteger(index) || index < 0 || index >= count) {
+        throw new Error("Invalid walk-cycle frame metadata: frameIndex must be 0..frameCount-1 and frameCount 4..12.");
+      }
+      const walkPrompt = buildWalkCycleFramePrompt({
+        direction,
+        frameIndex: index,
+        frameCount: count,
+        gait: normalizeGait(params.gait),
+        extraDirectives: [
+          ...(params.extraDirectives || []),
+          ...(promptOverride && promptOverride.trim() ? [promptOverride.trim()] : []),
+        ],
+      });
+      animationDirection = direction;
+      variation = walkPrompt.variation;
+      promptOverride = walkPrompt.promptOverride;
+    }
 
     const normalizedVariation =
       assetType === "turnaround"

@@ -233,6 +233,20 @@ const SAMPLE_ENGLISH_JSON = JSON.stringify(
   2
 );
 
+/** Served from frontend/public/script-templates; the schema mirrors backend script-schema. */
+export const SCRIPT_TEMPLATE_FILES = {
+  prompt: 'ai-story-script-template.md',
+  schema: 'story-script.schema.json',
+  example: 'story-script.example.json',
+} as const;
+
+async function fetchScriptTemplateFile(fileName: string): Promise<string> {
+  const base = (import.meta as any).env?.BASE_URL || '/';
+  const response = await fetch(`${base}script-templates/${fileName}`);
+  if (!response.ok) throw new Error(`Could not load ${fileName} (HTTP ${response.status}).`);
+  return response.text();
+}
+
 const AVAILABLE_OVERLAY_TYPES = [
   { type: 'sunshine_rays', label: 'Sunshine Rays', color: '#fef08a' },
   { type: 'heat_shimmer', label: 'Heat Shimmer', color: '#fde047' },
@@ -262,6 +276,9 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
   const [parseError, setParseError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
   const [showFormatGuide, setShowFormatGuide] = useState<boolean>(false);
+  const [storyIdea, setStoryIdea] = useState<string>('');
+  const [templateAspectRatio, setTemplateAspectRatio] = useState<'16:9' | '9:16' | '1:1' | '4:5'>('16:9');
+  const [templateError, setTemplateError] = useState<string | null>(null);
 
   // Review step state
   const [draftResult, setDraftResult] = useState<DraftStoryboardResult | null>(null);
@@ -294,121 +311,62 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleCopyAiPrompt = async () => {
-    const promptText = `You are an expert children's content writer and storyboard artist.
-Write an engaging, educational children's story script following this exact JSON specification:
-Language: ${selectedLanguage}
-Target Duration: ${targetDurationSeconds > 0 ? targetDurationSeconds + ' seconds' : '60 seconds'}
-
-Output strictly valid JSON with no markdown wrapping or additional text:
-{
-  "schemaVersion": "1.0",
-  "story": {
-    "title": "Story Title",
-    "language": "${selectedLanguage}",
-    "targetDurationSeconds": ${targetDurationSeconds > 0 ? targetDurationSeconds : 60},
-    "genre": "Educational",
-    "logline": "One clear sentence logline",
-    "lesson": "Moral or educational takeaway",
-    "visualStyle": "3D Storybook Animation"
-  },
-  "characters": [
-    {
-      "characterKey": "pip",
-      "name": "Pip",
-      "role": "protagonist",
-      "species": "fox",
-      "description": "Curious fox cub with a red bandana"
-    }
-  ],
-  "scenes": [
-    {
-      "sceneNumber": 1,
-      "title": "Scene Title",
-      "durationSeconds": 15,
-      "location": "Location Name",
-      "charactersPresent": ["pip"],
-      "narration": "Narration line",
-      "dialogue": [
-        { "speakerKey": "pip", "text": "Speech", "emotion": "cheerful" }
-      ],
-      "characterActions": [
-        { "characterKey": "pip", "action": "idle", "description": "observes the surroundings" }
-      ],
-      "background": {
-        "prompt": "Detailed cinematic environment plate without characters or text",
-        "style": "3D Storybook Animation"
-      }
-    }
-  ],
-  "endScreen": {
-    "text": "Subscribe for more stories!"
-  }
-}`;
-
-    try {
-      await navigator.clipboard?.writeText?.(promptText);
-      setCopiedPrompt(true);
-      setTimeout(() => setCopiedPrompt(false), 2500);
-    } catch (clipErr) {
-      console.warn('Clipboard copy unavailable:', clipErr);
-    }
+  const fillTemplate = (markdown: string): string => {
+    const duration = targetDurationSeconds > 0 ? targetDurationSeconds : 60;
+    const sceneHint = Math.max(2, Math.round(duration / 15));
+    const idea = storyIdea.trim() || 'Write an original, kind story suitable for young children.';
+    return markdown
+      .split('{{LANGUAGE}}').join(selectedLanguage)
+      .split('{{TARGET_DURATION_SECONDS}}').join(String(duration))
+      .split('{{SCENE_COUNT_HINT}}').join(String(sceneHint))
+      .split('{{ASPECT_RATIO}}').join(templateAspectRatio)
+      .split('{{STORY_IDEA}}').join(idea);
   };
 
-  const handleDownloadTemplate = () => {
-    const templateData = {
-      schemaVersion: '1.0',
-      story: {
-        title: 'My Story Title',
-        language: selectedLanguage,
-        targetDurationSeconds: targetDurationSeconds > 0 ? targetDurationSeconds : 60,
-        genre: 'Educational',
-        logline: 'Logline here',
-        lesson: 'Moral or lesson here',
-        visualStyle: '3D Storybook Animation',
-      },
-      characters: [
-        {
-          characterKey: 'char_one',
-          name: 'Character Name',
-          role: 'protagonist',
-          species: 'human',
-          description: 'Visual appearance details',
-        },
-      ],
-      scenes: [
-        {
-          sceneNumber: 1,
-          title: 'Scene 1: Introduction',
-          durationSeconds: 15,
-          location: 'Location Name',
-          charactersPresent: ['char_one'],
-          narration: 'Narration text',
-          dialogue: [
-            { 'speakerKey': 'char_one', 'text': 'Dialogue line', 'emotion': 'cheerful' },
-          ],
-          characterActions: [
-            { 'characterKey': 'char_one', 'action': 'wave', 'description': 'waves cheerfully' },
-          ],
-          background: {
-            'prompt': 'Vibrant environment illustration without characters or text',
-            'style': '3D Storybook Animation',
-          },
-        },
-      ],
-      endScreen: {
-        text: 'Thanks for watching!',
-      },
-    };
-
-    const blob = new Blob([JSON.stringify(templateData, null, 2)], { type: 'application/json' });
+  const downloadText = (fileName: string, text: string, mimeType: string) => {
+    const blob = new Blob([text], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'story-script-template.json';
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const runTemplateAction = async (action: () => Promise<void>) => {
+    setTemplateError(null);
+    try {
+      await action();
+    } catch (err: any) {
+      setTemplateError(err?.message || 'The script template could not be loaded.');
+    }
+  };
+
+  const handleCopyAiPrompt = () => runTemplateAction(async () => {
+    const promptText = fillTemplate(await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.prompt));
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard is unavailable; use Download AI Template instead.');
+    await navigator.clipboard.writeText(promptText);
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 2500);
+  });
+
+  const handleDownloadTemplate = () => runTemplateAction(async () => {
+    const promptText = fillTemplate(await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.prompt));
+    downloadText('ai-story-script-template.md', promptText, 'text/markdown;charset=utf-8');
+  });
+
+  const handleDownloadSchema = () => runTemplateAction(async () => {
+    downloadText('story-script.schema.json', await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.schema), 'application/json');
+  });
+
+  const handleDownloadExample = () => runTemplateAction(async () => {
+    downloadText('story-script.example.json', await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.example), 'application/json');
+  });
+
+  const handleLoadExample = () => runTemplateAction(async () => {
+    setRawText(await fetchScriptTemplateFile(SCRIPT_TEMPLATE_FILES.example));
+    setSelectedLanguage('Hindi');
+  });
 
   const handleRemoveCharacter = (idx: number) => {
     if (!draftResult) return;
@@ -420,7 +378,7 @@ Output strictly valid JSON with no markdown wrapping or additional text:
       ...sc,
       dialogue: sc.dialogue.map((d) =>
         d.characterName.toLowerCase() === removedChar.name.toLowerCase()
-          ? { ...d, characterName: 'Narrator' }
+          ? { ...d, speakerType: 'narrator' as const, characterId: undefined, characterInstanceId: undefined, characterName: 'Narrator' }
           : d
       ),
       characterActions: sc.characterActions.filter(
@@ -761,6 +719,34 @@ Output strictly valid JSON with no markdown wrapping or additional text:
                       <option value={600}>10 min (~20 scenes)</option>
                     </select>
                   </label>
+
+                  <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    Aspect:
+                    <select
+                      className="ed-select"
+                      value={templateAspectRatio}
+                      onChange={(e) => setTemplateAspectRatio(e.target.value as typeof templateAspectRatio)}
+                      style={{ padding: '4px 8px', fontSize: '12px' }}
+                      title="Aspect ratio written into the AI template"
+                    >
+                      <option value="16:9">16:9</option>
+                      <option value="9:16">9:16</option>
+                      <option value="1:1">1:1</option>
+                      <option value="4:5">4:5</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 260px' }}>
+                    Story idea:
+                    <input
+                      type="text"
+                      className="ed-input"
+                      value={storyIdea}
+                      onChange={(e) => setStoryIdea(e.target.value)}
+                      placeholder="Optional - filled into the AI template"
+                      style={{ flex: 1, minWidth: 0, padding: '4px 8px', fontSize: '12px' }}
+                    />
+                  </label>
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -769,18 +755,45 @@ Output strictly valid JSON with no markdown wrapping or additional text:
                     className="ed-tool-btn"
                     onClick={handleCopyAiPrompt}
                     style={{ fontSize: '11px', padding: '4px 10px', color: copiedPrompt ? '#34d399' : '#818cf8', borderColor: copiedPrompt ? '#10b981' : '#6366f1' }}
-                    title="Copy a structured prompt for ChatGPT, Claude, or Gemini"
+                    title="Copy the full schema 2.0 story template (with your language, duration and idea) for ChatGPT, Claude or Gemini"
                   >
-                    {copiedPrompt ? '✓ Copied AI Prompt!' : '📋 Copy AI Prompt'}
+                    {copiedPrompt ? '✓ Copied AI Template!' : '📋 Copy AI Template'}
                   </button>
                   <button
                     type="button"
                     className="ed-tool-btn"
                     onClick={handleDownloadTemplate}
                     style={{ fontSize: '11px', padding: '4px 10px' }}
-                    title="Download canonical JSON schema template file"
+                    title="Download the AI instruction template (.md) to send to any AI agent"
                   >
-                    ⬇️ Download JSON Template
+                    ⬇️ AI Template (.md)
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tool-btn"
+                    onClick={handleDownloadSchema}
+                    style={{ fontSize: '11px', padding: '4px 10px' }}
+                    title="Download the JSON Schema 2.0 that the script must satisfy"
+                  >
+                    ⬇️ JSON Schema
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tool-btn"
+                    onClick={handleDownloadExample}
+                    style={{ fontSize: '11px', padding: '4px 10px' }}
+                    title="Download a complete, valid example script"
+                  >
+                    ⬇️ Example
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-tool-btn"
+                    onClick={handleLoadExample}
+                    style={{ fontSize: '11px', padding: '4px 8px', color: '#34d399', borderColor: '#10b981' }}
+                    title="Load the schema 2.0 example into the editor"
+                  >
+                    Load v2 Example
                   </button>
                   <button
                     type="button"
@@ -838,6 +851,12 @@ Output strictly valid JSON with no markdown wrapping or additional text:
                 </div>
               </div>
 
+              {templateError && (
+                <div role="alert" style={{ marginBottom: '10px', fontSize: '12px', color: '#f87171' }}>
+                  {templateError}
+                </div>
+              )}
+
               {/* Format Guide Drawer */}
               {showFormatGuide && (
                 <div
@@ -863,9 +882,9 @@ Output strictly valid JSON with no markdown wrapping or additional text:
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
                     <div>
-                      <strong style={{ color: 'var(--ed-text)', display: 'block', marginBottom: '4px' }}>1. Canonical JSON Schema v1.0 (Recommended)</strong>
+                      <strong style={{ color: 'var(--ed-text)', display: 'block', marginBottom: '4px' }}>1. Structured JSON Schema 2.0 (Recommended)</strong>
                       <p style={{ margin: 0, color: 'var(--ed-text-secondary)', fontSize: '11.5px' }}>
-                        Deterministic, structured JSON with <code>schemaVersion: "1.0"</code>, <code>story</code>, <code>characters</code>, and <code>scenes</code>. Each scene explicitly states <code>charactersPresent</code>, <code>narration</code>, <code>dialogue</code>, <code>characterActions</code>, and <code>background</code>.
+                        Use <strong>Copy AI Template</strong> or download it and send it to any AI agent. The reply uses <code>schemaVersion: "2.0"</code> with stable ids (<code>char_001</code>, <code>scene_001</code>, <code>dlg_001_01</code>), <code>dialogueLines</code>, <code>characterActions</code>, <code>backgroundPrompt</code> and <code>camera</code>. New ideas go in <code>extensions</code>. Schema 1.0 scripts still import.
                       </p>
                     </div>
                     <div>

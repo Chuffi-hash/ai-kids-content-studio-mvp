@@ -934,6 +934,8 @@ export async function generateSceneDialogueAudio(
     provider?: string;
     model?: string;
     allowSimultaneous?: boolean;
+    /** True only when this line's voice was chosen for this line alone. */
+    voiceOverride?: boolean;
   }
 ): Promise<{
   success: boolean;

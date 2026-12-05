@@ -182,9 +182,31 @@ function getCharacterDirectionalPreviewViews(
   return [];
 }
 
-function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem) {
+/**
+ * Walk cycles are generated per travel direction: a character walking left needs real
+ * left-facing leg poses, not the front cycle (or a mirrored side view).
+ */
+const WALK_CYCLE_DIRECTIONS: Array<{ value: string; label: string }> = [
+  { value: "front", label: "Toward camera" },
+  { value: "back", label: "Away from camera" },
+  { value: "left", label: "Left" },
+  { value: "right", label: "Right" },
+  { value: "front-left", label: "Diagonal front-left" },
+  { value: "front-right", label: "Diagonal front-right" },
+  { value: "back-left", label: "Diagonal back-left" },
+  { value: "back-right", label: "Diagonal back-right" },
+];
+
+const WALK_GAITS: Array<{ value: string; label: string }> = [
+  { value: "walk", label: "Walk" },
+  { value: "run", label: "Run" },
+  { value: "tiptoe", label: "Tiptoe" },
+  { value: "march", label: "March" },
+];
+
+function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem, direction = "front") {
   const canonical = character.canonicalAppearance || {};
-  const sequence = (canonical.references || {}).animationSequences?.walk?.front || null;
+  const sequence = (canonical.references || {}).animationSequences?.walk?.[direction] || null;
   const frameRecords = Array.isArray(sequence?.frames) ? sequence.frames : [];
   const frames = frameRecords.map((frame: any, index: number) => ({
     index,
@@ -202,6 +224,16 @@ function getCharacterWalkCycleSequence(character: StoryFlowCharacterItem) {
     validationStatus: sequence?.validationStatus || "needs_review",
     isComplete: Boolean(sequence?.isComplete && frames.length >= 4 && frames.every((frame: any) => frame.assetId)),
   };
+}
+
+/** Directions whose walk cycle is complete and approved. */
+function getApprovedWalkDirections(character: StoryFlowCharacterItem): string[] {
+  return WALK_CYCLE_DIRECTIONS
+    .map(({ value }) => value)
+    .filter((direction) => {
+      const sequence = getCharacterWalkCycleSequence(character, direction);
+      return sequence.isComplete && sequence.validationStatus === "validated";
+    });
 }
 
 function getDisplayCharacterSpecies(character: StoryFlowCharacterItem): string {
@@ -429,6 +461,8 @@ export default function GoogleFlowPage() {
   );
 
   // Character Studio specific state
+  const [walkDirectionByChar, setWalkDirectionByChar] = useState<Record<string, string>>({});
+  const [walkGaitByChar, setWalkGaitByChar] = useState<Record<string, string>>({});
   const [generatingCharIds, setGeneratingCharIds] = useState<
     Record<string, boolean>
   >({});
@@ -1447,7 +1481,13 @@ export default function GoogleFlowPage() {
       });
     }
   };
-  const handleGenerateCharacterWalkCycle = async (characterId: string) => {
+  const handleGenerateCharacterWalkCycle = async (
+    characterId: string,
+    direction = "front",
+    gait = "walk",
+  ) => {
+    const directionLabel =
+      WALK_CYCLE_DIRECTIONS.find((item) => item.value === direction)?.label || direction;
     if (!selectedStoryId) return;
 
     const context = await fetchStoryFlowContext(selectedStoryId);
@@ -1477,7 +1517,7 @@ export default function GoogleFlowPage() {
       return;
     }
 
-    const savedSequence = getCharacterWalkCycleSequence(character);
+    const savedSequence = getCharacterWalkCycleSequence(character, direction);
     const requiredFrameCount = 6;
     const existingIndexes = new Set(
       savedSequence.frames
@@ -1492,14 +1532,6 @@ export default function GoogleFlowPage() {
       return;
     }
 
-    const frameInstructions = [
-      "Left heel strike: left foot reaches forward with heel contacting the ground, right leg trails behind, opposite arm swings forward.",
-      "Left weight transfer: body weight moves over the left foot, left knee slightly flexed, right heel begins lifting, arms counter-swing naturally.",
-      "Passing pose: right leg passes beneath the hips while the left leg supports the body; arms remain in natural opposition.",
-      "Right heel strike: right foot reaches forward with heel contacting the ground, left leg trails behind, opposite arm swings forward.",
-      "Right weight transfer: body weight moves over the right foot, right knee slightly flexed, left heel begins lifting, arms counter-swing naturally.",
-      "Passing pose: left leg passes beneath the hips while the right leg supports the body; arms remain in natural opposition.",
-    ];
 
     setGeneratingCharIds((prev) => ({ ...prev, [characterId]: true }));
     setCharErrors((prev) => {
@@ -1513,7 +1545,7 @@ export default function GoogleFlowPage() {
     try {
       for (let position = 0; position < missingIndexes.length; position += 1) {
         const frameIndex = missingIndexes[position];
-        const frameLabel = `Walk pose ${frameIndex + 1}/${requiredFrameCount}`;
+        const frameLabel = `${directionLabel} walk pose ${frameIndex + 1}/${requiredFrameCount}`;
         setCharacterGenerationProgress((prev) => ({
           ...prev,
           [characterId]: {
@@ -1522,26 +1554,18 @@ export default function GoogleFlowPage() {
             direction: frameLabel,
           },
         }));
-        setBatchCharSummary(`Generating ${frameLabel}. Keep the same camera angle and canonical character identity.`);
+        setBatchCharSummary(`Generating ${frameLabel}. The server prompt sets the travel direction, perspective and this frame's leg pose.`);
 
         const res = await generateCharacterAssetDirect({
           storyId: selectedStoryId,
           characterId,
           provider: generationProvider,
           assetType: "pose",
-          variation: `A single full-body walk-cycle key pose, frame ${frameIndex + 1} of ${requiredFrameCount}. ${frameInstructions[frameIndex]}`,
-          promptOverride: [
-            "Create exactly one full-body animation key pose of the existing canonical character.",
-            "This is one frame in a six-frame seamless walk cycle, not a character sheet or collage.",
-            "Keep camera, lens, camera distance, character scale, baseline, lighting, background and character identity identical across all six frames.",
-            "Keep the character facing directly forward toward the camera. Do not turn the character between frames.",
-            "Show both legs, both feet and both arms completely. The feet must contact the same ground baseline; no floating, sliding, duplicated limbs or extra joints.",
-            "Change only the leg, foot, arm and small torso pose required by this specific walk-cycle key pose.",
-            "Preserve the exact canonical face, age, species, hairstyle, clothing, accessories, colour palette and illustration style.",
-            "Plain uniform off-white background. No scenery, props, labels, numbers, text, watermark, panels or extra characters.",
-          ].join(" "),
+          // The backend writes the perspective-correct pose prompt for this direction and
+          // frame (see flow-prompt-directives.ts); the client only names what it needs.
           animationAction: "walk",
-          animationDirection: "front",
+          animationDirection: direction,
+          gait,
           frameIndex,
           frameCount: requiredFrameCount,
         });
@@ -1585,7 +1609,7 @@ export default function GoogleFlowPage() {
       await loadStoryContext(selectedStoryId);
       getAllCharacters().then(setCharacters);
       setBatchCharSummary(
-        `Walk-cycle generation finished: ${successfulCount} new frame(s) saved. Review all six poses and approve the sequence before using it in the editor.`,
+        `${directionLabel} walk cycle: ${successfulCount} new frame(s) saved. Review all six poses and approve the sequence before using it in the editor.`,
       );
     } catch (error: any) {
       failedFrame = error?.message || "Walk-cycle generation failed.";
@@ -1605,10 +1629,10 @@ export default function GoogleFlowPage() {
     }
   };
 
-  const handleApproveCharacterWalkCycle = async (characterId: string) => {
+  const handleApproveCharacterWalkCycle = async (characterId: string, direction = "front") => {
     try {
       setGeneratingCharIds((prev) => ({ ...prev, [characterId]: true }));
-      await approveCharacterAnimationSequence(characterId, "walk", "front");
+      await approveCharacterAnimationSequence(characterId, "walk", direction);
       if (selectedStoryId) {
         await loadStoryContext(selectedStoryId);
         getAllCharacters().then(setCharacters);
@@ -4279,7 +4303,12 @@ export default function GoogleFlowPage() {
                               : isGenerating || isBatchCharRunning
                                 ? "Wait for the current character generation to finish."
                                 : "Generate the missing directions; the approved master remains the Front view.";
-                        const walkSequence = getCharacterWalkCycleSequence(ch);
+                        const walkDirection = walkDirectionByChar[ch.id] || "front";
+                        const walkGait = walkGaitByChar[ch.id] || "walk";
+                        const walkDirectionLabel =
+                          WALK_CYCLE_DIRECTIONS.find((item) => item.value === walkDirection)?.label || walkDirection;
+                        const approvedWalkDirections = getApprovedWalkDirections(ch);
+                        const walkSequence = getCharacterWalkCycleSequence(ch, walkDirection);
                         const walkCycleApproved =
                           walkSequence.validationStatus === "validated" &&
                           walkSequence.isComplete;
@@ -4760,11 +4789,42 @@ export default function GoogleFlowPage() {
                                 </span>
                               </button>
 
+                              <select
+                                className="flow-select sm"
+                                aria-label="Walk direction"
+                                data-testid={`walk-direction-${ch.id}`}
+                                value={walkDirection}
+                                disabled={isGenerating}
+                                onChange={(event) =>
+                                  setWalkDirectionByChar((prev) => ({ ...prev, [ch.id]: event.target.value }))
+                                }
+                                title="Each travel direction has its own walk cycle, drawn from that viewpoint."
+                              >
+                                {WALK_CYCLE_DIRECTIONS.map((item) => (
+                                  <option key={item.value} value={item.value}>
+                                    {approvedWalkDirections.includes(item.value) ? "✓ " : ""}{item.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                className="flow-select sm"
+                                aria-label="Gait"
+                                value={walkGait}
+                                disabled={isGenerating}
+                                onChange={(event) =>
+                                  setWalkGaitByChar((prev) => ({ ...prev, [ch.id]: event.target.value }))
+                                }
+                                title="Gait used for frames generated next. Frames already saved keep theirs."
+                              >
+                                {WALK_GAITS.map((item) => (
+                                  <option key={item.value} value={item.value}>{item.label}</option>
+                                ))}
+                              </select>
                               <button
                                 type="button"
                                 className="flow-btn secondary sm"
                                 disabled={!canGenerateWalkCycle || walkCycleApproved}
-                                onClick={() => handleGenerateCharacterWalkCycle(ch.id)}
+                                onClick={() => handleGenerateCharacterWalkCycle(ch.id, walkDirection, walkGait)}
                                 title={
                                   !ch.masterReferenceApproved
                                     ? "Approve the canonical master first."
@@ -4792,7 +4852,7 @@ export default function GoogleFlowPage() {
                                 type="button"
                                 className="flow-btn secondary sm"
                                 disabled={!walkCycleComplete || walkCycleApproved || isGenerating}
-                                onClick={() => handleApproveCharacterWalkCycle(ch.id)}
+                                onClick={() => handleApproveCharacterWalkCycle(ch.id, walkDirection)}
                                 title={
                                   walkCycleComplete
                                     ? "Approve the complete six-frame walk cycle for use in the editor."
@@ -4816,7 +4876,7 @@ export default function GoogleFlowPage() {
                             </div>
                             {walkSequence.frames.length > 0 && (
                               <div className="flow-char-readiness-note" role="status">
-                                <strong>Walk cycle · {walkSequence.frames.length}/6 frames</strong>
+                                <strong>Walk cycle · {walkDirectionLabel} · {walkSequence.frames.length}/6 frames</strong>
                                 <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "7px" }}>
                                   {Array.from({ length: 6 }, (_, index) => {
                                     const frame = walkSequence.frames.find((item: any) => item.index === index);
