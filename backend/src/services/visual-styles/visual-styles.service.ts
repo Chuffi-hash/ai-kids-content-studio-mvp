@@ -205,7 +205,7 @@ export const VISUAL_STYLE_PRESETS: Record<string, VisualStylePreset> = {
     environmentDetail: 'Rich environmental details, towering ancient trees, magical floating lanterns, enchanted flora, majestic archways',
     shapes: 'Majestic towering scale, sweeping organic arches, fanciful organic architecture',
     depth: 'Believable spatial composition, epic spatial composition, dramatic vertical and horizontal scale',
-    atmosphere: 'Magical atmosphere, wonder-filled, mystical, awe-inspiring, safe and enchanting for children',
+    atmosphere: 'Magical atmosphere, wonder-filled, mystical, awe-inspiring, safe and enchanting for all ages',
     visualTreatment: 'Rich magical glow, soft starlight diffusion, ethereal fantasy illustration finish',
     backgroundAesthetics: 'Imaginative environmental design, dramatic lighting, rich environmental details, believable spatial composition',
     negativePrompt: 'mundane contemporary office, industrial grit, dull grey, low resolution, ugly, terrifying dark horror, watermark, text',

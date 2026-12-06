@@ -4,7 +4,7 @@ import { VectorSceneData } from '../animation/vector-animation.engine.js';
 export interface StoryGenerationInput {
   // Required inputs
   topic: string;
-  ageGroup?: string; // '2-4 years' | '4-7 years' | '8-10 years' | '10-12 years'
+  ageGroup?: string; // e.g. 'All ages' | 'Adults' | 'Teens' | 'Kids 8-12' | '4-7 years'
   desiredDurationSeconds?: number; // e.g. 30, 60, 120, 180 (default: 60)
   language?: string; // default: 'Hindi'
 

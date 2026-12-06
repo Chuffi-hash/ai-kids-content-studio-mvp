@@ -57,7 +57,7 @@ for (const dir of candidateStorageDirs) {
 }
 
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", service: "ai-kids-content-studio-api" });
+  res.json({ status: "ok", service: "ai-media-studio-api" });
 });
 
 app.use("/api/content", contentRouter);

@@ -71,7 +71,7 @@ export const ART_STYLE_DESCRIPTIONS: Record<string, string> = {
   '2d_cartoon':
     'clean colorful 2D modern cartoon style, bold outlines, friendly appealing shapes, suitable for animation and rigging',
   '3d_pixar':
-    "3D Pixar/Disney style animated children's character, soft cinematic lighting, smooth textures, vibrant appealing design",
+    "3D Pixar/Disney style animated character, soft cinematic lighting, smooth textures, vibrant appealing design",
   'storybook_illustrated':
     'hand-illustrated classic storybook art style, soft gouache textures, warm inviting colors',
 };
@@ -172,7 +172,7 @@ export class CharacterPromptBuilderService {
     // Distinct identity consistency strategy based on generation type
     if (generationType === 'main') {
       parts.push(
-        `Create a canonical 2D cartoon character design for a children's story animation: a ${ageStr}${speciesStr}named '${characterName}'.`
+        `Create a canonical 2D cartoon character design for an animated story: a ${ageStr}${speciesStr}named '${characterName}'.`
       );
       if (characterDescription) {
         parts.push(`Appearance and traits: ${characterDescription}.`);

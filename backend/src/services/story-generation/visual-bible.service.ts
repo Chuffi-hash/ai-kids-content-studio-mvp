@@ -41,11 +41,11 @@ export class VisualBibleService {
         realismOrStylization:
           "Stylized modern 3D feature animation environment",
         overallTone:
-          "Joyful, uplifting, magical, heartwarming, safe and inviting for children",
+          "Joyful, uplifting, magical, heartwarming, cinematic and inviting for all ages",
       },
       "3d pixar cartoon": {
         style:
-          "3D Pixar animated film style, stylized children's animated feature environment",
+          "3D Pixar animated film style, stylized feature animation environment",
         renderingTechnique:
           "Octane/Redshift 3D render with clean rounded bevels, tactile material definition",
         visualQuality: "Masterpiece quality 3D animated environment plate",
@@ -64,7 +64,7 @@ export class VisualBibleService {
       },
       "whimsical watercolor": {
         style:
-          "Whimsical children's storybook watercolor and soft ink illustration",
+          "Whimsical watercolor and soft ink illustration, painterly storytelling art",
         renderingTechnique:
           "Delicate watercolor wash on cold-press textured paper with soft bleeding pigments",
         visualQuality: "Detailed hand-painted editorial storybook art",
@@ -82,7 +82,7 @@ export class VisualBibleService {
           "Calm, dreamy, poetic, nostalgic, soothing, and imaginative",
       },
       "vector flat art": {
-        style: "Modern colourful vector children's book illustration",
+        style: "Modern colourful vector editorial illustration",
         renderingTechnique:
           "Clean crisp vector art with gentle gradients, geometric curves, and paper-cutout depth",
         visualQuality: "Sharp vector editorial illustration",
@@ -101,7 +101,7 @@ export class VisualBibleService {
       },
       "retro comic book": {
         style:
-          "Vintage children's story comic illustration with subtle halftone texture",
+          "Vintage retro comic illustration with subtle halftone texture",
         renderingTechnique:
           "Crisp black line-art with retro screen-print ink fills and subtle halftone dot pattern",
         visualQuality: "Classic illustrated storybook comic plate",
@@ -116,6 +116,44 @@ export class VisualBibleService {
           "Dynamic comic panel staging with clear framing layers",
         realismOrStylization: "Stylized retro cartoon storybook",
         overallTone: "Adventurous, spirited, curious, retro charm",
+      },
+      "cinematic documentary": {
+        style:
+          "Cinematic documentary-style animation, photorealistic environment with filmic depth",
+        renderingTechnique:
+          "Photorealistic 3D render with cinematic color grading, lens flare and grain",
+        visualQuality: "Broadcast-quality cinematic environment plate",
+        levelOfDetail: "high",
+        colorPalette:
+          "Natural desaturated tones, warm amber highlights, deep cool shadows, filmic contrast",
+        textures:
+          "Realistic surface detail: aged wood, cracked concrete, weathered metal, natural stone",
+        lightingStyle:
+          "Dramatic directional natural light with atmospheric haze and long shadows",
+        depthAndPerspective:
+          "Wide-angle cinematic framing with strong foreground elements and deep background",
+        realismOrStylization: "High-realism cinematic environment",
+        overallTone:
+          "Thoughtful, evocative, grounded, informative, emotionally resonant",
+      },
+      "nostalgic vintage": {
+        style:
+          "Warm nostalgic illustration evoking the past — faded photograph aesthetic, sepia undertones",
+        renderingTechnique:
+          "Soft-focus painterly render with aged paper texture and vignette edges",
+        visualQuality: "Evocative vintage editorial illustration",
+        levelOfDetail: "medium",
+        colorPalette:
+          "Warm sepia, faded amber, dusty rose, muted sage green, soft ivory",
+        textures:
+          "Film grain, aged paper, faded ink, soft light leaks",
+        lightingStyle:
+          "Golden-hour warm ambient light with soft lens glow and slight overexposure",
+        depthAndPerspective:
+          "Intimate mid-shot framing with soft edges fading into memory-like blur",
+        realismOrStylization: "Painterly nostalgic illustration",
+        overallTone:
+          "Warm, reflective, sentimental, nostalgic, quietly proud of the past",
       },
     };
 
@@ -158,6 +196,10 @@ export class VisualBibleService {
       matchedProfile = VisualBibleService.STYLE_PROFILES["vector flat art"];
     } else if (raw.includes("comic") || raw.includes("retro")) {
       matchedProfile = VisualBibleService.STYLE_PROFILES["retro comic book"];
+    } else if (raw.includes("documentary") || raw.includes("cinematic") || raw.includes("realistic") || raw.includes("photorealistic")) {
+      matchedProfile = VisualBibleService.STYLE_PROFILES["cinematic documentary"];
+    } else if (raw.includes("nostalgic") || raw.includes("vintage") || raw.includes("sepia") || raw.includes("old days") || raw.includes("retro nostalgic")) {
+      matchedProfile = VisualBibleService.STYLE_PROFILES["nostalgic vintage"];
     }
 
     const defaultProfile =
@@ -239,7 +281,8 @@ export class VisualBibleService {
     const worldDesc =
       logline && logline.trim().length > 10
         ? `A magical storybook setting for "${title}": ${logline}`
-        : `An enchanting, safe, and wondrous children's storybook world for "${title}"`;
+        : `A richly detailed animated world for "${title}"`;
+
 
     const worldIdentity: WorldIdentity = {
       worldDescription: worldDesc,

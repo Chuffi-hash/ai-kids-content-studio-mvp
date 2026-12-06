@@ -127,7 +127,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
   const [spotlight, setSpotlight] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [progressLoadedFor, setProgressLoadedFor] = useState<string | null>(null);
   const [hasCompletedTour, setHasCompletedTour] = useState(false);
-  const storageKey = `ai-kids-content-studio:production-tour:${mode}:v1`;
+  const storageKey = `ai-media-studio:production-tour:${mode}:v1`;
 
   const currentStep = steps[Math.min(stepIndex, Math.max(steps.length - 1, 0))];
 
@@ -266,7 +266,7 @@ export const ProductionGuideModal: React.FC<ProductionGuideModalProps> = ({
       >
         <header className="production-guide-header">
           <div>
-            <span className="production-guide-eyebrow">AI KIDS CONTENT STUDIO · PRODUCT TOUR</span>
+            <span className="production-guide-eyebrow">AI MEDIA STUDIO · PRODUCT TOUR</span>
             <h2 id="production-guide-title">
               {isFlow ? "Character & Background Walkthrough" : "Story Editor Walkthrough"}
             </h2>

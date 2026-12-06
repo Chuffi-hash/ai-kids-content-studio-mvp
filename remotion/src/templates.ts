@@ -19,8 +19,8 @@ export interface VideoTemplate {
 export const VIDEO_TEMPLATES: VideoTemplate[] = [
   {
     id: 'kids-story',
-    label: 'Kids Story',
-    description: 'Warm story captions, cheerful badges and playful speaker bubbles',
+    label: 'Story',
+    description: 'Warm story captions, cheerful badges and expressive speaker bubbles',
     subtitleTheme: 'speech-bubble',
     titleColor: '#fff7d6',
     titleBadgeBg: 'rgba(245, 158, 11, 0.28)',

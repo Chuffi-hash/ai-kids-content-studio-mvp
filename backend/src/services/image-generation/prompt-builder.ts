@@ -17,13 +17,13 @@ export function buildSceneImagePrompt(
   scene: SceneInput,
   characters?: CharacterInput[]
 ): string {
-  // Base visual style for children's storybook illustrations
+  // Base visual style for animated storybook illustrations
   const visualStyle = [
-    "Polished 3D animated children's storybook illustration for ages 4–7",
-    "bright cheerful daytime lighting, warm pastel colours, crisp clean shapes, expressive friendly faces",
+    "Polished 3D animated storybook illustration, cinematic all-ages style",
+    "expressive natural lighting, rich colours, crisp clean shapes, expressive faces",
     "clear focal point, uncluttered composition, cinematic 16:9 frame, high detail",
-    "safe and joyful mood, no text, no watermark",
-    "avoid darkness, gloomy forests, blur, realistic photography, distorted anatomy, duplicate characters",
+    "engaging mood, no text, no watermark",
+    "avoid blur, realistic photography, distorted anatomy, duplicate characters",
   ].join(", ");
 
   // Build detailed character descriptions
@@ -60,7 +60,7 @@ export function buildSceneImagePrompt(
   const narrationSection = scene.narration ? `NARRATION:\n${scene.narration}\n` : "";
 
   // Environment and atmosphere
-  const environmentSection = `ENVIRONMENT:\nBright, cheerful setting appropriate for children's story. Clear visibility, warm atmosphere.\n`;
+  const environmentSection = `ENVIRONMENT:\nSetting appropriate for the story's tone. Clear visibility, atmospheric depth.\n`;
 
   // Composition and framing
   const compositionSection = `COMPOSITION:\nCinematic 16:9 wide shot. Show all characters fully visible and correctly proportioned. Clear foreground and background separation.\n`;
@@ -69,7 +69,7 @@ export function buildSceneImagePrompt(
   const lightingSection = `LIGHTING:\nBright, natural daytime lighting. Soft shadows, warm golden hour feel. No harsh contrasts or dark areas.\n`;
 
   // Mood
-  const moodSection = `MOOD:\nJoyful, adventurous, safe, and engaging for young children.\n`;
+  const moodSection = `MOOD:\nEngaging, emotionally resonant, and appropriate for the story's tone.\n`;
 
   // Continuity instruction
   const continuitySection = `CONTINUITY:\nKeep every character's appearance consistent with the provided character descriptions. Do not change character features, clothing, or accessories between scenes.\n`;

@@ -3025,7 +3025,7 @@ export default function GoogleFlowPage() {
                     <BookOpenIcon size={16} /> Story Project Association
                   </h3>
                   <p>
-                    Link a Google Flow project directly to a story in AI Kids
+                    Link a Google Flow project directly to a story in AI Media Studio
                     Content Studio.
                   </p>
                 </div>

@@ -66,7 +66,7 @@ interface StoryBuilderProps {
 
 const defaultState: StoryFormState = {
   topic: "",
-  ageGroup: "4-7 years",
+  ageGroup: "All ages",
   audience: "",
   desiredDurationSeconds: 0,
   language: "Hindi",
@@ -99,7 +99,7 @@ export const INSPIRATION_CHIPS = [
     prompt:
       "Pip the bear and Sammy build a cardboard rocket that flies them to a glowing candy planet.",
     genre: "Adventure",
-    ageGroup: "4-7 years",
+    ageGroup: "All ages",
   },
   {
     id: "secret-treehouse",
@@ -110,7 +110,7 @@ export const INSPIRATION_CHIPS = [
     prompt:
       "In the whispering woods, Pip discovers a hidden treehouse full of curious musical instruments and woodland friends.",
     genre: "Adventure",
-    ageGroup: "4-7 years",
+    ageGroup: "All ages",
   },
   {
     id: "painting-robot",
@@ -121,7 +121,7 @@ export const INSPIRATION_CHIPS = [
     prompt:
       "Sparky the little robot is shy about showing his colorful paintings until his friends help him create a rainbow mural.",
     genre: "Friendship",
-    ageGroup: "4-7 years",
+    ageGroup: "All ages",
   },
   {
     id: "gentle-dinosaur",
@@ -1048,7 +1048,7 @@ export default function StoryBuilder({
                             audience: e.target.value,
                           }))
                         }
-                        placeholder="e.g. Hindi-speaking preschool children & parents"
+                        placeholder="e.g. Hindi-speaking adults, nostalgia lovers, general audience"
                       />
                     </div>
                   </div>
@@ -1081,28 +1081,28 @@ export default function StoryBuilder({
                   >
                     {[
                       {
-                        id: "2-4 years",
-                        label: "2–4 yrs",
-                        icon: "👶",
-                        desc: "Toddlers",
-                      },
-                      {
-                        id: "4-7 years",
-                        label: "4–7 yrs",
-                        icon: "🧒",
-                        desc: "Early Readers",
-                      },
-                      {
-                        id: "7-10 years",
-                        label: "7–10 yrs",
-                        icon: "🎒",
-                        desc: "Big Kids",
-                      },
-                      {
-                        id: "Family",
+                        id: "All ages",
                         label: "All Ages",
-                        icon: "👨‍👩‍👧",
-                        desc: "Family",
+                        icon: "🌍",
+                        desc: "General",
+                      },
+                      {
+                        id: "Adults",
+                        label: "Adults",
+                        icon: "🧑",
+                        desc: "18+",
+                      },
+                      {
+                        id: "Teens",
+                        label: "Teens",
+                        icon: "🎒",
+                        desc: "13–17",
+                      },
+                      {
+                        id: "Kids 8-12",
+                        label: "Kids",
+                        icon: "🧒",
+                        desc: "8–12 yrs",
                       },
                     ].map((item) => (
                       <button

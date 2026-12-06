@@ -5,7 +5,7 @@
  * - Element categories (cast, locations, props, vfx, lighting, sound, camera shots) and
  *   deterministic word list scanning adapted under Apache 2.0 License from ScriptBreak
  *   (Copyright (c) 2024 Sam Wasserman / Wasserman Productions).
- * - Tailored for AI Kids Content Studio with automated overlay mapping, Devanagari Hindi
+ * - Tailored for AI Media Studio with automated overlay mapping, Devanagari Hindi
  *   preservation, and animated rig element separation.
  */
 

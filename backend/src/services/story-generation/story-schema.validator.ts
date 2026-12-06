@@ -46,7 +46,7 @@ export const StructuredStorySchema = z.object({
   title: z.string().min(1, 'Story title is required'),
   logline: z.string().min(1, 'Logline is required'),
   lesson: z.string().default('Working together and being kind makes everything better.'),
-  targetAudience: z.string().default('4-7 years'),
+  targetAudience: z.string().default('All ages'),
   genre: z.string().default('Adventure'),
   estimatedDurationSeconds: z.coerce.number().positive().default(60),
   characters: z.array(StructuredCharacterSchema).min(1, 'At least one character is required'),

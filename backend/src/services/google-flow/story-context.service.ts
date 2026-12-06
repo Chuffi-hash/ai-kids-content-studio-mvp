@@ -1020,7 +1020,7 @@ export class StoryContextService {
         logline: story.logline || '',
         lesson: story.lesson || '',
         genre: story.genre || 'Adventure',
-        targetAudience: story.audience || story.ageGroup || 'Children 4-8',
+        targetAudience: story.audience || story.ageGroup || 'All ages',
         visualStyle,
         aspectRatio: defaultAspectRatio,
         productionConfig,

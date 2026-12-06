@@ -63,7 +63,7 @@ export class CharacterPromptService {
     }
 
     // Art style
-    const style = artStyle || '3D children\'s storybook style, Pixar-like, soft lighting, vibrant colors';
+    const style = artStyle || '3D cinematic storybook style, Pixar-like, soft lighting, vibrant colors';
     parts.push(`Style: ${style}`);
 
     // Camera
@@ -82,7 +82,7 @@ export class CharacterPromptService {
     }
 
     // Default quality and safety
-    parts.push('High quality, safe for children, detailed, colorful illustration');
+    parts.push('High quality, detailed, colorful illustration');
 
     return parts.join('. ');
   }

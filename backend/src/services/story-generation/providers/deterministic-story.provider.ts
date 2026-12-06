@@ -15,7 +15,7 @@ export class DeterministicStoryProvider implements StoryGenerationProvider {
 
   public buildStructuredStory(input: StoryGenerationInput): StructuredStory {
     const topic = input.topic?.trim() || 'A magical adventure of discovery and friendship';
-    const ageGroup = input.ageGroup || '4-7 years';
+    const ageGroup = input.ageGroup || 'All ages';
     const genre = input.genre || 'Adventure';
     const totalDurationSeconds = Math.max(30, Number(input.desiredDurationSeconds) || 60);
 
@@ -128,7 +128,7 @@ export class DeterministicStoryProvider implements StoryGenerationProvider {
       },
     ];
 
-    // Story Beats progression for children:
+    // Story Beats progression:
     let storyBeats: any[] = [];
 
     if (heroName === 'Earth') {

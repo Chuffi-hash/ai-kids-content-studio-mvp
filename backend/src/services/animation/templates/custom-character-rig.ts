@@ -200,7 +200,7 @@ export const DEFAULT_APPEARANCE: CustomCharacterAppearance = {
 
 export const CHARACTER_PRESETS: Record<string, { label: string; appearance: CustomCharacterAppearance }> = {
   kid_boy: {
-    label: 'Sammy (Kid Boy)',
+    label: 'Sammy (Boy)',
     appearance: {
       ...DEFAULT_APPEARANCE,
       torso: {
@@ -216,7 +216,7 @@ export const CHARACTER_PRESETS: Record<string, { label: string; appearance: Cust
     },
   },
   kid_girl: {
-    label: 'Maya (Kid Girl)',
+    label: 'Maya (Girl)',
     appearance: {
       ...DEFAULT_APPEARANCE,
       gender: 'girl',

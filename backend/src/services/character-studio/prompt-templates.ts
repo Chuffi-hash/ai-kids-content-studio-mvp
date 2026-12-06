@@ -27,9 +27,9 @@ export interface BackgroundPromptOptions {
 
 export const PROMPT_STYLE_MODIFIERS: Record<string, string> = {
   '2d_cartoon': 'clean colorful 2D modern cartoon style, bold outlines, friendly appealing shapes, suitable for animation and rigging',
-  '3d_pixar': '3D Pixar/Disney style animated children\'s character, soft cinematic lighting, smooth textures, vibrant appealing design',
+  '3d_pixar': '3D Pixar/Disney style animated character, soft cinematic lighting, smooth textures, vibrant appealing design',
   'storybook_illustrated': 'hand-illustrated classic storybook art style, soft gouache textures, warm inviting colors',
-  'anime_kids': 'cute chibi-influenced anime kids style, expressive large eyes, clean cell shading',
+  'anime_kids': 'cute chibi-influenced anime style, expressive large eyes, clean cell shading',
 };
 
 /**
@@ -64,7 +64,7 @@ export function buildCharacterReferencePrompt(opts: CharacterPromptOptions): str
     ? ` Strictly match canonical character design reference: ${opts.canonicalAppearanceReference}.`
     : '';
 
-  return `Create a cute consistent children's story animation character named '${opts.name}'. A ${ageStr}${speciesStr}character with ${opts.visualDescription}. ${opts.clothing ? `Wearing ${opts.clothing}. ` : ''}${framingStr}, ${viewInstruction}, ${style}, high quality, no text, no watermark, ${bgType}.${refStr} Do not crop the character.`;
+  return `Create a cute consistent animated story character named '${opts.name}'. A ${ageStr}${speciesStr}character with ${opts.visualDescription}. ${opts.clothing ? `Wearing ${opts.clothing}. ` : ''}${framingStr}, ${viewInstruction}, ${style}, high quality, no text, no watermark, ${bgType}.${refStr} Do not crop the character.`;
 }
 
 /**
@@ -108,5 +108,5 @@ export function buildSceneBackgroundPrompt(opts: BackgroundPromptOptions): strin
     formatInstruction = 'Vertical portrait composition (4:5 aspect ratio, 1080x1350), rich vertical scenery with balanced top and bottom margins.';
   }
 
-  return `Create a high-quality illustrated children's story environment: a colorful, detailed ${opts.environmentType}${details}${mood}. ${formatInstruction} Show a complete, visually rich environment with clear depth (foreground, middle ground, background). Leave enough clear space for animated characters to stand and move. ${style}, bright warm lighting. Strictly NO characters, NO people, NO animals, NO text, NO captions, NO logos, NO watermarks.`;
+  return `Create a high-quality illustrated animated story environment: a colorful, detailed ${opts.environmentType}${details}${mood}. ${formatInstruction} Show a complete, visually rich environment with clear depth (foreground, middle ground, background). Leave enough clear space for animated characters to stand and move. ${style}, bright warm lighting. Strictly NO characters, NO people, NO animals, NO text, NO captions, NO logos, NO watermarks.`;
 }

@@ -2,7 +2,7 @@
  * Restrained Fish Audio Emotion & Delivery Policy Composer
  *
  * Enforces the core product requirement:
- * "Natural, understandable children's storytelling voices - not exaggerated,
+ * "Natural, understandable storytelling voices - not exaggerated,
  * theatrical or excessively emotional voices."
  *
  * Rules:
@@ -37,7 +37,7 @@ export type RestrainedEmotion =
 
 /**
  * Restrained bracket direction tags supported by Fish Audio S2.1 models.
- * Uses gentle, controlled descriptors suitable for children's storytelling.
+ * Uses gentle, controlled descriptors suitable for all-ages storytelling.
  */
 export const FISH_DIRECTION_TAG_MAP: Record<RestrainedEmotion, string | null> = {
   neutral: null,

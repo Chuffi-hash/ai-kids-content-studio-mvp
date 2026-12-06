@@ -325,7 +325,7 @@ Please output a strictly valid JSON object matching this schema exactly:
   "title": "string",
   "logline": "string",
   "lesson": "string",
-  "targetAudience": "${input.ageGroup || '4-7 years'}",
+  "targetAudience": "${input.ageGroup || 'All ages'}",
   "genre": "${input.genre || 'Adventure'}",
   "estimatedDurationSeconds": ${input.desiredDurationSeconds || 60},
   "characters": [
@@ -372,36 +372,37 @@ Return ONLY valid JSON.
    * Constructs the structured generation prompt for AI providers.
    */
   private static buildPrompt(input: StoryGenerationInput): string {
-    const ageGroup = input.ageGroup || '4-7 years';
+    const ageGroup = input.ageGroup || 'All ages';
     const duration = input.desiredDurationSeconds || 60;
     const sceneCount = input.sceneCount || (duration <= 30 ? 3 : duration <= 60 ? 4 : 5);
-    const genre = input.genre || 'Adventure';
+    const genre = input.genre || 'Documentary';
     const language = input.language || 'Hindi';
-    const tone = input.tone || 'cheerful and encouraging';
+    const tone = input.tone || 'engaging and thoughtful';
+    const isChildAudience = /\b[1-9]\b|children|kids|toddler/i.test(ageGroup);
 
     return `
-You are an expert children's animation storyteller and screenwriter.
-Create a complete, engaging, age-appropriate story for animated video production.
+You are an expert storyteller and screenwriter for AI Media Studio — a studio that creates animated stories and documentary-style videos for all ages.
+Create a complete, engaging story for animated video production.
 
 Story Idea:
 ${input.topic}
 
-Target Age: ${ageGroup}
+Target Audience: ${ageGroup}
 Total Duration: ~${duration} seconds
 Language: ${language}
 Genre: ${genre}
 Tone: ${tone}
 Desired Scene Count: ${sceneCount} scenes
-${input.lesson ? `Lesson / Moral: ${input.lesson}` : 'Lesson: Positive, educational, or heartwarming message'}
-${input.contentRestrictions ? `Content Restrictions to Avoid: ${input.contentRestrictions}` : 'No violence, no scary content, no inappropriate themes.'}
+${input.lesson ? `Lesson / Theme: ${input.lesson}` : 'Theme: Informative, thought-provoking, or emotionally resonant.'}
+${input.contentRestrictions ? `Content to Avoid: ${input.contentRestrictions}` : isChildAudience ? 'No violence, no scary content, no inappropriate themes.' : 'Avoid gratuitous content; keep it respectful and meaningful.'}
 
 Story Quality Requirements:
 1. Structure: Clear beginning, middle, and satisfying resolution.
-2. Central Character: A recognizable main hero with a clear goal.
-3. Visual Richness: Each scene must describe vibrant colors, lighting, location, and character positioning for animation.
+2. Central Focus: A strong narrative hook — a character, a contrast (past vs present), or a journey.
+3. Visual Richness: Each scene must describe colors, lighting, location, and mood for animation.
 4. Actions: Use standard animation actions for characters: 'walk', 'wave', 'jump', or 'idle'.
-5. Narration: Clear, expressive lines appropriate for children's voiceover.
-6. Dialogue: Short, meaningful character exchanges with emotions ('happy', 'curious', 'excited', 'calm').
+5. Narration: Clear, expressive lines suitable for the target audience.
+6. Dialogue: Short, meaningful character exchanges with emotions ('happy', 'curious', 'excited', 'calm', 'nostalgic', 'proud').
 
 You MUST output ONLY a valid JSON object conforming to this exact schema (NO Markdown fences, NO commentary):
 {

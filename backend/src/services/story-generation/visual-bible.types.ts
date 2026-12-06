@@ -1,7 +1,7 @@
 /**
  * Story Visual Bible, Location Continuity, and Scene Visual Specification types.
  *
- * Designed for AI Kids Content Studio V2 Scene Background Prompt Generator.
+ * Designed for AI Media Studio V2 Scene Background Prompt Generator.
  * Provides a structured, persistent, and reproducible visual identity for stories
  * and scene-specific environment plates while strictly enforcing character exclusion.
  */
@@ -22,7 +22,7 @@ export interface ArtDirection {
   lightingStyle: string;          // e.g. "Volumetric warm sunlight, soft ambient rim illumination"
   depthAndPerspective: string;    // e.g. "Deep cinematic layers with soft atmospheric perspective"
   realismOrStylization: string;   // e.g. "Stylized Disney/Pixar animated environment"
-  overallTone: string;            // e.g. "Joyful, whimsical, uplifting, and safe for children"
+  overallTone: string;            // e.g. "Joyful, whimsical, uplifting, and emotionally resonant"
 }
 
 export interface WorldIdentity {

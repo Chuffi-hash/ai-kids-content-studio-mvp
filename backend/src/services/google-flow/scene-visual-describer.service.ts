@@ -101,7 +101,7 @@ export function describerProviders(env: NodeJS.ProcessEnv = process.env): Provid
 }
 
 const SYSTEM_PROMPT = [
-  'You are the background art director of a children\'s animated film.',
+  'You are the background art director of an animated storytelling production — stories for all ages, from nostalgic documentaries to adventure tales.',
   'You read one scene of the script (often in Hindi) and describe, in English, the EMPTY background plate a painter will paint for it.',
   'Rules:',
   '- Describe only the place: terrain, plants, buildings, objects, sky, weather and light. Never mention any character, person, animal, name, face or body.',

@@ -23,7 +23,7 @@ export interface VideoTemplateOption {
 export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
   {
     id: 'kids-story',
-    label: 'Kids Story',
+    label: 'Story',
     description: 'Vibrant character bubbles, warm storybook pacing, and playful framing.',
     defaultSubtitleTheme: 'speech-bubble',
   },

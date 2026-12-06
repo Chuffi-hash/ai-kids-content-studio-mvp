@@ -439,7 +439,7 @@ export function extractCanonicalCharacterIdentity(
               : 'Preserve the exact character appearance from the canonical reference'),
     illustrationStyle:
       formatStructuredMetadataValue(canonical.artStyle || fallbackVisualStyle) ||
-      'whimsical children book 2D cartoon illustration, soft cell shading, clean crisp outlines',
+      'cinematic storybook illustration, soft cell shading, clean crisp outlines, all-ages animated style',
     colourPalette:
       formatStructuredMetadataValue(canonical.colourPalette || canonical.colorPalette) || undefined,
     canonicalReferenceUrl:

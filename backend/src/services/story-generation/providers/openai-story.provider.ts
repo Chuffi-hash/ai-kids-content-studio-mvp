@@ -28,7 +28,7 @@ export class OpenAIStoryProvider implements StoryGenerationProvider {
       messages: [
         {
           role: 'system',
-          content: 'You are an expert children’s animation story writer. Output ONLY a valid JSON object according to the requested schema. No code fences, no commentary.',
+          content: 'You are an expert animation story writer and screenwriter for all-ages media. Output ONLY a valid JSON object according to the requested schema. No code fences, no commentary.',
         },
         {
           role: 'user',

@@ -118,7 +118,7 @@ contentRouter.post("/story/generate", async (req, res) => {
 
     const result = await StoryGenerationService.generateAndPersistStory({
       topic: topic.trim(),
-      ageGroup: ageGroup || audience || "4-7 years",
+      ageGroup: ageGroup || audience || "All ages",
       desiredDurationSeconds: duration,
       language: language || "Hindi",
       title,
@@ -300,7 +300,7 @@ contentRouter.post("/story/generate-draft", async (req, res) => {
     const duration = desiredDurationSeconds || targetDuration || 60;
     const draftResult = await StoryGenerationService.generateDraftStory({
       topic: topic.trim(),
-      ageGroup: ageGroup || audience || "4-7 years",
+      ageGroup: ageGroup || audience || "All ages",
       desiredDurationSeconds: duration,
       language: language || "Hindi",
       title,
@@ -713,7 +713,7 @@ contentRouter.put("/story/:storyId", async (req, res) => {
 
     const result = await StoryGenerationService.regenerateStory(storyId, {
       topic: topic.trim(),
-      ageGroup: ageGroup || audience || existingStory.ageGroup || "4-7 years",
+      ageGroup: ageGroup || audience || existingStory.ageGroup || "All ages",
       desiredDurationSeconds: duration,
       language: language || "Hindi",
       title: title || existingStory.title,

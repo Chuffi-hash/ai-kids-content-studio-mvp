@@ -121,7 +121,7 @@ export class DynamicPromptBuilderService {
     if (mode === 'environment_only') {
       // Mode 1: Strict Environment-Only Plate
       promptBody = [
-        `High-quality ${stylePreset.name} children's story environment: a rich, vibrant ${opts.environmentType}${detailsStr}${moodStr}.`,
+        `High-quality ${stylePreset.name} animated story environment: a rich, evocative ${opts.environmentType}${detailsStr}${moodStr}.`,
         formatInstruction,
         `Art style characteristics: ${stylePreset.rendering}. Textures: ${stylePreset.texture}.${intensityStr}${lightingStr}.${paletteStr}.${customStyle}${complexityStr}`,
         'Show a complete, visually engaging environment with clear depth (foreground framing, open middleground staging, distant horizon).',
@@ -140,7 +140,7 @@ export class DynamicPromptBuilderService {
       // Mode 2: Complete AI Scene Generation (Characters embedded into the plate)
       const characterDesc = (opts.characters || []).map((c) => `${c.name} (${c.species || 'character'}, ${c.description || ''}${c.action ? `, ${c.action}` : ''})`).join('; ');
       promptBody = [
-        `Complete illustrated children's story scene in ${stylePreset.name} style: ${opts.environmentType}${detailsStr}${moodStr}.`,
+        `Complete illustrated animated story scene in ${stylePreset.name} style: ${opts.environmentType}${detailsStr}${moodStr}.`,
         formatInstruction,
         characterDesc ? `Characters featured directly in scene: ${characterDesc}.` : '',
         opts.sceneDescription ? `Scene action: ${opts.sceneDescription}.` : '',

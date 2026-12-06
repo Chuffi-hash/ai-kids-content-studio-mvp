@@ -47,7 +47,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
   const [title, setTitle] = useState(story.title || '');
   const [logline, setLogline] = useState(story.logline || '');
   const [lesson, setLesson] = useState(story.lesson || '');
-  const [audience, setAudience] = useState(story.audience || '4-7 years');
+  const [audience, setAudience] = useState(story.audience || 'All ages');
   const [genre, setGenre] = useState(story.genre || 'Adventure');
   const [topic, setTopic] = useState(story.topic || '');
   const [targetDuration, setTargetDuration] = useState<number | ''>(
@@ -147,7 +147,7 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
     setTitle(story.title || '');
     setLogline(story.logline || '');
     setLesson(story.lesson || '');
-    setAudience(story.audience || '4-7 years');
+    setAudience(story.audience || 'All ages');
     setGenre(story.genre || 'Adventure');
     setTopic(story.topic || '');
     setTargetDuration(
@@ -571,10 +571,12 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
                     value={audience}
                     onChange={(e) => setAudience(e.target.value)}
                   >
-                    <option value="2-4 years">Toddlers (2-4 years)</option>
-                    <option value="4-7 years">Early Readers (4-7 years)</option>
-                    <option value="7-10 years">Kids (7-10 years)</option>
-                    <option value="Family">Family / All Ages</option>
+                    <option value="All ages">All Ages (General)</option>
+                    <option value="Adults">Adults (18+)</option>
+                    <option value="Teens">Teens (13–17)</option>
+                    <option value="Kids 8-12">Kids (8–12 years)</option>
+                    <option value="4-7 years">Young Kids (4–7 years)</option>
+                    <option value="2-4 years">Toddlers (2–4 years)</option>
                   </select>
                 </div>
 

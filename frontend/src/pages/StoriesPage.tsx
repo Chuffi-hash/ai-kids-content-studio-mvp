@@ -204,7 +204,7 @@ export default function StoriesPage() {
           aria-label="Filter by audience"
         >
           <option value="">All audiences</option>
-          <option>Children</option>
+          <option>All Ages</option>
           <option>Teen</option>
           <option>Adult</option>
           <option>General</option>

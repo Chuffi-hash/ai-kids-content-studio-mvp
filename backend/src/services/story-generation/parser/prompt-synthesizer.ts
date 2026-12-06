@@ -4,7 +4,7 @@
  * Attribution:
  * - Project Look DNA and Style Guide layering patterns adapted under Apache 2.0 License
  *   from ScriptBreak (Copyright (c) 2024 Sam Wasserman / Wasserman Productions).
- * - Tailored for AI Kids Content Studio to guarantee clean separation between static background
+ * - Tailored for AI Media Studio to guarantee clean separation between static background
  *   imagery and separately animated 2D vector characters / particles.
  */
 
@@ -25,7 +25,7 @@ export const DEFAULT_PROJECT_LOOK: ProjectLookDNA = {
   camera: 'Cinematic eye-level backdrop',
   lighting: 'Warm storybook ambient lighting, soft golden highlights',
   palette: 'Rich natural colors, vibrant cheerful hues',
-  design: 'Curated children illustration with tactile textures and gentle curves',
+  design: 'Curated cinematic illustration with tactile textures and expressive atmosphere',
   tone: 'Joyful, uplifting, inspiring, educational',
   avoid: 'No characters, people, figures, text, captions, subtitles, logos or watermarks. Backdrop only.',
 };
@@ -246,7 +246,7 @@ export class PromptSynthesizer {
       const additions: string[] = [];
 
       // Art style / format
-      const effectiveFormat = visualStyle || activeLook.format || "Cinematic children's storybook animation";
+      const effectiveFormat = visualStyle || activeLook.format || "Cinematic storybook animation";
       const hasStyle =
         lower.includes('pixar') ||
         lower.includes('disney') ||

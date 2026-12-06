@@ -285,7 +285,7 @@ export default function StoryCreatePage() {
       setBuilderSeedState({
         topic: r.topic || "",
         language: r.language || "Hindi",
-        ageGroup: r.ageGroup || "4-7 years",
+        ageGroup: r.ageGroup || "All ages",
         audience: r.audience || "",
         desiredDurationSeconds:
           typeof r.desiredDurationSeconds === "number" ? r.desiredDurationSeconds : 0,
@@ -482,7 +482,7 @@ export default function StoryCreatePage() {
           <span>AI Story Studio</span>
         </div>
         <h1 className="studio-hero-title">
-          {step === "review" ? "Review & Fine-Tune Storyboard" : "Create Children's Story"}
+          {step === "review" ? "Review & Fine-Tune Storyboard" : "Create Story"}
         </h1>
         <p className="studio-hero-subtitle">
           {step === "review"

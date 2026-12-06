@@ -41,8 +41,8 @@ function buildImagePrompt(input: GenerateSceneImageInput): string {
     parts.push(`Story context: ${input.storyContext}`);
   }
   
-  // Add style guidance for children's content
-  parts.push('Style: Colorful, friendly, children\'s book illustration, safe for kids, high quality');
+  // Add style guidance for animated content
+  parts.push('Style: Colorful, expressive, cinematic storybook illustration, high quality');
   
   return parts.join('. ');
 }

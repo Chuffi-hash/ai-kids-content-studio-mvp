@@ -108,7 +108,7 @@ export class GeminiVideoProvider implements VideoGenerationProvider {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:predictLongRunning?key=${apiKey}`;
 
     const instance: any = {
-      prompt: prompt || 'high quality smooth children story animation video clip',
+      prompt: prompt || 'high quality smooth animated story video clip, cinematic all-ages style',
     };
     if (imageBase64) {
       instance.image = { bytesBase64Encoded: imageBase64 };

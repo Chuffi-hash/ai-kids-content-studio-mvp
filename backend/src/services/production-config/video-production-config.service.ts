@@ -24,7 +24,7 @@ export const VISUAL_STYLE_PROFILES: Record<
     environmentDirective:
       'Cohesive 3D stylized storybook environment with soft global illumination, physically consistent shadows, and clear foreground staging depth.',
     lightingDirective: 'Soft cinematic 3D key light with gentle bounce fill and warm rim highlights.',
-    renderingNotes: 'Preserves stylized children’s 3D animation look without drifting into uncanny photorealism.',
+    renderingNotes: 'Preserves the stylized animated look of the chosen visual style without drifting into uncanny photorealism.',
   },
   illustrated_2d: {
     id: 'illustrated_2d',

@@ -36,7 +36,7 @@ export async function generateScenes(
     .join("\n");
 
   const prompt = `
-Create ${sceneCount} scenes for this children's story.
+Create ${sceneCount} scenes for this story.
 
 Title:
 ${input.story.title}

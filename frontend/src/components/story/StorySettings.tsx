@@ -16,7 +16,7 @@ export interface StorySettingsProps {
 }
 
 export default function StorySettings({
-  ageGroup = '4-7 years',
+  ageGroup = 'All ages',
   durationSeconds = 60,
   language = 'Hindi',
   audience,
@@ -29,7 +29,7 @@ export default function StorySettings({
   onGenreChange,
   onVisualStyleChange,
 }: StorySettingsProps) {
-  const currentAge = ageGroup || audience || '4-7 years';
+  const currentAge = ageGroup || audience || 'All ages';
 
   const handleAgeChange = (val: string) => {
     if (onAgeGroupChange) onAgeGroupChange(val);
@@ -44,10 +44,12 @@ export default function StorySettings({
           value={currentAge}
           onChange={(e) => handleAgeChange(e.target.value)}
         >
-          <option value="2-4 years">2–4 years (Toddler / Preschool)</option>
-          <option value="4-7 years">4–7 years (Early Reader / Kindergarten)</option>
-          <option value="8-10 years">8–10 years (Elementary / Middle Grade)</option>
-          <option value="10-12 years">10–12 years (Pre-Teen / Advanced)</option>
+          <option value="All ages">All Ages (General)</option>
+          <option value="Adults">Adults</option>
+          <option value="Teens">Teens (13–17)</option>
+          <option value="Kids 8-12">Kids (8–12 years)</option>
+          <option value="4-7 years">Young Kids (4–7 years)</option>
+          <option value="2-4 years">Toddlers (2–4 years)</option>
         </select>
       </label>
 
@@ -100,6 +102,9 @@ export default function StorySettings({
           <option value="Mystery">Mystery & Detective</option>
           <option value="Rhymes">Nursery Rhyme & Music</option>
           <option value="DailyLife">Everyday Life & Family</option>
+          <option value="Documentary">Documentary & Historical</option>
+          <option value="Nostalgia">Nostalgia & Then vs Now</option>
+          <option value="Biography">Biography & True Story</option>
           {![
             "Adventure", "Bedtime", "Educational", "Comedy", "Fantasy",
             "Friendship", "Moral", "Sci-Fi", "Nature", "Superhero",
@@ -117,6 +122,8 @@ export default function StorySettings({
           onChange={(e) => onVisualStyleChange(e.target.value)}
         >
           <option value="Storybook">Storybook Illustration</option>
+          <option value="Cinematic Documentary">Cinematic Documentary</option>
+          <option value="Nostalgic Vintage">Nostalgic Vintage</option>
           <option value="Cartoon">2D Cartoon Style</option>
           <option value="Anime">Anime & Chibi</option>
           <option value="Watercolor">Watercolor</option>
