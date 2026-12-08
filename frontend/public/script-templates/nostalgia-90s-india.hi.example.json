@@ -1,0 +1,87 @@
+{
+  "title": "वो बचपन के दिन",
+  "hook": "जब ज़िंदगी में स्मार्टफोन नहीं था — सिर्फ़ सच्ची यादें थीं।",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "templateId": "nostalgia-montage",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "title": "दूरदर्शन की शाम",
+      "durationMs": 12000,
+      "camera": "zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 1200 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — a small living room at dusk, an old Doordarshan television with antenna on a wooden cabinet, the whole family sitting on a floor mat watching together, warm orange lamp light, marigold curtains, dusty evening light through the window, cozy and peaceful"
+      },
+      "narration": {
+        "text": "शाम के सात बजते ही घर का माहौल बदल जाता था। दूरदर्शन की आवाज़ पूरे मोहल्ले में गूँजती थी। उस वक़्त एक ही चैनल था — और वही काफ़ी था।"
+      }
+    },
+    {
+      "id": "scene-2",
+      "title": "गली में क्रिकेट",
+      "durationMs": 11000,
+      "camera": "pan-left",
+      "transition": { "type": "crossfade", "durationMs": 1200 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — children playing street cricket in a narrow alley, a wooden plank as a wicket, an old rubber ball, afternoon sunlight casting long shadows on dusty ground, old buildings with faded paint, a stray dog watching, colorful clothes hanging on wires above"
+      },
+      "narration": {
+        "text": "गली के उस कोने में हर शाम क्रिकेट होती थी। विकेट की जगह एक पुरानी ईंट थी। हारने वाले को अगले दिन पानी लाना पड़ता था।"
+      }
+    },
+    {
+      "id": "scene-3",
+      "title": "नानी का आँगन",
+      "durationMs": 13000,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 1200 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — a sunlit courtyard of an old Indian home, a large mango tree in the corner, an old woman sitting on a charpai weaving, a clay pot of water, jasmine flowers on the floor, golden morning light, sparrows on the wall, timeless and peaceful"
+      },
+      "narration": {
+        "text": "गर्मी की छुट्टियाँ मतलब नानी के आँगन में वो आम का पेड़। उसकी छाँव में दोपहर गुज़रती थी और नानी की कहानियाँ रात तक चलती थीं।"
+      }
+    },
+    {
+      "id": "scene-4",
+      "title": "चाय और रेडियो",
+      "durationMs": 11000,
+      "camera": "pan-right",
+      "transition": { "type": "crossfade", "durationMs": 1200 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — a small tea stall at dawn, an old transistor radio playing, clay cups of chai on a wooden counter, steam rising in cool morning air, a kerosene lamp still glowing, newspaper on the counter, misty blue-grey early morning light, intimate and warm"
+      },
+      "narration": {
+        "text": "सुबह की चाय और रेडियो पर विविध भारती — यही तो दिन की शुरुआत थी। उस वक़्त Spotify नहीं था, पर हर गाना दिल को छू जाता था।"
+      }
+    },
+    {
+      "id": "scene-5",
+      "title": "पतंग और आसमान",
+      "durationMs": 12000,
+      "camera": "zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 1200 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — rooftop of an old Indian house at sunset, colorful kites flying high in the golden sky, a boy holding a kite string with joy, terracotta roof tiles, water tank in the background, distant city skyline hazy in warm orange light, free and joyful"
+      },
+      "narration": {
+        "text": "छत पर पतंग उड़ाना — उस ज़माने का सबसे बड़ा अहसास था। जब धागा कटता था, तो लगता था मानो दिल का एक टुकड़ा उड़ गया।"
+      }
+    },
+    {
+      "id": "scene-6",
+      "title": "वो दिन लौटें काश",
+      "durationMs": 14000,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 1200 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — a quiet neighborhood street at twilight, children running home as street lights flicker on, an old bicycle leaning against a wall, the smell of dinner cooking from open windows, fireflies beginning to glow, golden-blue dusk sky, the feeling of a perfect day ending"
+      },
+      "narration": {
+        "text": "शायद वो दिन सबसे सरल थे, इसीलिए सबसे ख़ूबसूरत भी थे। आज की दुनिया में सब कुछ है — बस वो बेफ़िक्री नहीं है। काश एक बार वो वक़्त वापस आ जाए।"
+      }
+    }
+  ]
+}

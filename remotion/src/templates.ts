@@ -11,7 +11,8 @@ export type VideoTemplateId =
   | 'myth-vs-fact'
   | 'story-time'
   | 'motivation'
-  | 'mystery';
+  | 'mystery'
+  | 'nostalgia-montage';
 export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
 export type TemplateDecorStyle = 'playful' | 'moral' | 'educational' | 'nursery' | 'cinematic';
 
@@ -174,6 +175,19 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     titleBadgeBorder: 'rgba(99, 102, 241, 0.45)',
     decorStyle: 'cinematic',
     tagLabel: 'Mystery',
+  },
+  {
+    id: 'nostalgia-montage',
+    label: 'Nostalgia Montage',
+    description: 'Ghibli-style photo essay with Ken Burns camera, Hindi narration and caption subtitles. No characters.',
+    subtitleTheme: 'classic',
+    titleColor: '#fef9ec',
+    titleBadgeBg: 'rgba(180, 120, 40, 0.28)',
+    titleBadgeBorder: 'rgba(210, 150, 60, 0.55)',
+    decorStyle: 'cinematic',
+    tagLabel: '90s याद',
+    showIntroCard: true,
+    showOutroCard: true,
   },
 ];
 

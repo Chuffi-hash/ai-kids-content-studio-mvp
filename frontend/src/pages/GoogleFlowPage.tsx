@@ -5722,6 +5722,31 @@ export default function GoogleFlowPage() {
                   </div>
                 </div>
 
+                {/* Style Presets for Nostalgia / Ghibli */}
+                <div className="flow-directives-section" style={{ marginBottom: 8 }}>
+                  <label className="flow-toolbar-label"><span>Style Preset (optional — appended to prompt)</span></label>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                    {[
+                      { label: '🎨 Ghibli 90s India', value: 'Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India, golden sunlight, no text, no logos' },
+                      { label: '🌧️ Ghibli Monsoon', value: 'Studio Ghibli style, hand-painted watercolor, 1990s India monsoon, rain-soaked streets, warm grey sky, cozy nostalgia, no text' },
+                      { label: '🌅 Cinematic Golden Hour', value: 'cinematic golden hour, warm amber light, shallow depth of field, painterly realism, 1990s India village, no text' },
+                      { label: '🖼️ Vintage Poster', value: 'vintage Indian travel poster style, flat illustration, warm earthy tones, hand-lettered feel, 1990s India, no text, no logos' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        style={{ fontSize: 11, padding: '3px 10px', borderRadius: 12, border: '1px solid var(--color-border)', background: 'var(--color-surface)', cursor: 'pointer', color: 'var(--color-text)' }}
+                        onClick={() => setSceneCustomPrompts((prev) => ({
+                          ...prev,
+                          [activeScene.sceneId]: (prev[activeScene.sceneId] ? prev[activeScene.sceneId] + ', ' : '') + preset.value,
+                        }))}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Custom Prompt Override */}
                 <div className="flow-directives-section">
                   <label className="flow-toolbar-label">

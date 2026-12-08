@@ -11,7 +11,8 @@ export type VideoTemplateId =
   | 'myth-vs-fact'
   | 'story-time'
   | 'motivation'
-  | 'mystery';
+  | 'mystery'
+  | 'nostalgia-montage';
 
 export type SubtitleThemeId =
   | 'speech-bubble'
@@ -105,6 +106,12 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     id: 'mystery',
     label: 'Mystery / Dark Documentary',
     description: 'Vignette and grain overlay with typewriter-style captions for suspense and documentary storytelling.',
+    defaultSubtitleTheme: 'classic',
+  },
+  {
+    id: 'nostalgia-montage',
+    label: 'Nostalgia Montage',
+    description: 'Ghibli-style photo essay — Ken Burns pans, Hindi narration, classic captions. No characters needed.',
     defaultSubtitleTheme: 'classic',
   },
 ];

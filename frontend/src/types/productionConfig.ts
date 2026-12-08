@@ -89,7 +89,8 @@ export interface RenderSettingsConfig {
     | "myth-vs-fact"
     | "story-time"
     | "motivation"
-    | "mystery";
+    | "mystery"
+    | "nostalgia-montage";
   subtitleTheme: "classic" | "karaoke" | "speech-bubble" | "minimal";
 }
 

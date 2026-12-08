@@ -52,5 +52,14 @@
     "videoTemplateId": "comparison",
     "hasCharacters": false,
     "description": "Street cricket and console wars — a nostalgic look at how childhood play has changed."
+  },
+  {
+    "id": "nostalgia-90s-india-hi",
+    "file": "nostalgia-90s-india.hi.example.json",
+    "title": "वो बचपन के दिन",
+    "language": "Hindi",
+    "videoTemplateId": "nostalgia-montage",
+    "hasCharacters": false,
+    "description": "Ghibli-style 90s India nostalgia — Doordarshan, street cricket, kite flying, chai stalls. No characters, Ken Burns camera, Edge TTS narration."
   }
 ]

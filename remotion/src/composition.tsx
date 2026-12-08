@@ -1179,12 +1179,12 @@ function SceneView({
           </svg>
         )}
 
-        {/* Layer 3: Articulated Vector Characters & Animations (zIndex: 10) */}
+        {/* Layer 3: Articulated Vector Characters & Animations (zIndex: 10) — skipped for nostalgia-montage */}
         <svg
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
-          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 10, overflow: 'visible', pointerEvents: 'none' }}
+          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 10, overflow: 'visible', pointerEvents: 'none', display: template.id === 'nostalgia-montage' ? 'none' : undefined }}
         >
           {/* Outgoing characters during crossfade */}
           {isCrossfading && prevShot && sortedOutgoingInstances.length > 0 && (
