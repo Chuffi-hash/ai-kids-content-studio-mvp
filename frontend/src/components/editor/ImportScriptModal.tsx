@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { SCRIPT_TEMPLATE_FILES } from '../../utils/scriptTemplates';
 import { ScriptTemplateWizard } from '../story/ScriptTemplateWizard';
 import { DialogueVoiceOptions } from '../story/DialogueVoiceOptions';
@@ -64,6 +64,22 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
   const [draftResult, setDraftResult] = useState<DraftStoryboardResult | null>(null);
   const [reviewTitle, setReviewTitle] = useState<string>('');
   const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
+  const [exampleList, setExampleList] = useState<Array<{ id: string; file: string; title: string; language: string; description: string }>>([]);
+
+  useEffect(() => {
+    const base = (import.meta as any).env?.BASE_URL || '/';
+    fetch(`${base}script-templates/index.json`)
+      .then((r) => r.json())
+      .then(setExampleList)
+      .catch(() => {/* ignore */});
+  }, []);
+
+  const loadExampleScript = useCallback(async (file: string, language: string) => {
+    const base = (import.meta as any).env?.BASE_URL || '/';
+    const text = await fetch(`${base}script-templates/${file}`).then((r) => r.text());
+    setRawText(text);
+    setSelectedLanguage(language === 'Hindi' ? 'Hindi' : language === 'English' ? 'English' : 'auto');
+  }, []);
   const [updateTitleOnImport, setUpdateTitleOnImport] = useState<boolean>(true);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -506,6 +522,32 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
                   setSelectedLanguage('Hindi');
                 }}
               />
+
+              {/* Example Scripts Picker */}
+              {exampleList.length > 0 && (
+                <div style={{ marginBottom: 10 }}>
+                  <label style={{ fontSize: '11px', color: 'var(--ed-text-secondary)', display: 'block', marginBottom: 4 }}>
+                    📂 Load an example script
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {exampleList.map((ex) => (
+                      <button
+                        key={ex.id}
+                        type="button"
+                        title={ex.description}
+                        style={{
+                          fontSize: 11, padding: '4px 10px', borderRadius: 12,
+                          border: '1px solid var(--ed-border)', background: 'var(--ed-surface)',
+                          cursor: 'pointer', color: 'var(--ed-text)', textAlign: 'left',
+                        }}
+                        onClick={() => loadExampleScript(ex.file, ex.language)}
+                      >
+                        {ex.title} <span style={{ opacity: 0.55, fontSize: 10 }}>({ex.language})</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Text Area */}
               <div style={{ position: 'relative' }}>
