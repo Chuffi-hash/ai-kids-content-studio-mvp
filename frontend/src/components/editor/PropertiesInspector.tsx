@@ -2411,6 +2411,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                         }}
                       >
                         <option value="kokoro">Kokoro TTS (Hindi &amp; English)</option>
+                        <option value="edge_tts">Edge TTS — Microsoft Neural (best Hindi)</option>
                         <option value="fish_audio">Fish Audio (Hindi &amp; English)</option>
                       </select>
                       {isSavingVoiceEngine && <span style={{ fontSize: '11px', color: '#94a3b8' }}>Saving…</span>}
@@ -2612,6 +2613,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                   }}
                 >
                   <option value="kokoro">Kokoro-82M (Neural Local)</option>
+                  <option value="edge_tts">Edge TTS — Microsoft Neural (Hindi ★)</option>
                   <option value="fish_audio">Fish Audio (Cloud - Free s2.1-pro-free)</option>
                   <option value="google">Google TTS (Fallback)</option>
                 </select>
