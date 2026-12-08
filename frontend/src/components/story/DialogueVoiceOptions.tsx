@@ -31,6 +31,18 @@ const VOICE_GROUPS: Array<{ label: string; voices: Array<{ id: string; label: st
       { id: 'fish_default', label: 'Fish Default' },
     ],
   },
+  {
+    label: 'Edge TTS — Microsoft Neural',
+    voices: [
+      { id: 'edge_hi_swara',  label: 'Hindi Female — Swara ★ (best Hindi)' },
+      { id: 'edge_hi_madhur', label: 'Hindi Male — Madhur ★ (best Hindi)' },
+      { id: 'edge_en_aria',   label: 'English Female — Aria (US)' },
+      { id: 'edge_en_jenny',  label: 'English Female — Jenny (US)' },
+      { id: 'edge_en_guy',    label: 'English Male — Guy (US)' },
+      { id: 'edge_en_ryan',   label: 'English Male — Ryan (UK)' },
+      { id: 'edge_en_sonia',  label: 'English Female — Sonia (UK)' },
+    ],
+  },
 ];
 
 const KNOWN_VOICE_IDS = new Set(VOICE_GROUPS.flatMap((g) => g.voices.map((v) => v.id)));
