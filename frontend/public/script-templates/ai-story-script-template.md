@@ -52,6 +52,22 @@ transitions, visual effects, music and sound, on-screen text and the end screen.
   Characters are animated on top of the background separately.
 - `sceneDescription` is one or two sentences saying what happens (for the editor, not spoken).
 
+**Comparison panels (optional)** — use when a scene shows two or more things side by side.
+  Examples: old TV vs today's TV, India vs Japan, before renovation vs after, Option A vs Option B.
+  Add a `panels` array to the scene (2–4 items):
+  ```json
+  "panels": [
+    { "label": "1990s", "backgroundPrompt": "empty rooftop, tall aluminium TV antenna, 1990s small-town India" },
+    { "label": "Today", "backgroundPrompt": "modern apartment rooftop, DTH satellite dish, contemporary urban India" }
+  ]
+  ```
+- Each panel's `label` is shown as a short caption on its half of the screen.
+- Each panel's `backgroundPrompt` follows the same rules as the scene `backgroundPrompt`:
+  empty environments only, no characters, no text, no logos.
+- `thenVsNow` is also accepted and converted to panels automatically (backward compatible).
+- If the scene `backgroundPrompt` is omitted, the app uses `panels[0].backgroundPrompt` as the fallback.
+- Panels can be omitted entirely for single-background scenes — just use `backgroundPrompt` as usual.
+
 **Narration vs dialogue**
 - `narration` is the storyteller voice for that scene (may be an empty string).
 - `dialogueLines` are only words spoken aloud by characters. Do **not** prefix the text with the
@@ -62,21 +78,60 @@ transitions, visual effects, music and sound, on-screen text and the end screen.
 - Keep each `text` under about 25 words; split longer speeches into several lines.
 
 **Allowed values**
-- `emotion`: neutral, happy, cheerful, excited, sad, sleepy, confused, worried, curious, calm,
+- `emotion` (voice tone — drives audio generation):
+  neutral, happy, cheerful, excited, sad, sleepy, confused, worried, curious, calm,
   serious, angry, surprised, whispering, shouting, reassuring, fearful
-- `expression`: neutral, happy, sad, angry, surprised, scared, confused, curious
+- `expression` (face image — drives visual generation, 8 values only):
+  neutral, happy, sad, angry, surprised, scared, confused, curious
 - `characterActions[].animation`: idle, walk, turn, wave, jump, point
   (describe the full motion in `action`; choose the closest `animation`)
 - Positions: left, center, right, offscreen-left, offscreen-right
 - `gait` (only with `"animation": "walk"`): walk, run, tiptoe, march
-- `travelDirection` and `facingDirection`: front, front-left, front-right, left, right, back-left,
-  back-right, back (see section 2a)
+- `travelDirection` and `facingDirection` (8 directions — each direction = one set of images):
+  front, front-left, front-right, left, right, back-left, back-right, back (see section 2a)
 - `camera.shotType`: Extreme wide shot, Wide shot, Medium shot, Close-up, Over-the-shoulder shot
 - `transition`: Cut, Dissolve, Fade in, Fade out, Wipe, None
 - `visualEffects`: sunshine_rays, heat_shimmer, rain, moving_clouds, water_splashes, snowfall,
   fog_mist, falling_leaves, flying_birds, butterflies
 - `timeOfDay`: Dawn, Morning, Day, Afternoon, Evening, Sunset, Night
 - `story.language`: Hindi or English · `story.aspectRatio`: 16:9, 9:16, 1:1, 4:5
+
+**Per-character asset declaration (REQUIRED on every character)**
+
+Every character must declare exactly which images the studio must generate for them.
+This is not a summary you write at the end — plan it **before** writing scenes,
+then make the scenes match it. The studio generates **only what is listed here**.
+
+```
+"assetNeeds": {
+  "onScreen": true | false,
+  "expressions": [ list from the 8 expression values ],
+  "canonicalViews": [ list from the 8 direction values ],
+  "walks": [ "gait:direction", ... ]
+}
+```
+
+| Field | What it controls | Rule |
+|---|---|---|
+| `onScreen` | Whether a reference portrait is generated | `false` for any character only heard (phone, door, narrator) |
+| `expressions` | One face image per value listed | Use 2–5 for a main character, 1–2 for supporting. Each must appear in at least one on-screen line or action. |
+| `canonicalViews` | One turnaround image per direction listed | Always include `front`. Add a direction only if a scene action uses it as `facingDirection` or `travelDirection`. |
+| `walks` | One 6-frame walk strip per entry | Format: `"gait:direction"`, e.g. `"walk:right"`, `"run:front"`, `"tiptoe:front-left"`. Add an entry only if a walk action uses that gait+direction pair. |
+
+Voice-only example (narrator, phone voice, off-camera character):
+```json
+"assetNeeds": { "onScreen": false, "expressions": [], "canonicalViews": [], "walks": [] }
+```
+
+On-screen main character example (3 expressions, 2 views, 1 walk):
+```json
+"assetNeeds": {
+  "onScreen": true,
+  "expressions": ["curious", "scared", "surprised"],
+  "canonicalViews": ["front", "right"],
+  "walks": ["tiptoe:right", "walk:front"]
+}
+```
 
 **Language**
 - Write `narration`, dialogue `text`, `title`, `sceneDescription` and `moral` in {{LANGUAGE}}.
@@ -121,6 +176,72 @@ Your movement fields tell it exactly which sets to make, so be precise and keep 
   "a lane leading into the distance" for walks towards or away from the camera).
 - Running is for short, energetic beats (1–3 seconds); tiptoe is slow and quiet.
 
+## 2b. Visibility, expression arc and camera views (what the studio generates)
+
+The studio generates images **only for what your script uses**. Every on-screen character, every
+expression and every direction it faces becomes a picture to generate, so the script must say
+exactly who is seen, how they feel beat by beat, and which way they face.
+
+**Who is seen and who is only heard**
+- A character the viewer only **hears** (a voice on the phone, someone behind a door, a voice from
+  another room, a radio, a memory voice) goes in the scene's `voiceOnlyCharacters`, not in
+  `charactersPresent`. No picture is made for them in that scene.
+- Their dialogue lines get `"onScreen": false`. Give them `emotion` and `delivery` (that shapes the
+  voice) but no `expression` and no `characterActions`.
+- A character that is voice-only in every scene never gets a reference image at all. Use this on
+  purpose: an unseen voice builds suspense and saves generation time.
+- `charactersPresent` = only the characters visible in that scene.
+
+**Expression arc (the face changes with the story)**
+- Every on-screen dialogue line and every action needs an `expression` from the 8 allowed values:
+  neutral, happy, sad, angry, surprised, scared, confused, curious.
+- The expression must follow the beat of the line, not the character's general mood. A frightened
+  character moves through the story, for example `curious → confused → scared → surprised`, and a
+  happy one still reacts (`happy → surprised → sad → happy`). One expression for a whole story
+  makes a dead video.
+- Each distinct expression a character uses is one image to generate. Use 2–5 per main character,
+  reuse them, and never invent values outside the 8.
+- `emotion` drives the voice; `expression` drives the face. They usually agree (`fearful` →
+  `scared`), but a character can whisper (`emotion: whispering`) with a `scared` face.
+
+**Views (which way the character faces)**
+- Every `characterActions` entry needs `facingDirection` when standing (idle, turn, wave, point)
+  and `travelDirection` when walking. Same 8 values as section 2a.
+- The studio generates the `front` view always, plus only the directions your actions use.
+  A character who only faces front and walks right needs 2 views, not 8. Reuse directions.
+- `turn` means the character ends facing the new `facingDirection`; put the reaction expression
+  on that action ("turns back towards the camera, scared").
+
+**Movement keeps a short video alive**
+- A scene where nobody moves is a still picture with a voice over it. Give each on-screen main
+  character at least one action every one or two scenes: walks to the door, steps back, turns,
+  points, waves. Keep movements small and clear (see section 2a).
+
+**Personality**
+- `personality` describes how this character behaves **in this story** ("nervous, alone at night,
+  brave by the end"), not a generic label. The studio shows it on the character card.
+
+**Asset summary (`assetNeeds`)**
+- Declare `assetNeeds` on every character **before** writing scenes — plan who needs what first:
+  ```json
+  "assetNeeds": {
+    "onScreen": true,
+    "expressions": ["curious", "scared", "surprised"],
+    "canonicalViews": ["front", "right"],
+    "walks": ["tiptoe:right", "walk:front"]
+  }
+  ```
+  `walks` entries are `"gait:direction"`. A voice-only character has
+  `{ "onScreen": false, "expressions": [], "canonicalViews": [], "walks": [] }`.
+  The studio generates **only what is listed**. Anything not listed is not generated.
+  The studio also recomputes from scenes and warns when yours differs.
+
+**Short-video craft (Reels / Shorts)**
+- Hook in the first 2 seconds: the first line must create a question or a threat, not set a scene.
+- Keep it under 45 seconds for 9:16 unless the brief says otherwise; 5–7 short scenes.
+- Every scene changes something: new information, a new movement, or a new expression.
+- End on a twist or a question to the viewer (`callToAction`) that makes people comment.
+
 ## 3. JSON shape
 
 ```json
@@ -151,10 +272,35 @@ Your movement fields tell it exactly which sets to make, so be precise and keep 
       "appearance": "fixed look: body, colours, face",
       "clothing": "fixed outfit",
       "distinctiveFeatures": "optional",
-      "personality": "string",
+      "personality": "how this character behaves in this story — not generic, specific to this script",
+      "gender": "male | female",
       "voice": { "gender": "male | female | neutral", "age": "child | teen | adult | elder", "tone": "string", "style": "string" },
-      "defaultExpression": "string",
-      "identityLock": "what must stay identical in every scene"
+      "defaultExpression": "neutral | happy | curious | scared | sad | angry | surprised | confused",
+      "identityLock": "what must stay identical in every scene",
+      "assetNeeds": {
+        "onScreen": true,
+        "expressions": ["curious", "scared", "surprised"],
+        "canonicalViews": ["front", "right"],
+        "walks": ["tiptoe:right", "walk:front"]
+      }
+    },
+    {
+      "characterId": "char_002",
+      "name": "voice-only character example",
+      "role": "supporting",
+      "gender": "female",
+      "species": "human",
+      "appearance": "not needed — never seen on screen",
+      "clothing": "not needed",
+      "personality": "worried and urgent — only heard through a phone",
+      "voice": { "gender": "female", "age": "adult", "tone": "urgent" },
+      "defaultExpression": "neutral",
+      "assetNeeds": {
+        "onScreen": false,
+        "expressions": [],
+        "canonicalViews": [],
+        "walks": []
+      }
     }
   ],
   "scenes": [
@@ -170,6 +316,7 @@ Your movement fields tell it exactly which sets to make, so be precise and keep 
       "sceneDescription": "what happens",
       "backgroundPrompt": "empty environment only, no characters, no text",
       "charactersPresent": ["char_001"],
+      "voiceOnlyCharacters": ["char_002"],
       "narration": "storyteller line(s) for this scene",
       "dialogueLines": [
         {
@@ -182,6 +329,17 @@ Your movement fields tell it exactly which sets to make, so be precise and keep 
           "expression": "happy",
           "delivery": "how it is said, e.g. softly, excitedly",
           "requiresLipSync": true
+        },
+        {
+          "dialogueId": "dlg_001_02",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "a voice-only character (phone, behind a door)",
+          "text": "spoken words only",
+          "emotion": "worried",
+          "delivery": "urgent, over a crackling phone line",
+          "onScreen": false,
+          "requiresLipSync": false
         }
       ],
       "characterActions": [
@@ -195,6 +353,15 @@ Your movement fields tell it exactly which sets to make, so be precise and keep 
           "endPosition": "center",
           "expression": "happy",
           "bodyMovement": "optional detail"
+        },
+        {
+          "characterId": "char_001",
+          "animation": "turn",
+          "facingDirection": "front",
+          "action": "Turns back towards the camera",
+          "startPosition": "center",
+          "endPosition": "center",
+          "expression": "surprised"
         }
       ],
       "camera": { "shotType": "Wide shot", "movement": "Slow push in", "angle": "optional", "focus": "optional" },
@@ -237,11 +404,24 @@ Put them in `characters[].voice`, `globalContinuity` and `endScreen` inside the 
 - [ ] `sceneNumber` runs 1…N, `sceneId` and `dialogueId` are unique.
 - [ ] Each `durationSeconds` is 2–120 and the total is within ±10% of `estimatedDurationSeconds`.
 - [ ] No `backgroundPrompt` mentions a character, text or logo.
+- [ ] If using comparison panels: each `panels[i].backgroundPrompt` describes only the empty environment (no characters, no text).
 - [ ] Every `emotion`, `expression`, `animation`, `gait`, `travelDirection`, `shotType`, `transition`,
   `visualEffects` value is from section 2.
 - [ ] Every walk has `gait` and `travelDirection`, and its start/end positions agree with the direction.
 - [ ] Nobody speaks while walking away from the camera; each action entry holds one movement.
 - [ ] Narration and dialogue are in {{LANGUAGE}}; prompts and actions are in English.
+- [ ] Characters only heard are in `voiceOnlyCharacters` (not `charactersPresent`), their lines have
+  `"onScreen": false`, and they have no `characterActions` or `expression`.
+- [ ] Every on-screen dialogue line and action has an `expression`, and each main character's
+  expressions change with the story (not one expression throughout).
+- [ ] Every standing action has `facingDirection`; every walk has `travelDirection`.
+- [ ] Each on-screen main character moves at least once every one or two scenes.
+- [ ] Every character has `assetNeeds` with `onScreen`, `expressions`, `canonicalViews` and `walks`.
+- [ ] Voice-only characters have `"onScreen": false` and all three arrays empty.
+- [ ] Each `expression` in `assetNeeds.expressions` appears in at least one on-screen line or action.
+- [ ] Each direction in `assetNeeds.canonicalViews` appears as a `facingDirection` or `travelDirection`; `front` is always included.
+- [ ] Each entry in `assetNeeds.walks` matches a walk action's `gait:travelDirection`.
+- [ ] The first line is a hook, and the story ends on a twist or a question.
 
 ## 7. Extensions (new ideas and features)
 

@@ -3,7 +3,15 @@ export type VideoTemplateId =
   | 'moral-story'
   | 'educational'
   | 'nursery-learning'
-  | 'intro-outro';
+  | 'intro-outro'
+  | 'comparison'
+  | 'top-list'
+  | 'did-you-know'
+  | 'quiz-reveal'
+  | 'myth-vs-fact'
+  | 'story-time'
+  | 'motivation'
+  | 'mystery';
 
 export type SubtitleThemeId =
   | 'speech-bubble'
@@ -49,6 +57,54 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     id: 'intro-outro',
     label: 'Intro / Outro',
     description: 'Balanced classic captions tailored for short series openers.',
+    defaultSubtitleTheme: 'classic',
+  },
+  {
+    id: 'comparison',
+    label: 'Comparison / Split Screen',
+    description: 'Side-by-side panels for any comparison: eras, places, before/after, options — with classic narration subtitles.',
+    defaultSubtitleTheme: 'classic',
+  },
+  {
+    id: 'top-list',
+    label: 'Top N Countdown',
+    description: 'Count down your best picks — #5 to #1 — with a bold hook card and a countdown badge.',
+    defaultSubtitleTheme: 'karaoke',
+  },
+  {
+    id: 'did-you-know',
+    label: 'Did You Know / Facts',
+    description: 'Hook with a question card, then reveal fascinating facts one by one with numbered badges.',
+    defaultSubtitleTheme: 'karaoke',
+  },
+  {
+    id: 'quiz-reveal',
+    label: 'Quiz: Guess & Reveal',
+    description: 'Pose a quiz question, let viewers think, then reveal the answer dramatically.',
+    defaultSubtitleTheme: 'classic',
+  },
+  {
+    id: 'myth-vs-fact',
+    label: 'Myth vs Fact',
+    description: 'Two-panel split showing the myth on one side and the fact on the other — debunking made visual.',
+    defaultSubtitleTheme: 'classic',
+  },
+  {
+    id: 'story-time',
+    label: 'Story Time / POV',
+    description: 'Cinematic dark look for immersive first-person or storytelling narratives with a progress bar.',
+    defaultSubtitleTheme: 'classic',
+  },
+  {
+    id: 'motivation',
+    label: 'Motivational Quote',
+    description: 'Bold kinetic typography with slow zoom — one powerful message per scene, minimal captions.',
+    defaultSubtitleTheme: 'minimal',
+  },
+  {
+    id: 'mystery',
+    label: 'Mystery / Dark Documentary',
+    description: 'Vignette and grain overlay with typewriter-style captions for suspense and documentary storytelling.',
     defaultSubtitleTheme: 'classic',
   },
 ];

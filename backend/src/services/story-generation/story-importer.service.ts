@@ -48,6 +48,8 @@ import { generateVisemeCues } from '../audio-generation/viseme-generator.js';
 import {
   resolveEffectiveLanguage,
   resolveCanonicalVoiceForCharacter,
+  normalizeCharacterGender,
+  inferCharacterGender,
 } from '../audio-generation/language-resolver.service.js';
 import { randomUUID } from 'crypto';
 import {
@@ -123,6 +125,7 @@ export interface DraftStoryboardScene {
   lighting?: string;
   sceneNotes?: string[];
   pacing?: string;
+  panels?: Array<{ label?: string; backgroundPrompt: string }>;
   suggestedOverlays: DraftOverlayItem[];
   breakdown?: ProductionBreakdown;
   shots?: any[];
@@ -161,6 +164,8 @@ export interface DraftStoryboardResult {
 export interface ImportDraftScenesInput {
   storyId: string;
   scenes: DraftStoryboardScene[];
+  /** Characters from the parse result, used for gender-aware voice assignment. */
+  characters?: Array<{ name: string; gender?: string; description?: string; role?: string; species?: string }>;
   importMode: 'replace' | 'append';
   updateStoryMetadata?: boolean;
   title?: string;
@@ -540,6 +545,7 @@ export class StoryImporterService {
       lighting: s.lighting,
       sceneNotes: s.sceneNotes || [],
       pacing: s.pacing,
+      ...(s.panels ? { panels: s.panels } : {}),
       durationSeconds: s.durationSeconds,
     }));
 
@@ -759,6 +765,13 @@ export class StoryImporterService {
     const isHindi = language ? language.toLowerCase().includes('hi') : true;
     const voiceEngine = normalizeVoiceEngine(input.voiceEngine);
     const voiceLang: 'hi' | 'en' = isHindi ? 'hi' : 'en';
+    // Build a name->gender map from declared characters (with gender) or by inference
+    const charGenderMap = new Map<string, import('../audio-generation/language-resolver.service.js').CharacterGender>();
+    for (const ch of (input.characters || [])) {
+      const cName = String(ch.name || '').trim();
+      const cGender = normalizeCharacterGender(ch.gender) ?? inferCharacterGender(ch.name, ch.description);
+      if (cName && cGender) charGenderMap.set(cName.toLowerCase(), cGender);
+    }
     // Narrator first, so characters get the other voices of the engine when there are enough.
     const takenVoices = new Set<string>();
     const narratorVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter('Narrator', voiceLang), voiceLang, takenVoices);
@@ -914,7 +927,8 @@ export class StoryImporterService {
           const isSparky = lower === 'sparky' || lower.startsWith('sparky ');
           const isSammy = lower === 'sammy' || lower.startsWith('sammy ');
 
-          const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(name, voiceLang), voiceLang, takenVoices);
+          const charGender = charGenderMap.get(name.toLowerCase()) ?? inferCharacterGender(name);
+          const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(name, voiceLang, charGender), voiceLang, takenVoices);
           const voiceConfig = {
             voiceId: engineVoice.voiceId,
             provider: engineVoice.provider,
@@ -1574,7 +1588,8 @@ export class StoryImporterService {
       let charRec = await getCharacterByName(cleanName);
       let charId = charRec?.id;
       if (!charRec) {
-        const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(cleanName, voiceLang), voiceLang, takenVoices);
+        const charGender = normalizeCharacterGender((char as any).gender) ?? inferCharacterGender(cleanName, (char as any).description);
+        const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(cleanName, voiceLang, charGender), voiceLang, takenVoices);
         const voiceConfig = {
           voiceId: engineVoice.voiceId,
           provider: engineVoice.provider,

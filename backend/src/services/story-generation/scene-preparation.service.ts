@@ -620,6 +620,15 @@ export class ScenePreparationService {
         dialogueLines,
       };
 
+      // Carry comparison panels into animationData so the editor and Remotion can render them
+      if (sc.panels && sc.panels.length >= 2) {
+        const panelData = sc.panels.map((p: { label?: string; backgroundPrompt: string }) => ({
+          label: p.label,
+          prompt: p.backgroundPrompt,
+        }));
+        (animationData as any).background = { ...((animationData as any).background || {}), panels: panelData };
+      }
+
       // Attach structured dialogue and actions to animationData for editor & inspector backward compatibility
       (animationData as any).dialogue = (sc.dialogue || []).map((d) => ({
         speaker: d.characterName,

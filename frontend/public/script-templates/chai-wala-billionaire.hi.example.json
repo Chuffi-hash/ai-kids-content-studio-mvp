@@ -1,0 +1,158 @@
+{
+  "schemaVersion": "2.0",
+  "title": "₹5 की चाय",
+  "logline": "एक अरबपति से पूछा गया — ज़िंदगी का turning point क्या था? जवाब था: एक बूढ़े चायवाले की ₹5 की चाय, जो उधार में मिली थी।",
+  "lesson": "छोटी-सी दया किसी की ज़िंदगी बदल सकती है। पैसे से नहीं — भरोसे से।",
+  "targetAudience": "Youth, entrepreneurs, all ages",
+  "genre": "Inspirational / Emotional",
+  "language": "Hindi",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "9:16",
+  "estimatedDurationSeconds": 75,
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "सूत्रधार",
+      "role": "narrator",
+      "gender": "male",
+      "species": "human",
+      "description": "शांत, भावुक सूत्रधार — धीरे-धीरे कहानी की परत खोलता है।",
+      "voice": { "gender": "male", "age": "adult" }
+    },
+    {
+      "characterId": "char_002",
+      "name": "आदित्य",
+      "role": "protagonist",
+      "gender": "male",
+      "species": "human",
+      "description": "22 साल का लड़का — सपनों से भरा, जेब से खाली। बाद में एक बड़ी कंपनी का founder।",
+      "voice": { "gender": "male", "age": "young" }
+    },
+    {
+      "characterId": "char_003",
+      "name": "रमेश काका",
+      "role": "supporting",
+      "gender": "male",
+      "species": "human",
+      "description": "60 साल का चायवाला — झुर्रियाँ हैं, पर आँखों में गर्मजोशी है। कम बोलते हैं, पर जो बोलते हैं वो याद रहता है।",
+      "voice": { "gender": "male", "age": "elder" }
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "प्रेस कॉन्फ्रेंस",
+      "durationSeconds": 15,
+      "location": "बड़े शहर का ऑडिटोरियम — दिन",
+      "timeOfDay": "Afternoon",
+      "weather": "Indoor",
+      "backgroundPrompt": "Modern Indian conference hall, young billionaire entrepreneur on stage under bright spotlights, press cameras flashing, large screen behind him showing company logo, suited audience, professional setting",
+      "narration": "आदित्य शर्मा — 28 साल, 500 करोड़ की कंपनी। एक पत्रकार ने पूछा वो सवाल जो हर कोई जानना चाहता था।",
+      "dialogue": [
+        {
+          "character": "आदित्य",
+          "characterId": "char_002",
+          "text": "मेरी ज़िंदगी का turning point? एक ₹5 की चाय थी।",
+          "emotion": "calm",
+          "expression": "thoughtful"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "5 साल पहले",
+      "durationSeconds": 25,
+      "location": "सड़क किनारे चाय की दुकान — शाम",
+      "timeOfDay": "Evening",
+      "weather": "Cloudy",
+      "backgroundPrompt": "Roadside tea stall in India at dusk, old man making chai on a gas stove, steam rising from kettle, clay cups stacked, dim yellow bulb hanging, a young man sitting alone on a wooden bench looking exhausted and defeated, rejection letter crumpled in his hand",
+      "narration": "पाँच साल पहले — आदित्य के पास न पैसे थे, न investor, न उम्मीद। तीन बार reject हो चुका था। उस शाम वो एक पुरानी चाय की दुकान पर बैठ गया।",
+      "dialogue": [
+        {
+          "character": "रमेश काका",
+          "characterId": "char_003",
+          "text": "चाय लेगा बेटा?",
+          "emotion": "calm",
+          "expression": "friendly"
+        },
+        {
+          "character": "आदित्य",
+          "characterId": "char_002",
+          "text": "काका... मेरे पास पैसे नहीं हैं।",
+          "emotion": "sad",
+          "expression": "serious"
+        },
+        {
+          "character": "रमेश काका",
+          "characterId": "char_003",
+          "text": "जब कमाओ तब देना।",
+          "emotion": "calm",
+          "expression": "friendly"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "वो एक बात",
+      "durationSeconds": 20,
+      "location": "वही चाय की दुकान — थोड़ी देर बाद",
+      "timeOfDay": "Evening",
+      "weather": "Cloudy",
+      "backgroundPrompt": "Same roadside tea stall, old tea seller sitting across from the young man, two clay cups of chai between them, warm evening light from the stall, intimate and quiet moment, city noise in the background",
+      "narration": "चाय पीते-पीते आदित्य ने पूछा।",
+      "dialogue": [
+        {
+          "character": "आदित्य",
+          "characterId": "char_002",
+          "text": "काका, तुमने बिना जाने मुझ पर भरोसा क्यों किया?",
+          "emotion": "curious",
+          "expression": "thoughtful"
+        },
+        {
+          "character": "रमेश काका",
+          "characterId": "char_003",
+          "text": "हार मान लेने वाले लोग यहाँ नहीं बैठते। वो घर चले जाते हैं। तू अभी यहाँ है — इसका मतलब तू अभी हारा नहीं।",
+          "emotion": "wise",
+          "expression": "serious"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_004",
+      "sceneNumber": 4,
+      "title": "वापसी",
+      "durationSeconds": 15,
+      "location": "वही चाय की दुकान — आज",
+      "timeOfDay": "Morning",
+      "weather": "Sunny",
+      "backgroundPrompt": "Same roadside tea stall, now the young billionaire standing there in simple clothes, paying for chai, old tea seller recognizing him with tearful eyes, morning sunlight, warm emotional reunion, a small crowd gathering",
+      "narration": "उस दिन के बाद आदित्य उठा। तीन महीने बाद पहला investor मिला। पाँच साल बाद — 500 करोड़ की कंपनी। और आज, वो पहला काम जो उसने किया।",
+      "dialogue": [
+        {
+          "character": "आदित्य",
+          "characterId": "char_002",
+          "text": "काका, ये लो — ₹5। और ये — उस पैसे से तुम्हारे गाँव में एक स्कूल बन रहा है।",
+          "emotion": "emotional",
+          "expression": "tearful"
+        },
+        {
+          "character": "रमेश काका",
+          "characterId": "char_003",
+          "text": "अरे बेटा... मैंने तो बस चाय दी थी।",
+          "emotion": "emotional",
+          "expression": "tearful"
+        },
+        {
+          "character": "सूत्रधार",
+          "characterId": "char_001",
+          "role": "narrator",
+          "text": "नहीं काका। तुमने चाय नहीं दी थी। तुमने भरोसा दिया था।",
+          "emotion": "calm"
+        }
+      ]
+    }
+  ]
+}

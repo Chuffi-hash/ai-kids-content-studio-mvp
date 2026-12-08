@@ -1,4 +1,17 @@
-export type VideoTemplateId = 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+export type VideoTemplateId =
+  | 'kids-story'
+  | 'moral-story'
+  | 'educational'
+  | 'nursery-learning'
+  | 'intro-outro'
+  | 'comparison'
+  | 'top-list'
+  | 'did-you-know'
+  | 'quiz-reveal'
+  | 'myth-vs-fact'
+  | 'story-time'
+  | 'motivation'
+  | 'mystery';
 export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
 export type TemplateDecorStyle = 'playful' | 'moral' | 'educational' | 'nursery' | 'cinematic';
 
@@ -73,6 +86,94 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     tagLabel: 'Studio Presentation',
     showIntroCard: true,
     showOutroCard: true,
+  },
+  {
+    id: 'comparison',
+    label: 'Comparison / Split Screen',
+    description: 'Side-by-side panels for any comparison: eras, places, before/after, options — with classic narration subtitles.',
+    subtitleTheme: 'classic',
+    titleColor: '#fffbe6',
+    titleBadgeBg: 'rgba(161, 120, 60, 0.28)',
+    titleBadgeBorder: 'rgba(217, 160, 80, 0.60)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Comparison',
+  },
+  {
+    id: 'top-list',
+    label: 'Top N Countdown',
+    description: 'Count down your best picks — #5 to #1 — with a bold hook card and a countdown badge on each scene.',
+    subtitleTheme: 'karaoke',
+    titleColor: '#fef9c3',
+    titleBadgeBg: 'rgba(234, 179, 8, 0.30)',
+    titleBadgeBorder: 'rgba(253, 224, 71, 0.65)',
+    decorStyle: 'educational',
+    tagLabel: 'Top List',
+  },
+  {
+    id: 'did-you-know',
+    label: 'Did You Know / Facts',
+    description: 'Hook with a question card, then reveal fascinating facts one by one with numbered badges.',
+    subtitleTheme: 'karaoke',
+    titleColor: '#e0f2fe',
+    titleBadgeBg: 'rgba(14, 165, 233, 0.28)',
+    titleBadgeBorder: 'rgba(56, 189, 248, 0.60)',
+    decorStyle: 'educational',
+    tagLabel: 'Did You Know?',
+  },
+  {
+    id: 'quiz-reveal',
+    label: 'Quiz: Guess & Reveal',
+    description: 'Pose a quiz question, let viewers think, then reveal the answer dramatically.',
+    subtitleTheme: 'classic',
+    titleColor: '#faf5ff',
+    titleBadgeBg: 'rgba(168, 85, 247, 0.28)',
+    titleBadgeBorder: 'rgba(216, 180, 254, 0.65)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Quiz Time',
+  },
+  {
+    id: 'myth-vs-fact',
+    label: 'Myth vs Fact',
+    description: 'Two-panel split showing the myth on one side and the fact on the other — debunking made visual.',
+    subtitleTheme: 'classic',
+    titleColor: '#fff1f2',
+    titleBadgeBg: 'rgba(239, 68, 68, 0.22)',
+    titleBadgeBorder: 'rgba(252, 165, 165, 0.60)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Myth vs Fact',
+  },
+  {
+    id: 'story-time',
+    label: 'Story Time / POV',
+    description: 'Cinematic dark look for immersive first-person or storytelling narratives with a progress bar.',
+    subtitleTheme: 'classic',
+    titleColor: '#f8fafc',
+    titleBadgeBg: 'rgba(15, 23, 42, 0.75)',
+    titleBadgeBorder: 'rgba(148, 163, 184, 0.40)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Story Time',
+  },
+  {
+    id: 'motivation',
+    label: 'Motivational Quote',
+    description: 'Bold kinetic typography with slow zoom — one powerful message per scene, minimal captions.',
+    subtitleTheme: 'minimal',
+    titleColor: '#ffffff',
+    titleBadgeBg: 'rgba(0, 0, 0, 0.55)',
+    titleBadgeBorder: 'rgba(255, 255, 255, 0.25)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Motivation',
+  },
+  {
+    id: 'mystery',
+    label: 'Mystery / Dark Documentary',
+    description: 'Vignette and grain overlay with typewriter-style captions for suspense and documentary storytelling.',
+    subtitleTheme: 'classic',
+    titleColor: '#f1f5f9',
+    titleBadgeBg: 'rgba(30, 27, 75, 0.70)',
+    titleBadgeBorder: 'rgba(99, 102, 241, 0.45)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Mystery',
   },
 ];
 

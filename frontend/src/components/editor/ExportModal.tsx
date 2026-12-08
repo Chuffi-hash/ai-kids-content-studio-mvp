@@ -17,6 +17,7 @@ import { outputFormatToAspectRatio } from '../../types/productionConfig';
 import {
   SUBTITLE_THEME_OPTIONS,
   VIDEO_TEMPLATE_OPTIONS,
+  VideoTemplateId,
   getDefaultSubtitleThemeForTemplate,
 } from './productionOptions';
 import {
@@ -66,9 +67,9 @@ interface ExportModalProps {
   initialFormat?: AspectRatioType;
   alignmentStatus?: WordAlignmentStatusResponse | null;
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
-  templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+  templateId?: VideoTemplateId;
   onProductionSettingsUpdated?: (settings: {
-    templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+    templateId?: VideoTemplateId;
     subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
   }) => void;
   onExportSuccess: (videoUrl: string) => void;
@@ -94,7 +95,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [resolution, setResolution] = useState<'1080p' | '720p'>('720p');
   const [fps, setFps] = useState<number>(30);
   const [renderer, setRenderer] = useState<'ffmpeg' | 'remotion'>('remotion');
-  const [templateId, setTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>(
+  const [templateId, setTemplateId] = useState<VideoTemplateId>(
     propTemplateId || 'kids-story',
   );
   const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>(

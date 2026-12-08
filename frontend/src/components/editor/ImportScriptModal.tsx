@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SCRIPT_TEMPLATE_FILES } from '../../utils/scriptTemplates';
 import { ScriptTemplateWizard } from '../story/ScriptTemplateWizard';
+import { DialogueVoiceOptions } from '../story/DialogueVoiceOptions';
 import {
   DraftStoryboardResult,
   DraftStoryboardScene,
@@ -51,10 +52,12 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
 }) => {
   const [step, setStep] = useState<'input' | 'review'>('input');
   const [rawText, setRawText] = useState<string>('');
-  const [selectedLanguage, setSelectedLanguage] = useState<'Hindi' | 'English'>('Hindi');
+  const [selectedLanguage, setSelectedLanguage] = useState<'Hindi' | 'English' | 'auto'>('auto');
+  const [selectedVoiceEngine, setSelectedVoiceEngine] = useState<'kokoro' | 'fish_audio' | 'edge_tts' | ''>('');
   const [targetDurationSeconds, setTargetDurationSeconds] = useState<number>(0);
   const [isParsing, setIsParsing] = useState<boolean>(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [aiNormalized, setAiNormalized] = useState<{ provider: string; model: string } | null>(null);
   const [templateAspectRatio, setTemplateAspectRatio] = useState<'16:9' | '9:16' | '1:1' | '4:5'>('16:9');
 
   // Review step state
@@ -152,7 +155,7 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
     });
   };
 
-  const handleParse = async () => {
+  const handleParse = async (aiAssist?: 'auto' | 'always') => {
     if (!rawText.trim()) {
       setParseError('Please paste your script text first.');
       return;
@@ -161,17 +164,21 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
     try {
       setIsParsing(true);
       setParseError(null);
+      setAiNormalized(null);
 
       const parsed = await parseScriptForDraft({
         rawText: rawText.trim(),
-        language: selectedLanguage,
+        language: selectedLanguage !== 'auto' ? selectedLanguage : undefined,
         title: storyTitle,
         targetDuration: targetDurationSeconds > 0 ? targetDurationSeconds : undefined,
         targetDurationSeconds: targetDurationSeconds > 0 ? targetDurationSeconds : undefined,
         storyId,
         existingCharacters,
+        aiAssist: aiAssist || 'auto',
+        voiceEngine: selectedVoiceEngine || undefined,
       });
 
+      if (parsed.aiNormalized) setAiNormalized(parsed.aiNormalized);
       setDraftResult(parsed);
       setReviewTitle(parsed.title || storyTitle || 'Imported Story');
       setStep('review');
@@ -195,11 +202,13 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
 
       const res = await importDraftScenes(storyId, {
         scenes: draftResult.scenes,
+        characters: draftResult.characters as any,
         importMode,
         updateStoryMetadata: updateTitleOnImport,
         title: reviewTitle,
         targetDurationSeconds: draftResult.targetDurationSeconds,
-        language: selectedLanguage,
+        language: selectedLanguage !== 'auto' ? selectedLanguage : undefined,
+        voiceEngine: selectedVoiceEngine || undefined,
       });
 
       onImportSuccess(res.scenes, updateTitleOnImport ? reviewTitle : undefined);
@@ -266,9 +275,9 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
     const newLine: DraftDialogueLine = {
       id: `diag-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       characterName: defaultSpeaker,
-      text: selectedLanguage === 'Hindi' ? 'नमस्ते दोस्तों!' : 'Hello friends!',
+      text: selectedLanguage === 'English' ? 'Hello friends!' : 'नमस्ते दोस्तों!',
       emotion: 'happy',
-      voice: selectedLanguage === 'Hindi' ? 'hf_alpha' : 'bm_daniel',
+      voice: selectedLanguage === 'English' ? 'bm_daniel' : 'hf_alpha',
     };
     newScenes[sceneIdx] = {
       ...newScenes[sceneIdx],
@@ -415,8 +424,24 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
                       onChange={(e) => setSelectedLanguage(e.target.value as any)}
                       style={{ padding: '4px 10px', fontSize: '12px' }}
                     >
+                      <option value="auto">Auto (detect)</option>
                       <option value="Hindi">Hindi (हिंदी)</option>
                       <option value="English">English</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    Voice Engine:
+                    <select
+                      className="ed-select"
+                      value={selectedVoiceEngine}
+                      onChange={(e) => setSelectedVoiceEngine(e.target.value as any)}
+                      style={{ padding: '4px 10px', fontSize: '12px' }}
+                    >
+                      <option value="">Auto</option>
+                      <option value="kokoro">Kokoro TTS</option>
+                      <option value="fish_audio">Fish Audio</option>
+                      <option value="edge_tts">Edge TTS — Microsoft Neural (best Hindi)</option>
                     </select>
                   </label>
 
@@ -531,6 +556,12 @@ Effects: sunshine_rays
             </div>
           ) : (
             <div>
+              {/* AI conversion notice */}
+              {aiNormalized && (
+                <div style={{ marginBottom: '10px', padding: '7px 12px', background: 'rgba(99,102,241,0.1)', border: '1px solid rgba(99,102,241,0.3)', borderRadius: '6px', fontSize: '11.5px', color: '#818cf8', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  🤖 Converted by AI ({aiNormalized.provider} · {aiNormalized.model}). Review all scenes before saving.
+                </div>
+              )}
               {/* Step 2: Review & Customization */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', marginBottom: '20px', padding: '14px', background: 'var(--ed-surface-elevated)', borderRadius: '8px', border: '1px solid var(--ed-border)', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -953,12 +984,7 @@ Effects: sunshine_rays
                                   onChange={(e) => handleUpdateDialogueLine(scIdx, dIdx, { voice: e.target.value })}
                                   style={{ width: '100%', fontSize: '11px', padding: '3px 6px' }}
                                 >
-                                  <option value="hf_alpha">hf_alpha (Hindi F)</option>
-                                  <option value="hf_beta">hf_beta (Hindi M)</option>
-                                  <option value="bm_daniel">bm_daniel (Eng M)</option>
-                                  <option value="af_heart">af_heart (Eng F)</option>
-                                  <option value="af_bella">af_bella (Girl)</option>
-                                  <option value="bm_george">bm_george (Bear)</option>
+                                  <DialogueVoiceOptions current={d.voice} />
                                 </select>
                               </div>
 
@@ -1068,12 +1094,23 @@ Effects: sunshine_rays
               <button
                 type="button"
                 className="ed-btn-export"
-                onClick={handleParse}
+                onClick={() => handleParse('auto')}
                 disabled={isParsing || !rawText.trim()}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
                 <SparklesIcon size={14} />
                 <span>{isParsing ? 'Interpreting Script...' : 'Parse Script →'}</span>
+              </button>
+              <button
+                type="button"
+                className="ed-btn-action"
+                onClick={() => handleParse('always')}
+                disabled={isParsing || !rawText.trim()}
+                title="Let AI understand and reformat any script style"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11.5px' }}
+              >
+                <SparklesIcon size={13} />
+                <span>{isParsing ? '...' : '🤖 Convert with AI'}</span>
               </button>
             </>
           ) : (

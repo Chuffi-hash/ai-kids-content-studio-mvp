@@ -1,4 +1,5 @@
 import React from 'react';
+import { DialogueVoiceOptions } from './DialogueVoiceOptions';
 import {
   DraftStoryboardResult,
   DraftStoryboardScene,
@@ -730,10 +731,7 @@ export const StoryboardReviewScreen: React.FC<StoryboardReviewScreenProps> = ({
                           handleUpdateDialogue(sceneIdx, diagIdx, 'voice', e.target.value)
                         }
                       >
-                        <option value="hf_alpha">Kokoro Hindi Female (hf_alpha)</option>
-                        <option value="hf_beta">Kokoro Hindi Male (hf_beta)</option>
-                        <option value="af_heart">Kokoro English Female (af_heart)</option>
-                        <option value="bm_daniel">Kokoro English Male (bm_daniel)</option>
+                        <DialogueVoiceOptions current={line.voice || 'hf_alpha'} />
                       </select>
 
                       {/* Dialogue Spoken Line */}

@@ -450,15 +450,18 @@ export class GenerationOrchestratorService {
     promptOverride?: string;
     aspectRatio?: string;
     testMockBuffer?: Buffer;
+    panelIndex?: number;
   }): Promise<ImportAssetResult> {
     const {
       storyId,
       sceneId,
       provider = "gemini_api",
-      promptOverride,
       aspectRatio,
       testMockBuffer,
+      panelIndex,
     } = params;
+
+    let promptOverride = params.promptOverride;
 
     // 1. Resolve Story & Scene Context
     const context = await StoryContextService.resolveStoryContext(storyId, {
@@ -470,6 +473,12 @@ export class GenerationOrchestratorService {
 
     if (!scene) {
       throw new Error(`Scene ${sceneId} not found in story ${storyId}`);
+    }
+
+    // For panel generation: auto-pick the panel's prompt if none was explicitly supplied
+    const bgPanels = (scene.animationData as any)?.background?.panels as Array<{ label?: string; prompt?: string; imageUrl?: string }> | undefined;
+    if (!promptOverride && panelIndex != null && bgPanels && bgPanels[panelIndex]) {
+      promptOverride = bgPanels[panelIndex].prompt || '';
     }
 
     // 2. Compose strict environment-only prompt
@@ -586,6 +595,36 @@ export class GenerationOrchestratorService {
             completedAt: new Date(),
           });
         } catch {}
+
+        // For non-primary panels (index ≥ 1): save the URL into panels[i].imageUrl
+        // without creating an active background version or replacing the main imageUrl.
+        if (panelIndex != null && panelIndex > 0 && importResult.imageUrl) {
+          try {
+            const latestScene = await getSceneBySceneId(scene.sceneId);
+            if (latestScene) {
+              const anim = (latestScene.animationData || {}) as any;
+              const existingPanels: Array<Record<string, unknown>> = Array.isArray(anim.background?.panels)
+                ? [...anim.background.panels]
+                : [];
+              existingPanels[panelIndex] = { ...(existingPanels[panelIndex] || {}), imageUrl: importResult.imageUrl };
+              const patchedAnim = {
+                ...anim,
+                background: {
+                  ...anim.background,
+                  // Revert main imageUrl to what it was before this call
+                  imageUrl: (scene.animationData as any)?.background?.imageUrl || anim.background?.imageUrl,
+                  panels: existingPanels,
+                },
+              };
+              await updateScene(scene.sceneId, {
+                imageUrl: (scene.animationData as any)?.background?.imageUrl || latestScene.imageUrl || undefined,
+                animationData: patchedAnim,
+              });
+            }
+          } catch (patchErr) {
+            console.warn('[Orchestrator] Could not patch panels[' + panelIndex + '].imageUrl:', patchErr);
+          }
+        }
 
         return importResult;
       }
@@ -792,6 +831,28 @@ export class GenerationOrchestratorService {
             );
           }
 
+          const flowImageUrl = completedResult.imageUrl || completedResult.url;
+
+          // For non-primary panels: save panel imageUrl without replacing main background
+          if (panelIndex != null && panelIndex > 0 && flowImageUrl) {
+            try {
+              const latestScene = await getSceneBySceneId(scene.sceneId);
+              if (latestScene) {
+                const anim = (latestScene.animationData || {}) as any;
+                const existingPanels: Array<Record<string, unknown>> = Array.isArray(anim.background?.panels)
+                  ? [...anim.background.panels]
+                  : [];
+                existingPanels[panelIndex] = { ...(existingPanels[panelIndex] || {}), imageUrl: flowImageUrl };
+                await updateScene(scene.sceneId, {
+                  imageUrl: (scene.animationData as any)?.background?.imageUrl || latestScene.imageUrl || undefined,
+                  animationData: { ...anim, background: { ...anim.background, panels: existingPanels } },
+                });
+              }
+            } catch (patchErr) {
+              console.warn('[Orchestrator] Could not patch panels[' + panelIndex + '].imageUrl (flow):', patchErr);
+            }
+          }
+
           return {
             success: true,
             jobId: jobRecord.id,
@@ -800,7 +861,7 @@ export class GenerationOrchestratorService {
             target: "scene_background",
             assetId: scene.sceneId,
             sceneId: scene.sceneId,
-            imageUrl: completedResult.imageUrl || completedResult.url,
+            imageUrl: flowImageUrl,
             aspectRatio: promptData.aspectRatio,
             message:
               "Google Flow background generation completed and imported successfully.",

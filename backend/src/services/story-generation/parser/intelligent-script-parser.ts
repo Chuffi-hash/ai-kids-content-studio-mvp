@@ -29,6 +29,8 @@ import { PromptSynthesizer, DEFAULT_PROJECT_LOOK } from './prompt-synthesizer.js
 import {
   resolveEffectiveLanguage,
   resolveCanonicalVoiceForCharacter,
+  normalizeCharacterGender,
+  inferCharacterGender,
 } from '../../audio-generation/language-resolver.service.js';
 
 const NARRATOR_SPEAKER_ALIASES = new Set([
@@ -441,6 +443,10 @@ const EMOTION_SYNONYMS: Array<[RegExp, string]> = [
   [/wonder|interest|inquisit|curious|जिज्ञास/u, 'curious'],
   [/sad|unhappy|upset|lonely|cry|उदास|दुखी/u, 'sad'],
   [/serious|firm|stern|wise|गंभीर/u, 'serious'],
+  [/philosoph|reflect|thoughtful|ponder|nostalg|विचार|याद/u, 'calm'],
+  [/asham|guilt|regret|emotional|tearful|शर्मिंद|भावुक|दुख/u, 'sad'],
+  [/quiet|hushed|धीमे|धीरे/u, 'whispering'],
+  [/amus|laugh|proud|loving|hopeful|grateful|हँस|हंस|गर्व/u, 'happy'],
 ];
 
 /** Maps free-form emotions ("Joyful", "Excitedly", "डरा हुआ") onto the voice/animation vocabulary. */
@@ -461,6 +467,7 @@ function resolveVoiceFromProfile(
   characterName: string,
   language: string,
   fallback: (name: string, lang: string) => string,
+  characterGender?: string,
 ): string {
   if (typeof voice === 'string' && voice.trim()) return voice.trim();
   const profile = voice && typeof voice === 'object' ? voice as Record<string, unknown> : {};
@@ -468,7 +475,7 @@ function resolveVoiceFromProfile(
     .find((value) => typeof value === 'string' && value.trim());
   if (typeof explicit === 'string') return explicit.trim();
   const base = fallback(characterName, language);
-  const gender = String(profile.gender || '').toLowerCase().trim();
+  const gender = String(profile.gender || characterGender || '').toLowerCase().trim();
   const wanted = /^(f|female|woman|girl|स्त्री|महिला)/u.test(gender)
     ? 'f'
     : (/^(m|male|man|boy|पुरुष)/u.test(gender) ? 'm' : '');
@@ -794,6 +801,98 @@ export interface ParseScriptOptions {
   platform?: string;
   aspectRatio?: string;
   targetAudience?: string;
+}
+
+/** Normalise any comparison-panel shape (panels, thenVsNow, beforeAfter, left/right, etc.) into a uniform array. */
+function normalizePanels(
+  sc: Record<string, unknown>,
+  sceneNumber: number,
+  scenePath: string,
+  declaredCharacters: Array<{ name: string }>,
+  warnAt: (path: string, code: string, severity: 'info' | 'warning' | 'error', message: string, sceneNumber?: number, suggestion?: string) => void,
+  nameAppearsIn: (name: string, text: string) => boolean,
+): Array<{ label?: string; backgroundPrompt: string }> | undefined {
+  const raw = sc as Record<string, unknown>;
+
+  // panels[] – the canonical form
+  if (Array.isArray(raw.panels) && raw.panels.length >= 2) {
+    const normalised = (raw.panels as Array<Record<string, unknown>>)
+      .map((p) => ({
+        label: p.label ? String(p.label).trim() : undefined,
+        backgroundPrompt: String(p.backgroundPrompt || p.background_prompt || p.prompt || '').trim(),
+      }))
+      .filter((p) => p.backgroundPrompt.length > 0)
+      .slice(0, 4);
+    if (normalised.length >= 2) {
+      normalised.forEach((p, i) => {
+        const mentioned = declaredCharacters.filter((c) => nameAppearsIn(c.name, p.backgroundPrompt));
+        if (mentioned.length > 0) {
+          warnAt(`${scenePath}.panels[${i}].backgroundPrompt`, 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
+            `Scene ${sceneNumber}: panels[${i}].backgroundPrompt mentions ${mentioned.map((c) => c.name).join(', ')}. Backgrounds are rendered as empty plates.`,
+            sceneNumber, 'Describe only the environment and put characters in characterActions.');
+        }
+      });
+      return normalised;
+    }
+  }
+
+  // thenVsNow – legacy alias: convert to panels
+  if (raw.thenVsNow && typeof raw.thenVsNow === 'object') {
+    const tvn = raw.thenVsNow as Record<string, unknown>;
+    const pastP = String(tvn.pastBackgroundPrompt || tvn.past_prompt || tvn.pastPrompt || '').trim();
+    const presentP = String(tvn.presentBackgroundPrompt || tvn.present_prompt || tvn.presentPrompt || '').trim();
+    if (pastP && presentP) {
+      const panels = [
+        { label: String(tvn.pastLabel || tvn.past_label || 'Then').trim() || undefined, backgroundPrompt: pastP },
+        { label: String(tvn.presentLabel || tvn.present_label || 'Now').trim() || undefined, backgroundPrompt: presentP },
+      ];
+      panels.forEach((p, i) => {
+        const mentioned = declaredCharacters.filter((c) => nameAppearsIn(c.name, p.backgroundPrompt));
+        if (mentioned.length > 0) {
+          warnAt(`${scenePath}.thenVsNow[${i}]`, 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
+            `Scene ${sceneNumber}: thenVsNow panel ${i} mentions ${mentioned.map((c) => c.name).join(', ')}. Backgrounds are rendered as empty plates.`,
+            sceneNumber, 'Describe only the environment and put characters in characterActions.');
+        }
+      });
+      return panels;
+    }
+  }
+
+  // comparison / splitScreen / beforeAfter with sub-fields
+  for (const alias of ['comparison', 'splitScreen', 'beforeAfter']) {
+    const obj = raw[alias];
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      const o = obj as Record<string, unknown>;
+      const pairs: Array<[string, string, string]> = [
+        ['before', 'after', 'Before/After'],
+        ['left', 'right', 'Left/Right'],
+        ['past', 'present', 'Past/Present'],
+        ['a', 'b', 'A/B'],
+      ];
+      for (const [k1, k2] of pairs) {
+        const p1 = String(o[k1 + 'BackgroundPrompt'] || o[k1 + '_prompt'] || o[k1] || '').trim();
+        const p2 = String(o[k2 + 'BackgroundPrompt'] || o[k2 + '_prompt'] || o[k2] || '').trim();
+        if (p1 && p2) {
+          return [
+            { label: String(o[k1 + 'Label'] || k1).trim() || undefined, backgroundPrompt: p1 },
+            { label: String(o[k2 + 'Label'] || k2).trim() || undefined, backgroundPrompt: p2 },
+          ];
+        }
+      }
+    }
+  }
+
+  // left / right as top-level keys
+  const leftP = String((raw.left as string | undefined) || '').trim();
+  const rightP = String((raw.right as string | undefined) || '').trim();
+  if (leftP && rightP) {
+    return [
+      { label: 'Left', backgroundPrompt: leftP },
+      { label: 'Right', backgroundPrompt: rightP },
+    ];
+  }
+
+  return undefined;
 }
 
 export class IntelligentScriptParser {
@@ -1644,7 +1743,7 @@ export class IntelligentScriptParser {
       aliases?: string[];
     }> = [];
 
-    type CanonicalCharacterRef = { id?: string; key: string; name: string; species?: string; voice?: string; role?: string };
+    type CanonicalCharacterRef = { id?: string; key: string; name: string; species?: string; voice?: string; role?: string; gender?: string };
     const keyToCharMap = new Map<string, CanonicalCharacterRef>();
     const idToCharMap = new Map<string, CanonicalCharacterRef>();
     const ambiguousCharacterKeys = new Set<string>();
@@ -1696,7 +1795,10 @@ export class IntelligentScriptParser {
       }
       // characterId ("char_001") is a script-local reference, not a database id.
       const localCharacterId = typeof ch.characterId === 'string' ? ch.characterId.trim() : '';
-      const characterKey = String(ch.characterKey || ch.key || localCharacterId || rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '_'));
+      const derivedKey = ch.characterKey || ch.key || localCharacterId || '';
+      const asciiKey = rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '_').replace(/^_+|_+$/g, '');
+      const characterKey = derivedKey ? String(derivedKey).trim()
+        : (asciiKey || `char_${characterIndex + 1}`);
       const normalizedKey = normalizeCharacterKey(characterKey);
       if (seenCharacterKeys.has(normalizedKey)) {
         warnAt(path + '.characterId', 'DUPLICATE_CHARACTER_ID', 'error',
@@ -1722,7 +1824,9 @@ export class IntelligentScriptParser {
         textOf(ch.distinctiveFeatures),
         ageText ? `Age ${ageText.replace(/^age\s+/i, '')}` : '',
       ]) || `Character ${rawName}`;
-      const charVoice = resolveVoiceFromProfile(ch.voice, rawName, language, IntelligentScriptParser.resolveDefaultVoice);
+      const declaredGender = normalizeCharacterGender(ch.gender)
+        ?? inferCharacterGender(rawName, textOf(ch.description), textOf(ch.role));
+      const charVoice = resolveVoiceFromProfile(ch.voice, rawName, language, IntelligentScriptParser.resolveDefaultVoice, declaredGender);
       const appearance = ch.appearance && typeof ch.appearance === 'object'
         ? ch.appearance
         : {
@@ -1738,6 +1842,7 @@ export class IntelligentScriptParser {
         id: typeof ch.id === 'string' && ch.id.trim() ? ch.id.trim() : undefined,
         characterKey,
         name: rawName,
+        gender: declaredGender,
         role: ch.role || (characterIndex === 0 ? 'protagonist' : 'supporting'),
         description,
         voice: charVoice,
@@ -1746,6 +1851,13 @@ export class IntelligentScriptParser {
         aliases: Array.isArray(ch.aliases)
           ? ch.aliases.filter((alias: any) => typeof alias === 'string' && alias.trim())
           : (typeof ch.aliases === 'string' ? splitMetadataValues(ch.aliases) : []),
+        personality: textOf(ch.personality) || undefined,
+        assetNeeds: ch.assetNeeds && typeof ch.assetNeeds === 'object' ? {
+          onScreen: ch.assetNeeds.onScreen !== false,
+          expressions: Array.isArray(ch.assetNeeds.expressions) ? ch.assetNeeds.expressions.filter((e: any) => typeof e === 'string') : [],
+          canonicalViews: Array.isArray(ch.assetNeeds.canonicalViews) ? ch.assetNeeds.canonicalViews.filter((v: any) => typeof v === 'string') : (Array.isArray(ch.assetNeeds.views) ? ch.assetNeeds.views.filter((v: any) => typeof v === 'string') : []),
+          walks: Array.isArray(ch.assetNeeds.walks) ? ch.assetNeeds.walks.filter((w: any) => typeof w === 'string') : (Array.isArray(ch.assetNeeds.movements) ? ch.assetNeeds.movements.filter((m: any) => typeof m === 'string') : []),
+        } : undefined,
       };
       declaredCharacters.push(charEntry);
       const mapped: CanonicalCharacterRef = {
@@ -1755,6 +1867,7 @@ export class IntelligentScriptParser {
         species: charEntry.species,
         voice: charEntry.voice,
         role: charEntry.role,
+        gender: charEntry.gender,
       };
       registerCharacterKey(characterKey, mapped);
       if (localCharacterId && localCharacterId !== characterKey) registerCharacterKey(localCharacterId, mapped);
@@ -1874,6 +1987,28 @@ export class IntelligentScriptParser {
 
       const sceneCharNames = new Set<string>();
 
+      // Resolve voice-only character IDs/names from the new voiceOnlyCharacters field.
+      // These characters are heard but not visible — they must NOT be added to sceneCharNames.
+      const voiceOnlyIds = new Set<string>();
+      const voiceOnlyNames = new Set<string>();
+      if (Array.isArray(sc.voiceOnlyCharacters)) {
+        for (const ref of sc.voiceOnlyCharacters) {
+          const refStr = typeof ref === 'string' ? ref : String(ref?.characterId || ref?.id || ref?.name || '').trim();
+          if (!refStr) continue;
+          // Try matching by characterId first, then by name
+          const byId = declaredCharacters.find((c) => c.id === refStr || c.characterKey === refStr);
+          const byName = byId ? byId : declaredCharacters.find((c) => c.name === refStr);
+          if (byId || byName) {
+            const ch = byId || byName!;
+            if (ch.id) voiceOnlyIds.add(ch.id);
+            voiceOnlyNames.add(ch.name);
+          } else {
+            voiceOnlyIds.add(refStr); // keep raw for audio
+            voiceOnlyNames.add(refStr);
+          }
+        }
+      }
+
       // 1. Process charactersPresent (strictly reject undeclared characters)
       const canonicalRoster = [
         ...declaredCharacters.map((character) => ({ name: character.name, aliases: character.aliases })),
@@ -1907,6 +2042,8 @@ export class IntelligentScriptParser {
         }
       }
       const checkPresence = (name: string, path: string, what: string) => {
+        // Voice-only characters are intentionally off-screen; never add them to sceneCharNames.
+        if (voiceOnlyNames.has(name)) return;
         if (explicitPresent.size === 0 || explicitPresent.has(name)) return;
         explicitPresent.add(name);
         warnAt(path, 'CHARACTER_NOT_IN_SCENE', 'warning',
@@ -1959,7 +2096,7 @@ export class IntelligentScriptParser {
           const preservedId = typeof dlg.id === 'string' && dlg.id.trim() ? dlg.id.trim() : randomUUID();
           const explicitCharacterId = String(dlg.characterId || dlg.character_id || dlg.speakerId || speakerObject.characterId || speakerObject.id || '').trim();
           const explicitInstanceId = String(dlg.characterInstanceId || dlg.instanceId || '').trim() || undefined;
-          let speakerRaw = String(dlg.speakerKey || dlg.characterName || (typeof dlg.speaker === 'string' ? dlg.speaker : '') || speakerObject.name || speakerObject.key || speakerObject.characterName || dlg.actor || '').trim();
+          let speakerRaw = String(dlg.speakerKey || dlg.characterName || dlg.character || dlg.name || (typeof dlg.speaker === 'string' ? dlg.speaker : '') || speakerObject.name || speakerObject.key || speakerObject.characterName || dlg.actor || '').trim();
           const dialogueText = dlg.text ?? dlg.speech ?? dlg.content ?? dlg.line ?? '';
           let textValue = typeof dialogueText === 'string' ? dialogueText.trim() : '';
           // "चिंटू: मैं रोशनी कर सकता हूँ" - a speaker name baked into the text.
@@ -1976,7 +2113,7 @@ export class IntelligentScriptParser {
             }
           }
           const declaredSpeakerType = String(dlg.speakerType || dlg.speaker_type || speakerObject.type || '').toLowerCase();
-          const isExplicitNarrator = declaredSpeakerType === 'narrator' || isNarratorSpeaker(speakerRaw);
+          const isExplicitNarrator = declaredSpeakerType === 'narrator' || dlg.role === 'narrator' || isNarratorSpeaker(speakerRaw);
 
           if (!textValue) {
             warnAt(dialoguePath + '.text', 'EMPTY_DIALOGUE_TEXT', 'warning', 'Scene ' + sceneNumber + ': empty dialogue line was ignored.', sceneNumber);
@@ -2028,8 +2165,11 @@ export class IntelligentScriptParser {
                   'Scene ' + sceneNumber + ': characterName "' + declaredName + '" does not match characterId "' + explicitCharacterId + '" (' + speakerName + '); the characterId was used.', sceneNumber);
               }
             }
-            sceneCharNames.add(speakerName);
-            checkPresence(speakerName, dialoguePath, 'speaks');
+            const isVoiceOnly = dlg.onScreen === false || voiceOnlyNames.has(speakerName);
+            if (!isVoiceOnly) {
+              sceneCharNames.add(speakerName);
+              checkPresence(speakerName, dialoguePath, 'speaks');
+            }
             dialogueLines.push({
               id: preservedId, speakerType: 'character',
               characterId: matchedById ? explicitCharacterId : localMatch!.id,
@@ -2037,6 +2177,7 @@ export class IntelligentScriptParser {
               characterName: speakerName, text: textValue, lang: dlg.lang || dlg.language,
               emotion: lineEmotion, expression: dlg.expression || dlg.facialExpression,
               speakingDirection: lineDirection,
+              onScreen: !isVoiceOnly,
               voice: (typeof dlg.voice === 'string' && dlg.voice.trim() ? dlg.voice.trim() : '')
                 || (matchedById ? matchedById.voice : localMatch!.voice)
                 || IntelligentScriptParser.resolveDefaultVoice(speakerName, language),
@@ -2061,13 +2202,17 @@ export class IntelligentScriptParser {
             });
             continue;
           }
-          sceneCharNames.add(res.name);
-          checkPresence(res.name, dialoguePath, 'speaks');
+          const isVoiceOnlyByName = dlg.onScreen === false || voiceOnlyNames.has(res.name);
+          if (!isVoiceOnlyByName) {
+            sceneCharNames.add(res.name);
+            checkPresence(res.name, dialoguePath, 'speaks');
+          }
           dialogueLines.push({
             id: preservedId, speakerType: 'character', characterId: res.id, characterInstanceId: explicitInstanceId,
             characterName: res.name, text: textValue, lang: dlg.lang || dlg.language,
             emotion: lineEmotion, expression: dlg.expression || dlg.facialExpression,
-            speakingDirection: lineDirection, voice: (typeof dlg.voice === 'string' && dlg.voice.trim() ? dlg.voice.trim() : '') || res.voice,
+            speakingDirection: lineDirection, onScreen: !isVoiceOnlyByName,
+            voice: (typeof dlg.voice === 'string' && dlg.voice.trim() ? dlg.voice.trim() : '') || res.voice,
           });
         }
       }
@@ -2197,12 +2342,17 @@ export class IntelligentScriptParser {
       }
 
       // Background prompt
+      // Parse optional comparison panels block (accepts: panels, thenVsNow, comparison, splitScreen, beforeAfter, left/right)
+      const parsedPanels = normalizePanels(sc, sceneNumber, scenePath, declaredCharacters, warnAt, nameAppearsIn);
+
+      // backgroundPrompt — falls back to panels[0].backgroundPrompt for single-image compatibility
       const explicitPrompt =
         typeof sc.background === 'object' && sc.background !== null
           ? sc.background.prompt || ''
           : typeof sc.background === 'string'
             ? sc.background
-            : sc.backgroundPrompt || sc.environmentPrompt || sc.imagePrompt || sc.visualPrompt || sc.visualDescription || '';
+            : sc.backgroundPrompt || sc.environmentPrompt || sc.imagePrompt || sc.visualPrompt || sc.visualDescription
+              || (parsedPanels && parsedPanels.length > 0 ? parsedPanels[0].backgroundPrompt : '') || '';
 
       if (!explicitPrompt) {
         warnAt(scenePath + '.backgroundPrompt', 'MISSING_BACKGROUND_PROMPT', 'info',
@@ -2272,6 +2422,7 @@ export class IntelligentScriptParser {
         dialogue: dialogueLines,
         characterActions,
         charactersPresent: Array.from(sceneCharNames),
+        voiceOnlyCharacters: voiceOnlyNames.size > 0 ? Array.from(voiceOnlyNames) : undefined,
         cameraDirection: cameraDirection || undefined,
         transition: textOf(sc.transition ?? sc.transitionOut) || (typeof sc.transition?.type === 'string' ? sc.transition.type : undefined) || undefined,
         soundEffects: toMetadataList(sc.soundEffects ?? sc.audio?.soundEffects ?? sc.effects ?? sc.sfx),
@@ -2281,6 +2432,7 @@ export class IntelligentScriptParser {
         weather: sc.weather || undefined,
         lighting: sc.lighting || undefined,
         sceneNotes: toMetadataList(sc.sceneNotes ?? sc.notes),
+        ...(parsedPanels && parsedPanels.length >= 2 ? { panels: parsedPanels } : {}),
         breakdown,
         suggestedOverlays,
         shots,
@@ -2379,9 +2531,13 @@ export class IntelligentScriptParser {
         name: c.name,
         species: c.species,
         role: c.role,
+        gender: c.gender,
         voice: c.voice,
         description: c.description,
         aliases: c.aliases || [],
+        personality: c.personality,
+        assetNeeds: c.assetNeeds,
+        characterKey: c.characterKey,
       })),
       scenes: ir.scenes.map((s) => ({
         sceneNumber: s.sceneNumber,
@@ -2414,6 +2570,7 @@ export class IntelligentScriptParser {
         weather: s.weather,
         lighting: s.lighting,
         sceneNotes: s.sceneNotes || [],
+        ...(s.panels && s.panels.length >= 2 ? { panels: s.panels } : {}),
         suggestedOverlays: s.suggestedOverlays,
         breakdown: s.breakdown,
         shots: s.shots,

@@ -165,6 +165,7 @@ export interface ParsedDialogueLine {
   voice?: string;
   parenthetical?: string;
   extension?: string;
+  onScreen?: boolean;
   sourceRange?: SourceRange;
 }
 
@@ -185,6 +186,7 @@ export interface ParsedScene {
   dialogue: ParsedDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
+  voiceOnlyCharacters?: string[];
   cameraDirection?: string;
   transition?: string;
   soundEffects?: string[];
@@ -195,6 +197,7 @@ export interface ParsedScene {
   lighting?: string;
   sceneNotes?: string[];
   pacing?: string;
+  panels?: Array<{ label?: string; backgroundPrompt: string }>;
   breakdown: ProductionBreakdown;
   suggestedOverlays: Array<{ id: string; type: string; label: string; color?: string }>;
   shots: Array<{ num: number; size: string; move: string; desc: string }>;
@@ -213,7 +216,7 @@ export interface StoryboardIntermediateRepresentation {
   genre: string;
   look: ProjectLookDNA;
   bibles: ProjectBibles;
-  characters: Array<{ name: string; role?: string; description?: string; voice?: string; species?: string; appearance?: any; characterKey?: string; aliases?: string[] }>;
+  characters: Array<{ name: string; role?: string; description?: string; voice?: string; species?: string; appearance?: any; characterKey?: string; aliases?: string[]; gender?: string; personality?: string; assetNeeds?: { onScreen?: boolean; expressions?: string[]; canonicalViews?: string[]; walks?: string[] } }>;
   scenes: ParsedScene[];
   warnings: ScriptWarning[];
   originalText: string;

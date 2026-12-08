@@ -364,7 +364,7 @@ export interface AIDirectorRequestPayload {
   tone?: string;
   contentRestrictions?: string;
   visualStyle?: string;
-  templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+  templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro' | 'comparison' | 'top-list' | 'did-you-know' | 'quiz-reveal' | 'myth-vs-fact' | 'story-time' | 'motivation' | 'mystery';
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
   backgroundMusic?: string;
   musicVolume?: number;

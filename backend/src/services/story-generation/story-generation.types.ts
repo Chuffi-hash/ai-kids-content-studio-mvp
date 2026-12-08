@@ -25,6 +25,7 @@ export interface StoryGenerationInput {
   idempotencyKey?: string;
   visualStyle?: string;
   audience?: string;
+  templateId?: string;
 }
 
 export interface StructuredDialogue {
@@ -72,6 +73,7 @@ export interface StructuredScene {
   lighting?: string;
   sceneNotes?: string[];
   pacing?: string;
+  panels?: Array<{ label?: string; backgroundPrompt: string }>;
   durationSeconds: number;
 }
 

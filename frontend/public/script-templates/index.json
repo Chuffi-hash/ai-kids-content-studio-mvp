@@ -1,0 +1,56 @@
+[
+  {
+    "id": "raat-3-baje-hi",
+    "file": "raat-3-baje.hi.example.json",
+    "title": "रात 3 बजे का कॉल",
+    "language": "Hindi",
+    "videoTemplateId": "story",
+    "hasCharacters": true,
+    "description": "Suspense / thriller — माँ की आवाज़ दरवाज़े के बाहर से भी आती है। voiceOnlyCharacters और expression arc का सही उदाहरण।"
+  },
+  {
+    "id": "chai-wala-billionaire-hi",
+    "file": "chai-wala-billionaire.hi.example.json",
+    "title": "₹5 की चाय",
+    "language": "Hindi",
+    "videoTemplateId": "story",
+    "hasCharacters": true,
+    "description": "एक अरबपति का turning point — एक बूढ़े चायवाले की ₹5 की चाय और एक जुमला जिसने ज़िंदगी बदल दी। सबसे ज़्यादा viral होने वाला inspirational format।"
+  },
+  {
+    "id": "pehli-tankhwah-hi",
+    "file": "pehli-tankhwah.hi.example.json",
+    "title": "पहली तनख्वाह",
+    "language": "Hindi",
+    "videoTemplateId": "story",
+    "hasCharacters": true,
+    "description": "अर्जुन और माँ की भावुक कहानी — पहली तनख्वाह और घर वापसी। सबसे ज़्यादा शेयर होने वाला emotional format।"
+  },
+  {
+    "id": "village-vs-city-hi",
+    "file": "village-vs-city.hi.example.json",
+    "title": "गाँव की हवा और शहर का धुआँ",
+    "language": "Hindi",
+    "videoTemplateId": "comparison",
+    "hasCharacters": true,
+    "description": "राम और श्याम की कहानी — गाँव से शहर तक का सफर, हिंदी में।"
+  },
+  {
+    "id": "comparison-hi",
+    "file": "comparison.example.json",
+    "title": "गर्मी की छुट्टियाँ — तब और अब",
+    "language": "Hindi",
+    "videoTemplateId": "comparison",
+    "hasCharacters": false,
+    "description": "नानी के घर की वो गर्मियाँ, आम का पेड़, और आँगन की शाम — बनाम आज का AC और मोबाइल। सबसे ज़्यादा शेयर होने वाला नॉस्टेल्जिया फॉर्मेट।"
+  },
+  {
+    "id": "then-vs-now-en",
+    "file": "then-vs-now.example.json",
+    "title": "Playing Then vs Now",
+    "language": "English",
+    "videoTemplateId": "comparison",
+    "hasCharacters": false,
+    "description": "Street cricket and console wars — a nostalgic look at how childhood play has changed."
+  }
+]

@@ -32,7 +32,8 @@ export type SidebarSection =
   | 'rig'
   | 'dialogue'
   | 'overlays'
-  | 'operations';
+  | 'operations'
+  | 'publish';
 
 interface SidebarNavigationProps {
   activeSection: SidebarSection;
@@ -158,6 +159,11 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
       label: 'Scene Ops',
       icon: <CopyIcon size={16} />,
       count: counts.operations,
+    },
+    {
+      id: 'publish',
+      label: 'Publish',
+      icon: <span style={{ fontSize: 14 }}>🚀</span>,
     },
   ];
 

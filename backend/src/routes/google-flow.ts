@@ -444,7 +444,7 @@ googleFlowRouter.get('/providers/status', async (_req: Request, res: Response) =
 
 googleFlowRouter.post('/generate/background', async (req: Request, res: Response) => {
   try {
-    const { storyId, sceneId, provider, promptOverride, aspectRatio } = req.body;
+    const { storyId, sceneId, provider, promptOverride, aspectRatio, panelIndex } = req.body;
     if (!storyId || !sceneId) {
       return res.status(400).json({ success: false, message: 'storyId and sceneId are required' });
     }
@@ -454,6 +454,7 @@ googleFlowRouter.post('/generate/background', async (req: Request, res: Response
       provider: provider || 'gemini_api',
       promptOverride,
       aspectRatio,
+      panelIndex: panelIndex != null ? Number(panelIndex) : undefined,
     });
     res.json({ success: true, asset: result });
   } catch (err: any) {

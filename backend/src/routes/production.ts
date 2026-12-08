@@ -364,7 +364,7 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
     if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
       return res.status(400).json({ message: 'Invalid preview resolution or FPS' });
     }
-    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro'].includes(templateId)) {
+    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro', 'comparison', 'top-list', 'did-you-know', 'quiz-reveal', 'myth-vs-fact', 'story-time', 'motivation', 'mystery'].includes(templateId)) {
       return res.status(400).json({ message: 'Unsupported video template' });
     }
     if (subtitleTheme && !['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(subtitleTheme)) {
@@ -451,7 +451,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     if (!['16:9', '9:16', '1:1', '4:5', 'custom'].includes(effectiveFormat)) {
       return res.status(400).json({ message: 'Unsupported export format' });
     }
-    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro'].includes(effectiveTemplateId)) {
+    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro', 'comparison', 'top-list', 'did-you-know', 'quiz-reveal', 'myth-vs-fact', 'story-time', 'motivation', 'mystery'].includes(effectiveTemplateId)) {
       return res.status(400).json({ message: 'Unsupported video template' });
     }
     if (!['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(effectiveSubtitleTheme)) {

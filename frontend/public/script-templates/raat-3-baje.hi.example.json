@@ -1,0 +1,280 @@
+{
+  "schemaVersion": "2.0",
+  "title": "रात 3 बजे का कॉल",
+  "logline": "मीरा घर पर अकेली है। फ़ोन पर माँ कहती है — दरवाज़ा मत खोलना। दरवाज़े के बाहर से भी माँ की आवाज़ आती है। असली कौन है?",
+  "lesson": "हर जानी-पहचानी आवाज़ पर भरोसा मत करो।",
+  "genre": "Suspense / Thriller",
+  "language": "Hindi",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "9:16",
+  "estimatedDurationSeconds": 45,
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "सूत्रधार",
+      "role": "narrator",
+      "gender": "male",
+      "species": "human",
+      "description": "धीमी, रहस्यमयी आवाज़।",
+      "personality": "शांत और रहस्यमय सूत्रधार जो हर बात देर से कहता है।",
+      "voice": { "gender": "male", "age": "adult", "tone": "slow and ominous" },
+      "assetNeeds": { "onScreen": false, "expressions": [], "canonicalViews": [], "walks": [] }
+    },
+    {
+      "characterId": "char_002",
+      "name": "मीरा",
+      "role": "protagonist",
+      "gender": "female",
+      "species": "human",
+      "description": "19 साल की लड़की, घर पर अकेली, डरी हुई।",
+      "personality": "घर पर अकेली, शुरू में उत्सुक, धीरे-धीरे डरती जाती है, अंत में साहसी।",
+      "appearance": "19-year-old Indian girl, long dark hair, wearing light pyjamas",
+      "clothing": "light cotton pyjamas, barefoot",
+      "voice": { "gender": "female", "age": "teen" },
+      "defaultExpression": "curious",
+      "identityLock": "dark hair, light pyjamas, barefoot throughout",
+      "assetNeeds": {
+        "onScreen": true,
+        "expressions": ["curious", "scared", "surprised"],
+        "canonicalViews": ["front", "right"],
+        "walks": ["tiptoe:right", "walk:front"]
+      }
+    },
+    {
+      "characterId": "char_003",
+      "name": "माँ",
+      "role": "supporting",
+      "gender": "female",
+      "species": "human",
+      "description": "मीरा की माँ — या कोई और? केवल आवाज़ के रूप में सुनाई देती है।",
+      "personality": "पहले घबराई हुई, फिर शांत — असली माँ और नकली दोनों।",
+      "voice": { "gender": "female", "age": "adult", "tone": "urgent then eerily calm" },
+      "assetNeeds": { "onScreen": false, "expressions": [], "canonicalViews": [], "walks": [] }
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "3 बजे",
+      "durationSeconds": 8,
+      "location": "अंधेरा बेडरूम — रात",
+      "timeOfDay": "Night",
+      "weather": "Indoor",
+      "backgroundPrompt": "Dark Indian apartment bedroom at 3 AM, single bed with crumpled sheets, phone face-up on bedside table glowing, blue moonlight through window, cinematic horror lighting, no people visible",
+      "sceneDescription": "मीरा सो रही थी। रात के 3 बजे फ़ोन बजता है।",
+      "charactersPresent": ["char_002"],
+      "voiceOnlyCharacters": ["char_003"],
+      "narration": "रात के तीन बजे। मीरा घर पर अकेली थी। तभी फ़ोन बजा।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_001_01",
+          "speakerType": "character",
+          "characterId": "char_003",
+          "characterName": "माँ",
+          "text": "मीरा, सुन। दरवाज़ा मत खोलना। चाहे कुछ भी हो जाए।",
+          "emotion": "fearful",
+          "delivery": "urgent whisper, as if she is hiding something",
+          "onScreen": false,
+          "requiresLipSync": false
+        },
+        {
+          "dialogueId": "dlg_001_02",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "मीरा",
+          "text": "माँ... क्या हुआ? तुम ठीक हो?",
+          "emotion": "curious",
+          "expression": "curious",
+          "delivery": "sleepy and confused, sitting up in bed",
+          "requiresLipSync": true,
+          "onScreen": true
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Sits up in bed, looks at the glowing phone screen",
+          "startPosition": "center",
+          "endPosition": "center",
+          "expression": "curious"
+        }
+      ],
+      "camera": { "shotType": "Close-up", "movement": "Slow push in", "angle": "slightly above" }
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "दस्तक",
+      "durationSeconds": 10,
+      "location": "फ्लैट का अंधेरा दालान — रात",
+      "timeOfDay": "Night",
+      "weather": "Indoor",
+      "backgroundPrompt": "Narrow dark hallway of an Indian apartment seen from the inside, front door at the far end, thin line of warm light visible under the door, shadows on the walls, single overhead bulb barely lit, no people visible",
+      "sceneDescription": "फ़ोन कट जाता है। दरवाज़े पर दस्तक होती है और बाहर से माँ की आवाज़ आती है।",
+      "charactersPresent": ["char_002"],
+      "voiceOnlyCharacters": ["char_003"],
+      "narration": "फ़ोन कट गया। और फिर — दरवाज़े पर दस्तक हुई।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_002_01",
+          "speakerType": "character",
+          "characterId": "char_003",
+          "characterName": "माँ",
+          "text": "मीरा, बेटा, दरवाज़ा खोलो। मैं हूँ। माँ।",
+          "emotion": "calm",
+          "delivery": "eerily calm, too slow, not quite right",
+          "onScreen": false,
+          "requiresLipSync": false
+        },
+        {
+          "dialogueId": "dlg_002_02",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "मीरा",
+          "text": "माँ...? पर आप तो अभी फ़ोन पर थीं...",
+          "emotion": "confused",
+          "expression": "scared",
+          "delivery": "barely above a whisper",
+          "requiresLipSync": true,
+          "onScreen": true
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "walk",
+          "gait": "tiptoe",
+          "travelDirection": "right",
+          "action": "Tiptoes slowly down the dark hallway towards the front door",
+          "startPosition": "left",
+          "endPosition": "center",
+          "expression": "scared"
+        }
+      ],
+      "camera": { "shotType": "Wide shot", "movement": "Static", "angle": "low angle" }
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "दूसरा कॉल",
+      "durationSeconds": 8,
+      "location": "दालान — दरवाज़े के पास",
+      "timeOfDay": "Night",
+      "weather": "Indoor",
+      "backgroundPrompt": "Same narrow dark hallway, front door close in frame, the light under the door visible, shadows of feet visible under the door gap, no people visible",
+      "sceneDescription": "फ़ोन फिर बजता है — माँ का नंबर। दरवाज़े के बाहर परछाईं अभी भी खड़ी है।",
+      "charactersPresent": ["char_002"],
+      "voiceOnlyCharacters": ["char_003"],
+      "narration": "फ़ोन फिर बजा।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_003_01",
+          "speakerType": "character",
+          "characterId": "char_003",
+          "characterName": "माँ",
+          "text": "मैं अभी भी हॉस्पिटल में हूँ, पापा के पास। जो बाहर खड़ा है — वो मैं नहीं हूँ।",
+          "emotion": "fearful",
+          "delivery": "panicked, background hospital sounds",
+          "onScreen": false,
+          "requiresLipSync": false
+        },
+        {
+          "dialogueId": "dlg_003_02",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "मीरा",
+          "text": "तो... बाहर कौन है?",
+          "emotion": "fearful",
+          "expression": "scared",
+          "delivery": "barely a breath",
+          "requiresLipSync": true,
+          "onScreen": true
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "walk",
+          "gait": "walk",
+          "travelDirection": "front",
+          "action": "Steps back slowly away from the door, eyes on the shadow under it",
+          "startPosition": "center",
+          "endPosition": "left",
+          "expression": "scared"
+        }
+      ],
+      "camera": { "shotType": "Close-up", "movement": "Handheld shake", "focus": "shadow under the door" }
+    },
+    {
+      "sceneId": "scene_004",
+      "sceneNumber": 4,
+      "title": "कॉल हिस्ट्री",
+      "durationSeconds": 10,
+      "location": "दालान — दीवार से पीठ लगाए",
+      "timeOfDay": "Night",
+      "weather": "Indoor",
+      "backgroundPrompt": "Dark hallway wall, rough plaster texture, dim light, the door now out of frame, nothing visible except the wall and darkness, no people",
+      "sceneDescription": "मीरा फ़ोन की कॉल हिस्ट्री खोलती है — खाली। कोई कॉल नहीं आई।",
+      "charactersPresent": ["char_002"],
+      "narration": "मीरा ने काँपते हाथों से फ़ोन खोला। कॉल हिस्ट्री — खाली थी।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_004_01",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "मीरा",
+          "text": "आज माँ का कोई कॉल आया ही नहीं...",
+          "emotion": "whispering",
+          "expression": "surprised",
+          "delivery": "horror of realisation, barely audible",
+          "requiresLipSync": true,
+          "onScreen": true
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Pressed against the wall, stares at the empty call history on her phone, face lit only by the screen",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "surprised"
+        }
+      ],
+      "camera": { "shotType": "Extreme wide shot", "movement": "Slow pull back", "angle": "eye level" },
+      "visualEffects": ["fog_mist"]
+    },
+    {
+      "sceneId": "scene_005",
+      "sceneNumber": 5,
+      "title": "आप होते तो?",
+      "durationSeconds": 9,
+      "location": "दालान — split between phone and door",
+      "timeOfDay": "Night",
+      "weather": "Indoor",
+      "backgroundPrompt": "Dark hallway, the front door on one side of the frame and the phone glowing on the other side, dramatic lighting split, shadows, no people visible",
+      "sceneDescription": "फ़ोन फिर बजता है। दरवाज़े पर फिर दस्तक। दोनों एक साथ। Cliffhanger।",
+      "charactersPresent": ["char_002"],
+      "voiceOnlyCharacters": ["char_003"],
+      "narration": "तभी फ़ोन फिर बजा। और दरवाज़े पर फिर दस्तक हुई। एक तरफ़ फ़ोन, एक तरफ़ दरवाज़ा। आप मीरा होते — तो किसकी बात मानते? कमेंट में बताइए।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "turn",
+          "facingDirection": "front",
+          "action": "Turns slowly, looking between the phone and the door, unable to decide",
+          "startPosition": "center",
+          "endPosition": "center",
+          "expression": "surprised"
+        }
+      ],
+      "camera": { "shotType": "Medium shot", "movement": "Slow zoom in on face" },
+      "transition": "Fade out"
+    }
+  ]
+}

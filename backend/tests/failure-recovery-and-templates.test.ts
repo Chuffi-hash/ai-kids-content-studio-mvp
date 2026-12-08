@@ -59,7 +59,7 @@ test('Failure Recovery, Cancellation, Idempotency & Template Suite', async (t) =
   });
 
   await t.test('2. Video Templates are fully declared and consumed', async () => {
-    assert.equal(VIDEO_TEMPLATES.length, 5, 'Must define all 5 core templates');
+    assert.equal(VIDEO_TEMPLATES.length, 13, 'Must define all 13 core templates');
 
     const expectedTemplates = [
       'kids-story',
@@ -67,6 +67,14 @@ test('Failure Recovery, Cancellation, Idempotency & Template Suite', async (t) =
       'educational',
       'nursery-learning',
       'intro-outro',
+      'comparison',
+      'top-list',
+      'did-you-know',
+      'quiz-reveal',
+      'myth-vs-fact',
+      'story-time',
+      'motivation',
+      'mystery',
     ];
 
     for (const id of expectedTemplates) {

@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "2.0",
+  "title": "गर्मी की छुट्टियाँ — तब और अब",
+  "logline": "नानी के घर की वो गर्मियाँ — आम का पेड़, कच्ची मिट्टी की खुशबू, और बिना AC के भी ठंडक। आज? AC है, WiFi है, पर वो बात नहीं।",
+  "lesson": "खुशी घर में नहीं, लोगों में होती है।",
+  "targetAudience": "Millennials, families",
+  "genre": "Nostalgia",
+  "language": "Hindi",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "9:16",
+  "estimatedDurationSeconds": 75,
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "सूत्रधार",
+      "role": "narrator",
+      "gender": "male",
+      "species": "human",
+      "description": "भावुक, गर्मजोश हिंदी सूत्रधार — जैसे कोई पुराना दोस्त बचपन की याद दिला रहा हो।",
+      "personality": ["nostalgic", "warm", "conversational"],
+      "voice": { "gender": "male", "age": "adult" }
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "नानी के घर की सुबह",
+      "durationSeconds": 25,
+      "location": "नानी का घर — छोटा कस्बा",
+      "timeOfDay": "Morning",
+      "weather": "Sunny",
+      "sceneDescription": "गर्मी की छुट्टियाँ मतलब सुबह पाँच बजे उठना, नानी का हाथ का खाना, और आम के पेड़ पर चढ़ना।",
+      "narration": "याद है? जैसे ही परीक्षा खत्म होती थी — बस, बैग पैक। नानी के घर की ट्रेन पकड़नी है। वहाँ न AC था, न WiFi — पर वो गर्मी भी इतनी प्यारी थी।",
+      "charactersPresent": ["char_001"],
+      "dialogueLines": [],
+      "characterActions": [],
+      "panels": [
+        {
+          "label": "तब",
+          "backgroundPrompt": "1990s Indian village grandmother's courtyard at sunrise, old neem and mango trees, clay water pots, hand pump well, children running barefoot, smoke from wood-fire kitchen, warm golden light, terracotta roof tiles"
+        },
+        {
+          "label": "अब",
+          "backgroundPrompt": "modern urban apartment living room, child lying on sofa with tablet, AC unit on wall blowing cold air, curtains drawn, delivery food boxes on table, blue screen glow, parents on their own phones nearby"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "दोपहर का खेल",
+      "durationSeconds": 25,
+      "location": "गाँव की गली और आम का बगीचा",
+      "timeOfDay": "Afternoon",
+      "weather": "Hot and sunny",
+      "sceneDescription": "चिलचिलाती दोपहर में भी हम खेलते थे — आम तोड़ते थे, कुएँ का ठंडा पानी पीते थे। अब दोपहर मतलब नींद और मोबाइल।",
+      "narration": "दोपहर की तेज़ धूप में नानी चिल्लाती थीं — 'अंदर आ जाओ!' पर हम कहाँ मानते थे? आम के पेड़ पर चढ़े थे, नीचे उतरना ही नहीं था। आज की दोपहर? AC, YouTube, और सोना।",
+      "charactersPresent": ["char_001"],
+      "dialogueLines": [],
+      "characterActions": [],
+      "panels": [
+        {
+          "label": "तब",
+          "backgroundPrompt": "children climbing a large mango tree in blazing afternoon sun, dusty Indian village lane, one child throwing raw mangoes down, another catching in shirt, old stone well nearby, 1990s summer India, vibrant green leaves"
+        },
+        {
+          "label": "अब",
+          "backgroundPrompt": "teenager lying on bed in dark air-conditioned room, phone in hand scrolling reels, fan also running, blackout curtains, snack wrappers on bedside table, afternoon light peeking through curtain gap"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "शाम की चाय और वो बातें",
+      "durationSeconds": 25,
+      "location": "नानी के घर का आँगन — शाम",
+      "timeOfDay": "Evening",
+      "weather": "Golden hour",
+      "sceneDescription": "शाम को पूरा परिवार आँगन में — दादी-नानी की कहानियाँ, चाय, और वो हँसी जो घर में गूँजती थी। अब वो शामें कहाँ गईं?",
+      "narration": "शाम होते ही आँगन भर जाता था। नानी चाय बनाती थीं, नाना पुरानी कहानियाँ सुनाते थे, हम बच्चे ज़मीन पर बैठे सुनते थे। वो शाम फिर नहीं आई। अब सब एक घर में हैं — पर हर कोई अपनी स्क्रीन में।",
+      "charactersPresent": ["char_001"],
+      "dialogueLines": [],
+      "characterActions": [],
+      "panels": [
+        {
+          "label": "तब",
+          "backgroundPrompt": "Indian family evening in open courtyard, grandmother serving chai in clay cups, grandfather telling stories, children sitting on jute mat on floor, warm oil lamp and fairy lights, golden dusk sky, old banyan tree in background, 1990s India"
+        },
+        {
+          "label": "अब",
+          "backgroundPrompt": "modern Indian family in living room evening, everyone on separate devices — father on laptop, mother on phone, teenager with earphones, grandparent watching TV alone, LED lights, marble floor, everyone physically close but mentally distant"
+        }
+      ]
+    }
+  ]
+}

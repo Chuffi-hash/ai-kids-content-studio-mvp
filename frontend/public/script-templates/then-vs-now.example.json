@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "2.0",
+  "title": "Playing Then vs Now",
+  "logline": "A journey from muddy knees and cricket in the street, to glowing screens and online games — childhood play, then and now.",
+  "lesson": "The games changed, but the need to play, laugh, and connect never did.",
+  "targetAudience": "All ages",
+  "genre": "Nostalgia",
+  "language": "English",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "16:9",
+  "estimatedDurationSeconds": 90,
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "Narrator",
+      "role": "narrator",
+      "gender": "male",
+      "species": "human",
+      "description": "A warm, reflective adult narrator — nostalgic but not bitter, speaking to anyone who grew up before smartphones.",
+      "personality": ["nostalgic", "warm", "thoughtful"],
+      "voice": { "gender": "male", "age": "adult" }
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "The Street Was Our Playground",
+      "durationSeconds": 30,
+      "location": "Residential street — neighbourhood",
+      "timeOfDay": "Afternoon",
+      "weather": "Sunny",
+      "sceneDescription": "Kids used to spill out of their houses the moment school ended. The street itself was the game.",
+      "narration": "After school, the door flew open and you ran outside. The street was the pitch, the kerb was the boundary, and you played until someone's mum called you in for dinner.",
+      "charactersPresent": ["char_001"],
+      "dialogueLines": [],
+      "characterActions": [],
+      "thenVsNow": {
+        "pastLabel": "1990s",
+        "pastBackgroundPrompt": "quiet residential street in the 1990s, children playing cricket with a tennis ball, chalked stumps on a wall, bicycles leaning on a fence, golden afternoon light, no cars in sight",
+        "presentLabel": "Today",
+        "presentBackgroundPrompt": "same quiet residential street today, empty, no children outside, parked cars lining both sides, a single child visible through a lit window looking at a tablet, late afternoon"
+      }
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "The Console Arrived",
+      "durationSeconds": 30,
+      "location": "Living room — family home",
+      "timeOfDay": "Evening",
+      "weather": "Indoor",
+      "sceneDescription": "First it was a shared TV and a cartridge console. Now it is a personal screen, headphones on, in a separate room.",
+      "narration": "Then came the console — one TV, four controllers, everyone arguing whose turn it was. Today every kid has their own screen, their own world, their own headphones. No arguing needed. No sharing either.",
+      "charactersPresent": ["char_001"],
+      "dialogueLines": [],
+      "characterActions": [],
+      "thenVsNow": {
+        "pastLabel": "Then",
+        "pastBackgroundPrompt": "1990s living room, boxy CRT television, four kids crowded on a sofa holding game controllers, one kid standing and pointing at the screen, warm lamp light, carpet floor",
+        "presentLabel": "Now",
+        "presentBackgroundPrompt": "modern bedroom, teenager alone at a gaming desk, large monitor glowing, RGB keyboard, headset on, curtains drawn, blue light from screen, empty energy drink can on the desk"
+      }
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "Same Joy, Different Shape",
+      "durationSeconds": 30,
+      "location": "Park — neighbourhood",
+      "timeOfDay": "Evening",
+      "weather": "Golden hour",
+      "sceneDescription": "Despite everything changing, the laughter when you win, the groan when you lose — that never changed.",
+      "narration": "The ball is different. The screen is different. But that moment when you win — the shout, the fist pump, the grin — that is exactly the same as it always was. Play changes shape. Joy does not.",
+      "charactersPresent": ["char_001"],
+      "dialogueLines": [],
+      "characterActions": [],
+      "thenVsNow": {
+        "pastLabel": "Then",
+        "pastBackgroundPrompt": "children celebrating in a park at golden hour, arms raised, laughing, dusty knees, old cricket bat raised in the air, warm 1990s atmosphere",
+        "presentLabel": "Now",
+        "presentBackgroundPrompt": "teenager celebrating in front of a monitor at golden hour light through window, fist pump, huge grin, headset around neck, online game victory screen glowing behind them"
+      }
+    }
+  ]
+}

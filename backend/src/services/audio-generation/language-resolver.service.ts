@@ -227,6 +227,7 @@ export const CANONICAL_CHARACTER_VOICES: CharacterVoiceProfile[] = [
 export function resolveCanonicalVoiceForCharacter(
   characterNameOrSpecies?: string | null,
   lang: SupportedLanguage = "hi",
+  gender?: CharacterGender,
 ): string {
   const norm = (characterNameOrSpecies || "").toLowerCase().trim();
 
@@ -316,9 +317,20 @@ export function resolveCanonicalVoiceForCharacter(
 
   // Deterministic distinct fallback per character name so different speakers get distinct voices
   if (norm.length > 0) {
-    const hiPool = ["hm_omega", "hf_beta", "hm_psi", "hf_alpha"];
-    const enPool = ["am_adam", "af_bella", "bm_george", "af_heart", "bm_lewis", "bf_emma"];
-    const pool = lang === "hi" ? hiPool : enPool;
+    const knownGender = gender || inferCharacterGender(norm);
+    const pools: Record<SupportedLanguage, Record<"any" | CharacterGender, string[]>> = {
+      hi: {
+        any: ["hm_omega", "hf_beta", "hm_psi", "hf_alpha"],
+        male: ["hm_omega", "hm_psi"],
+        female: ["hf_alpha", "hf_beta"],
+      },
+      en: {
+        any: ["am_adam", "af_bella", "bm_george", "af_heart", "bm_lewis", "bf_emma"],
+        male: ["am_adam", "bm_george", "bm_lewis"],
+        female: ["af_bella", "af_heart", "bf_emma"],
+      },
+    };
+    const pool = pools[lang][knownGender || "any"];
     let hash = 0;
     for (let i = 0; i < norm.length; i++) {
       hash = (hash * 31 + norm.charCodeAt(i)) >>> 0;
@@ -340,8 +352,10 @@ export function resolveEffectiveVoice(options: {
   species?: string | null;
   lang: SupportedLanguage;
   provider?: string;
+  gender?: CharacterGender;
 }): string {
   const { requestedVoice, characterName, species, lang, provider } = options;
+  const gender = options.gender || inferCharacterGender(characterName);
 
   if (provider === "google") {
     if (requestedVoice && isVoiceCompatibleWithLanguage(requestedVoice, lang)) {
@@ -366,6 +380,9 @@ export function resolveEffectiveVoice(options: {
       if (requestedVoice === "fish_default") {
         return "fish_default";
       }
+      // A curated preset built for the other language is swapped for the same-gender preset of this one.
+      const presetSwap = fishPresetForLanguage(requestedVoice, lang);
+      if (presetSwap) return presetSwap;
       // Custom Fish Audio reference ID (hex format or verified custom ID)
       if (isVoiceCompatibleWithLanguage(requestedVoice, lang)) {
         return requestedVoice;
@@ -374,6 +391,8 @@ export function resolveEffectiveVoice(options: {
         `[LanguageResolver] Fish Audio voice "${requestedVoice}" is incompatible with target language "${lang}". Resolving to "fish_default".`,
       );
     }
+    // No voice chosen: a known gender gets the matching preset for the language.
+    if (!requestedVoice && gender) return FISH_PRESETS_BY_LANGUAGE[lang][gender][0];
     return "fish_default";
   }
 
@@ -387,7 +406,7 @@ export function resolveEffectiveVoice(options: {
     console.warn(
       `[LanguageResolver] Fish Audio voice "${requestedVoice}" is incompatible with Kokoro. Substituting canonical Kokoro voice.`,
     );
-    return resolveCanonicalVoiceForCharacter(characterName || species, lang);
+    return resolveCanonicalVoiceForCharacter(characterName || species, lang, gender);
   }
 
   // If a voice was requested, check compatibility
@@ -401,5 +420,74 @@ export function resolveEffectiveVoice(options: {
   }
 
   // Fallback to canonical voice for character/species in target language
-  return resolveCanonicalVoiceForCharacter(characterName || species, lang);
+  return resolveCanonicalVoiceForCharacter(characterName || species, lang, gender);
+}
+
+export type CharacterGender = "male" | "female";
+
+/** Normalises a declared gender ("Male", "F", "पुरुष", "महिला") to male/female. */
+export function normalizeCharacterGender(raw?: unknown): CharacterGender | undefined {
+  const value = String(raw ?? "").normalize("NFC").toLowerCase().trim();
+  if (!value) return undefined;
+  if (/^(f|female|woman|girl|स्त्री|महिला|लड़की)/u.test(value)) return "female";
+  if (/^(m|male|man|boy|पुरुष|लड़का)/u.test(value)) return "male";
+  return undefined;
+}
+
+const FEMALE_CUES = /\b(mother|mom|mum|girl|woman|lady|aunt|grandma|grandmother|sister|daughter|wife|queen|princess|she|her)\b|माँ|मां|माता|अम्मा|दादी|नानी|बेटी|बहन|लड़की|औरत|महिला|चाची|मौसी|पत्नी|रानी/u;
+const MALE_CUES = /\b(father|dad|boy|man|uncle|grandpa|grandfather|brother|son|husband|king|prince|he|his|him)\b|पिता|पिताजी|बाबा|बापू|दादा|नाना|बेटा|भाई|लड़का|आदमी|चाचा|मामा|पति|राजा|किसान/u;
+
+/** Infers gender from a character's name/description keywords; undefined when nothing matches. */
+export function inferCharacterGender(...texts: Array<string | null | undefined>): CharacterGender | undefined {
+  const text = texts.filter(Boolean).join(" ").normalize("NFC").toLowerCase();
+  if (!text) return undefined;
+  const female = FEMALE_CUES.test(text);
+  const male = MALE_CUES.test(text);
+  if (female && !male) return "female";
+  if (male && !female) return "male";
+  return undefined;
+}
+
+/** Curated Fish Audio presets per language and gender, best match first. */
+export const FISH_PRESETS_BY_LANGUAGE: Record<SupportedLanguage, Record<CharacterGender, string[]>> = {
+  hi: {
+    female: ["fish_female_narrator", "fish_female_bright"],
+    male: ["fish_male_narrator", "fish_male_storyteller", "fish_male_friendly"],
+  },
+  en: {
+    female: ["fish_female_bright", "fish_female_narrator"],
+    male: ["fish_male_friendly", "fish_male_narrator", "fish_male_storyteller"],
+  },
+};
+
+const FISH_PRESET_META: Record<string, { lang: SupportedLanguage; gender: CharacterGender }> = {
+  fish_female_narrator: { lang: "hi", gender: "female" },
+  fish_male_narrator: { lang: "hi", gender: "male" },
+  fish_male_storyteller: { lang: "hi", gender: "male" },
+  fish_female_bright: { lang: "en", gender: "female" },
+  fish_male_friendly: { lang: "en", gender: "male" },
+};
+
+/** Same-gender preset for `lang` when `voice` is a curated preset of the other language; otherwise undefined. */
+export function fishPresetForLanguage(voice: string, lang: SupportedLanguage): string | undefined {
+  const meta = FISH_PRESET_META[voice];
+  if (!meta || meta.lang === lang) return undefined;
+  return FISH_PRESETS_BY_LANGUAGE[lang][meta.gender][0];
+}
+
+/** Story-wide audio preferences, read from the story row or its saved script production settings. */
+export function getStoryAudioPrefs(story: any): {
+  lang?: SupportedLanguage;
+  languageLabel?: string;
+  voiceEngine?: "kokoro" | "fish_audio" | "edge_tts";
+} {
+  const production = story?.visualBible?.scriptProduction || {};
+  const rawLang = story?.language || production.language || story?.visualBible?.language;
+  const lang = isExplicitEnglish(rawLang) ? "en" : isExplicitHindi(rawLang) ? "hi" : undefined;
+  const rawEngine = String(production.voiceEngine || "").toLowerCase().replace(/[\s-]+/g, "_");
+  const voiceEngine = rawEngine === "kokoro"
+    ? "kokoro"
+    : (rawEngine === "fish" || rawEngine === "fish_audio" || rawEngine === "fishaudio" ? "fish_audio"
+    : (rawEngine === "edge_tts" || rawEngine === "edge" || rawEngine === "edge-tts" ? "edge_tts" : undefined));
+  return { lang, languageLabel: lang ? (lang === "hi" ? "Hindi" : "English") : undefined, voiceEngine };
 }

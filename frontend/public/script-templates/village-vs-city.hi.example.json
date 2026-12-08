@@ -1,0 +1,114 @@
+{
+  "schemaVersion": "2.0",
+  "title": "गाँव की हवा और शहर का धुआँ",
+  "logline": "राम और श्याम के ज़रिए एक यात्रा — उस गाँव से जहाँ हवा में खुशबू थी, उस शहर तक जहाँ सिर्फ कंक्रीट है।",
+  "lesson": "प्रकृति से दूर जाने का दर्द तब समझ आता है जब वो पीछे छूट जाए।",
+  "genre": "Comparison / Nostalgia",
+  "language": "Hindi",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "9:16",
+  "estimatedDurationSeconds": 75,
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "सूत्रधार",
+      "role": "narrator",
+      "gender": "male",
+      "species": "human",
+      "description": "शांत, भावुक हिंदी सूत्रधार — कहानी को दिल से सुनाने वाला।",
+      "voice": { "gender": "male", "age": "adult" }
+    },
+    {
+      "characterId": "char_002",
+      "name": "राम",
+      "role": "protagonist",
+      "gender": "male",
+      "species": "human",
+      "description": "गाँव का लड़का, सीधा-सादा, खेतों में पला-बढ़ा। हमेशा मुस्कुराता है।",
+      "voice": { "gender": "male", "age": "teen" }
+    },
+    {
+      "characterId": "char_003",
+      "name": "श्याम",
+      "role": "supporting",
+      "gender": "male",
+      "species": "human",
+      "description": "राम का दोस्त जो शहर जा चुका है। समझदार पर थोड़ा उदास।",
+      "voice": { "gender": "male", "age": "teen" }
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "गाँव की सुबह",
+      "durationSeconds": 20,
+      "location": "हरे-भरे खेत, छोटा गाँव",
+      "timeOfDay": "Morning",
+      "weather": "Clear",
+      "backgroundPrompt": "Lush green Indian village fields at sunrise, misty morning, birds flying, an old banyan tree, mud paths",
+      "narration": "एक ज़माना था जब सुबह की शुरुआत चिड़ियों की चहचहाहट से होती थी। हवा में मिट्टी की खुशबू थी, और आसमान इतना साफ था कि तारे दिन में भी दिखते लगते थे।",
+      "dialogue": [
+        {
+          "character": "राम",
+          "characterId": "char_002",
+          "text": "श्याम भाई, देखो! आज भी वही नीम का पेड़ है जहाँ हम बचपन में चढ़ते थे।",
+          "emotion": "nostalgic",
+          "expression": "happy"
+        },
+        {
+          "character": "श्याम",
+          "characterId": "char_003",
+          "text": "हाँ राम। पर अब मैं शहर में हूँ — वहाँ पेड़ नहीं, बस ऊँची-ऊँची इमारतें हैं।",
+          "emotion": "calm",
+          "expression": "thoughtful"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "शहर की सुबह",
+      "durationSeconds": 20,
+      "location": "व्यस्त शहर, कंक्रीट की सड़कें",
+      "timeOfDay": "Morning",
+      "weather": "Hazy",
+      "backgroundPrompt": "Busy Indian city morning, concrete buildings, traffic jam, smoggy sky, honking cars, crowded footpaths",
+      "narration": "और अब? सुबह होती है हॉर्न की आवाज़ से। आसमान धुएँ से भरा है। हवा में धूल है, खुशबू नहीं।",
+      "dialogue": [
+        {
+          "character": "श्याम",
+          "characterId": "char_003",
+          "text": "यहाँ इतना शोर है कि अपनी आवाज़ भी नहीं सुनाई देती। कभी-कभी गाँव बहुत याद आता है।",
+          "emotion": "sad",
+          "expression": "serious"
+        },
+        {
+          "character": "राम",
+          "characterId": "char_002",
+          "text": "तो वापस आ जाओ ना, भाई। गाँव अभी भी वैसा ही है।",
+          "emotion": "cheerful",
+          "expression": "happy"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "फैसला",
+      "durationSeconds": 15,
+      "location": "फोन पर बात — गाँव और शहर के बीच",
+      "backgroundPrompt": "Split screen: green village on the left, grey city on the right, two young men talking on phone",
+      "narration": "यह सिर्फ राम और श्याम की कहानी नहीं है। यह हम सबकी कहानी है। हमने जो छोड़ा, क्या उसकी कीमत चुकाई?",
+      "dialogue": [
+        {
+          "role": "narrator",
+          "character": "सूत्रधार",
+          "characterId": "char_001",
+          "text": "प्रकृति से दूर जाना आसान है। पर उसकी कमी महसूस होती है रात को, जब नींद नहीं आती।",
+          "emotion": "calm"
+        }
+      ]
+    }
+  ]
+}

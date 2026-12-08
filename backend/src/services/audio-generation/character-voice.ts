@@ -61,12 +61,13 @@ export function resolveCharacterVoiceChoice(input: {
 }
 
 /** Voice engine chosen for a whole story (import page). */
-export type StoryVoiceEngine = 'kokoro' | 'fish_audio';
+export type StoryVoiceEngine = 'kokoro' | 'fish_audio' | 'edge_tts';
 
 export function normalizeVoiceEngine(raw?: string | null): StoryVoiceEngine | undefined {
   const value = String(raw || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (value === 'fish' || value === 'fish_audio' || value === 'fishaudio') return 'fish_audio';
   if (value === 'kokoro') return 'kokoro';
+  if (value === 'edge_tts' || value === 'edge' || value === 'edge-tts' || value === 'microsoft_edge') return 'edge_tts';
   return undefined;
 }
 
@@ -79,6 +80,19 @@ const FISH_VOICES_BY_GENDER: Record<'hi' | 'en', Record<'female' | 'male', strin
   en: {
     female: ['fish_female_bright', 'fish_female_narrator'],
     male: ['fish_male_friendly', 'fish_male_narrator', 'fish_male_storyteller'],
+  },
+};
+
+
+/** Edge TTS (Microsoft Neural) presets by gender. */
+const EDGE_VOICES_BY_GENDER: Record<'hi' | 'en', Record<'female' | 'male', string[]>> = {
+  hi: {
+    female: ['edge_hi_swara'],
+    male: ['edge_hi_madhur'],
+  },
+  en: {
+    female: ['edge_en_aria', 'edge_en_jenny', 'edge_en_sonia'],
+    male: ['edge_en_guy', 'edge_en_ryan'],
   },
 };
 
@@ -98,12 +112,18 @@ export function voiceForEngine(
   lang: 'hi' | 'en',
   taken: Set<string>,
 ): { voiceId: string; provider: string } {
-  if (engine !== 'fish_audio') {
-    taken.add(kokoroVoiceId);
-    return { voiceId: kokoroVoiceId, provider: 'kokoro' };
+  if (engine === 'fish_audio') {
+    const options = FISH_VOICES_BY_GENDER[lang][kokoroGender(kokoroVoiceId)];
+    const voiceId = options.find((option) => !taken.has(option)) || options[taken.size % options.length];
+    taken.add(voiceId);
+    return { voiceId, provider: 'fish_audio' };
   }
-  const options = FISH_VOICES_BY_GENDER[lang][kokoroGender(kokoroVoiceId)];
-  const voiceId = options.find((option) => !taken.has(option)) || options[taken.size % options.length];
-  taken.add(voiceId);
-  return { voiceId, provider: 'fish_audio' };
+  if (engine === 'edge_tts') {
+    const options = EDGE_VOICES_BY_GENDER[lang][kokoroGender(kokoroVoiceId)];
+    const voiceId = options.find((option) => !taken.has(option)) || options[taken.size % options.length];
+    taken.add(voiceId);
+    return { voiceId, provider: 'edge_tts' };
+  }
+  taken.add(kokoroVoiceId);
+  return { voiceId: kokoroVoiceId, provider: 'kokoro' };
 }

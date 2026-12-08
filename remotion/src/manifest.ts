@@ -549,6 +549,8 @@ export interface Scene {
   shotType?: string;
   shots?: SceneShot[];
   background?: BackgroundConfig;
+  /** Generic comparison panels (2–4). When 2+ panels have imageUrl, the composition renders them side-by-side. */
+  panels?: Array<BackgroundConfig & { label?: string }>;
   camera?: 'static' | 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | CameraConfig;
   cameraMovement?: string;
   cameraRotation?: string;

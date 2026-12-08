@@ -81,7 +81,15 @@ export interface RenderSettingsConfig {
     | "moral-story"
     | "educational"
     | "nursery-learning"
-    | "intro-outro";
+    | "intro-outro"
+    | "comparison"
+    | "top-list"
+    | "did-you-know"
+    | "quiz-reveal"
+    | "myth-vs-fact"
+    | "story-time"
+    | "motivation"
+    | "mystery";
   subtitleTheme: "classic" | "karaoke" | "speech-bubble" | "minimal";
 }
 

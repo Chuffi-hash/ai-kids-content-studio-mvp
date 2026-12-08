@@ -380,6 +380,18 @@ Return ONLY valid JSON.
     const tone = input.tone || 'engaging and thoughtful';
     const isChildAudience = /\b[1-9]\b|children|kids|toddler/i.test(ageGroup);
 
+    const templateHints: Record<string, string> = {
+      'top-list': `FORMAT — Top N Countdown: Structure exactly ${sceneCount} scenes numbered from ${sceneCount} down to 1. Scene 1 narration should start with "Number ${sceneCount}..." and the final scene should be "Number 1 — the best." Use energetic, punchy narration. The hook should tease "Here are the top ${sceneCount}..."`,
+      'did-you-know': `FORMAT — Did You Know / Facts: Structure each scene as a surprising fact. The hook should be a question like "Did you know that...?" Each scene narration should open with a surprising revelation. Number each fact in the narration ("Fact 1:", "Fact 2:", etc.). Keep each fact self-contained.`,
+      'quiz-reveal': `FORMAT — Quiz & Reveal: Scene 1 should be the QUESTION — pose it clearly and let viewers think. Scenes 2 to ${sceneCount - 1} can build tension or give hints. The LAST scene must be the dramatic ANSWER reveal. Use narration like "The answer is..." on the final scene. The hook should hook viewers with the question.`,
+      'myth-vs-fact': `FORMAT — Myth vs Fact: Each scene should debunk a common myth. Use "panels" arrays with 2 items: label "Myth" (what people wrongly believe) and label "Fact" (the truth). Each scene narration should state the myth then correct it. Use phrases like "Many believe that... but the truth is..."`,
+      'comparison': `FORMAT — Comparison: Use "panels" arrays whenever a scene compares two things side by side. Each panel needs a short "label" and an environment-only "backgroundPrompt". You may compare eras, places, options, or before/after states.`,
+      'story-time': `FORMAT — Story Time / POV: Write in first-person or close third-person perspective. Create an immersive, cinematic narrative. Use rich atmospheric descriptions in backgroundPrompt. Build emotional tension across scenes. The narration should feel personal and intimate, like someone telling their own story.`,
+      'motivation': `FORMAT — Motivational: Each scene should deliver one powerful, stand-alone motivational message or quote. Keep narration short, punchy, and inspiring (1–2 sentences max per scene). Background prompts should be dramatic and visually striking. The hook should be the most powerful line of the whole story.`,
+      'mystery': `FORMAT — Mystery / Dark Documentary: Build suspense progressively. Start with an unsettling premise, add clues or revelations in the middle scenes, and end with a twist or resolution. Use dark, atmospheric backgroundPrompts. Narration should be measured and tense. Use rhetorical questions to keep viewers engaged.`,
+    };
+    const templateHint = input.templateId ? (templateHints[input.templateId] ?? '') : '';
+
     return `
 You are an expert storyteller and screenwriter for AI Media Studio — a studio that creates animated stories and documentary-style videos for all ages.
 Create a complete, engaging story for animated video production.
@@ -393,6 +405,7 @@ Language: ${language}
 Genre: ${genre}
 Tone: ${tone}
 Desired Scene Count: ${sceneCount} scenes
+${templateHint || 'Comparison tip: If a scene contrasts two or more things (eras, places, before/after, options), include a "panels" array with 2–4 items, each with a short "label" and an environment-only "backgroundPrompt". Otherwise omit "panels".'}
 ${input.lesson ? `Lesson / Theme: ${input.lesson}` : 'Theme: Informative, thought-provoking, or emotionally resonant.'}
 ${input.contentRestrictions ? `Content to Avoid: ${input.contentRestrictions}` : isChildAudience ? 'No violence, no scary content, no inappropriate themes.' : 'Avoid gratuitous content; keep it respectful and meaningful.'}
 
@@ -445,10 +458,17 @@ You MUST output ONLY a valid JSON object conforming to this exact schema (NO Mar
           "description": "Character walks forward looking around."
         }
       ],
-      "durationSeconds": ${Math.round(duration / sceneCount)}
+      "durationSeconds": ${Math.round(duration / sceneCount)},
+      "backgroundPrompt": "OPTIONAL: single background image prompt (environment only, no characters)",
+      "panels": [
+        { "label": "Before", "backgroundPrompt": "environment for panel 1, no characters" },
+        { "label": "After", "backgroundPrompt": "environment for panel 2, no characters" }
+      ]
     }
   ]
 }
+NOTE: "panels" is optional. Include it only when a scene directly compares two or more things.
+NOTE: "backgroundPrompt" and "panels" can coexist; backgroundPrompt falls back to panels[0].backgroundPrompt when absent.
 `;
   }
 }

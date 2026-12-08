@@ -4,6 +4,7 @@ import {
   Audio,
   Composition,
   Img,
+  interpolate,
   Sequence,
   staticFile,
   useCurrentFrame,
@@ -1022,6 +1023,62 @@ function SceneView({
       >
         {/* Layer 1: Background Container (zIndex: 1) */}
         <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 1 }}>
+
+          {/* ── Generic comparison panels (shown whenever ≥2 panels have an image) ── */}
+          {(() => {
+            const activePanels = (scene.panels || []).filter((p) => p.imageUrl);
+            if (activePanels.length >= 2) {
+              const n = activePanels.length;
+              const isPortrait = format === '9:16' || format === '4:5';
+              // Layout: 2 panels side-by-side in landscape, stacked in portrait; 3 columns/rows; 4 as 2×2
+              const rows = n === 4 ? 2 : (isPortrait && n >= 2 ? n : 1);
+              const cols = n === 4 ? 2 : (isPortrait ? 1 : n);
+              const panelW = width / cols;
+              const panelH = height / rows;
+              const dividerThick = 2;
+              const pillStyle: React.CSSProperties = {
+                background: 'rgba(0,0,0,0.55)', color: '#fff',
+                fontFamily: 'sans-serif', fontSize: Math.round(Math.min(panelW, panelH) * 0.055),
+                fontWeight: 700, letterSpacing: '0.07em',
+                padding: '3px 12px', borderRadius: 20, backdropFilter: 'blur(4px)',
+              };
+              return (
+                <AbsoluteFill style={{ zIndex: 2 }}>
+                  {activePanels.map((p, i) => {
+                    const col = i % cols;
+                    const row = Math.floor(i / cols);
+                    const sc = interpolate(frame, [0, totalFrames], [1.0 + (i % 2) * 0.04, 1.06 - (i % 2) * 0.04], { extrapolateRight: 'clamp' });
+                    return (
+                      <div key={i} style={{
+                        position: 'absolute',
+                        left: col * panelW, top: row * panelH,
+                        width: panelW, height: panelH, overflow: 'hidden',
+                      }}>
+                        <Img src={p.imageUrl!} style={{
+                          width: '100%', height: '100%',
+                          objectFit: 'cover', objectPosition: 'center',
+                          transform: `scale(${sc})`, transformOrigin: 'center center',
+                        }} />
+                        {p.label && (
+                          <div style={{ position: 'absolute', top: 12, left: 0, right: 0, display: 'flex', justifyContent: 'center', zIndex: 10, pointerEvents: 'none' }}>
+                            <span style={pillStyle}>{p.label}</span>
+                          </div>
+                        )}
+                        {/* Divider line on the right edge except the last column */}
+                        {col < cols - 1 && (
+                          <div style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: dividerThick, background: 'rgba(255,255,255,0.35)' }} />
+                        )}
+                        {row < rows - 1 && (
+                          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: dividerThick, background: 'rgba(255,255,255,0.35)' }} />
+                        )}
+                      </div>
+                    );
+                  })}
+                </AbsoluteFill>
+              );
+            }
+            return (
+            <>
           {/* Outgoing Shot Background (during crossfade) */}
           {isCrossfading && prevShot && (
             <AbsoluteFill style={{ zIndex: 1, opacity: 1 - crossfadeAlpha }}>
@@ -1097,6 +1154,9 @@ function SceneView({
               />
             )}
           </AbsoluteFill>
+          </>
+            );
+          })()}
         </div>
 
         {/* Layer 2: Below-Character Atmospheric Effects / Overlays (zIndex: 5) */}

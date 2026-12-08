@@ -124,13 +124,13 @@ function buildUserPrompt(input: SceneDescriptionInput): string {
   ].filter(Boolean).join('\n');
 }
 
-async function callChat(provider: ProviderName, system: string, user: string, env: NodeJS.ProcessEnv): Promise<{ text: string; model: string }> {
+export async function callChat(provider: ProviderName, system: string, user: string, env: NodeJS.ProcessEnv, opts?: { maxTokens?: number }): Promise<{ text: string; model: string }> {
   if (provider === 'claude') {
     const model = env.VISUAL_DESCRIBER_CLAUDE_MODEL || 'claude-haiku-5-5';
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
     const response = await client.messages.create({
       model,
-      max_tokens: 1024,
+      max_tokens: opts?.maxTokens ?? 1024,
       system,
       messages: [{ role: 'user', content: user }],
     });

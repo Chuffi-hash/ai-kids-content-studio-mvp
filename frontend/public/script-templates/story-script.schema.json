@@ -109,6 +109,17 @@
         },
         "defaultExpression": { "type": "string" },
         "identityLock": { "type": "string" },
+        "assetNeeds": {
+          "type": "object",
+          "description": "AI-declared summary of which assets this character needs. The studio recomputes from the scenes and warns on mismatch.",
+          "additionalProperties": false,
+          "properties": {
+            "onScreen": { "type": "boolean", "description": "false = character is only heard (phone, door, narrator). No portrait or views generated." },
+            "expressions": { "type": "array", "items": { "$ref": "#/definitions/expression" }, "uniqueItems": true, "description": "One face image per value. Only list expressions used in on-screen lines or actions." },
+            "canonicalViews": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "One turnaround image per direction. Always include front. Only list directions used as facingDirection or travelDirection in actions." },
+            "walks": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "One walk strip per entry. Format: gait:direction, e.g. walk:right, run:front, tiptoe:front-left." }
+          }
+        },
         "extensions": { "$ref": "#/definitions/extensions" }
       }
     },
@@ -127,6 +138,7 @@
         "expression": { "$ref": "#/definitions/expression" },
         "delivery": { "type": "string" },
         "requiresLipSync": { "type": "boolean" },
+        "onScreen": { "type": "boolean", "default": true, "description": "false = character is only heard (phone, behind a door). No expression or action needed." },
         "extensions": { "$ref": "#/definitions/extensions" }
       },
       "if": { "properties": { "speakerType": { "const": "character" } } },
@@ -169,6 +181,7 @@
         "sceneDescription": { "type": "string", "minLength": 1 },
         "backgroundPrompt": { "type": "string", "minLength": 20 },
         "charactersPresent": { "type": "array", "items": { "$ref": "#/definitions/characterId" }, "uniqueItems": true },
+        "voiceOnlyCharacters": { "type": "array", "items": { "$ref": "#/definitions/characterId" }, "uniqueItems": true, "description": "Characters heard but not seen in this scene (phone, door, off-camera). Excluded from stage rendering." },
         "narration": { "type": "string" },
         "dialogueLines": { "type": "array", "items": { "$ref": "#/definitions/dialogueLine" } },
         "characterActions": { "type": "array", "items": { "$ref": "#/definitions/characterAction" } },

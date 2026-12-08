@@ -180,6 +180,7 @@ export interface RemotionScene {
     removed?: boolean;
     inheritedFromScene?: number;
   };
+  panels?: Array<{ imageUrl?: string; fit?: 'cover' | 'contain' | 'fill'; label?: string }>;
   cameraMovement?: string;
   cameraRotation?: string;
   cameraRotationDegrees?: number;
@@ -733,6 +734,24 @@ export class RemotionManifestAdapter {
             removed: false,
             inheritedFromScene: inheritedFromSceneNum,
           };
+        }
+      }
+
+      // 1a. Generic comparison panels
+      let panelsConfig: RemotionScene['panels'] = undefined;
+      const bgPanels = animData.background?.panels as Array<{ label?: string; prompt?: string; imageUrl?: string }> | undefined;
+      if (bgPanels && bgPanels.length >= 2) {
+        // Panel 0 falls back to the scene's main background image
+        const resolvedPanels = bgPanels.map((p, i) => {
+          const rawUrl = p.imageUrl || (i === 0 ? (animData.background?.imageUrl || scene.imageUrl || '') : '');
+          const resolvedUrl = rawUrl
+            ? (embedBase64Images ? this.convertLocalImageToDataUri(rawUrl) : this.resolveAssetUrl(rawUrl))
+            : undefined;
+          return { imageUrl: resolvedUrl || undefined, fit: 'cover' as const, label: p.label };
+        });
+        const withImages = resolvedPanels.filter((p) => p.imageUrl);
+        if (withImages.length >= 2) {
+          panelsConfig = resolvedPanels;
         }
       }
 
@@ -1349,6 +1368,7 @@ export class RemotionManifestAdapter {
         shotType: scene.shotType || animData.shotType || 'wide_establishing',
         shots: adaptedShots,
         background: backgroundConfig,
+        ...(panelsConfig ? { panels: panelsConfig } : {}),
         cameraMovement,
         // Editor "Camera Zoom": start/end size and the point zoomed into.
         cameraZoom: caps.cameraMovement ? sanitizeCameraZoom(animData.cameraZoom) : undefined,

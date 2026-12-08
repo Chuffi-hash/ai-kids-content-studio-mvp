@@ -700,6 +700,7 @@ export async function generateBackgroundDirect(payload: {
   provider?: "gemini_api" | "google_flow";
   promptOverride?: string;
   aspectRatio?: string;
+  panelIndex?: number;
 }): Promise<any> {
   const apiUrl = getApiUrl();
   const res = await fetch(

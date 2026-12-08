@@ -11,6 +11,7 @@ import {
   WordAlignmentStatusResponse,
 } from '../types/editor';
 import { SceneDialogue } from '../types/animation';
+import { VideoTemplateId } from '../components/editor/productionOptions';
 
 const API_URL = getApiUrl();
 
@@ -581,7 +582,7 @@ export async function startExport(
     selectedSceneIds?: string[];
     targetDurationSec?: number;
     renderer?: 'ffmpeg' | 'remotion';
-    templateId?: 'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro';
+    templateId?: VideoTemplateId;
     subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
   }
 ): Promise<{ job: ExportJobStatus }> {
@@ -1022,7 +1023,9 @@ export async function parseScriptForDraft(payload: {
   desiredDurationSeconds?: number;
   storyId?: string;
   existingCharacters?: Array<{ id: string; name: string; species?: string; aliases?: string[] }>;
-}): Promise<DraftStoryboardResult> {
+  aiAssist?: 'auto' | 'always' | 'off';
+  voiceEngine?: string;
+}): Promise<DraftStoryboardResult & { aiNormalized?: { provider: string; model: string } }> {
   const res = await fetch(`${API_URL}/api/content/story/parse-script`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1044,6 +1047,7 @@ export async function importDraftScenes(
   storyId: string,
   payload: {
     scenes: DraftStoryboardScene[];
+    characters?: Array<{ name: string; gender?: string; description?: string; role?: string; species?: string }>;
     importMode?: 'replace' | 'append';
     updateStoryMetadata?: boolean;
     title?: string;
@@ -1064,6 +1068,7 @@ export async function importDraftScenes(
     bibles?: any;
     globalContinuity?: Record<string, any>;
     endScreen?: { text?: string; cta?: string; durationSeconds?: number };
+    voiceEngine?: string;
   }
 ): Promise<{ success: boolean; scenes: EditorScene[]; story?: EditorStory }> {
   const res = await fetch(`${API_URL}/api/content/story/${storyId}/scenes/import-draft`, {
@@ -1078,6 +1083,81 @@ export async function importDraftScenes(
   }
 
   return res.json();
+}
+
+export async function getAudioPrefs(storyId: string): Promise<{ language?: string; voiceEngine?: string }> {
+  const res = await fetch(`${API_URL}/api/content/story/${storyId}/audio-prefs`);
+  if (!res.ok) return {};
+  return res.json();
+}
+
+export async function updateAudioPrefs(storyId: string, prefs: { language?: string; voiceEngine?: string }): Promise<void> {
+  await fetch(`${API_URL}/api/content/story/${storyId}/audio-prefs`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(prefs),
+  });
+}
+
+export interface SpeechGenJobStatus {
+  jobId: string;
+  storyId: string;
+  status: 'running' | 'done' | 'failed';
+  sceneIndex: number;
+  scenesTotal: number;
+  scenesProcessed: number;
+  errors: Array<{ sceneId: string; error: string }>;
+}
+
+export async function startGenerateAllStorySpeech(
+  storyId: string,
+  opts?: { forceRegenerate?: boolean }
+): Promise<{ jobId: string; scenesTotal: number; status: string }> {
+  const res = await fetch(`${API_URL}/api/content/stories/${storyId}/speech/generate-all`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ forceRegenerate: opts?.forceRegenerate ?? false }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as any).message || `Failed to start story speech generation (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function getGenerateAllStorySpeechStatus(
+  storyId: string,
+  jobId: string
+): Promise<SpeechGenJobStatus> {
+  const res = await fetch(`${API_URL}/api/content/stories/${storyId}/speech/generate-all/${jobId}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as any).message || `Job not found (${res.status})`);
+  }
+  return res.json();
+}
+
+/** @deprecated Use startGenerateAllStorySpeech + poll getGenerateAllStorySpeechStatus */
+export async function generateAllStorySpeech(
+  storyId: string,
+  opts?: { forceRegenerate?: boolean }
+): Promise<{ success: boolean; scenesTotal: number; scenesProcessed: number; errors: Array<{ sceneId: string; error: string }> }> {
+  const { jobId } = await startGenerateAllStorySpeech(storyId, opts);
+  // Poll until done (max 10 min)
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 2000));
+    const status = await getGenerateAllStorySpeechStatus(storyId, jobId);
+    if (status.status === 'done' || status.status === 'failed') {
+      return {
+        success: status.status === 'done' && status.errors.length === 0,
+        scenesTotal: status.scenesTotal,
+        scenesProcessed: status.scenesProcessed,
+        errors: status.errors,
+      };
+    }
+  }
+  throw new Error('Speech generation timed out after 10 minutes');
 }
 
 /**
@@ -1565,5 +1645,50 @@ export async function updateStoryProductionConfig(
   return res.json();
 }
 
+export interface HookVariant {
+  text: string;
+  style: 'punch' | 'question' | 'story';
+  label: string;
+}
 
+export interface SocialMetadata {
+  title: string;
+  description: string;
+  hashtags: string[];
+  thumbnailTextSuggestion: string;
+}
+
+export async function generateHookVariants(storyId: string): Promise<HookVariant[]> {
+  const res = await fetch(`${API_URL}/api/content/story/${storyId}/hook-variants`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Failed to generate hooks');
+  const data = await res.json();
+  return data.hookVariants;
+}
+
+export async function getHookVariants(storyId: string): Promise<HookVariant[]> {
+  const res = await fetch(`${API_URL}/api/content/story/${storyId}/hook-variants`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.hookVariants || [];
+}
+
+export async function generateSocialMetadata(storyId: string): Promise<SocialMetadata> {
+  const res = await fetch(`${API_URL}/api/content/story/${storyId}/social-metadata`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'Failed to generate social metadata');
+  const data = await res.json();
+  return data.socialMetadata;
+}
+
+export async function getSocialMetadata(storyId: string): Promise<SocialMetadata | null> {
+  const res = await fetch(`${API_URL}/api/content/story/${storyId}/social-metadata`);
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.socialMetadata;
+}
 

@@ -12,6 +12,8 @@ import {
 } from "../services/production-config/video-production-config.service.js";
 import { StoryGenerationService } from "../services/story-generation/story-generation.service.js";
 import { StoryImporterService } from "../services/story-generation/story-importer.service.js";
+import { normalizeScriptWithAI } from "../services/story-generation/parser/ai-script-normalizer.js";
+import { generateHookVariants, generateSocialMetadata } from "../services/story-generation/story-metadata.service.js";
 import {
   getStoryByStoryId,
   getScenesByStoryId,
@@ -106,6 +108,7 @@ contentRouter.post("/story/generate", async (req, res) => {
       tone,
       contentRestrictions,
       idempotencyKey,
+      templateId,
     } = req.body;
 
     if (!topic || typeof topic !== "string" || !topic.trim()) {
@@ -132,6 +135,7 @@ contentRouter.post("/story/generate", async (req, res) => {
       idempotencyKey,
       visualStyle,
       audience,
+      templateId: typeof templateId === "string" ? templateId : undefined,
     });
 
     return res.json({
@@ -214,6 +218,7 @@ contentRouter.post("/story/parse-script", async (req, res) => {
       targetAudience,
       storyId,
       existingCharacters: explicitCharacters,
+      aiAssist = 'auto',
     } = req.body;
 
     if (!rawText || typeof rawText !== "string" || !rawText.trim()) {
@@ -254,7 +259,7 @@ contentRouter.post("/story/parse-script", async (req, res) => {
       }
     }
 
-    const draftResult = StoryImporterService.parseScriptForDraft(rawText.trim(), {
+    const parseOpts = {
       language: language || "Hindi",
       defaultTitle: title,
       targetDuration: effectiveDuration,
@@ -263,9 +268,49 @@ contentRouter.post("/story/parse-script", async (req, res) => {
       aspectRatio: aspectRatio || undefined,
       targetAudience: targetAudience || undefined,
       existingCharacters: charactersToPass.length > 0 ? charactersToPass : undefined,
-    });
+    };
 
-    return res.json(draftResult);
+    // Try the rule-based parser first (unless aiAssist === 'always')
+    let draftResult = aiAssist !== 'always'
+      ? StoryImporterService.parseScriptForDraft(rawText.trim(), parseOpts)
+      : null;
+
+    // Determine whether the parser produced usable scenes
+    const hasScenes = (r: any) =>
+      Array.isArray(r?.scenes) && r.scenes.length > 0 &&
+      r.scenes.some((s: any) => s.narration || s.dialogue?.length || s.backgroundPrompt);
+
+    // Run AI fallback when: 'always' mode, or 'auto' and parser found nothing usable
+    let aiNormalized: { provider: string; model: string } | undefined;
+    if (aiAssist !== 'off' && (aiAssist === 'always' || !hasScenes(draftResult))) {
+      try {
+        const aiResult = await normalizeScriptWithAI(rawText.trim(), {
+          language: language || undefined,
+          targetDurationSeconds: effectiveDuration,
+        });
+        const aiDraft = StoryImporterService.parseScriptForDraft(aiResult.json, parseOpts);
+        if (hasScenes(aiDraft)) {
+          draftResult = aiDraft;
+          aiNormalized = { provider: aiResult.provider, model: aiResult.model };
+          // Add an info warning so the frontend can surface it
+          if (!Array.isArray(draftResult.warnings)) (draftResult as any).warnings = [];
+          (draftResult as any).warnings.unshift({
+            code: 'AI_NORMALIZED',
+            message: `This script was converted by AI (${aiResult.provider}). Please review the scenes before saving.`,
+            line: 0,
+            severity: 'info',
+          });
+        }
+      } catch (aiErr) {
+        console.warn('[Content] AI normalizer failed:', (aiErr as any)?.message);
+        // Fall through: return whatever the rule-based parser produced (may be empty)
+        if (!draftResult) {
+          draftResult = StoryImporterService.parseScriptForDraft(rawText.trim(), parseOpts);
+        }
+      }
+    }
+
+    return res.json({ ...draftResult, ...(aiNormalized ? { aiNormalized } : {}) });
   } catch (error: any) {
     console.error("[Content] Failed to parse story script:", error);
     return res.status(500).json({ message: error?.message || "Failed to parse script" });
@@ -407,6 +452,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
     const { storyId } = req.params;
     const {
       scenes,
+      characters,
       importMode = "replace",
       updateStoryMetadata,
       title,
@@ -429,6 +475,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       bibles,
       globalContinuity,
       endScreen,
+      voiceEngine,
     } = req.body;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
@@ -442,6 +489,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
     const savedScenes = await StoryImporterService.importDraftScenesToStory({
       storyId,
       scenes,
+      characters: Array.isArray(characters) ? characters : undefined,
       importMode: importMode === "append" ? "append" : "replace",
       updateStoryMetadata: Boolean(updateStoryMetadata),
       title,
@@ -462,6 +510,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       bibles,
       globalContinuity,
       endScreen,
+      voiceEngine,
     });
 
     return res.json({
@@ -1525,6 +1574,108 @@ contentRouter.post("/stories/:storyId/dialogue/generate-all", async (req, res) =
     console.error(`[Content] Failed to batch generate dialogue audio for story ${req.params.storyId}:`, error);
     return res.status(500).json({ message: error.message || "Failed to batch generate story dialogue audio" });
   }
+});
+
+// In-memory job store for story-wide speech generation (avoids HTTP timeout on slow CPU TTS)
+interface SpeechGenJob {
+  jobId: string;
+  storyId: string;
+  status: 'running' | 'done' | 'failed';
+  sceneIndex: number;
+  scenesTotal: number;
+  scenesProcessed: number;
+  errors: Array<{ sceneId: string; error: string }>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+const speechGenJobs = new Map<string, SpeechGenJob>();
+
+// Generate ALL speech (narration + dialogues) for every scene in a story — async job
+contentRouter.post("/stories/:storyId/speech/generate-all", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const { forceRegenerate } = req.body || {};
+
+    // Verify story exists
+    const story = await prisma.story.findUnique({ where: { storyId } });
+    if (!story) {
+      return res.status(404).json({ message: "Story not found" });
+    }
+
+    // Fetch scenes ordered
+    const scenes = await prisma.scene.findMany({
+      where: { storyId },
+      orderBy: { order: 'asc' },
+      select: { sceneId: true },
+    });
+
+    const jobId = randomUUID();
+    const job: SpeechGenJob = {
+      jobId,
+      storyId,
+      status: 'running',
+      sceneIndex: 0,
+      scenesTotal: scenes.length,
+      scenesProcessed: 0,
+      errors: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    speechGenJobs.set(jobId, job);
+
+    // Run generation in background (non-blocking)
+    (async () => {
+      for (let i = 0; i < scenes.length; i++) {
+        const scene = scenes[i];
+        job.sceneIndex = i;
+        job.updatedAt = new Date();
+        try {
+          await audioGenerationService.generateSceneSpeechAudio(scene.sceneId, {
+            forceRegenerate: Boolean(forceRegenerate),
+          });
+          job.scenesProcessed++;
+        } catch (err: any) {
+          job.errors.push({ sceneId: scene.sceneId, error: err?.message || 'Unknown error' });
+        }
+        job.updatedAt = new Date();
+      }
+      job.status = 'done';
+      job.updatedAt = new Date();
+      // Auto-evict after 30 minutes
+      setTimeout(() => speechGenJobs.delete(jobId), 30 * 60 * 1000);
+    })().catch((err) => {
+      job.status = 'failed';
+      job.errors.push({ sceneId: 'all', error: err?.message || 'Fatal error' });
+      job.updatedAt = new Date();
+    });
+
+    return res.json({
+      jobId,
+      storyId,
+      scenesTotal: scenes.length,
+      status: 'running',
+    });
+  } catch (error: any) {
+    console.error(`[Content] Failed to start generate-all speech for story ${req.params.storyId}:`, error);
+    return res.status(500).json({ message: error.message || "Failed to start story speech generation" });
+  }
+});
+
+// Poll status of a speech generation job
+contentRouter.get("/stories/:storyId/speech/generate-all/:jobId", (req, res) => {
+  const job = speechGenJobs.get(req.params.jobId);
+  if (!job || job.storyId !== req.params.storyId) {
+    return res.status(404).json({ message: "Job not found" });
+  }
+  return res.json({
+    jobId: job.jobId,
+    storyId: job.storyId,
+    status: job.status,
+    sceneIndex: job.sceneIndex,
+    scenesTotal: job.scenesTotal,
+    scenesProcessed: job.scenesProcessed,
+    errors: job.errors,
+  });
 });
 
 // Regenerate dialogue audio for a specific character in a scene
@@ -3624,6 +3775,134 @@ contentRouter.delete(["/story/:storyId/flow-project", "/stories/:storyId/flow-pr
   } catch (error: any) {
     console.error("[Content] Failed to disconnect Google Flow project:", error);
     return res.status(500).json({ message: error.message || "Failed to disconnect Google Flow project" });
+  }
+});
+
+// ─── Audio Prefs ──────────────────────────────────────────────────────────────
+
+contentRouter.patch("/story/:storyId/audio-prefs", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const { language, voiceEngine } = req.body;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+    const currentBible = story.visualBible && typeof story.visualBible === 'object' && !Array.isArray(story.visualBible)
+      ? { ...(story.visualBible as Record<string, any>) }
+      : {};
+    const currentProduction = currentBible.scriptProduction && typeof currentBible.scriptProduction === 'object'
+      ? { ...currentBible.scriptProduction }
+      : {};
+    if (language !== undefined) currentProduction.language = language;
+    if (voiceEngine !== undefined) currentProduction.voiceEngine = voiceEngine;
+    currentBible.scriptProduction = currentProduction;
+    await prisma.story.update({ where: { storyId }, data: { visualBible: currentBible } });
+    return res.json({ success: true, language: currentProduction.language, voiceEngine: currentProduction.voiceEngine });
+  } catch (error: any) {
+    console.error("[Content] Failed to update audio prefs:", error);
+    return res.status(500).json({ message: error?.message || "Failed to update audio prefs" });
+  }
+});
+
+contentRouter.get("/story/:storyId/audio-prefs", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+    const bible = story.visualBible && typeof story.visualBible === 'object' ? story.visualBible as Record<string, any> : {};
+    const prod = bible.scriptProduction && typeof bible.scriptProduction === 'object' ? bible.scriptProduction as Record<string, any> : {};
+    return res.json({ language: prod.language, voiceEngine: prod.voiceEngine });
+  } catch (error: any) {
+    return res.status(500).json({ message: error?.message || "Failed to get audio prefs" });
+  }
+});
+
+// ─── Hook Variants ────────────────────────────────────────────────────────────
+
+contentRouter.post("/story/:storyId/hook-variants", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+
+    const variants = await generateHookVariants(
+      {
+        title: story.title,
+        logline: story.logline,
+        topic: story.topic,
+        genre: story.genre,
+        language: (story as any).language,
+      },
+      process.env,
+    );
+
+    // Persist into visualBible so the frontend can retrieve them without regenerating
+    const existing = (story.visualBible as any) || {};
+    await prisma.story.update({
+      where: { storyId },
+      data: { visualBible: { ...existing, hookVariants: variants } },
+    });
+
+    return res.json({ hookVariants: variants });
+  } catch (error: any) {
+    console.error("[Content] Failed to generate hook variants:", error);
+    return res.status(500).json({ message: error.message || "Failed to generate hook variants" });
+  }
+});
+
+contentRouter.get("/story/:storyId/hook-variants", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+    const variants = (story.visualBible as any)?.hookVariants || [];
+    return res.json({ hookVariants: variants });
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message || "Failed to fetch hook variants" });
+  }
+});
+
+// ─── Social Metadata ──────────────────────────────────────────────────────────
+
+contentRouter.post("/story/:storyId/social-metadata", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+
+    const metadata = await generateSocialMetadata(
+      {
+        title: story.title,
+        logline: story.logline,
+        lesson: story.lesson,
+        genre: story.genre,
+        topic: story.topic,
+        language: (story as any).language,
+      },
+      process.env,
+    );
+
+    const existing = (story.visualBible as any) || {};
+    await prisma.story.update({
+      where: { storyId },
+      data: { visualBible: { ...existing, socialMetadata: metadata } },
+    });
+
+    return res.json({ socialMetadata: metadata });
+  } catch (error: any) {
+    console.error("[Content] Failed to generate social metadata:", error);
+    return res.status(500).json({ message: error.message || "Failed to generate social metadata" });
+  }
+});
+
+contentRouter.get("/story/:storyId/social-metadata", async (req, res) => {
+  try {
+    const { storyId } = req.params;
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+    const metadata = (story.visualBible as any)?.socialMetadata || null;
+    return res.json({ socialMetadata: metadata });
+  } catch (error: any) {
+    return res.status(500).json({ message: error.message || "Failed to fetch social metadata" });
   }
 });
 

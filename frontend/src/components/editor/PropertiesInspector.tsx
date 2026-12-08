@@ -29,6 +29,11 @@ import {
   StoryBackgroundImage,
   generateAllSceneDialogueAudios,
   generateSceneImage,
+  getAudioPrefs,
+  updateAudioPrefs,
+  startGenerateAllStorySpeech,
+  getGenerateAllStorySpeechStatus,
+  SpeechGenJobStatus,
   getStoryVisualBible,
   updateStoryVisualBible,
   generateSceneBackgroundPrompt,
@@ -421,6 +426,15 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   const [voiceEffect, setVoiceEffect] = useState<'normal' | 'robot' | 'cartoon' | 'whisper' | 'shout'>('normal');
   const [narratorGenderFilter, setNarratorGenderFilter] = useState<'all' | 'female' | 'male'>('all');
 
+  // Story-level audio prefs
+  const [storyVoiceEngine, setStoryVoiceEngine] = useState<'kokoro' | 'fish_audio' | 'edge_tts'>('kokoro');
+  const [isSavingVoiceEngine, setIsSavingVoiceEngine] = useState<boolean>(false);
+  const [voiceEngineSaved, setVoiceEngineSaved] = useState<boolean>(false);
+  const [isGeneratingStorySpeech, setIsGeneratingStorySpeech] = useState<boolean>(false);
+  const [generateStorySpeechResult, setGenerateStorySpeechResult] = useState<SpeechGenJobStatus | null>(null);
+  const [forceRegenerateStorySpeech, setForceRegenerateStorySpeech] = useState<boolean>(false);
+  const speechGenPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   // Preview state
   const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);
   const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
@@ -527,6 +541,18 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     isKokoroAvailable,
     isFishAudioAvailable,
   ]);
+
+  // Load story-level audio prefs
+  useEffect(() => {
+    if (storyId) {
+      getAudioPrefs(storyId)
+        .then((prefs) => {
+          if (prefs.voiceEngine === 'fish_audio') setStoryVoiceEngine('fish_audio');
+          else setStoryVoiceEngine('kokoro');
+        })
+        .catch(() => {/* ignore */});
+    }
+  }, [storyId]);
 
   // Load Story Visual Bible
   useEffect(() => {
@@ -1070,7 +1096,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   const [isDirectGenerating, setIsDirectGenerating] = useState(false);
   const [directGenError, setDirectGenError] = useState<string | null>(null);
 
-  const handleDirectGenerateBackground = async () => {
+  const handleDirectGenerateBackground = async (panelIndex?: number) => {
     setIsDirectGenerating(true);
     setDirectGenError(null);
     try {
@@ -1080,6 +1106,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
         provider: directGenProvider,
         promptOverride: localPrompt || undefined,
         aspectRatio: localAspectRatio || '16:9',
+        panelIndex,
       });
       if (res?.scene) {
         onUpdateScene(scene.sceneId, res.scene);
@@ -1092,6 +1119,13 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       setDirectGenError(err.message || 'Failed to generate background plate');
     } finally {
       setIsDirectGenerating(false);
+    }
+  };
+
+  const handleGenerateAllPanels = async () => {
+    const panels: Array<{ label?: string; prompt?: string }> = (scene as any)?.animationData?.background?.panels || [];
+    for (let i = 0; i < panels.length; i++) {
+      await handleDirectGenerateBackground(i);
     }
   };
 
@@ -2350,6 +2384,111 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
 
           {activeSection === 'narration' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+
+              {/* Story-level Audio Controls */}
+              {storyId && (
+                <div style={{ padding: '12px', borderRadius: '8px', background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.25)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#a5b4fc', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      🎙 Story Voice Engine
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <select
+                        className="ed-select"
+                        style={{ fontSize: '12px', padding: '4px 8px', minWidth: '180px' }}
+                        value={storyVoiceEngine}
+                        onChange={async (e) => {
+                          const engine = e.target.value as 'kokoro' | 'fish_audio' | 'edge_tts';
+                          setStoryVoiceEngine(engine);
+                          setVoiceEngineSaved(false);
+                          setIsSavingVoiceEngine(true);
+                          try {
+                            await updateAudioPrefs(storyId, { voiceEngine: engine });
+                            setVoiceEngineSaved(true);
+                            setTimeout(() => setVoiceEngineSaved(false), 2000);
+                          } catch { /* ignore */ }
+                          finally { setIsSavingVoiceEngine(false); }
+                        }}
+                      >
+                        <option value="kokoro">Kokoro TTS (Hindi &amp; English)</option>
+                        <option value="fish_audio">Fish Audio (Hindi &amp; English)</option>
+                      </select>
+                      {isSavingVoiceEngine && <span style={{ fontSize: '11px', color: '#94a3b8' }}>Saving…</span>}
+                      {voiceEngineSaved && <span style={{ fontSize: '11px', color: '#34d399' }}>✓ Saved</span>}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ fontSize: '12px', padding: '6px 14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                      disabled={isGeneratingStorySpeech}
+                      onClick={async () => {
+                        setIsGeneratingStorySpeech(true);
+                        setGenerateStorySpeechResult(null);
+                        if (speechGenPollRef.current) clearInterval(speechGenPollRef.current);
+                        try {
+                          const { jobId, scenesTotal } = await startGenerateAllStorySpeech(storyId, { forceRegenerate: forceRegenerateStorySpeech });
+                          // Prime result state with running info
+                          setGenerateStorySpeechResult({ jobId, storyId: storyId!, status: 'running', sceneIndex: 0, scenesTotal, scenesProcessed: 0, errors: [] });
+                          // Poll every 2 s until done
+                          speechGenPollRef.current = setInterval(async () => {
+                            try {
+                              const status = await getGenerateAllStorySpeechStatus(storyId!, jobId);
+                              setGenerateStorySpeechResult(status);
+                              if (status.status !== 'running') {
+                                clearInterval(speechGenPollRef.current!);
+                                speechGenPollRef.current = null;
+                                setIsGeneratingStorySpeech(false);
+                              }
+                            } catch {
+                              clearInterval(speechGenPollRef.current!);
+                              speechGenPollRef.current = null;
+                              setIsGeneratingStorySpeech(false);
+                            }
+                          }, 2000);
+                        } catch (err: any) {
+                          setGenerateStorySpeechResult({ jobId: '', storyId: storyId!, status: 'failed', sceneIndex: 0, scenesTotal: 0, scenesProcessed: 0, errors: [{ sceneId: 'all', error: err?.message || 'Failed' }] });
+                          setIsGeneratingStorySpeech(false);
+                        }
+                      }}
+                    >
+                      <VolumeHighIcon size={13} />
+                      {isGeneratingStorySpeech ? 'Generating…' : '🎵 Generate All Story Audio'}
+                    </button>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#94a3b8', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={forceRegenerateStorySpeech}
+                        onChange={(e) => setForceRegenerateStorySpeech(e.target.checked)}
+                        style={{ cursor: 'pointer' }}
+                      />
+                      Force re-generate
+                    </label>
+                  </div>
+
+                  {generateStorySpeechResult && (() => {
+                    const r = generateStorySpeechResult;
+                    const isRunning = r.status === 'running';
+                    const hasError = r.errors.length > 0;
+                    const bg = isRunning ? 'rgba(99,102,241,0.12)' : hasError ? 'rgba(239,68,68,0.1)' : 'rgba(52,211,153,0.1)';
+                    const border = isRunning ? '#6366f1' : hasError ? '#ef4444' : '#34d399';
+                    const color = isRunning ? '#a5b4fc' : hasError ? '#fca5a5' : '#6ee7b7';
+                    return (
+                      <div style={{ fontSize: '11px', padding: '6px 10px', borderRadius: '6px', background: bg, border: `1px solid ${border}`, color }}>
+                        {isRunning
+                          ? `⏳ Generating… scene ${r.sceneIndex + 1} / ${r.scenesTotal}`
+                          : r.status === 'done' && !hasError
+                            ? `✓ Done — ${r.scenesProcessed} / ${r.scenesTotal} scenes generated`
+                            : `${r.scenesProcessed} done, ${r.errors.length} failed`
+                        }
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
               <CollapsibleSection
                 id="nr-text"
                 title="Spoken Narration"
@@ -4054,33 +4193,75 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
           </div>
 
           {/* Direct Background Plate Generation */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'var(--ed-surface-elevated, rgba(139, 92, 246, 0.06))', padding: '10px', borderRadius: '6px', border: '1px solid rgba(139, 92, 246, 0.25)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: '#c084fc' }}>⚡ Direct Generation</span>
-              <select
-                className="ed-select"
-                style={{ fontSize: '10.5px', padding: '2px 6px', width: 'auto' }}
-                value={directGenProvider}
-                onChange={(e) => setDirectGenProvider(e.target.value as any)}
-              >
-                <option value="gemini_api">Gemini Imagen 3</option>
-                <option value="google_flow">Google Flow</option>
-              </select>
-            </div>
-            <button
-              type="button"
-              className="ed-btn-action primary"
-              style={{ width: '100%', fontSize: '11.5px', padding: '8px 12px', background: '#7c3aed', borderColor: '#7c3aed' }}
-              disabled={isDirectGenerating}
-              onClick={handleDirectGenerateBackground}
-            >
-              <SparklesIcon size={14} />
-              <span>{isDirectGenerating ? 'Generating Plate...' : (currentBgUrl ? '↻ Regenerate Background Plate' : '✨ Generate Background Plate')}</span>
-            </button>
-            {directGenError && (
-              <span style={{ fontSize: '10.5px', color: '#f87171' }}>{directGenError}</span>
-            )}
-          </div>
+          {(() => {
+            const bgPanels: Array<{ label?: string; prompt?: string; imageUrl?: string }> = (scene as any)?.animationData?.background?.panels || [];
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'var(--ed-surface-elevated, rgba(139, 92, 246, 0.06))', padding: '10px', borderRadius: '6px', border: '1px solid rgba(139, 92, 246, 0.25)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#c084fc' }}>⚡ Direct Generation</span>
+                  <select
+                    className="ed-select"
+                    style={{ fontSize: '10.5px', padding: '2px 6px', width: 'auto' }}
+                    value={directGenProvider}
+                    onChange={(e) => setDirectGenProvider(e.target.value as any)}
+                  >
+                    <option value="gemini_api">Gemini Imagen 3</option>
+                    <option value="google_flow">Google Flow</option>
+                  </select>
+                </div>
+
+                {bgPanels.length >= 2 ? (
+                  /* Per-panel buttons */
+                  <>
+                    {bgPanels.map((panel, i) => (
+                      <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {panel.imageUrl && (
+                          <img src={panel.imageUrl} alt={panel.label || `Panel ${i + 1}`}
+                            style={{ width: 36, height: 24, objectFit: 'cover', borderRadius: 3, border: '1px solid rgba(139,92,246,0.3)', flexShrink: 0 }} />
+                        )}
+                        <button
+                          type="button"
+                          className="ed-btn-action primary"
+                          style={{ flex: 1, fontSize: '11px', padding: '5px 8px', background: '#7c3aed', borderColor: '#7c3aed' }}
+                          disabled={isDirectGenerating}
+                          onClick={() => handleDirectGenerateBackground(i)}
+                        >
+                          <SparklesIcon size={13} />
+                          <span>{panel.label ? `${panel.imageUrl ? '↻' : '✨'} ${panel.label}` : `${panel.imageUrl ? '↻ Regenerate' : '✨ Generate'} Panel ${i + 1}`}</span>
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="ed-btn-action"
+                      style={{ width: '100%', fontSize: '11px', padding: '5px 10px' }}
+                      disabled={isDirectGenerating}
+                      onClick={handleGenerateAllPanels}
+                    >
+                      <SparklesIcon size={13} />
+                      <span>{isDirectGenerating ? 'Generating...' : '✨ Generate All Panels'}</span>
+                    </button>
+                  </>
+                ) : (
+                  /* Single background button */
+                  <button
+                    type="button"
+                    className="ed-btn-action primary"
+                    style={{ width: '100%', fontSize: '11.5px', padding: '8px 12px', background: '#7c3aed', borderColor: '#7c3aed' }}
+                    disabled={isDirectGenerating}
+                    onClick={() => handleDirectGenerateBackground()}
+                  >
+                    <SparklesIcon size={14} />
+                    <span>{isDirectGenerating ? 'Generating Plate...' : (currentBgUrl ? '↻ Regenerate Background Plate' : '✨ Generate Background Plate')}</span>
+                  </button>
+                )}
+
+                {directGenError && (
+                  <span style={{ fontSize: '10.5px', color: '#f87171' }}>{directGenError}</span>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Workflow A Action Buttons */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>

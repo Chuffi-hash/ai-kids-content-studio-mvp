@@ -20,6 +20,7 @@ import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit
 import { EditorAudioManager } from '../utils/editorAudioManager';
 import { createAutosaveQueue, type AutosaveQueue } from '../utils/autosaveQueue';
 import { aspectRatioToOutputFormat, outputFormatToAspectRatio } from '../types/productionConfig';
+import { VideoTemplateId } from '../components/editor/productionOptions';
 import { TopToolbar } from '../components/editor/TopToolbar';
 import { SidebarNavigation, SidebarSection } from '../components/editor/SidebarNavigation';
 import { LeftAssetPanel, AssetTab } from '../components/editor/LeftAssetPanel';
@@ -33,6 +34,7 @@ import {
 } from '../components/editor/editorLayout.utils';
 import { PreviewCanvas } from '../components/editor/PreviewCanvas';
 import { PropertiesInspector } from '../components/editor/PropertiesInspector';
+import { PublishPanel } from '../components/editor/PublishPanel';
 import { Timeline } from '../components/editor/Timeline';
 import { ExportModal } from '../components/editor/ExportModal';
 import { StoryDetailsModal } from '../components/editor/StoryDetailsModal';
@@ -123,7 +125,7 @@ export default function StoryDetailPage() {
   // Subtitles & Forced Alignment synced across Preview, Inspectors, and Export
   const [wordAlignmentStatus, setWordAlignmentStatus] = useState<WordAlignmentStatusResponse | null>(null);
   const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>('speech-bubble');
-  const [productionTemplateId, setProductionTemplateId] = useState<'kids-story' | 'moral-story' | 'educational' | 'nursery-learning' | 'intro-outro'>('kids-story');
+  const [productionTemplateId, setProductionTemplateId] = useState<VideoTemplateId>('kids-story');
   const [previewRefreshKey, setPreviewRefreshKey] = useState<number>(0);
 
   // Export modal state
@@ -2759,7 +2761,7 @@ export default function StoryDetailPage() {
           }}
           isRippleOn={isRippleOn}
           onToggleRipple={() => setIsRippleOn((prev) => !prev)}
-          isOpen={isInspectorOpen}
+          isOpen={isInspectorOpen && activeSidebarSection !== 'publish'}
           onClose={() => setIsInspectorOpen(false)}
           activeInspectorTab={activeInspectorTab}
           onTabChange={(tab: any) => {
@@ -2767,6 +2769,35 @@ export default function StoryDetailPage() {
             setActiveSidebarSection(mapInspectorTabToSidebarSection(tab));
           }}
         />
+
+        {/* Publish Panel — hook variants + social metadata */}
+        {activeSidebarSection === 'publish' && story?.storyId && (
+          <div style={{
+            width: 300,
+            minWidth: 280,
+            background: '#0f172a',
+            borderLeft: '1px solid #1e293b',
+            overflowY: 'auto',
+            flexShrink: 0,
+          }}>
+            <div style={{
+              padding: '10px 12px',
+              borderBottom: '1px solid #1e293b',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}>
+              <span style={{ fontWeight: 700, fontSize: 13, color: '#e2e8f0' }}>🚀 Publish</span>
+              <button
+                onClick={() => setActiveSidebarSection('scenes')}
+                style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', fontSize: 16 }}
+              >
+                ×
+              </button>
+            </div>
+            <PublishPanel storyId={story.storyId} />
+          </div>
+        )}
         </div>
       </div>
 

@@ -1,0 +1,151 @@
+{
+  "schemaVersion": "2.0",
+  "title": "पहली तनख्वाह",
+  "logline": "अर्जुन गाँव छोड़कर शहर गया — सपनों के साथ, माँ की दुआओं के साथ। जब पहली तनख्वाह आई, तो उसकी पहली सोच माँ के बारे में थी।",
+  "lesson": "पैसा कमाने से बड़ी बात है — किसके लिए कमाते हो।",
+  "targetAudience": "All ages",
+  "genre": "Emotional / Inspirational",
+  "language": "Hindi",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "9:16",
+  "estimatedDurationSeconds": 80,
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "सूत्रधार",
+      "role": "narrator",
+      "gender": "male",
+      "species": "human",
+      "description": "शांत, भावुक सूत्रधार — धीमी आवाज़, जो दिल को छू जाए।",
+      "voice": { "gender": "male", "age": "adult" }
+    },
+    {
+      "characterId": "char_002",
+      "name": "अर्जुन",
+      "role": "protagonist",
+      "gender": "male",
+      "species": "human",
+      "description": "22 साल का लड़का, गाँव का, सीधा-सादा। आँखों में सपने, दिल में माँ।",
+      "voice": { "gender": "male", "age": "young" }
+    },
+    {
+      "characterId": "char_003",
+      "name": "माँ",
+      "role": "supporting",
+      "gender": "female",
+      "species": "human",
+      "description": "अर्जुन की माँ — उम्र 50, थकी हुई पर मुस्कुराती हुई। बेटे में उसकी पूरी दुनिया है।",
+      "voice": { "gender": "female", "age": "adult" }
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "विदाई",
+      "durationSeconds": 20,
+      "location": "छोटे गाँव का घर — सुबह",
+      "timeOfDay": "Morning",
+      "weather": "Clear",
+      "backgroundPrompt": "Small Indian village home, early morning, mother standing at doorway with tearful eyes, young man with a bag on his shoulder looking back, dusty village road, old neem tree, warm golden sunrise light",
+      "narration": "अर्जुन पहली बार शहर जा रहा था। माँ ने रात भर जागकर उसका बैग तैयार किया था। सुबह विदाई के वक्त कुछ नहीं बोली — बस हाथ उठाकर दुआ दी।",
+      "dialogue": [
+        {
+          "character": "माँ",
+          "characterId": "char_003",
+          "text": "जा बेटा। अपना ख्याल रखना। और हाँ — खाना मत भूलना।",
+          "emotion": "sad",
+          "expression": "tearful"
+        },
+        {
+          "character": "अर्जुन",
+          "characterId": "char_002",
+          "text": "माँ, मैं जल्दी वापस आऊँगा। और तुम्हारे लिए कुछ लाऊँगा — पक्का।",
+          "emotion": "determined",
+          "expression": "serious"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "शहर का संघर्ष",
+      "durationSeconds": 20,
+      "location": "छोटा किराये का कमरा — रात",
+      "timeOfDay": "Night",
+      "weather": "Indoor",
+      "backgroundPrompt": "Tiny rented room in a city, single bed, dim yellow bulb, young man studying at a small wooden desk, notes scattered around, a glass of water, old phone on the table, peeling paint on walls, city noise outside the window",
+      "narration": "शहर उतना आसान नहीं था जितना सोचा था। छोटा कमरा, लंबी शिफ्ट, और रात को माँ की याद। पर अर्जुन रुका नहीं।",
+      "dialogue": [
+        {
+          "character": "अर्जुन",
+          "characterId": "char_002",
+          "text": "माँ, मैं ठीक हूँ। बस थोड़ा और वक्त लगेगा।",
+          "emotion": "tired",
+          "expression": "serious"
+        },
+        {
+          "character": "माँ",
+          "characterId": "char_003",
+          "text": "कोई जल्दी नहीं है बेटा। तू ठीक है — बस यही काफी है मेरे लिए।",
+          "emotion": "calm",
+          "expression": "happy"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "पहली तनख्वाह",
+      "durationSeconds": 20,
+      "location": "दफ्तर के बाहर — दोपहर",
+      "timeOfDay": "Afternoon",
+      "weather": "Sunny",
+      "backgroundPrompt": "Young Indian man standing outside an office building, staring at his phone screen showing a bank notification, eyes wide and teary, city background, bright afternoon sun, people walking past",
+      "narration": "छह महीने बाद — पहली तनख्वाह आई। फोन में notification देखकर अर्जुन की आँखें भर आईं। पर पैसे से पहले उसने एक काम किया।",
+      "dialogue": [
+        {
+          "character": "अर्जुन",
+          "characterId": "char_002",
+          "text": "माँ... पैसे आ गए। तुम्हारे लिए साड़ी लाऊँगा — वो लाल वाली जो तुम्हें पसंद थी।",
+          "emotion": "emotional",
+          "expression": "tearful"
+        },
+        {
+          "character": "माँ",
+          "characterId": "char_003",
+          "text": "अरे पागल। मुझे साड़ी नहीं चाहिए। तू आ जा बस। बस तू आ जा।",
+          "emotion": "happy",
+          "expression": "tearful"
+        }
+      ]
+    },
+    {
+      "sceneId": "scene_004",
+      "sceneNumber": 4,
+      "title": "घर वापसी",
+      "durationSeconds": 20,
+      "location": "गाँव का वही घर — शाम",
+      "timeOfDay": "Evening",
+      "weather": "Golden hour",
+      "backgroundPrompt": "Same Indian village home at golden hour sunset, mother standing at doorway smiling with tears, son walking up the dusty path with a small gift bag, warm orange light on their faces, old neem tree swaying gently, emotional reunion",
+      "narration": "उस शाम अर्जुन घर पहुँचा — हाथ में लाल साड़ी और आँखों में आँसू। माँ ने कुछ नहीं कहा। बस गले लगा लिया। कुछ रिश्तों को शब्दों की ज़रूरत नहीं होती।",
+      "dialogue": [
+        {
+          "character": "अर्जुन",
+          "characterId": "char_002",
+          "text": "माँ, मैं आ गया।",
+          "emotion": "emotional",
+          "expression": "tearful"
+        },
+        {
+          "character": "माँ",
+          "characterId": "char_003",
+          "text": "आ गया मेरा बेटा।",
+          "emotion": "happy",
+          "expression": "tearful"
+        }
+      ]
+    }
+  ]
+}

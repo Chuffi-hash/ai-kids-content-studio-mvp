@@ -23,6 +23,7 @@ import {
   toTTSLanguageCode,
   isVoiceCompatibleWithLanguage,
   containsDevanagari,
+  getStoryAudioPrefs,
 } from './language-resolver.service.js';
 import {
   calculateAuthoritativeSpeechSchedule,
@@ -374,14 +375,19 @@ export class AudioGenerationService {
     // narrator voice saved on the scene, e.g. the Fish Audio narrator chosen at import.
     const savedNarration = (scene?.animationData as any)?.narrationConfig || {};
     const useSaved = !options.provider && !options.voice;
-    const provider = options.provider || (useSaved ? savedNarration.provider : undefined) || undefined;
+    const story = scene?.storyId ? await getStoryByStoryId(scene.storyId) : null;
+    const storyAudioPrefs = getStoryAudioPrefs(story);
+    // Provider precedence: explicit option > scene-saved narrationConfig > story-level voiceEngine
+    const provider = options.provider
+      || (useSaved ? savedNarration.provider : undefined)
+      || storyAudioPrefs.voiceEngine
+      || undefined;
     const voice = options.voice || (useSaved ? savedNarration.voice : undefined) || undefined;
     const lang = options.lang || (useSaved ? savedNarration.lang : undefined) || undefined;
-    const story = scene?.storyId ? await getStoryByStoryId(scene.storyId) : null;
     const effectiveLang = resolveEffectiveLanguage({
       lang,
       text: narration,
-      projectLang: (story as any)?.language,
+      projectLang: storyAudioPrefs.lang,
     });
     const selectedVoice = resolveEffectiveVoice({
       requestedVoice: voice,
@@ -628,8 +634,9 @@ export class AudioGenerationService {
     const scene = await getSceneBySceneId(sceneId);
     const story = scene?.storyId ? await getStoryByStoryId(scene.storyId) : null;
 
-    // A. Project defaults (Hindi default)
-    const projectLang = ((story as any)?.language && (story as any).language.toLowerCase().includes('english')) ? 'en' : 'hi';
+    // A. Project defaults
+    const storyAudioPrefs = getStoryAudioPrefs(story);
+    const projectLang = storyAudioPrefs.lang ?? 'hi';
     const projectVoice = projectLang === 'hi' ? 'hf_alpha' : 'af_heart';
 
     // B. Character defaults
@@ -725,15 +732,19 @@ export class AudioGenerationService {
       scene: { voiceId: sceneVoiceId, provider: sceneProvider },
       character: { voiceId: savedCharVoiceId, provider: savedCharProvider },
     });
-    const effectiveProvider = voiceChoice.source === 'none'
-      ? (provider || sceneProvider || charProvider || undefined)
-      : voiceChoice.provider;
+    // An explicit provider parameter (from a per-line override or a caller-level choice) beats
+    // the character's saved/inferred provider so the user's choice is always respected.
+    // Final fallback: the story-level voiceEngine set in the Voice Engine selector.
+    const effectiveProvider = provider
+      || (voiceChoice.source === 'none'
+        ? (sceneProvider || charProvider || storyAudioPrefs.voiceEngine || undefined)
+        : (voiceChoice.provider || storyAudioPrefs.voiceEngine || undefined));
 
     // Effective language resolution: Line override -> Scene override -> Character setting -> Text content -> Story project -> Default Hindi
     const effectiveLang = resolveEffectiveLanguage({
       lang: lineLang || sceneLang || charLang,
       text: textToSpeak,
-      projectLang: (story as any)?.language,
+      projectLang: storyAudioPrefs.lang,
       characterLang: charLang,
     });
 
@@ -1162,7 +1173,8 @@ export class AudioGenerationService {
       });
       if (voiceChoice.voice) lineVoice = voiceChoice.voice;
 
-      const effectiveLineProvider = options.provider || voiceChoice.provider || line.provider || charCfg?.provider;
+      // line.provider is an explicit per-line choice; it beats the character's saved/inferred provider.
+      const effectiveLineProvider = options.provider || line.provider || voiceChoice.provider || charCfg?.provider;
 
       // Skip only when audio exists on disk, did not previously fail, and settings match
       if (line.audioUrl && line.audioStatus !== 'failed' && !options.forceRegenerate) {
@@ -1185,7 +1197,12 @@ export class AudioGenerationService {
         const targetEffect = line.effect || options.effect || 'normal';
         const targetEmotion = line.emotion || line.speakingDirection || 'neutral';
 
-        const isCompatible = Boolean(meta) && (
+        // If the line has an explicit provider set, it must match the previously-generated
+        // provider. This catches the case where a user switched a line from e.g. kokoro to
+        // fish_audio: the character's saved voice config would otherwise shadow the change.
+        const lineProviderMatches = !line.provider || !meta.provider || meta.provider === line.provider;
+
+        const isCompatible = Boolean(meta) && lineProviderMatches && (
           meta.text === line.text.trim() &&
           meta.lang === targetLang &&
           meta.voice === targetVoice &&
