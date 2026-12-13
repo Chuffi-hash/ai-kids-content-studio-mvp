@@ -50,8 +50,17 @@ const defaultManifest: VideoManifest = {
   ],
 };
 
+/** Ease-in-out sine curve: starts and ends gently. */
+function easeInOutSine(t: number): number {
+  return -(Math.cos(Math.PI * t) - 1) / 2;
+}
+
+/** Cycle camera movements for nostalgia scenes that have no explicit movement. */
+const NOSTALGIA_CYCLE = ['slow_zoom_in', 'pan_left', 'zoom_out', 'pan_right'] as const;
+
 /**
  * Computes deterministic 2D camera transform for pan, tilt, zoom, and 2D roll rotation.
+ * Pass motionScale > 1 (e.g. 2) for a more pronounced Ken Burns effect (nostalgia-montage).
  */
 function computeCameraTransform(opts: {
   movement?: string;
@@ -62,6 +71,8 @@ function computeCameraTransform(opts: {
   progress: number;
   width: number;
   height: number;
+  motionScale?: number;
+  sceneIndex?: number;
 }) {
   const {
     movement = 'static',
@@ -69,14 +80,29 @@ function computeCameraTransform(opts: {
     rotationDegrees = 10,
     cameraAngle = 'eye_level',
     shotType = 'wide_establishing',
-    progress: t,
+    progress: rawProgress,
     width,
     height,
+    motionScale = 1,
+    sceneIndex = 0,
   } = opts;
 
-  const canonicalMove = normalizeCameraMovement(movement);
+  // For motionScale > 1 we ease the progress so motion starts/ends gently.
+  const t = motionScale > 1 ? easeInOutSine(rawProgress) : rawProgress;
+
+  // When motionScale > 1 and the scene has no explicit movement, cycle through movements.
+  const effectiveMovement =
+    motionScale > 1 && (!movement || normalizeCameraMovement(movement) === 'static')
+      ? NOSTALGIA_CYCLE[sceneIndex % NOSTALGIA_CYCLE.length]
+      : movement;
+
+  const canonicalMove = normalizeCameraMovement(effectiveMovement);
   const rotStr = rotation.toLowerCase().trim();
   const angleStr = (cameraAngle || '').toLowerCase().trim();
+
+  // With motionScale 2: zoom travels 0.30 instead of 0.15; pan travels 18% instead of 8%.
+  const zoomRange = 0.15 * motionScale;
+  const panRange = 0.08 * motionScale;
 
   let scale = 1.0;
   let dx = 0;
@@ -85,21 +111,21 @@ function computeCameraTransform(opts: {
 
   // Zoom, pan, tilt, tracking, dolly
   if (canonicalMove === 'slow_zoom_in') {
-    scale = 1.0 + 0.15 * t;
+    scale = 1.0 + zoomRange * t;
   } else if (canonicalMove === 'zoom_out') {
-    scale = 1.15 - 0.15 * t;
+    scale = (1.0 + zoomRange) - zoomRange * t;
   } else if (canonicalMove === 'pan_left') {
-    scale = 1.12;
-    dx = (t - 0.5) * (width * 0.08);
+    scale = 1.0 + zoomRange * 0.8;
+    dx = (t - 0.5) * (width * panRange);
   } else if (canonicalMove === 'pan_right') {
-    scale = 1.12;
-    dx = (0.5 - t) * (width * 0.08);
+    scale = 1.0 + zoomRange * 0.8;
+    dx = (0.5 - t) * (width * panRange);
   } else if (canonicalMove === 'tilt_up') {
-    scale = 1.12;
-    dy = (t - 0.5) * (height * 0.08);
+    scale = 1.0 + zoomRange * 0.8;
+    dy = (t - 0.5) * (height * panRange);
   } else if (canonicalMove === 'tilt_down') {
-    scale = 1.12;
-    dy = (0.5 - t) * (height * 0.08);
+    scale = 1.0 + zoomRange * 0.8;
+    dy = (0.5 - t) * (height * panRange);
   } else if (canonicalMove === 'tracking') {
     scale = 1.10;
     dx = (t - 0.5) * (width * 0.10);
@@ -156,6 +182,9 @@ function computeCameraTransform(opts: {
   } else if (isAnticlockwise) {
     rotationDeg -= t * degAmount;
   }
+
+  // The background fills the frame; any scale below 1 uncovers its edges as a dark border.
+  scale = Math.max(1, scale);
 
   return { scale, dx, dy, rotationDeg };
 }
@@ -248,8 +277,10 @@ export function getSubtitleDisplayChunk(opts: {
   relativeMs: number;
   totalDurationMs: number;
   activeWordIndex: number;
+  /** Overrides the default 6 (Hindi) / 8 words per caption chunk. */
+  maxWords?: number;
 }): DisplaySubtitleChunk {
-  const { text, wordTimings, relativeMs, totalDurationMs, activeWordIndex } = opts;
+  const { text, wordTimings, relativeMs, totalDurationMs, activeWordIndex, maxWords } = opts;
 
   if (totalDurationMs > 0 && relativeMs > totalDurationMs + 250) {
     return { text: '' };
@@ -269,8 +300,8 @@ export function getSubtitleDisplayChunk(opts: {
   // Case 1: Word-level timings available
   if (validWordTimings.length > 0) {
     const hasDevanagari = DEVANAGARI_REGEX.test(text) || validWordTimings.some((w) => DEVANAGARI_REGEX.test(w.text));
-    const maxWordsPerChunk = hasDevanagari ? 6 : 8;
-    const softPunctMinWords = hasDevanagari ? 3 : 4;
+    const maxWordsPerChunk = maxWords ?? (hasDevanagari ? 6 : 8);
+    const softPunctMinWords = Math.min(hasDevanagari ? 3 : 4, Math.max(2, maxWordsPerChunk - 1));
 
     const chunks: Array<Array<SubtitleWordItem>> = [];
     let currentChunk: Array<SubtitleWordItem> = [];
@@ -339,8 +370,8 @@ export function getSubtitleDisplayChunk(opts: {
   }
 
   const hasDevanagari = DEVANAGARI_REGEX.test(text);
-  const maxWordsPerChunk = hasDevanagari ? 6 : 8;
-  const softPunctMinWords = hasDevanagari ? 3 : 4;
+  const maxWordsPerChunk = maxWords ?? (hasDevanagari ? 6 : 8);
+  const softPunctMinWords = Math.min(hasDevanagari ? 3 : 4, Math.max(2, maxWordsPerChunk - 1));
   const textChunks: string[][] = [];
   let currentTokens: string[] = [];
 
@@ -384,8 +415,9 @@ export function resolveActiveSubtitleForScene(opts: {
   sceneCaption?: string;
   sceneDurationMs: number;
   sceneRelativeMs: number;
+  maxWordsPerChunk?: number;
 }): ActiveSubtitleState | null {
-  const { activeDialogue, isNarrationSpeaking, narration, sceneCaption, sceneDurationMs, sceneRelativeMs } = opts;
+  const { activeDialogue, isNarrationSpeaking, narration, sceneCaption, sceneDurationMs, sceneRelativeMs, maxWordsPerChunk } = opts;
 
   if (activeDialogue) {
     const dialogueRelativeMs = Math.max(0, sceneRelativeMs - activeDialogue.startMs);
@@ -407,6 +439,7 @@ export function resolveActiveSubtitleForScene(opts: {
       relativeMs: dialogueRelativeMs,
       totalDurationMs: activeDialogue.durationMs,
       activeWordIndex: activeDialogueWordIndex,
+      maxWords: maxWordsPerChunk,
     });
     if (!chunk.words?.length && !chunk.text?.trim()) {
       return null;
@@ -441,6 +474,7 @@ export function resolveActiveSubtitleForScene(opts: {
       relativeMs: narrativeRelativeMs,
       totalDurationMs: narrationDurationMs,
       activeWordIndex: activeNarrWordIndex,
+      maxWords: maxWordsPerChunk,
     });
     if (!chunk.words?.length && !chunk.text?.trim()) {
       return null;
@@ -615,6 +649,7 @@ function SceneView({
   template,
   isFirstScene = false,
   isLastScene = false,
+  sceneIndex = 0,
   storyTitle,
   branding,
   fps: fallbackFps = 30,
@@ -629,6 +664,7 @@ function SceneView({
   template: VideoTemplate;
   isFirstScene?: boolean;
   isLastScene?: boolean;
+  sceneIndex?: number;
   storyTitle?: string;
   branding?: ChannelBrandingConfig;
   fps?: number;
@@ -714,6 +750,7 @@ function SceneView({
     cameraProgress = Math.min(1, Math.max(0, (sceneRelativeMs - activeShot.startMs) / (activeShot.endMs - activeShot.startMs)));
   }
 
+  const isNostalgia = template.id === 'nostalgia-montage';
   const cameraTransform = computeCameraTransform({
     movement: rawMovement,
     rotation: rawRotation,
@@ -723,6 +760,8 @@ function SceneView({
     progress: cameraProgress,
     width,
     height,
+    motionScale: isNostalgia ? 2 : 1,
+    sceneIndex,
   });
   // A custom zoom (editor "Camera Zoom") replaces the movement's zoom and zooms into its focus point.
   const customZoom = scene.cameraZoom ? evaluateCameraZoom(scene.cameraZoom, cameraProgress) : null;
@@ -969,6 +1008,7 @@ function SceneView({
     sceneCaption: scene.caption,
     sceneDurationMs: scene.durationMs,
     sceneRelativeMs,
+    maxWordsPerChunk: subtitleTheme === 'bold' ? 4 : undefined,
   });
 
   const subtitleLayout = resolveSubtitleLayoutBox({
@@ -1251,6 +1291,29 @@ function SceneView({
           </g>
         </svg>
 
+        {/* Nostalgia film look: vignette + sepia grade + grain (zIndex: 19) */}
+        {isNostalgia && (() => {
+          const grainSeed = Math.floor(sceneRelativeMs / 50) % 60;
+          return (
+            <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 19, pointerEvents: 'none' }}>
+              {/* Warm sepia tone over the whole frame */}
+              <div style={{ position: 'absolute', inset: 0, filter: 'sepia(0.22) saturate(1.1) contrast(1.03)', background: 'transparent' }} />
+              {/* Vignette */}
+              <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(ellipse 85% 85% at 50% 50%, transparent 55%, rgba(10,5,0,0.55) 100%)' }} />
+              {/* Warm amber overlay tint */}
+              <div style={{ position: 'absolute', inset: 0, background: 'rgba(90,55,10,0.07)' }} />
+              {/* SVG film grain */}
+              <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0.09 }} xmlns="http://www.w3.org/2000/svg">
+                <filter id={`grain-${grainSeed}`}>
+                  <feTurbulence type="fractalNoise" baseFrequency="0.68" numOctaves="4" seed={grainSeed} stitchTiles="stitch" />
+                  <feColorMatrix type="saturate" values="0" />
+                </filter>
+                <rect width="100%" height="100%" filter={`url(#grain-${grainSeed})`} />
+              </svg>
+            </div>
+          );
+        })()}
+
         {/* Layer 4: Foreground Overlays & Effects (zIndex: 20) */}
         {aboveOverlays.length > 0 && (
           <svg
@@ -1281,8 +1344,8 @@ function SceneView({
         currentTimeMs={sceneRelativeMs}
       />
 
-      {/* Screen-Space Overlays: Scene Title with Template Visual Styling */}
-      {scene.title && (
+      {/* Screen-Space Overlays: Scene Title with Template Visual Styling — hidden for nostalgia-montage (clean cinematic look) */}
+      {scene.title && !isNostalgia && (
         <div
           style={{
             position: 'absolute',
@@ -1429,6 +1492,62 @@ function SceneView({
         const isBubble = subtitleTheme === 'speech-bubble';
         const isKaraoke = subtitleTheme === 'karaoke';
         const isMinimal = subtitleTheme === 'minimal';
+        const isBold = subtitleTheme === 'bold';
+        const boldFontSize = Math.round(Math.min(height * 0.065, width * 0.1));
+
+        if (isBold) {
+          const strokePx = Math.max(3, Math.round(boldFontSize * 0.07));
+          const words = activeSubtitle.chunk.words;
+          return (
+            <div
+              style={{
+                position: 'absolute',
+                left: '6%',
+                right: '6%',
+                bottom: Math.round(height * (height > width ? 0.2 : 0.12)),
+                display: 'flex',
+                justifyContent: 'center',
+                pointerEvents: 'none',
+                zIndex: 40,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: boldFontSize,
+                  fontWeight: 900,
+                  lineHeight: 1.18,
+                  textAlign: 'center',
+                  color: '#ffffff',
+                  fontFamily: subtitleLayout.fontFamily,
+                  WebkitTextStroke: `${strokePx}px #000000`,
+                  paintOrder: 'stroke fill',
+                  textShadow: `0 ${Math.round(strokePx * 1.2)}px ${strokePx * 3}px rgba(0,0,0,0.75)`,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {words && words.length > 0
+                  ? words.map((word, index) => {
+                      const isActiveWord = word.originalIndex === activeSubtitle.activeWordIndex;
+                      return (
+                        <React.Fragment key={`b-${word.originalIndex ?? index}`}>
+                          <span
+                            style={{
+                              color: isActiveWord ? '#facc15' : '#ffffff',
+                              display: 'inline-block',
+                              transform: isActiveWord ? 'scale(1.08)' : 'none',
+                            }}
+                          >
+                            {word.text}
+                          </span>
+                          {index < words.length - 1 ? ' ' : ''}
+                        </React.Fragment>
+                      );
+                    })
+                  : activeSubtitle.chunk.text}
+              </div>
+            </div>
+          );
+        }
 
         const containerBackground = isBubble
           ? (isNarratorSubtitle ? '#fefce8' : '#ffffff')
@@ -1693,6 +1812,7 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
               template={template}
               isFirstScene={idx === 0}
               isLastScene={idx === arr.length - 1}
+              sceneIndex={idx}
               storyTitle={manifest?.storyTitle}
               branding={manifest?.branding}
               fps={fps}

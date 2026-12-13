@@ -18,6 +18,16 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+// espeak drops the danda (।/॥) when phonemizing, so Kokoro sees no sentence mark
+// and inserts no pause; a period survives and gets the configured pause.
+export function normalizeIndicPunctuation(text: string, lang?: string): string {
+  let out = text.replace(/\s*[।॥]+/g, '.');
+  if (lang && lang.toLowerCase().startsWith('hi')) {
+    out = out.replace(/\s+[—–]\s+/g, ', ');
+  }
+  return out;
+}
+
 /**
  * Authoritative 32-voice Kokoro-82M Catalogue (4 Hindi + 28 English)
  */
@@ -241,6 +251,7 @@ export class KokoroTTSProvider implements TTSProvider {
     const effect = options?.effect || 'normal';
     const sentencePause = options?.sentencePause !== undefined ? options.sentencePause : 0.25;
     const clausePause = options?.clausePause !== undefined ? options.clausePause : 0.10;
+    const speakText = normalizeIndicPunctuation(text.trim(), lang);
 
     const tempDir = path.join(process.cwd(), 'storage', 'temp');
     if (!fs.existsSync(tempDir)) {
@@ -255,7 +266,7 @@ export class KokoroTTSProvider implements TTSProvider {
 
       if (this.inferenceRunner) {
         inferenceRes = await this.inferenceRunner({
-          text: text.trim(),
+          text: speakText,
           voice,
           speed,
           lang,
@@ -272,7 +283,7 @@ export class KokoroTTSProvider implements TTSProvider {
           this.pythonPath,
           [
             this.scriptPath,
-            '--text', text.trim(),
+            '--text', speakText,
             '--voice', voice,
             '--speed', speed.toString(),
             '--lang', lang,

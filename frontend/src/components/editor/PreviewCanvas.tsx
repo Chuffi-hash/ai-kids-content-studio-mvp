@@ -57,8 +57,8 @@ interface PreviewCanvasProps {
   onUpdateBranding?: (branding: any) => void;
   onOpenBrandingModal?: () => void;
   refreshTrigger?: string | number;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
-  onChangeSubtitleTheme?: (theme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal') => void;
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  onChangeSubtitleTheme?: (theme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold') => void;
   wordAlignmentStatus?: WordAlignmentStatusResponse | null;
 }
 

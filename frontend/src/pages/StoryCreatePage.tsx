@@ -55,6 +55,7 @@ export default function StoryCreatePage() {
   const [step, setStep] = useState<"input" | "review">("input");
   const [reviewMode, setReviewMode] = useState<"ai" | "import">("ai");
   const [importVoiceEngine, setImportVoiceEngine] = useState<string | undefined>(undefined);
+  const [importTemplateId, setImportTemplateId] = useState<string | undefined>(undefined);
   const [draftResult, setDraftResult] = useState<DraftStoryboardResult | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
@@ -361,8 +362,10 @@ export default function StoryCreatePage() {
     genre?: string;
     targetDurationSeconds?: number;
     voiceEngine?: string;
+    templateId?: string;
   }) {
     setImportVoiceEngine(data.voiceEngine);
+    setImportTemplateId(data.templateId);
     setLoading(true);
     setLoadingMessage("Parsing script and detecting storyboard scenes...");
     setApiError(null);
@@ -453,6 +456,7 @@ export default function StoryCreatePage() {
         characters: draftResult.characters,
         scenes: draftResult.scenes,
         voiceEngine: reviewMode === "import" ? importVoiceEngine : undefined,
+        templateId: reviewMode === "import" ? importTemplateId : undefined,
         platform: draftResult.platform,
         aspectRatio: draftResult.aspectRatio,
         targetAudience: draftResult.targetAudience,

@@ -1,0 +1,122 @@
+{
+  "title": "गणेश जी और चंद्रमा",
+  "hook": "गणेश चतुर्थी की रात चाँद क्यों नहीं देखते?",
+  "templateId": "devotional",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "scenes": [
+    {
+      "id": "ganesh-chandra-1",
+      "title": "चतुर्थी की रात",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A glowing full night sky over an Indian temple town decorated for Ganesh Chaturthi, oil lamps and marigolds, the moon partly hidden by clouds, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "गणेश चतुर्थी की रात चाँद क्यों नहीं देखते? इसके पीछे एक प्यारी कथा है।"
+      }
+    },
+    {
+      "id": "ganesh-chandra-2",
+      "title": "मोदक का भोग",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "Lord Ganesha seated graciously with a plate of modaks, devotees offering sweets, warm lamp light, festive and divine, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "अपने जन्मदिन पर गणेश जी ने भक्तों के प्रेम से बहुत सारे मोदक खाए।"
+      }
+    },
+    {
+      "id": "ganesh-chandra-3",
+      "title": "रात की सवारी",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "Lord Ganesha riding his small mouse Mushak along a moonlit forest path at night, a snake crossing the path, divine glow, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "रात को वो अपने वाहन मूषक पर सवार होकर निकले। रास्ते में एक साँप दिखा और मूषक डगमगा गया।"
+      }
+    },
+    {
+      "id": "ganesh-chandra-4",
+      "title": "चंद्रमा की हँसी",
+      "durationMs": 6000,
+      "camera": "pan-right",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "The moon god Chandra in the night sky laughing proudly, glowing silver, looking down at Lord Ganesha on the ground, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "गणेश जी गिर पड़े। आसमान से यह देखकर चंद्रमा अपने रूप के घमंड में हँस पड़ा।"
+      }
+    },
+    {
+      "id": "ganesh-chandra-5",
+      "title": "श्राप",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "Lord Ganesha raising his hand in divine judgment toward the proud glowing moon god Chandra in the night sky, celestial light, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "गणेश जी ने श्राप दिया, आज की रात जो चाँद देखेगा, उस पर झूठा कलंक लगेगा।"
+      }
+    },
+    {
+      "id": "ganesh-chandra-6",
+      "title": "क्षमा",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "The moon god Chandra bowing humbly with folded hands before a compassionate Lord Ganesha, soft silver and golden light, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "चंद्रमा ने हाथ जोड़कर क्षमा माँगी, तो गणेश जी ने श्राप हल्का कर दिया।"
+      }
+    },
+    {
+      "id": "ganesh-chandra-7",
+      "title": "इसीलिए",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "Lord Ganesha giving blessing to devotees with folded hands, the moon hidden behind soft clouds in a deep blue sky, serene and luminous, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "इसीलिए चतुर्थी की रात चाँद नहीं देखते। घमंड का अंत होता है। गणपति बप्पा मोरया।"
+      }
+    }
+  ]
+}

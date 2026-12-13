@@ -567,8 +567,11 @@ export class GenerationPromptService {
       storyScenes?: SceneContextItem[];
       /** Extra creative directions (props, mood, seasonal details); never override the rules. */
       extraDirectives?: string[];
+      /** Character-free formats: ask for a complete illustrated moment where people may appear. */
+      allowPeople?: boolean;
     } = {},
   ): BackgroundPromptResult {
+    const allowPeople = Boolean(options.allowPeople);
     const configuredAspectRatio = story.productionConfig?.activeOutputFormat
       ? outputFormatToAspectRatio(story.productionConfig.activeOutputFormat)
       : undefined;
@@ -577,7 +580,7 @@ export class GenerationPromptService {
 
     const rawOverride = typeof promptOverride === 'string' ? promptOverride.trim() : '';
     const isAlreadyRenderedProviderPrompt =
-      /^Create one premium cinematic storybook environment illustration/i.test(rawOverride) ||
+      /^Create one premium cinematic storybook (environment|scene) illustration/i.test(rawOverride) ||
       /STRICT INSTRUCTION:\s*Environment only!/i.test(rawOverride);
 
     // A prompt typed by a person leads; the scene's own stored (auto-written) prompt sent back
@@ -673,16 +676,20 @@ export class GenerationPromptService {
       : '';
 
     const isPortrait = aspectRatio === '9:16' || aspectRatio === '4:5';
-    const formatInstruction = isPortrait
+    const formatInstruction = allowPeople
+      ? `Format: Exactly one complete illustrated scene in ${aspectRatio} aspect ratio (${dims.width}x${dims.height})${isPortrait ? ', composed vertically — never cropped from a landscape image' : ''}.`
+      : isPortrait
       ? `Format: Exactly one vertical portrait environment plate in ${aspectRatio} aspect ratio (${dims.width}x${dims.height}), composed vertically from the ground up — never cropped from a landscape image.`
       : `Format: Exactly one environment-only landscape image in ${aspectRatio} aspect ratio (${dims.width}x${dims.height}).`;
-    const compositionInstruction = isPortrait
+    const compositionInstruction = allowPeople
+      ? `Composition: Cinematic framing with one clear focal moment that tells the story of this scene; depth from foreground to background.`
+      : isPortrait
       ? `Composition: Vertical framing with grounded foreground floor/path in the lower third, open central vertical corridor for character staging, and rich vertical sky/architecture above.`
       : `Composition: Wide scenic backdrop with open central foreground and middle-ground space reserved for character staging.`;
 
     // Leave the ground, horizon and space the scene's animated characters actually need.
     const staging = analyzeSceneStaging(scene.animationData);
-    const stagingDirectives = buildBackgroundStagingDirectives(staging, { isPortrait });
+    const stagingDirectives = allowPeople ? [] : buildBackgroundStagingDirectives(staging, { isPortrait });
     const sameLocation = normalizeLocationKey(scene.location);
     const otherScenesHere = sameLocation
       ? (options.storyScenes || [])
@@ -692,7 +699,7 @@ export class GenerationPromptService {
     const continuity = buildLocationContinuityDirective(scene.location, otherScenesHere);
 
     const prompt = tidyPromptText([
-      `Create one premium cinematic storybook environment illustration of ${settingName || scene.title || 'the scene'}.`,
+      `Create one premium cinematic storybook ${allowPeople ? 'scene' : 'environment'} illustration of ${settingName || scene.title || 'the scene'}.`,
       `Style: ${stripConflictingAtmosphere(style, atmosphere)}`,
       sceneDescription ? `Environment & Setting: ${sceneDescription}.` : '',
       sceneCues ? `Atmosphere & Conditions: ${sceneCues}.` : '',
@@ -702,12 +709,16 @@ export class GenerationPromptService {
       ...stagingDirectives,
       continuity,
       formatExtraDirectives(options.extraDirectives),
-      `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
-      `Keep foreground and central areas uncluttered and suitable for independently animated characters.`
+      allowPeople
+        ? `STRICT INSTRUCTION: A complete, lived-in moment, not an empty backdrop. People (and animals where natural) may appear as part of the scene, drawn naturally in the same illustrated style, with natural hands and faces. No recognizable real or famous people. NO text, NO captions, NO logos, NO watermarks.`
+        : `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
+      allowPeople ? '' : `Keep foreground and central areas uncluttered and suitable for independently animated characters.`
     ].filter(Boolean).join(' '));
 
     const negativePrompt = [
-      'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, character shadows, reflections, body parts, faces, hands, limbs, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise, tilted horizon, fisheye distortion, top-down view, cluttered foreground, blocked path',
+      allowPeople
+        ? 'text, letters, watermark, signature, artist name, logos, borders, cropped, blurry, low quality, deformed hands, extra fingers, distorted faces, celebrity likeness, oversaturated noise, tilted horizon, fisheye distortion'
+        : 'characters, people, humans, animals, pets, creatures, person, boy, girl, man, woman, bird, owl, bear, rabbit, figures, silhouettes, character shadows, reflections, body parts, faces, hands, limbs, text, letters, watermark, signature, artist name, borders, cropped, blurry, low quality, oversaturated noise, tilted horizon, fisheye distortion, top-down view, cluttered foreground, blocked path',
       ...atmosphereDirectives.avoid,
     ].join(', ');
 
@@ -1066,4 +1077,24 @@ function getDimensionsForRatio(ratio: string): { width: number; height: number }
     return { width: 819, height: 1024 };
   }
   return { width: 1024, height: 576 }; // 16:9 default
+}
+
+/** Formats that show narrated still images rather than animated characters on top of a backdrop. */
+export const SCENE_ILLUSTRATION_TEMPLATES: ReadonlySet<string> = new Set([
+  'nostalgia-montage',
+  'moral-story',
+  'motivation',
+  'did-you-know',
+  'educational',
+  'devotional',
+  'mystery',
+  'story-time',
+  'top-list',
+]);
+
+/** People may be painted into the image only when nothing will be composited over it. */
+export function allowsPeopleInScene(templateId: string | undefined, storyCharacterCount: number, animationData?: any): boolean {
+  if (!templateId || !SCENE_ILLUSTRATION_TEMPLATES.has(templateId)) return false;
+  if (storyCharacterCount > 0) return false;
+  return !(Array.isArray(animationData?.characterInstances) && animationData.characterInstances.length > 0);
 }

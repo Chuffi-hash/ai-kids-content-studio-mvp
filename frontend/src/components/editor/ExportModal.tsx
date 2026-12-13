@@ -12,6 +12,7 @@ import {
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
 import { CloseIcon, AlertTriangleIcon, CheckIcon } from '../common/Icons';
+import { QualityCheckPanel } from './QualityCheckPanel';
 import { AspectRatioType } from '../../types/animation';
 import { outputFormatToAspectRatio } from '../../types/productionConfig';
 import {
@@ -66,11 +67,11 @@ interface ExportModalProps {
   musicVolume: number;
   initialFormat?: AspectRatioType;
   alignmentStatus?: WordAlignmentStatusResponse | null;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   templateId?: VideoTemplateId;
   onProductionSettingsUpdated?: (settings: {
     templateId?: VideoTemplateId;
-    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   }) => void;
   onExportSuccess: (videoUrl: string) => void;
 }
@@ -98,7 +99,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [templateId, setTemplateId] = useState<VideoTemplateId>(
     propTemplateId || 'kids-story',
   );
-  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>(
+  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold'>(
     propSubtitleTheme || 'speech-bubble',
   );
   const [subtitleThemeCustomized, setSubtitleThemeCustomized] = useState<boolean>(false);
@@ -115,6 +116,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [job, setJob] = useState<ExportJobStatus | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [qualitySummary, setQualitySummary] = useState<{ errors: number; warnings: number; loading: boolean }>({ errors: 0, warnings: 0, loading: false });
+  const [exportDespiteErrors, setExportDespiteErrors] = useState(false);
+  const qualityBlocksExport = qualitySummary.errors > 0 && !exportDespiteErrors;
   const onExportSuccessRef = useRef(onExportSuccess);
   onExportSuccessRef.current = onExportSuccess;
 
@@ -431,6 +435,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           {!job && variationJobs.length === 0 ? (
             <>
+              <QualityCheckPanel storyId={story.storyId} onSummaryChange={setQualitySummary} />
+              {qualitySummary.errors > 0 && (
+                <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12.5 }}>
+                  <input type="checkbox" checked={exportDespiteErrors} onChange={(e) => setExportDespiteErrors(e.target.checked)} />
+                  Export anyway, even with {qualitySummary.errors} problem(s) marked "must fix"
+                </label>
+              )}
               <div className="ed-field-group">
                 <label className="ed-field-label">Export Type</label>
                 <select
@@ -805,7 +816,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 className="ed-btn-action primary"
                 onClick={exportMode === 'single' ? handleStartExport : handleStartVariations}
-                disabled={isStarting || story.scenes.length === 0 || (exportMode === 'variations' && selectedFormats.length < 2)}
+                disabled={isStarting || qualityBlocksExport || story.scenes.length === 0 || (exportMode === 'variations' && selectedFormats.length < 2)}
+                title={qualityBlocksExport ? 'Fix the problems marked "must fix" in Quality Check, or tick "Export anyway".' : undefined}
               >
                 {isStarting
                   ? (exportMode === 'single' ? 'Starting Export...' : 'Starting Variations...')

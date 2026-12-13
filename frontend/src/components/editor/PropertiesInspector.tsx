@@ -548,6 +548,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       getAudioPrefs(storyId)
         .then((prefs) => {
           if (prefs.voiceEngine === 'fish_audio') setStoryVoiceEngine('fish_audio');
+          else if (prefs.voiceEngine === 'edge_tts') setStoryVoiceEngine('edge_tts');
           else setStoryVoiceEngine('kokoro');
         })
         .catch(() => {/* ignore */});

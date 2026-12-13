@@ -1,0 +1,88 @@
+{
+  "title": "वो एक रुपया",
+  "hook": "जब ज़िंदगी में स्मार्टफोन नहीं था — सिर्फ़ सच्ची यादें थीं।",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "templateId": "nostalgia-montage",
+  "aspectRatio": "9:16",
+  "scenes": [
+    {
+      "id": "short-scene-1",
+      "title": "वो बचपन",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — a sunlit neighborhood lane at golden hour, children running barefoot, old houses with faded paint, marigold flowers on doorsteps, warm amber light, timeless and peaceful, vertical 9:16 composition"
+      },
+      "narration": {
+        "text": "एक वक़्त था जब ज़िंदगी इतनी आसान थी। एक रुपये में पूरी दुनिया मिल जाती थी।"
+      }
+    },
+    {
+      "id": "short-scene-2",
+      "title": "आइसक्रीम वाला",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — a street ice cream cart with colorful popsicles, children crowding around with one-rupee coins, excited faces, dusty road, banyan tree shade, pure joy, vertical 9:16 composition"
+      },
+      "narration": {
+        "text": "एक रुपये की ऑरेंज बार — उसे चुनना किसी बड़े फ़ैसले से कम नहीं था।"
+      }
+    },
+    {
+      "id": "short-scene-3",
+      "title": "दूरदर्शन की शाम",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — family sitting together on floor mat watching old Doordarshan television, warm lamp light, marigold curtains, cozy and simple, vertical 9:16 composition"
+      },
+      "narration": {
+        "text": "शाम सात बजे दूरदर्शन — पूरा परिवार एक साथ, एक ही चैनल। और वही काफ़ी था।"
+      }
+    },
+    {
+      "id": "short-scene-4",
+      "title": "गली में क्रिकेट",
+      "durationMs": 6000,
+      "camera": "pan-right",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — children playing cricket in a narrow alley with a wooden plank wicket, afternoon shadows, stray dog watching, colorful clothes on wires, vertical 9:16 composition"
+      },
+      "narration": {
+        "text": "गली की क्रिकेट में ईंट का विकेट और रबर की गेंद — उसमें जो ख़ुशी थी, वो IPL में नहीं।"
+      }
+    },
+    {
+      "id": "short-scene-5",
+      "title": "चिट्ठी का इंतज़ार",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — old postman on bicycle delivering a letter, woman at doorway reading with a smile, neem tree, afternoon quiet, vertical 9:16 composition"
+      },
+      "narration": {
+        "text": "हफ़्तों का इंतज़ार, और फिर वो लिफ़ाफ़ा। उसमें जो शब्द थे, वो दिल में उतर जाते थे।"
+      }
+    },
+    {
+      "id": "short-scene-6",
+      "title": "काश लौट आएं",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "prompt": "Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India — twilight neighborhood, children running home as street lights come on, fireflies glowing, golden-blue dusk sky, bicycle against wall, vertical 9:16 composition"
+      },
+      "narration": {
+        "text": "वो दिन सरल थे, इसीलिए सबसे ख़ूबसूरत भी थे। काश एक बार वो वक़्त वापस आ जाए।"
+      }
+    }
+  ]
+}

@@ -1,3 +1,6 @@
+import { normalizeGeneratedClip } from '../quality-check/audio-quality.service.js';
+import { allowsPeopleInScene } from '../google-flow/generation-prompt.service.js';
+import { resolveVideoProductionConfig } from '../production-config/video-production-config.service.js';
 import fs from 'fs';
 import path from 'path';
 import { promisify } from 'util';
@@ -5,7 +8,7 @@ import { execFile } from 'child_process';
 import { randomUUID, createHash } from 'crypto';
 // @ts-ignore
 import ffprobeStatic from '@ffprobe-installer/ffprobe';
-import { updateScene, batchUpdateSceneTimelines, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
+import { prisma, updateScene, batchUpdateSceneTimelines, createSceneVersion, getSceneBySceneId, getCharacterById, getCharacterByName, getScenesByStoryId, getStoryByStoryId } from '../database/database.service.js';
 import { TTSProviderFactory } from './tts-provider.factory.js';
 import { AudioEffectType, SupportedVoice } from './tts-provider.interface.js';
 import {
@@ -48,20 +51,35 @@ type SceneSpeechPersistenceUpdate = {
  * exceeds its current bounds. Later scenes move by the exact extension so the
  * story remains contiguous instead of overlapping or silently truncating speech.
  */
+const MIN_FITTED_SCENE_MS = 2000;
+const FITTED_SCENE_TAIL_MS = 600;
+
+/** Narrated still-image stories (no characters) whose scenes should end with their speech. */
+async function storyFitsScenesToSpeech(storyId?: string | null): Promise<boolean> {
+  if (!storyId) return false;
+  const story = await getStoryByStoryId(storyId);
+  if (!story) return false;
+  const templateId = resolveVideoProductionConfig({ visualStyle: story.visualStyle, visualBible: (story.visualBible || {}) as Record<string, any> }).renderSettings.templateId;
+  const characterCount = await prisma.storyCharacter.count({ where: { storyId: story.storyId } });
+  return allowsPeopleInScene(templateId, characterCount);
+}
+
 async function persistSceneSpeechTimeline(
   scene: any,
   schedule: SceneSpeechSchedule,
   update: SceneSpeechPersistenceUpdate,
   tailBufferMs = 500,
+  fitToSpeech = false,
 ): Promise<any> {
   const currentDurationMs = Math.max(0, (scene.endMs || 0) - (scene.startMs || 0));
-  const { durationMs, extensionMs } = calculateRequiredSceneDurationMs(
-    currentDurationMs,
-    schedule,
-    tailBufferMs,
-  );
+  const required = calculateRequiredSceneDurationMs(currentDurationMs, schedule, tailBufferMs);
+  const speechMs = Math.max(0, Math.round(schedule.totalSpeechDurationMs || 0));
+  // Narrated still-image formats end each scene with its narration instead of holding dead air.
+  const shrink = fitToSpeech && speechMs > 0;
+  const durationMs = shrink ? Math.max(MIN_FITTED_SCENE_MS, speechMs + tailBufferMs) : required.durationMs;
+  const extensionMs = durationMs - currentDurationMs;
 
-  if (extensionMs <= 0 || !scene.storyId) {
+  if (extensionMs === 0 || (!shrink && extensionMs < 0) || !scene.storyId) {
     return updateScene(scene.sceneId, {
       ...update,
       ...(extensionMs > 0
@@ -80,8 +98,9 @@ async function persistSceneSpeechTimeline(
     })),
     scene.sceneId,
     durationMs,
+    shrink,
   );
-  if (timeline.extensionMs <= 0) {
+  if (timeline.extensionMs === 0) {
     return updateScene(scene.sceneId, update);
   }
 
@@ -478,7 +497,7 @@ export class AudioGenerationService {
             lang: toTTSLanguageCode(effectiveLang, 'google'),
           });
           isFallback = true;
-          fallbackReason = `Primary provider unavailable. Safely fell back to Google TTS.`;
+          fallbackReason = `${providerInstance.name} failed (${sanitizeErrorMessage(err?.message || String(err)).slice(0, 240)}). Safely fell back to Google TTS.`;
           actualVoice = fallbackVoice;
         } catch (fallbackErr: any) {
           throw new Error(`Narration speech generation failed for language "${effectiveLang}": ${sanitizeErrorMessage(err.message || String(err))} (fallback: ${sanitizeErrorMessage(fallbackErr.message || String(fallbackErr))})`);
@@ -494,9 +513,12 @@ export class AudioGenerationService {
 
     await fs.promises.writeFile(filePath, ttsResult.audioBuffer);
     console.log(`[AudioGeneration] Audio file saved to ${filePath}, size: ${ttsResult.audioBuffer.length} bytes`);
+    const loudnessNormalized = await normalizeGeneratedClip(filePath);
+    const savedAudioBuffer = loudnessNormalized ? await fs.promises.readFile(filePath) : ttsResult.audioBuffer;
 
     // Accurately probe duration using ffprobe
     let durationMs = 0;
+    let durationIsEstimate = false;
     try {
       durationMs = await this.probeAudioDuration(filePath);
       console.log(`[AudioGeneration] Probed audio duration: ${durationMs}ms`);
@@ -504,12 +526,13 @@ export class AudioGenerationService {
       console.warn(`[AudioGeneration] Failed to probe duration via ffprobe, estimating from word count:`, probeError);
       const words = textToSpeak.split(/\s+/).length;
       durationMs = Math.round(words * 450 + 1000);
+      durationIsEstimate = true;
     }
 
     const audioUrl = `/storage/audio/${filename}`;
     const wordAlignment = await AudioAlignmentProviderRegistry.alignWordTimings({
       audioPath: filePath,
-      audioBuffer: ttsResult.audioBuffer,
+      audioBuffer: savedAudioBuffer,
       text: textToSpeak,
       lang: effectiveLang,
       durationMs,
@@ -530,6 +553,10 @@ export class AudioGenerationService {
           narrationWordTimingSource: wordAlignment.wordTimingSource,
           narrationWordTimingIsApproximate: wordAlignment.wordTimingIsApproximate,
           narrationWordTimingWarning: wordAlignment.wordTimingWarning,
+          narrationProviderUsed: ttsResult.provider,
+          narrationIsFallback: isFallback,
+          narrationDurationIsEstimate: durationIsEstimate,
+          narrationLoudnessNormalized: loudnessNormalized,
         },
         generationStatus: 'completed',
       });
@@ -865,7 +892,7 @@ export class AudioGenerationService {
             lang: toTTSLanguageCode(effectiveLang, 'google'),
           });
           isFallback = true;
-          fallbackReason = `Primary provider unavailable. Safely fell back to Google TTS.`;
+          fallbackReason = `${providerInstance.name} failed (${sanitizeErrorMessage(err?.message || String(err)).slice(0, 240)}). Safely fell back to Google TTS.`;
           actualVoice = fallbackVoice;
         } catch (fallbackErr: any) {
           throw new Error(`Dialogue speech generation failed for language "${effectiveLang}": ${sanitizeErrorMessage(err.message || String(err))} (fallback: ${sanitizeErrorMessage(fallbackErr.message || String(fallbackErr))})`);
@@ -881,6 +908,8 @@ export class AudioGenerationService {
     const filePath = path.join(this.audioDir, filename);
 
     await fs.promises.writeFile(filePath, ttsResult.audioBuffer);
+    const loudnessNormalized = await normalizeGeneratedClip(filePath);
+    const savedAudioBuffer = loudnessNormalized ? await fs.promises.readFile(filePath) : ttsResult.audioBuffer;
 
     // 3. Measure duration accurately using ffprobe
     let durationMs = 0;
@@ -898,7 +927,7 @@ export class AudioGenerationService {
 
     const alignmentInput = {
       audioPath: filePath,
-      audioBuffer: ttsResult.audioBuffer,
+      audioBuffer: savedAudioBuffer,
       text: textToSpeak,
       lang: effectiveLang,
       durationMs,
@@ -1646,8 +1675,12 @@ export class AudioGenerationService {
     // Any extension shifts later scenes by the same delta to preserve a contiguous story.
 
     // 6. Update database record and downstream scene positions atomically.
+    // generateNarrationAudio saved word timings and provenance on the scene after `scene` was read;
+    // build on the latest record so the timeline write does not erase them.
+    const latestScene = narrationResult ? await getSceneBySceneId(sceneId) : null;
+    const latestAnimData = (latestScene?.animationData as any) || animData;
     const updatedAnimData = {
-      ...animData,
+      ...latestAnimData,
       dialogueLines: finalDialogues,
       speechSchedule,
     };
@@ -1660,12 +1693,13 @@ export class AudioGenerationService {
       ? narrationDurationMs
       : (forceRegenerate && narrationFailed ? null : scene.actualAudioDurationMs);
 
+    const fitToSpeech = finalDialogues.length === 0 && await storyFitsScenesToSpeech(scene.storyId);
     const updatedScene = await persistSceneSpeechTimeline(scene, speechSchedule, {
       audioUrl: resolvedNarrationAudioUrl,
       actualAudioDurationMs: resolvedNarrationDurationMs,
       animationData: updatedAnimData,
       generationStatus: partialFailures.length > 0 ? 'failed' : 'completed',
-    });
+    }, fitToSpeech ? FITTED_SCENE_TAIL_MS : 500, fitToSpeech);
 
     await createSceneVersion({
       id: randomUUID(),

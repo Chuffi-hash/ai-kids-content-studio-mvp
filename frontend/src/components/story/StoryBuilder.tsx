@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { ScriptTemplateWizard } from "./ScriptTemplateWizard";
 import { Character } from "../../services/character.service";
 import { MusicTrackInfo } from "../../services/editor.service";
@@ -61,6 +61,7 @@ interface StoryBuilderProps {
     targetDurationSeconds?: number;
     /** kokoro or fish_audio: voices given to new characters and the narrator. */
     voiceEngine?: string;
+    templateId?: string;
   }) => void;
 }
 
@@ -267,7 +268,35 @@ export default function StoryBuilder({
   const [importText, setImportText] = useState<string>("");
   const [importTitle, setImportTitle] = useState<string>("");
   const [importLanguage, setImportLanguage] = useState<string>("Hindi");
-  const [importVoiceEngine, setImportVoiceEngine] = useState<"kokoro" | "fish_audio">("kokoro");
+  const [importVoiceEngine, setImportVoiceEngine] = useState<"kokoro" | "fish_audio" | "edge_tts">("kokoro");
+  const [importTemplateId, setImportTemplateId] = useState<string | undefined>(undefined);
+  const [exampleList, setExampleList] = useState<Array<{ id: string; file: string; title: string; language: string; description: string }>>([]);
+
+  useEffect(() => {
+    const base = (import.meta as any).env?.BASE_URL || '/';
+    fetch(`${base}script-templates/index.json`)
+      .then((r) => r.json())
+      .then(setExampleList)
+      .catch(() => {/* ignore */});
+  }, []);
+
+  const loadExampleScript = useCallback(async (file: string, language: string) => {
+    const base = (import.meta as any).env?.BASE_URL || '/';
+    const text = await fetch(`${base}script-templates/${file}`).then((r) => r.text());
+    setImportText(text);
+    setImportError(null);
+    if (language === 'Hindi' || language === 'hi') setImportLanguage('Hindi');
+    else if (language === 'English' || language === 'en') setImportLanguage('English');
+    // Auto-fill title and voice engine from the JSON if available
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.title) setImportTitle(parsed.title);
+      if (parsed.voiceEngine) setImportVoiceEngine(parsed.voiceEngine as "kokoro" | "fish_audio" | "edge_tts");
+      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
+      else setImportTemplateId(undefined);
+      if (parsed.aspectRatio && ["16:9","9:16","1:1","4:5"].includes(parsed.aspectRatio)) setImportFormat(parsed.aspectRatio as any);
+    } catch {/* not JSON, that's fine */}
+  }, []);
   const [importDuration, setImportDuration] = useState<number>(0); // 0 = No Limit (Auto / Full Script Length)
   const [isCustomDuration, setIsCustomDuration] = useState<boolean>(false);
   const [customDurationInput, setCustomDurationInput] = useState<string>("120");
@@ -321,6 +350,7 @@ export default function StoryBuilder({
         genre: effectiveGenre,
         targetDurationSeconds: effectiveDuration,
         voiceEngine: importVoiceEngine,
+        templateId: importTemplateId,
       });
     }
   }
@@ -467,12 +497,13 @@ export default function StoryBuilder({
                 className="studio-input"
                 data-testid="import-voice-engine"
                 value={importVoiceEngine}
-                onChange={(e) => setImportVoiceEngine(e.target.value as "kokoro" | "fish_audio")}
+                onChange={(e) => setImportVoiceEngine(e.target.value as "kokoro" | "fish_audio" | "edge_tts")}
                 title="Voices given to new characters and the narrator. Each character keeps its voice in every scene; change it later in the editor."
               >
                 <option value="kokoro">
                   Kokoro (Local, free){importLanguage === "Hindi" ? " • Hindi voices" : " • 28 English voices"}
                 </option>
+                <option value="edge_tts">Edge TTS — Microsoft Neural (best Hindi)</option>
                 <option value="fish_audio">
                   Fish Audio (Cloud, expressive){importLanguage === "Hindi" ? " • Pooja, Kabir, Rajnish" : " • Aria, Leo"}
                 </option>
@@ -593,6 +624,31 @@ export default function StoryBuilder({
               setImportError(null);
             }}
           />
+
+          {exampleList.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ fontSize: '11px', color: 'var(--color-text-secondary, #888)', display: 'block', marginBottom: 6 }}>
+                📂 Load an example script
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {exampleList.map((ex) => (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    title={ex.description}
+                    style={{
+                      fontSize: 12, padding: '5px 12px', borderRadius: 14,
+                      border: '1px solid var(--color-border, #ddd)', background: 'var(--color-surface, #f8f8f8)',
+                      cursor: 'pointer', color: 'var(--color-text, #333)',
+                    }}
+                    onClick={() => loadExampleScript(ex.file, ex.language)}
+                  >
+                    {ex.title} <span style={{ opacity: 0.5, fontSize: 10 }}>({ex.language})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="studio-field">
             <div

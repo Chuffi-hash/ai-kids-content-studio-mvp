@@ -1,0 +1,106 @@
+{
+  "title": "अंतरिक्ष के 5 चौंकाने वाले सच",
+  "hook": "जो सूरज आप अभी देख रहे हैं, वो 8 मिनट पुराना है।",
+  "templateId": "did-you-know",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "scenes": [
+    {
+      "id": "space-fact-1",
+      "title": "पुरानी रोशनी",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A child on a rooftop in an Indian town at sunrise looking at the sun, warm light rays crossing space toward Earth, cinematic digital painting, deep space colors, awe-inspiring scale, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "जो सूरज आप अभी देख रहे हैं, वो 8 मिनट पुराना है। उसकी रोशनी को आने में इतना वक़्त लगता है।"
+      }
+    },
+    {
+      "id": "space-fact-2",
+      "title": "शुक्र का अजीब दिन",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "The planet Venus wrapped in thick yellow clouds, glowing slowly turning, the Sun far behind, cinematic digital painting, deep space colors, awe-inspiring scale, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "शुक्र ग्रह पर एक दिन, वहाँ के एक साल से भी लंबा होता है। वो अपनी धुरी पर बहुत धीरे घूमता है।"
+      }
+    },
+    {
+      "id": "space-fact-3",
+      "title": "ख़ामोश अंतरिक्ष",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "An astronaut floating silently beside a space station above Earth, stars all around, total stillness, cinematic digital painting, deep space colors, awe-inspiring scale, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "अंतरिक्ष में कोई आवाज़ नहीं होती। वहाँ हवा ही नहीं है जो आवाज़ को आगे ले जाए।"
+      }
+    },
+    {
+      "id": "space-fact-4",
+      "title": "चाँद पर निशान",
+      "durationMs": 6000,
+      "camera": "pan-right",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "Close view of astronaut bootprints in grey lunar dust, Earth rising over the moon horizon, cinematic digital painting, deep space colors, awe-inspiring scale, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "चाँद पर पैरों के निशान लाखों साल रह सकते हैं। वहाँ हवा-पानी नहीं जो उन्हें मिटाए।"
+      }
+    },
+    {
+      "id": "space-fact-5",
+      "title": "एक चम्मच तारा",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A tiny glowing spoonful of star matter held against a spinning neutron star with bright beams, cinematic digital painting, deep space colors, awe-inspiring scale, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "न्यूट्रॉन तारे का बस एक चम्मच, अरबों टन भारी होता है।"
+      }
+    },
+    {
+      "id": "space-fact-6",
+      "title": "और भी है",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A family on an Indian village rooftop at night looking up at the Milky Way, lantern glow, cinematic digital painting, deep space colors, awe-inspiring scale, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "ब्रह्मांड में ऐसे राज़ अनगिनत हैं। अगला सच जानने के लिए फॉलो कीजिए।"
+      }
+    }
+  ]
+}

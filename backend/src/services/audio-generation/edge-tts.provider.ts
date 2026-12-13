@@ -10,8 +10,13 @@ import {
   TTSGenerationResult,
 } from './tts-provider.interface.js';
 import { AudioEffectsService } from './audio-effects.service.js';
+// @ts-ignore
+import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
 
 const execFileAsync = promisify(execFile);
+const FFMPEG_PATH: string = (ffmpegStatic as any)?.path || 'ffmpeg';
+// Edge voices leave ~100ms at their edges; less than this extra is barely audible.
+const MIN_EDGE_SENTENCE_PAUSE_SEC = 0.45;
 
 export const EDGE_VOICES_CATALOGUE: SupportedVoice[] = [
   // Hindi — Microsoft Neural (best free Hindi voices available)
@@ -96,23 +101,71 @@ function emotionToParams(emotion?: string, intensity?: number): { rate: string; 
   }
 }
 
+/**
+ * Split text into sentences at Indic danda (।/॥) or Western sentence-enders (.!?…).
+ * Exported for unit testing.
+ */
+export function splitIntoSentences(text: string): string[] {
+  const parts = text.split(/(?<=[.!?…।॥])\s+/).map(s => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts : [text.trim()];
+}
+
+/** Python interpreters worth trying, most specific first. An activated venv may shadow the one that has edge-tts. */
+function edgePythonCandidates(): string[] {
+  const list: Array<string | undefined> = [process.env.EDGE_TTS_PYTHON, process.env.PYTHON_PATH, 'python', 'python3'];
+  const exe = process.platform === 'win32' ? 'python.exe' : 'python3';
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (dir && fs.existsSync(path.join(dir, exe))) list.push(path.join(dir, exe));
+  }
+  const localPrograms = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Python') : '';
+  if (localPrograms && fs.existsSync(localPrograms)) {
+    for (const d of fs.readdirSync(localPrograms).filter((n) => /^Python3\d+$/i.test(n)).sort().reverse()) {
+      list.push(path.join(localPrograms, d, 'python.exe'));
+    }
+  }
+  return Array.from(new Set(list.filter((p): p is string => Boolean(p))));
+}
+
+let resolvedEdgePython: Promise<string | null> | null = null;
+
+/** Normalise a path so Node.js can spawn it even if .env used Windows backslashes. */
+function normalisePythonPath(p: string): string {
+  // On Windows, dotenv preserves literal backslashes in values.  Forward slashes work
+  // everywhere Node.js / Win32 accepts paths, so just convert them.
+  return p.replace(/\\/g, '/');
+}
+
+/** Finds (once per process) a Python that can import edge_tts. */
+async function resolveEdgePython(): Promise<string | null> {
+  if (!resolvedEdgePython) {
+    resolvedEdgePython = (async () => {
+      for (const rawCand of edgePythonCandidates()) {
+        const cand = normalisePythonPath(rawCand);
+        try {
+          await execFileAsync(cand, ['-c', 'import edge_tts, asyncio'], { timeout: 8000 });
+          return cand;
+        } catch {
+          // try the next interpreter
+        }
+      }
+      return null;
+    })();
+  }
+  const found = await resolvedEdgePython;
+  if (!found) resolvedEdgePython = null;
+  return found;
+}
+
 export class EdgeTTSProvider implements TTSProvider {
   readonly name = 'edge_tts';
-  private pythonPath: string;
   private audioEffectsService: AudioEffectsService;
 
   constructor() {
-    this.pythonPath = process.env.PYTHON_PATH || 'python';
     this.audioEffectsService = new AudioEffectsService();
   }
 
   async isAvailable(): Promise<boolean> {
-    try {
-      await execFileAsync(this.pythonPath, ['-c', 'import edge_tts; import asyncio'], { timeout: 8000 });
-      return true;
-    } catch {
-      return false;
-    }
+    return (await resolveEdgePython()) !== null;
   }
 
   async getSupportedVoices(): Promise<SupportedVoice[]> {
@@ -124,66 +177,157 @@ export class EdgeTTSProvider implements TTSProvider {
     const shortName = mapToEdgeShortName(options.voice, options.lang);
     const speedRate = speedToRate(options.speed);
     const emotionParams = emotionToParams(options.emotion, options.emotionIntensity);
+    const sentencePauseSec = Math.max(options.sentencePause ?? 0, MIN_EDGE_SENTENCE_PAUSE_SEC);
 
-    // Combine speed + emotion rate (simple additive approximation)
+    // Combine speed + emotion rate
     const speedPct = parseInt(speedRate) || 0;
     const emotionRatePct = parseInt(emotionParams.rate) || 0;
     const finalRate = speedPct + emotionRatePct;
     const rateStr = finalRate >= 0 ? `+${finalRate}%` : `${finalRate}%`;
 
-    const tmpOut = path.join(os.tmpdir(), `edge_tts_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp3`);
+    const effect = (options.effect as string) || 'normal';
+    const sentences = splitIntoSentences(text.trim());
 
-    // Escape text for single-quoted Python string
-    const safeText = text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');
+    // Generate audio for each sentence separately; this gives natural inter-sentence gaps.
+    const segmentFiles: string[] = [];
+    const tmpRoot = path.join(os.tmpdir(), `edge_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+
+    try {
+      for (let i = 0; i < sentences.length; i++) {
+        const segFile = `${tmpRoot}_seg${i}.mp3`;
+        await this._synthesizeSentence(sentences[i], shortName, rateStr, emotionParams.pitch, segFile);
+        segmentFiles.push(segFile);
+      }
+
+      let rawFile: string;
+      if (segmentFiles.length === 1) {
+        rawFile = segmentFiles[0];
+      } else {
+        rawFile = `${tmpRoot}_cat.mp3`;
+        await this._concatenateWithSilence(segmentFiles, rawFile, sentencePauseSec);
+      }
+
+      // Apply audio effect if requested
+      let finalDurationMs = 0;
+      let audioBuffer: Buffer;
+
+      if (effect !== 'normal') {
+        const tmpProcessed = `${tmpRoot}_fx.mp3`;
+        try {
+          const { durationMs } = await this.audioEffectsService.applyEffect(rawFile, tmpProcessed, effect as any, {});
+          finalDurationMs = durationMs;
+          audioBuffer = fs.readFileSync(tmpProcessed);
+          try { fs.unlinkSync(tmpProcessed); } catch { /* ignore */ }
+        } catch {
+          audioBuffer = fs.readFileSync(rawFile);
+        }
+      } else {
+        audioBuffer = fs.readFileSync(rawFile);
+      }
+
+
+      return {
+        audioBuffer,
+        format: 'mp3',
+        durationMs: finalDurationMs,
+        sampleRate: 24000,
+        provider: this.name,
+        voice: edgeVoiceId,
+        effect: effect as any,
+      };
+    } finally {
+      for (const f of segmentFiles) {
+        try { fs.unlinkSync(f); } catch { /* ignore */ }
+      }
+      const catFile = `${tmpRoot}_cat.mp3`;
+      try { fs.unlinkSync(catFile); } catch { /* ignore */ }
+    }
+  }
+
+  /** Synthesize one sentence to an mp3 file. Text is passed via a temp file to avoid injection. */
+  private async _synthesizeSentence(
+    sentence: string,
+    shortName: string,
+    rateStr: string,
+    pitchStr: string,
+    outFile: string,
+  ): Promise<void> {
+    // Write text to temp file so it never touches the Python source string
+    const textFile = outFile.replace('.mp3', '_txt.json');
+    fs.writeFileSync(textFile, JSON.stringify({ text: sentence }), 'utf-8');
 
     const script = [
-      'import asyncio, edge_tts',
+      'import asyncio, edge_tts, json, sys',
+      `cfg = json.load(open(${JSON.stringify(textFile)}, encoding='utf-8'))`,
       `async def run():`,
-      `    com = edge_tts.Communicate(text=r'''${safeText}''', voice='${shortName}', rate='${rateStr}', pitch='${emotionParams.pitch}')`,
-      `    await com.save(r'${tmpOut.replace(/\\/g, '\\\\')}')`,
+      `    com = edge_tts.Communicate(text=cfg['text'], voice=${JSON.stringify(shortName)}, rate=${JSON.stringify(rateStr)}, pitch=${JSON.stringify(pitchStr)})`,
+      `    await com.save(${JSON.stringify(outFile)})`,
       `asyncio.run(run())`,
     ].join('\n');
 
-    await execFileAsync(this.pythonPath, ['-c', script], { timeout: 30000 });
-
-    // Read generated audio
-    if (!fs.existsSync(tmpOut)) {
-      throw new Error(`Edge TTS did not produce output file: ${tmpOut}`);
+    const python = await resolveEdgePython();
+    if (!python) {
+      try { fs.unlinkSync(textFile); } catch { /* ignore */ }
+      throw new Error(`Edge TTS needs the edge-tts Python package, but no Python on this machine has it (tried: ${edgePythonCandidates().join(', ')}). Run: pip install edge-tts`);
     }
-
-    const effect = (options.effect as string) || 'normal';
-    const tmpProcessed = tmpOut.replace('.mp3', '_fx.mp3');
-    let finalDurationMs = 0;
-
-    if (effect !== 'normal') {
+    // Retry up to 3 times with backoff – Microsoft's service occasionally returns no audio on the
+    // first request (NoAudioReceived) but succeeds on a retry.
+    const MAX_ATTEMPTS = 3;
+    let lastErr: any;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
-        const { durationMs } = await this.audioEffectsService.applyEffect(tmpOut, tmpProcessed, effect as any, {});
-        finalDurationMs = durationMs;
-      } catch { /* skip effect on error */ }
+        await execFileAsync(python, ['-c', script], { timeout: 30000 });
+        lastErr = null;
+        break;
+      } catch (err: any) {
+        lastErr = err;
+        const stderr = String(err?.stderr || '').trim();
+        const isNoAudio = stderr.includes('NoAudioReceived');
+        if (isNoAudio && attempt < MAX_ATTEMPTS) {
+          const delayMs = attempt * 1500;
+          console.warn(`[EdgeTTS] NoAudioReceived on attempt ${attempt}/${MAX_ATTEMPTS} – retrying in ${delayMs}ms (voice: ${shortName})`);
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        const stderrTail = stderr.split(/\r?\n/).filter(Boolean).slice(-2).join(' | ');
+        throw new Error(`Edge TTS synthesis failed (attempt ${attempt}/${MAX_ATTEMPTS}, python: ${python}): ${stderrTail || (err?.killed ? 'timed out after 30s' : err?.message)}`);
+      }
+    }
+    if (lastErr) {
+      const stderrTail = String(lastErr?.stderr || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ');
+      throw new Error(`Edge TTS synthesis failed after ${MAX_ATTEMPTS} attempts (python: ${python}): ${stderrTail || lastErr?.message}`);
     }
 
-    let audioBuffer: Buffer;
-    if (effect !== 'normal' && fs.existsSync(tmpProcessed)) {
-      audioBuffer = fs.readFileSync(tmpProcessed);
-      try { fs.unlinkSync(tmpProcessed); } catch { /* ignore */ }
-    } else {
-      audioBuffer = fs.readFileSync(tmpOut);
-    }
-    try { fs.unlinkSync(tmpOut); } catch { /* ignore */ }
+    try { fs.unlinkSync(textFile); } catch { /* ignore */ }
 
-    if (!finalDurationMs) {
-      // Estimate from file size (MP3 at ~128kbps = 16000 bytes/s)
-      finalDurationMs = Math.round((audioBuffer.length / 16000) * 1000);
+    if (!fs.existsSync(outFile)) {
+      throw new Error(`Edge TTS did not produce output for sentence: "${sentence.slice(0, 40)}..."`);
     }
+  }
 
-    return {
-      audioBuffer,
-      format: 'mp3',
-      durationMs: finalDurationMs,
-      sampleRate: 24000,
-      provider: this.name,
-      voice: edgeVoiceId,
-      effect: effect as any,
-    };
+  /** Concatenate mp3 segments with a silence after each but the last, re-encoding to one stream. */
+  private async _concatenateWithSilence(
+    files: string[],
+    outFile: string,
+    silenceSec: number,
+  ): Promise<void> {
+    // Bundled ffmpeg (2018) has no apad=pad_dur; pad by sample count at a fixed rate instead.
+    const rate = 24000;
+    const padSamples = Math.round(silenceSec * rate);
+    const inputs = files.flatMap((f) => ['-i', f]);
+    // Each Edge sentence carries its own lead/tail silence; trim it so the pause length is what we set.
+    const trim = 'silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse';
+    const norm = `aresample=${rate},aformat=sample_fmts=fltp:channel_layouts=mono,${trim}`;
+    const chains = files.map((_, i) =>
+      i < files.length - 1 ? `[${i}:a]${norm},apad=pad_len=${padSamples}[a${i}]` : `[${i}:a]${norm}[a${i}]`,
+    );
+    const labels = files.map((_, i) => `[a${i}]`).join('');
+    const filter = `${chains.join(';')};${labels}concat=n=${files.length}:v=0:a=1[out]`;
+
+    await execFileAsync(
+      FFMPEG_PATH,
+      ['-y', ...inputs, '-filter_complex', filter, '-map', '[out]', '-c:a', 'libmp3lame', '-q:a', '3', outFile],
+      { timeout: 60000 },
+    );
   }
 }

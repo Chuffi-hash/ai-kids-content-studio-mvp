@@ -43,6 +43,33 @@ export interface AnimationCapabilitiesConfig {
   backgroundMusic: boolean;
 }
 
+export const VIDEO_TEMPLATE_IDS = [
+  'kids-story',
+  'moral-story',
+  'educational',
+  'nursery-learning',
+  'intro-outro',
+  'comparison',
+  'top-list',
+  'did-you-know',
+  'quiz-reveal',
+  'myth-vs-fact',
+  'story-time',
+  'motivation',
+  'mystery',
+  'nostalgia-montage',
+  'devotional',
+] as const;
+export type VideoTemplateId = (typeof VIDEO_TEMPLATE_IDS)[number];
+
+export const SUBTITLE_THEME_IDS = ['classic', 'karaoke', 'speech-bubble', 'minimal', 'bold'] as const;
+export type SubtitleThemeId = (typeof SUBTITLE_THEME_IDS)[number];
+
+export const isVideoTemplateId = (v: unknown): v is VideoTemplateId =>
+  typeof v === 'string' && (VIDEO_TEMPLATE_IDS as readonly string[]).includes(v);
+export const isSubtitleThemeId = (v: unknown): v is SubtitleThemeId =>
+  typeof v === 'string' && (SUBTITLE_THEME_IDS as readonly string[]).includes(v);
+
 export interface RenderSettingsConfig {
   fps: number;
   width: number;
@@ -51,21 +78,8 @@ export interface RenderSettingsConfig {
   quality: '720p' | '1080p';
   codec: 'h264';
   renderer: 'remotion' | 'ffmpeg';
-  templateId:
-    | 'kids-story'
-    | 'moral-story'
-    | 'educational'
-    | 'nursery-learning'
-    | 'intro-outro'
-    | 'comparison'
-    | 'top-list'
-    | 'did-you-know'
-    | 'quiz-reveal'
-    | 'myth-vs-fact'
-    | 'story-time'
-    | 'motivation'
-    | 'mystery';
-  subtitleTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  templateId: VideoTemplateId;
+  subtitleTheme: SubtitleThemeId;
 }
 
 export interface CharacterConsistencyConfig {

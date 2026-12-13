@@ -114,9 +114,12 @@ export async function renderRemotionVideo(
   const { cancelSignal, cancel } = makeCancelSignal();
 
   try {
+    // Manifests embed images and audio as data URIs, so each tab needs well over Remotion's default 30s to load.
+    const pageTimeoutMs = Number(process.env.REMOTION_PAGE_TIMEOUT_MS) || 120000;
     const compositions = await getCompositions(serveUrl, {
       inputProps: { manifest },
       browserExecutable: resolvedBrowser,
+      timeoutInMilliseconds: pageTimeoutMs,
     });
     const composition = compositions.find((c) => c.id === 'StoryVideo');
     if (!composition) throw new Error('StoryVideo composition not found');
@@ -124,9 +127,14 @@ export async function renderRemotionVideo(
     const absOutput = path.resolve(outputFile);
     await fs.mkdir(path.dirname(absOutput), { recursive: true });
 
-    // Resource-safe concurrency calculation
+    // Resource-safe concurrency: env override, else bounded by CPU (leave headroom for ffmpeg) and by free
+    // memory, since every tab holds the whole manifest with its embedded media.
+    const memoryBoundTabs = Math.floor(os.freemem() / (1.5 * 1024 ** 3));
     const safeConcurrency =
-      concurrency || Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
+      concurrency
+      || (process.env.REMOTION_CONCURRENCY ? Number(process.env.REMOTION_CONCURRENCY) : 0)
+      || Math.max(1, Math.min(8, os.cpus().length - 4, memoryBoundTabs));
+    process.stdout.write(`REMOTION_CONCURRENCY:${safeConcurrency}\n`);
 
     let timer: NodeJS.Timeout | null = null;
     const timeoutPromise = new Promise<never>((_, reject) => {
@@ -152,10 +160,14 @@ export async function renderRemotionVideo(
       },
       codec: 'h264',
       audioCodec: 'aac',
+      // veryfast preset + CRF 23 gives 3–4× smaller file with no visible quality loss on still-image montage.
+      x264Preset: 'veryfast',
+      crf: 23,
       outputLocation: absOutput,
       inputProps: { manifest },
       cancelSignal,
       concurrency: safeConcurrency,
+      timeoutInMilliseconds: pageTimeoutMs,
       chromiumOptions: {
         disableWebSecurity: true,
         ignoreCertificateErrors: true,
@@ -216,10 +228,14 @@ async function main() {
   const publicDir = publicDirArg ? path.resolve(publicDirArg) : undefined;
 
   console.log(`Starting Remotion render for ${outputFile}...`);
+  const timeoutMs = process.env.REMOTION_RENDER_TIMEOUT_MS
+    ? Number(process.env.REMOTION_RENDER_TIMEOUT_MS)
+    : 600000;
   const result = await renderRemotionVideo({
     manifest,
     outputFile,
     publicDir,
+    timeoutMs,
     onProgress: (rendered, total, pct) => {
       console.log(`[PROGRESS] ${rendered} ${total} ${pct}`);
       if (rendered % 15 === 0 || rendered === total) {

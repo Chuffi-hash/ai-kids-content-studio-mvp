@@ -43,6 +43,7 @@ import { CharacterBuilderModal } from '../components/characters/CharacterBuilder
 import GoogleFlowProjectModal from '../components/common/GoogleFlowProjectModal';
 import { ProductionGuideModal } from '../components/common/ProductionGuideModal';
 import { ChannelLogoModal } from '../components/editor/ChannelLogoModal';
+import { QualityCheckModal } from '../components/editor/QualityCheckModal';
 import { fetchBrandingConfig, saveBrandingConfig, ChannelBrandingConfig, DEFAULT_BRANDING_CONFIG } from '../services/branding.service';
 import { previewCoordinator } from '../utils/previewPlaybackCoordinator';
 import { buildRigFromAppearance } from '../utils/customCharacterRig';
@@ -68,6 +69,7 @@ export default function StoryDetailPage() {
   const [isCharacterBuilderOpen, setIsCharacterBuilderOpen] = useState<boolean>(false);
   const [isFlowModalOpen, setIsFlowModalOpen] = useState<boolean>(false);
   const [isChannelLogoOpen, setIsChannelLogoOpen] = useState<boolean>(false);
+  const [isQualityCheckOpen, setIsQualityCheckOpen] = useState<boolean>(false);
   const [isProductionGuideOpen, setIsProductionGuideOpen] = useState<boolean>(false);
   const [branding, setBranding] = useState<ChannelBrandingConfig | null>(null);
 
@@ -124,7 +126,7 @@ export default function StoryDetailPage() {
 
   // Subtitles & Forced Alignment synced across Preview, Inspectors, and Export
   const [wordAlignmentStatus, setWordAlignmentStatus] = useState<WordAlignmentStatusResponse | null>(null);
-  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal'>('speech-bubble');
+  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold'>('speech-bubble');
   const [productionTemplateId, setProductionTemplateId] = useState<VideoTemplateId>('kids-story');
   const [previewRefreshKey, setPreviewRefreshKey] = useState<number>(0);
 
@@ -1507,7 +1509,7 @@ export default function StoryDetailPage() {
   );
 
   const handleChangeSubtitleTheme = useCallback(
-    async (nextTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal') => {
+    async (nextTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold') => {
       setSubtitleTheme(nextTheme);
       setPreviewRefreshKey((k) => k + 1);
       if (!storyId) return;
@@ -2502,6 +2504,10 @@ export default function StoryDetailPage() {
         branding={branding}
         onOpenChannelLogo={() => setIsChannelLogoOpen(true)}
         onOpenProductionGuide={() => setIsProductionGuideOpen(true)}
+        onOpenQualityCheck={async () => {
+          await flushPendingSave();
+          setIsQualityCheckOpen(true);
+        }}
       />
 
       {/* 2. Main Middle Workspace Area (Left Persistent Sidebar + Workspace Stage) */}
@@ -2940,6 +2946,16 @@ export default function StoryDetailPage() {
         mode="editor"
         onClose={() => setIsProductionGuideOpen(false)}
       />
+
+      {/* 10. Stand-alone quality check (sound, pictures, pacing) */}
+      {story && (
+        <QualityCheckModal
+          isOpen={isQualityCheckOpen}
+          onClose={() => setIsQualityCheckOpen(false)}
+          storyId={story.storyId || story.id || storyId || ''}
+          storyTitle={story.title}
+        />
+      )}
 
       {/* 9. Channel Logo & Watermark Branding Modal */}
       {story && (

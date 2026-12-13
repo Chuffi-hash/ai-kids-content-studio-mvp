@@ -629,7 +629,7 @@ export interface VideoManifest {
   musicVolume?: number;
   silentAudioSrc?: string;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   branding?: ChannelBrandingConfig;
   validationWarnings?: ManifestValidationWarning[];
   scenes: Scene[];

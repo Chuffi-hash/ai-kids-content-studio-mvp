@@ -234,3 +234,57 @@ test('Audio Generation Service - Voice Preview and Narration Generation with Per
   } catch {}
 });
 
+
+test('normalizeIndicPunctuation - danda replaced with period, dash replaced for Hindi', async () => {
+  const { normalizeIndicPunctuation } = await import('../src/services/audio-generation/kokoro-tts.provider.js');
+
+  // danda → period (all languages)
+  assert.strictEqual(
+    normalizeIndicPunctuation('वह गया। फिर आया।'),
+    'वह गया. फिर आया.',
+  );
+
+  // double danda (॥) → period
+  assert.strictEqual(
+    normalizeIndicPunctuation('वह गया॥'),
+    'वह गया.',
+  );
+
+  // spaced em-dash → clause comma when lang=hi
+  assert.strictEqual(
+    normalizeIndicPunctuation('चाय — यही था', 'hi'),
+    'चाय, यही था',
+  );
+
+  // spaced em-dash left unchanged when lang=en
+  assert.strictEqual(
+    normalizeIndicPunctuation('Tea — that was it', 'en-us'),
+    'Tea — that was it',
+  );
+
+  // English text unaffected
+  assert.strictEqual(
+    normalizeIndicPunctuation('Hello. How are you?', 'en-us'),
+    'Hello. How are you?',
+  );
+});
+
+test('Edge TTS - splitIntoSentences splits on danda and Western stops', async () => {
+  const { splitIntoSentences } = await import('../src/services/audio-generation/edge-tts.provider.js');
+
+  assert.deepStrictEqual(
+    splitIntoSentences('वह गया। फिर आया। बहुत अच्छा।'),
+    ['वह गया।', 'फिर आया।', 'बहुत अच्छा।'],
+  );
+
+  assert.deepStrictEqual(
+    splitIntoSentences('Hello. How are you? Great!'),
+    ['Hello.', 'How are you?', 'Great!'],
+  );
+
+  // Single sentence returns array of one
+  assert.deepStrictEqual(
+    splitIntoSentences('No stops here'),
+    ['No stops here'],
+  );
+});

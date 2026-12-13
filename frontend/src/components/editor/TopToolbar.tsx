@@ -60,6 +60,7 @@ export interface TopToolbarProps {
   branding?: any;
   onOpenChannelLogo?: () => void;
   onOpenProductionGuide?: () => void;
+  onOpenQualityCheck?: () => void;
   layoutTierOverride?: ToolbarLayoutTier;
 }
 
@@ -108,6 +109,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   branding,
   onOpenChannelLogo,
   onOpenProductionGuide,
+  onOpenQualityCheck,
   layoutTierOverride,
 }) => {
   const toolbarRef = useRef<HTMLElement>(null);
@@ -317,6 +319,16 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   }
 
   const utilityActions: ToolbarActionDescriptor[] = [];
+  if (onOpenQualityCheck) {
+    utilityActions.push({
+      id: 'quality-check',
+      label: 'Quality Check',
+      title: 'Check sound levels, silences, missing pictures and pacing before you export',
+      icon: <CheckIcon size={14} />,
+      onClick: onOpenQualityCheck,
+      visibleInline: vis.showVideoGuideInline,
+    });
+  }
   if (onOpenProductionGuide) {
     utilityActions.push({
       id: 'video-guide',

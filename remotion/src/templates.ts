@@ -12,8 +12,9 @@ export type VideoTemplateId =
   | 'story-time'
   | 'motivation'
   | 'mystery'
-  | 'nostalgia-montage';
-export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  | 'nostalgia-montage'
+  | 'devotional';
+export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
 export type TemplateDecorStyle = 'playful' | 'moral' | 'educational' | 'nursery' | 'cinematic';
 
 export interface VideoTemplate {
@@ -186,6 +187,19 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     titleBadgeBorder: 'rgba(210, 150, 60, 0.55)',
     decorStyle: 'cinematic',
     tagLabel: '90s याद',
+    showIntroCard: true,
+    showOutroCard: true,
+  },
+  {
+    id: 'devotional',
+    label: 'Devotional / Mythology',
+    description: 'Saffron and gold cinematic look for mythology, festival and bhakti stories.',
+    subtitleTheme: 'classic',
+    titleColor: '#fff4d6',
+    titleBadgeBg: 'rgba(194, 85, 10, 0.45)',
+    titleBadgeBorder: 'rgba(250, 190, 70, 0.65)',
+    decorStyle: 'cinematic',
+    tagLabel: 'भक्ति कथा',
     showIntroCard: true,
     showOutroCard: true,
   },

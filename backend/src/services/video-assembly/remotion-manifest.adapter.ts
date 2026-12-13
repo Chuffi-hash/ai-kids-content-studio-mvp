@@ -119,7 +119,7 @@ export interface RemotionManifestAdapterOptions {
   embedBase64Images?: boolean;
   embedBase64Audio?: boolean;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   branding?: ChannelBrandingConfig;
   excludeMusicFromRemotion?: boolean;
   excludeSilentAudio?: boolean;
@@ -144,7 +144,7 @@ export interface RemotionManifest {
   musicVolume?: number;
   silentAudioSrc?: string;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   branding?: ChannelBrandingConfig;
   validationWarnings?: ManifestValidationWarning[];
   scenes: RemotionScene[];

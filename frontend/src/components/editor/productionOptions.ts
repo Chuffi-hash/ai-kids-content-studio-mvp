@@ -12,13 +12,15 @@ export type VideoTemplateId =
   | 'story-time'
   | 'motivation'
   | 'mystery'
-  | 'nostalgia-montage';
+  | 'nostalgia-montage'
+  | 'devotional';
 
 export type SubtitleThemeId =
   | 'speech-bubble'
   | 'karaoke'
   | 'classic'
-  | 'minimal';
+  | 'minimal'
+  | 'bold';
 
 export type OutputAspectRatioId = '16:9' | '9:16' | '1:1' | '4:5';
 
@@ -114,6 +116,12 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     description: 'Ghibli-style photo essay — Ken Burns pans, Hindi narration, classic captions. No characters needed.',
     defaultSubtitleTheme: 'classic',
   },
+  {
+    id: 'devotional',
+    label: 'Devotional / Mythology',
+    description: 'Saffron and gold cinematic look for mythology, festival and bhakti stories.',
+    defaultSubtitleTheme: 'classic',
+  },
 ];
 
 export interface SubtitleThemeOption {
@@ -142,6 +150,11 @@ export const SUBTITLE_THEME_OPTIONS: readonly SubtitleThemeOption[] = [
     id: 'minimal',
     label: 'Minimal Captions',
     description: 'Lightweight translucent caption treatment with subtle text shadow.',
+  },
+  {
+    id: 'bold',
+    label: 'Bold Shorts Captions',
+    description: 'Big outlined words, 2–4 at a time, current word in yellow. Made for Shorts and Reels.',
   },
 ];
 

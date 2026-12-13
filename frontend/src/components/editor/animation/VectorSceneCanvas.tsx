@@ -41,7 +41,7 @@ interface VectorSceneCanvasProps {
   ) => void;
   onUpdateAnimationData?: (newData: VectorSceneData) => void;
   /** Character lines appear as a bubble from the speaker's mouth for the speech-bubble theme. */
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
 }
 
 export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({

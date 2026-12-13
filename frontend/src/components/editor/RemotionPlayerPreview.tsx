@@ -31,8 +31,8 @@ interface RemotionPlayerPreviewProps {
   musicVolume?: number;
   masterVolume?: number;
   isMuted?: boolean;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
-  onChangeSubtitleTheme?: (theme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal') => void;
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  onChangeSubtitleTheme?: (theme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold') => void;
   wordAlignmentStatus?: WordAlignmentStatusResponse | null;
 }
 
@@ -40,7 +40,7 @@ interface PreviewSettings {
   resolution: '720p' | '1080p';
   fps: number;
   templateId: string;
-  subtitleTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  subtitleTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
 }
 
 /**

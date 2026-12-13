@@ -74,11 +74,20 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
       .catch(() => {/* ignore */});
   }, []);
 
+  const [importTemplateId, setImportTemplateId] = useState<string | undefined>(undefined);
+
   const loadExampleScript = useCallback(async (file: string, language: string) => {
     const base = (import.meta as any).env?.BASE_URL || '/';
     const text = await fetch(`${base}script-templates/${file}`).then((r) => r.text());
     setRawText(text);
     setSelectedLanguage(language === 'Hindi' ? 'Hindi' : language === 'English' ? 'English' : 'auto');
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.voiceEngine) setSelectedVoiceEngine(parsed.voiceEngine as 'kokoro' | 'fish_audio' | 'edge_tts');
+      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
+      else setImportTemplateId(undefined);
+      if (parsed.aspectRatio && ['16:9','9:16','1:1','4:5'].includes(parsed.aspectRatio)) setTemplateAspectRatio(parsed.aspectRatio as typeof templateAspectRatio);
+    } catch { /* not JSON */ }
   }, []);
   const [updateTitleOnImport, setUpdateTitleOnImport] = useState<boolean>(true);
   const [isImporting, setIsImporting] = useState<boolean>(false);
@@ -225,6 +234,7 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
         targetDurationSeconds: draftResult.targetDurationSeconds,
         language: selectedLanguage !== 'auto' ? selectedLanguage : undefined,
         voiceEngine: selectedVoiceEngine || undefined,
+        templateId: importTemplateId,
       });
 
       onImportSuccess(res.scenes, updateTitleOnImport ? reviewTitle : undefined);

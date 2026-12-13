@@ -48,6 +48,8 @@ import {
   restoreBackgroundImageVersion,
   prisma,
 } from "../services/database/database.service.js";
+import { normalizeVoiceEngine, voiceForEngine } from "../services/audio-generation/character-voice.js";
+import { resolveCanonicalVoiceForCharacter } from "../services/audio-generation/language-resolver.service.js";
 import { validateAndExtractFlowProjectId } from "../services/google-flow/google-flow.validator.js";
 import { ImageGenerationService } from "../services/image-generation/image-generation.service.js";
 import { getImageGenerationProvider } from "../services/image-generation/provider.factory.js";
@@ -63,6 +65,7 @@ import { VideoAssemblyService } from "../services/video-assembly/video-assembly.
 import { suggestEmotionForText } from "../services/audio-generation/emotion-suggester.service.js";
 import { estimateSpeechDurationMs, formatTimeMs } from "../services/timing/timing.service.js";
 import { createHash, randomUUID } from "crypto";
+import { buildStoryQualityReport, applyAudioFix } from "../services/quality-check/story-quality.service.js";
 
 export const contentRouter = Router();
 const audioGenerationService = new AudioGenerationService();
@@ -385,6 +388,7 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
       characters,
       scenes,
       voiceEngine,
+      templateId,
       platform,
       aspectRatio,
       targetAudience,
@@ -422,6 +426,7 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
       characters,
       scenes,
       voiceEngine,
+      templateId: typeof templateId === 'string' ? templateId : undefined,
       platform,
       aspectRatio,
       targetAudience,
@@ -476,6 +481,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       globalContinuity,
       endScreen,
       voiceEngine,
+      templateId,
     } = req.body;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
@@ -511,6 +517,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       globalContinuity,
       endScreen,
       voiceEngine,
+      templateId: typeof templateId === 'string' ? templateId : undefined,
     });
 
     return res.json({
@@ -3786,20 +3793,76 @@ contentRouter.patch("/story/:storyId/audio-prefs", async (req, res) => {
     const { language, voiceEngine } = req.body;
     const story = await getStoryByStoryId(storyId);
     if (!story) return res.status(404).json({ message: "Story not found" });
-    const currentBible = story.visualBible && typeof story.visualBible === 'object' && !Array.isArray(story.visualBible)
-      ? { ...(story.visualBible as Record<string, any>) }
-      : {};
-    const currentProduction = currentBible.scriptProduction && typeof currentBible.scriptProduction === 'object'
-      ? { ...currentBible.scriptProduction }
-      : {};
-    if (language !== undefined) currentProduction.language = language;
-    if (voiceEngine !== undefined) currentProduction.voiceEngine = voiceEngine;
-    currentBible.scriptProduction = currentProduction;
-    await prisma.story.update({ where: { storyId }, data: { visualBible: currentBible } });
-    return res.json({ success: true, language: currentProduction.language, voiceEngine: currentProduction.voiceEngine });
+
+    const normalizedEngine = voiceEngine !== undefined ? normalizeVoiceEngine(voiceEngine) : undefined;
+
+    await prisma.$transaction(async (tx) => {
+      // Update story-level visualBible
+      const currentBible = story.visualBible && typeof story.visualBible === 'object' && !Array.isArray(story.visualBible)
+        ? { ...(story.visualBible as Record<string, any>) }
+        : {};
+      const currentProduction = currentBible.scriptProduction && typeof currentBible.scriptProduction === 'object'
+        ? { ...currentBible.scriptProduction }
+        : {};
+      if (language !== undefined) currentProduction.language = language;
+      if (voiceEngine !== undefined) currentProduction.voiceEngine = voiceEngine;
+      currentBible.scriptProduction = currentProduction;
+      await tx.story.update({ where: { storyId }, data: { visualBible: currentBible } });
+
+      // When the voice engine changes, remap every scene's narrationConfig to the new engine
+      // so "Generate All" uses the chosen provider, not the stale per-scene saved value.
+      if (normalizedEngine) {
+        const scenes = await tx.scene.findMany({ where: { storyId, deletedAt: null } });
+        const takenVoices = new Set<string>();
+        for (const scene of scenes) {
+          const anim = (scene.animationData as any) || {};
+          const nc = anim.narrationConfig || {};
+          const lang: 'hi' | 'en' = (nc.lang === 'en' || (nc.lang || '').startsWith('en')) ? 'en' : 'hi';
+          // Keep the same gender as the existing voice (default to narrator / female)
+          const baseKokoro = resolveCanonicalVoiceForCharacter('Narrator', lang);
+          const { voiceId, provider } = voiceForEngine(normalizedEngine, baseKokoro, lang, takenVoices);
+          const updatedAnim = {
+            ...anim,
+            narrationConfig: { ...nc, provider, voice: voiceId, lang },
+          };
+          await tx.scene.update({
+            where: { id: scene.id },
+            data: { animationData: updatedAnim },
+          });
+        }
+      }
+    });
+
+    return res.json({ success: true, language, voiceEngine });
   } catch (error: any) {
     console.error("[Content] Failed to update audio prefs:", error);
     return res.status(500).json({ message: error?.message || "Failed to update audio prefs" });
+  }
+});
+
+contentRouter.get("/story/:storyId/quality-report", async (req, res) => {
+  try {
+    const report = await buildStoryQualityReport(req.params.storyId);
+    res.json({ success: true, report });
+  } catch (err: any) {
+    const notFound = /not found/i.test(err.message || "");
+    res.status(notFound ? 404 : 500).json({ success: false, message: err.message || "Quality check failed" });
+  }
+});
+
+contentRouter.post("/story/:storyId/audio/fix", async (req, res) => {
+  const { clipRefs, action } = req.body || {};
+  if (!Array.isArray(clipRefs) || clipRefs.length === 0 || clipRefs.some((r: unknown) => typeof r !== "string")) {
+    return res.status(400).json({ success: false, message: "clipRefs must be a non-empty array of strings" });
+  }
+  if (!["normalize", "trim", "regenerate"].includes(action)) {
+    return res.status(400).json({ success: false, message: "action must be normalize, trim or regenerate" });
+  }
+  try {
+    const results = await applyAudioFix(req.params.storyId, clipRefs, action, audioGenerationService);
+    res.json({ success: results.every((r) => r.success), results });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message || "Audio fix failed" });
   }
 });
 

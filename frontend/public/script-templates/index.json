@@ -61,5 +61,50 @@
     "videoTemplateId": "nostalgia-montage",
     "hasCharacters": false,
     "description": "Ghibli-style 90s India nostalgia — Doordarshan, street cricket, kite flying, chai stalls. No characters, Ken Burns camera, Edge TTS narration."
+  },
+  {
+    "id": "nostalgia-90s-india-short-hi",
+    "file": "nostalgia-90s-india.short.hi.example.json",
+    "title": "वो एक रुपया (Shorts/Reels)",
+    "language": "Hindi",
+    "videoTemplateId": "nostalgia-montage",
+    "hasCharacters": false,
+    "description": "60-second 9:16 Shorts/Reels cut — 6 punchy nostalgia scenes, optimized for YouTube Shorts and Instagram Reels. Edge TTS, Ken Burns, Ghibli style."
+  },
+  {
+    "id": "facts-space-short-hi",
+    "file": "facts-space.short.hi.example.json",
+    "title": "अंतरिक्ष के 5 चौंकाने वाले सच (Shorts)",
+    "language": "Hindi",
+    "videoTemplateId": "did-you-know",
+    "hasCharacters": false,
+    "description": "Facts / Did You Know — 6 short scenes, one true fact each, hook in the first line. 9:16, Edge TTS, bold captions."
+  },
+  {
+    "id": "motivation-discipline-short-hi",
+    "file": "motivation-discipline.short.hi.example.json",
+    "title": "रोज़ का एक कदम (Shorts)",
+    "language": "Hindi",
+    "videoTemplateId": "motivation",
+    "hasCharacters": false,
+    "description": "Motivational — one strong line per image, about discipline and habits. 9:16, Edge TTS, bold captions."
+  },
+  {
+    "id": "panchatantra-monkey-crocodile-short-hi",
+    "file": "panchatantra-monkey-crocodile.short.hi.example.json",
+    "title": "बंदर और मगरमच्छ (Shorts)",
+    "language": "Hindi",
+    "videoTemplateId": "moral-story",
+    "hasCharacters": false,
+    "description": "Panchatantra folk tale told by a narrator over painted scenes, ending with the moral. 9:16, Edge TTS."
+  },
+  {
+    "id": "devotional-ganesha-moon-short-hi",
+    "file": "devotional-ganesha-moon.short.hi.example.json",
+    "title": "गणेश जी और चंद्रमा (Shorts)",
+    "language": "Hindi",
+    "videoTemplateId": "devotional",
+    "hasCharacters": false,
+    "description": "Devotional / mythology — why the moon is not seen on Ganesh Chaturthi, the traditional story. 9:16, Edge TTS, saffron-gold look."
   }
 ]

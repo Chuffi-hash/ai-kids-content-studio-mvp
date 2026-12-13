@@ -177,11 +177,18 @@ export function isVoiceCompatibleWithLanguage(
   }
 
   if (lang === "hi") {
-    // Valid Hindi voices: starts with 'h' (Kokoro hf_*/hm_*) or 'hi' (Google hi-IN-*)
-    return v.startsWith("h") || v.startsWith("hi");
+    // Valid Hindi voices:
+    //   starts with 'h' (Kokoro hf_*/hm_*)
+    //   starts with 'hi' (Google hi-IN-*)
+    //   starts with 'edge_hi' (Edge TTS edge_hi_swara, edge_hi_madhur, etc.)
+    return v.startsWith("h") || v.startsWith("edge_hi");
   } else {
-    // Valid English voices: starts with 'a' (Kokoro af_*/am_*), 'b' (Kokoro bf_*/bm_*), or 'en' (Google en-*)
-    return v.startsWith("a") || v.startsWith("b") || v.startsWith("en");
+    // Valid English voices:
+    //   starts with 'a' (Kokoro af_*/am_*)
+    //   starts with 'b' (Kokoro bf_*/bm_*)
+    //   starts with 'en' (Google en-*)
+    //   starts with 'edge_en' (Edge TTS edge_en_aria, etc.)
+    return v.startsWith("a") || v.startsWith("b") || v.startsWith("en") || v.startsWith("edge_en");
   }
 }
 

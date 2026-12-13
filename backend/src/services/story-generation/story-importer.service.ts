@@ -1,3 +1,4 @@
+import { SCENE_ILLUSTRATION_TEMPLATES } from '../google-flow/generation-prompt.service.js';
 import { walkSequencesFromReferences } from '../animation/walk-sequences.js';
 import { stageMasterImageUrl } from '../animation/stage-image.js';
 import { normalizeVoiceEngine, voiceForEngine } from '../audio-generation/character-voice.js';
@@ -173,6 +174,7 @@ export interface ImportDraftScenesInput {
   language?: string;
   /** kokoro (default) or fish_audio: voice engine for new characters and the narrator. */
   voiceEngine?: string;
+  templateId?: string;
   platform?: string;
   aspectRatio?: string;
   targetAudience?: string;
@@ -202,6 +204,7 @@ export interface CreateStoryFromDraftInput {
   topic?: string;
   /** kokoro (default) or fish_audio: voice engine for new characters and the narrator. */
   voiceEngine?: string;
+  templateId?: string;
   /** Production metadata from the parsed script, kept so the story matches what was imported. */
   platform?: string;
   aspectRatio?: string;
@@ -1474,12 +1477,20 @@ export class StoryImporterService {
         const savedProduction = currentBible.productionConfig && typeof currentBible.productionConfig === 'object'
           ? currentBible.productionConfig
           : {};
+        const updatedProductionConfig: Record<string, any> = { ...savedProduction };
         if (asksForEnvironment && !savedProduction.animationPreset && !savedProduction.animationCapabilities) {
-          currentBible.productionConfig = {
-            ...savedProduction,
-            animationCapabilities: { environmentalAnimation: true },
+          updatedProductionConfig.animationCapabilities = { environmentalAnimation: true };
+        }
+        if (input.templateId) {
+          updatedProductionConfig.renderSettings = {
+            ...(savedProduction.renderSettings || {}),
+            templateId: input.templateId,
+            ...(currentProduction.aspectRatio === '9:16' && SCENE_ILLUSTRATION_TEMPLATES.has(input.templateId)
+              ? { subtitleTheme: 'bold' }
+              : input.templateId === 'nostalgia-montage' ? { subtitleTheme: 'classic' } : {}),
           };
         }
+        currentBible.productionConfig = updatedProductionConfig;
         if (input.look !== undefined) currentBible.look = input.look;
         if (input.bibles !== undefined) currentBible.bibles = input.bibles;
         if (input.globalContinuity !== undefined) currentBible.globalContinuity = input.globalContinuity;
@@ -1642,6 +1653,7 @@ export class StoryImporterService {
       targetDurationSeconds: input.targetDurationSeconds,
       language,
       voiceEngine: input.voiceEngine,
+      templateId: input.templateId,
       platform: input.platform,
       aspectRatio: input.aspectRatio,
       targetAudience: input.targetAudience,

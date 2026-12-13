@@ -47,11 +47,14 @@ backend/models/**
 remotion/node_modules/
 remotion/output/
 remotion/.cache/
-.venv/
-venv/
-__pycache__/
-*.pyc
+backend/.venv/
+backend/venv/
+backend/__pycache__/
+backend/*.pyc
 
 
 # WhisperX Python environment
-.venv-whisperx/
+backend/.venv-whisperx/
+
+# Parler TTS isolated venv
+backend/.venv-parler/

@@ -1,0 +1,106 @@
+{
+  "title": "बंदर और मगरमच्छ",
+  "hook": "जब जान ख़तरे में हो, तब ताक़त नहीं, दिमाग़ काम आता है।",
+  "templateId": "moral-story",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "scenes": [
+    {
+      "id": "bandar-magar-1",
+      "title": "जामुन का पेड़",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A cheerful monkey sitting on a big jamun tree full of purple fruit beside a wide river, a crocodile resting in the water below, warm Indian storybook painting, Panchatantra illustration style, soft watercolor textures, gentle colors, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "नदी किनारे जामुन के पेड़ पर एक बंदर रहता था। वो रोज़ अपने दोस्त मगरमच्छ को जामुन देता था।"
+      }
+    },
+    {
+      "id": "bandar-magar-2",
+      "title": "पत्नी की ज़िद",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A crocodile couple in a muddy river den, the wife crocodile looking greedy and demanding, purple jamuns scattered, warm Indian storybook painting, Panchatantra illustration style, soft watercolor textures, gentle colors, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "मगरमच्छ की पत्नी बोली, जो रोज़ इतने मीठे जामुन खाता है, मुझे उसका दिल चाहिए।"
+      }
+    },
+    {
+      "id": "bandar-magar-3",
+      "title": "धोखे का न्योता",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "The monkey riding on the back of the crocodile across a wide river, smiling, unaware, evening light, warm Indian storybook painting, Panchatantra illustration style, soft watercolor textures, gentle colors, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "मगरमच्छ ने बंदर को घर बुलाया और अपनी पीठ पर बिठाकर नदी में ले चला।"
+      }
+    },
+    {
+      "id": "bandar-magar-4",
+      "title": "सच सामने आया",
+      "durationMs": 6000,
+      "camera": "pan-right",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "In the middle of a deep river the crocodile turns its head to speak, the monkey on its back looks shocked, dark water around, warm Indian storybook painting, Panchatantra illustration style, soft watercolor textures, gentle colors, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "बीच नदी में मगरमच्छ ने सच बता दिया। मेरी पत्नी को तुम्हारा दिल चाहिए।"
+      }
+    },
+    {
+      "id": "bandar-magar-5",
+      "title": "बंदर की चाल",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "The clever monkey calmly talking to the crocodile, pointing back toward the jamun tree on the far bank, warm Indian storybook painting, Panchatantra illustration style, soft watercolor textures, gentle colors, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "बंदर घबराया नहीं। बोला, अरे, मेरा दिल तो पेड़ पर ही रखा है। चलो, ले आते हैं।"
+      }
+    },
+    {
+      "id": "bandar-magar-6",
+      "title": "सीख",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "The monkey safely back high on the jamun tree, the crocodile below in the river looking foolish, golden sunset, warm Indian storybook painting, Panchatantra illustration style, soft watercolor textures, gentle colors, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "किनारे पहुँचते ही बंदर पेड़ पर कूद गया। सीख: संकट में घबराओ नहीं, बुद्धि से काम लो।"
+      }
+    }
+  ]
+}

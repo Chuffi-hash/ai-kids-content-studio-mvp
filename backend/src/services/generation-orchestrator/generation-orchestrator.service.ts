@@ -1,4 +1,4 @@
-import { buildWalkCycleFramePrompt, normalizeGait } from '../google-flow/flow-prompt-directives.js';
+﻿import { buildWalkCycleFramePrompt, normalizeGait } from '../google-flow/flow-prompt-directives.js';
 import type { LocomotionAction } from '../character-studio/character-studio.types.js';
 import { createHash, randomUUID } from "crypto";
 import fs from "fs";
@@ -11,6 +11,7 @@ import {
 } from "../google-flow/story-context.service.js";
 import {
   GenerationPromptService,
+  allowsPeopleInScene,
   normalizeCharacterFacingDirection,
   extractCanonicalCharacterIdentity,
   formatCanonicalIdentitySection,
@@ -451,6 +452,7 @@ export class GenerationOrchestratorService {
     aspectRatio?: string;
     testMockBuffer?: Buffer;
     panelIndex?: number;
+    waitForCompletionMs?: number;
   }): Promise<ImportAssetResult> {
     const {
       storyId,
@@ -492,7 +494,10 @@ export class GenerationOrchestratorService {
       describedScene,
       promptOverride,
       undefined,
-      { storyScenes: context.scenes },
+      {
+        storyScenes: context.scenes,
+        allowPeople: allowsPeopleInScene(context.story.productionConfig?.renderSettings?.templateId, context.characters.length, describedScene.animationData),
+      },
     );
 
     const jobId = `job-bg-${Date.now()}-${randomUUID().slice(0, 6)}`;
@@ -786,10 +791,11 @@ export class GenerationOrchestratorService {
           );
         }
 
-        // 3. Await generation settlement if fast (e.g. in tests/mocked worker), up to 10 seconds
+        // 3. Await generation settlement. Default 10s; batch passes waitForCompletionMs (~120s) for Google Flow.
         let completedResult: any = null;
         const pollStart = Date.now();
-        while (Date.now() - pollStart < 10000) {
+        const pollTimeoutMs = params.waitForCompletionMs ?? 10000;
+        while (Date.now() - pollStart < pollTimeoutMs) {
           const statusRes = await fetch(`${workerUrl}/jobs/${workerJobId}`, {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
           }).catch(() => null);
@@ -1008,7 +1014,10 @@ export class GenerationOrchestratorService {
       describedScene,
       promptOverride,
       undefined,
-      { storyScenes: context.scenes },
+      {
+        storyScenes: context.scenes,
+        allowPeople: allowsPeopleInScene(context.story.productionConfig?.renderSettings?.templateId, context.characters.length, describedScene.animationData),
+      },
     );
 
     const jobId = `job-bg-regen-${Date.now()}-${randomUUID().slice(0, 6)}`;
@@ -2110,6 +2119,8 @@ export class GenerationOrchestratorService {
     let generated = 0;
     let failed = 0;
 
+    // Google Flow only allows one active job at a time; wait for each to complete before the next.
+    const isGoogleFlow = provider === 'google_flow';
     for (const scene of missingScenes) {
       try {
         const res = await this.generateSceneBackground({
@@ -2117,13 +2128,21 @@ export class GenerationOrchestratorService {
           sceneId: scene.sceneId,
           provider,
           testMockBuffer: options?.testMockBuffer,
+          waitForCompletionMs: isGoogleFlow ? 120000 : undefined,
         });
-        results.push({
-          sceneId: scene.sceneId,
-          success: true,
-          imageUrl: res.imageUrl || undefined,
-        });
-        generated++;
+        // For Google Flow, status 'generating' means the job submitted but didn't complete within
+        // the polling window — treat as failed so the user knows to retry that scene.
+        if (isGoogleFlow && res.status === 'generating') {
+          results.push({ sceneId: scene.sceneId, success: false, error: 'Job did not complete within 120s — retry this scene individually.' });
+          failed++;
+        } else {
+          results.push({
+            sceneId: scene.sceneId,
+            success: true,
+            imageUrl: res.imageUrl || undefined,
+          });
+          generated++;
+        }
       } catch (err: any) {
         results.push({
           sceneId: scene.sceneId,

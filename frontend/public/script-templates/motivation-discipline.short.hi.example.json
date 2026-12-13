@@ -1,0 +1,106 @@
+{
+  "title": "रोज़ का एक कदम",
+  "hook": "मोटिवेशन आपको शुरू करवाता है, आदत आपको आगे ले जाती है।",
+  "templateId": "motivation",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "scenes": [
+    {
+      "id": "discipline-1",
+      "title": "सुबह 5 बजे",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A young Indian woman tying running shoes in a dark room before dawn, a single warm lamp, city still asleep outside, cinematic painterly illustration, dramatic light, deep contrast, emotional, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "मोटिवेशन आपको शुरू करवाता है। आदत आपको आगे ले जाती है।"
+      }
+    },
+    {
+      "id": "discipline-2",
+      "title": "कोई नहीं देख रहा",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A lone runner on an empty misty road at dawn, streetlights still on, long shadow, cinematic painterly illustration, dramatic light, deep contrast, emotional, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "जब कोई नहीं देख रहा, तब जो आप करते हैं, वही आपको बनाता है।"
+      }
+    },
+    {
+      "id": "discipline-3",
+      "title": "छोटा कदम",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "Close view of a handwritten study planner with one task ticked, a cup of tea, early morning window light, cinematic painterly illustration, dramatic light, deep contrast, emotional, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "हर दिन बस एक प्रतिशत बेहतर। साल के अंत में आप पहचाने नहीं जाएँगे।"
+      }
+    },
+    {
+      "id": "discipline-4",
+      "title": "गिरना भी ज़रूरी",
+      "durationMs": 6000,
+      "camera": "pan-right",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A young man getting up after falling on a cricket ground in the rain, determined face, dramatic sky, cinematic painterly illustration, dramatic light, deep contrast, emotional, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "गिरना हार नहीं है। गिरकर रुक जाना हार है।"
+      }
+    },
+    {
+      "id": "discipline-5",
+      "title": "तुलना नहीं",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A mountain climber looking back at the long winding path climbed so far, sunrise over the valley, cinematic painterly illustration, dramatic light, deep contrast, emotional, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "दूसरों से नहीं, कल वाले ख़ुद से मुकाबला कीजिए।"
+      }
+    },
+    {
+      "id": "discipline-6",
+      "title": "आज से",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 700
+      },
+      "background": {
+        "prompt": "A person standing at the top of a hill with arms open as the sun rises over an Indian city, cinematic painterly illustration, dramatic light, deep contrast, emotional, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "सही वक़्त कभी नहीं आता। शुरू आज से कीजिए। ऐसी और बातों के लिए फॉलो करें।"
+      }
+    }
+  ]
+}

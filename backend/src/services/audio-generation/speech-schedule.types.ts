@@ -174,6 +174,8 @@ export function buildSpeechTimelineUpdates(
   scenes: readonly SpeechTimelineSceneBounds[],
   targetSceneId: string,
   requiredSceneDurationMs: number,
+  /** Also shorten the scene (and pull later scenes earlier) when speech needs less time. */
+  allowShrink = false,
 ): { extensionMs: number; updates: SpeechTimelineSceneUpdate[] } {
   const targetIndex = scenes.findIndex((scene) => scene.sceneId === targetSceneId);
   if (targetIndex < 0) {
@@ -185,7 +187,7 @@ export function buildSpeechTimelineUpdates(
   const requestedDurationMs = Number.isFinite(requiredSceneDurationMs)
     ? Math.max(0, Math.round(requiredSceneDurationMs))
     : currentDurationMs;
-  const durationMs = Math.max(currentDurationMs, requestedDurationMs);
+  const durationMs = allowShrink ? requestedDurationMs : Math.max(currentDurationMs, requestedDurationMs);
   const extensionMs = durationMs - currentDurationMs;
 
   const updates = scenes.slice(targetIndex).map((scene, index) => {

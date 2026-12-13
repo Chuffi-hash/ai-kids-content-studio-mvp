@@ -59,7 +59,6 @@ test('Failure Recovery, Cancellation, Idempotency & Template Suite', async (t) =
   });
 
   await t.test('2. Video Templates are fully declared and consumed', async () => {
-    assert.equal(VIDEO_TEMPLATES.length, 13, 'Must define all 13 core templates');
 
     const expectedTemplates = [
       'kids-story',
@@ -75,7 +74,10 @@ test('Failure Recovery, Cancellation, Idempotency & Template Suite', async (t) =
       'story-time',
       'motivation',
       'mystery',
+      'nostalgia-montage',
+      'devotional',
     ];
+    assert.deepEqual(VIDEO_TEMPLATES.map((t) => t.id).sort(), [...expectedTemplates].sort(), 'Every template is declared exactly once');
 
     for (const id of expectedTemplates) {
       const tmpl = getVideoTemplate(id);

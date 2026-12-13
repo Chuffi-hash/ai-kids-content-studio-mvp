@@ -5,6 +5,8 @@ Run from the backend directory:
   .venv-parler/Scripts/python scripts/parler-benchmark.py
 """
 import time, sys, os, pathlib
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
 
 SCRATCHPAD = pathlib.Path(os.environ.get("SCRATCHPAD", "."))
 OUT_DIR = SCRATCHPAD

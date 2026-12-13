@@ -1,3 +1,4 @@
+import type { VideoTemplateId, SubtitleThemeId } from "../components/editor/productionOptions";
 export type ProductionVisualStyle =
   | "reference_match"
   | "stylized_3d"
@@ -76,22 +77,8 @@ export interface RenderSettingsConfig {
   quality: "720p" | "1080p";
   codec: "h264";
   renderer: "remotion" | "ffmpeg";
-  templateId:
-    | "kids-story"
-    | "moral-story"
-    | "educational"
-    | "nursery-learning"
-    | "intro-outro"
-    | "comparison"
-    | "top-list"
-    | "did-you-know"
-    | "quiz-reveal"
-    | "myth-vs-fact"
-    | "story-time"
-    | "motivation"
-    | "mystery"
-    | "nostalgia-montage";
-  subtitleTheme: "classic" | "karaoke" | "speech-bubble" | "minimal";
+  templateId: VideoTemplateId;
+  subtitleTheme: SubtitleThemeId;
 }
 
 export interface VideoProductionConfig {

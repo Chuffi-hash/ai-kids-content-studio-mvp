@@ -583,7 +583,7 @@ export async function startExport(
     targetDurationSec?: number;
     renderer?: 'ffmpeg' | 'remotion';
     templateId?: VideoTemplateId;
-    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   }
 ): Promise<{ job: ExportJobStatus }> {
   const res = await fetch(`${API_URL}/api/production/story/${storyId}/export`, {
@@ -1069,6 +1069,7 @@ export async function importDraftScenes(
     globalContinuity?: Record<string, any>;
     endScreen?: { text?: string; cta?: string; durationSeconds?: number };
     voiceEngine?: string;
+    templateId?: string;
   }
 ): Promise<{ success: boolean; scenes: EditorScene[]; story?: EditorStory }> {
   const res = await fetch(`${API_URL}/api/content/story/${storyId}/scenes/import-draft`, {
@@ -1206,6 +1207,8 @@ export async function createStoryFromDraft(payload: {
   topic?: string;
   /** kokoro or fish_audio: voices for new characters and the narrator. */
   voiceEngine?: string;
+  /** Video template the script was written for (e.g. nostalgia-montage). */
+  templateId?: string;
   characters?: Array<{
     id?: string;
     name: string;
@@ -1692,3 +1695,63 @@ export async function getSocialMetadata(storyId: string): Promise<SocialMetadata
   return data.socialMetadata;
 }
 
+
+export type QualitySeverity = 'error' | 'warn' | 'info';
+export type QualityFix = 'normalize' | 'trim' | 'regenerate' | 'generate_background' | 'edit_scene';
+
+export interface QualityIssue {
+  code: string;
+  severity: QualitySeverity;
+  message: string;
+  fix?: QualityFix;
+}
+
+export interface QualityClipReport {
+  ref: string;
+  kind: 'narration' | 'dialogue';
+  label: string;
+  audioUrl: string;
+  text: string;
+  provider?: string;
+  metrics: {
+    durationSec: number;
+    integratedLufs: number | null;
+    truePeakDb: number | null;
+    leadingSilenceSec: number;
+    trailingSilenceSec: number;
+    longestInternalGapSec: number;
+  } | null;
+  issues: QualityIssue[];
+}
+
+export interface StoryQualityReport {
+  storyId: string;
+  generatedAt: string;
+  aspectRatio: string;
+  totalDurationSec: number;
+  summary: { errors: number; warnings: number; infos: number; clipsChecked: number };
+  story: QualityIssue[];
+  scenes: Array<{ sceneId: string; number: number; title: string; issues: QualityIssue[]; clips: QualityClipReport[] }>;
+}
+
+export async function getStoryQualityReport(storyId: string): Promise<StoryQualityReport> {
+  const res = await fetch(`${API_URL}/api/content/story/${encodeURIComponent(storyId)}/quality-report`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.message || `Quality check failed (HTTP ${res.status})`);
+  return data.report as StoryQualityReport;
+}
+
+export async function fixStoryAudio(
+  storyId: string,
+  clipRefs: string[],
+  action: 'normalize' | 'trim' | 'regenerate',
+): Promise<{ success: boolean; results: Array<{ ref: string; success: boolean; error?: string }> }> {
+  const res = await fetch(`${API_URL}/api/content/story/${encodeURIComponent(storyId)}/audio/fix`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clipRefs, action }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && !Array.isArray(data.results)) throw new Error(data.message || `Audio fix failed (HTTP ${res.status})`);
+  return data;
+}

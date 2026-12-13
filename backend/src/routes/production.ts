@@ -10,6 +10,7 @@ import { VideoAssemblyService } from '../services/video-assembly/video-assembly.
 import { AudioGenerationService } from '../services/audio-generation/audio-generation.service.js';
 import { RemotionManifestAdapter } from '../services/video-assembly/remotion-manifest.adapter.js';
 import { randomUUID } from 'crypto';
+import { isVideoTemplateId, isSubtitleThemeId } from '../services/production-config/video-production-config.types.js';
 import {
   outputFormatToAspectRatio,
   resolveVideoProductionConfig,
@@ -364,10 +365,10 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
     if (!['720p', '1080p'].includes(resolution) || !Number.isInteger(fps) || fps < 1 || fps > 60) {
       return res.status(400).json({ message: 'Invalid preview resolution or FPS' });
     }
-    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro', 'comparison', 'top-list', 'did-you-know', 'quiz-reveal', 'myth-vs-fact', 'story-time', 'motivation', 'mystery'].includes(templateId)) {
+    if (!isVideoTemplateId(templateId)) {
       return res.status(400).json({ message: 'Unsupported video template' });
     }
-    if (subtitleTheme && !['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(subtitleTheme)) {
+    if (subtitleTheme && !isSubtitleThemeId(subtitleTheme)) {
       return res.status(400).json({ message: 'Unsupported subtitle theme' });
     }
     if (!Number.isFinite(musicVolume) || musicVolume < 0 || musicVolume > 1) {
@@ -451,10 +452,10 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     if (!['16:9', '9:16', '1:1', '4:5', 'custom'].includes(effectiveFormat)) {
       return res.status(400).json({ message: 'Unsupported export format' });
     }
-    if (!['kids-story', 'moral-story', 'educational', 'nursery-learning', 'intro-outro', 'comparison', 'top-list', 'did-you-know', 'quiz-reveal', 'myth-vs-fact', 'story-time', 'motivation', 'mystery'].includes(effectiveTemplateId)) {
+    if (!isVideoTemplateId(effectiveTemplateId)) {
       return res.status(400).json({ message: 'Unsupported video template' });
     }
-    if (!['classic', 'karaoke', 'speech-bubble', 'minimal'].includes(effectiveSubtitleTheme)) {
+    if (!isSubtitleThemeId(effectiveSubtitleTheme)) {
       return res.status(400).json({ message: 'Unsupported subtitle theme' });
     }
     if (effectiveRenderer === 'remotion' && effectiveFormat === 'custom') {

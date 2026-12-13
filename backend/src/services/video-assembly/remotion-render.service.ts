@@ -24,7 +24,7 @@ export interface RemotionRenderJobOptions {
   selectedSceneIds?: string[];
   targetDurationSec?: number;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   branding?: any;
   finalOutputPath: string;
   onProgress?: (progress: number, stage: string) => void;
@@ -514,6 +514,7 @@ export class RemotionRenderService {
         env: {
           ...process.env,
           NODE_ENV: 'production',
+          REMOTION_RENDER_TIMEOUT_MS: String(timeoutMs),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
