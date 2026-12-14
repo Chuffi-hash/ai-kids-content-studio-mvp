@@ -1170,6 +1170,9 @@ contentRouter.post("/scenes/:sceneId/split", async (req, res) => {
       imageUrl: scene.imageUrl,
       estimatedDurationMs: originalEndMs - splitMs,
       generationStatus: "draft",
+      // Part 2 continues the same moment as Part 1, so it is entered by a hard cut.
+      // Part 1 keeps its own entry transition; the following scene's entry is unchanged.
+      animationData: { transition: { type: "cut", durationMs: 0, source: "user" } } as any,
     });
 
     // Increment orders of all subsequent scenes
@@ -1227,6 +1230,8 @@ contentRouter.post("/scenes/:sceneId/merge", async (req, res) => {
       estimatedDurationMs: mergedDuration,
     });
 
+    // Scene A keeps its own entry transition; Scene B's entry is dropped with Scene B,
+    // and the scene after B keeps its own entry transition (stored on that scene).
     // Soft delete Scene B
     await deleteScene(sceneB.sceneId);
 

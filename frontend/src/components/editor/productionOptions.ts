@@ -29,6 +29,7 @@ export interface VideoTemplateOption {
   label: string;
   description: string;
   defaultSubtitleTheme: SubtitleThemeId;
+  recommendedFormat: '9:16' | '16:9' | 'both';
 }
 
 export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
@@ -37,90 +38,105 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     label: 'Story',
     description: 'Vibrant character bubbles, warm storybook pacing, and playful framing.',
     defaultSubtitleTheme: 'speech-bubble',
+    recommendedFormat: 'both',
   },
   {
     id: 'moral-story',
     label: 'Moral Story',
     description: 'Classic readable captions suited for narration-led storytelling.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: '9:16',
   },
   {
     id: 'educational',
     label: 'Educational Explainer',
     description: 'Karaoke word-by-word emphasis tuned for learning & discovery.',
     defaultSubtitleTheme: 'karaoke',
+    recommendedFormat: '16:9',
   },
   {
     id: 'nursery-learning',
     label: 'Nursery Learning',
     description: 'Clean minimal captions with unobstructed stage visuals.',
     defaultSubtitleTheme: 'minimal',
+    recommendedFormat: '9:16',
   },
   {
     id: 'intro-outro',
     label: 'Intro / Outro',
     description: 'Balanced classic captions tailored for short series openers.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: 'both',
   },
   {
     id: 'comparison',
     label: 'Comparison / Split Screen',
     description: 'Side-by-side panels for any comparison: eras, places, before/after, options — with classic narration subtitles.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: '9:16',
   },
   {
     id: 'top-list',
     label: 'Top N Countdown',
     description: 'Count down your best picks — #5 to #1 — with a bold hook card and a countdown badge.',
     defaultSubtitleTheme: 'karaoke',
+    recommendedFormat: '9:16',
   },
   {
     id: 'did-you-know',
     label: 'Did You Know / Facts',
     description: 'Hook with a question card, then reveal fascinating facts one by one with numbered badges.',
     defaultSubtitleTheme: 'karaoke',
+    recommendedFormat: '9:16',
   },
   {
     id: 'quiz-reveal',
     label: 'Quiz: Guess & Reveal',
     description: 'Pose a quiz question, let viewers think, then reveal the answer dramatically.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: '9:16',
   },
   {
     id: 'myth-vs-fact',
     label: 'Myth vs Fact',
     description: 'Two-panel split showing the myth on one side and the fact on the other — debunking made visual.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: '9:16',
   },
   {
     id: 'story-time',
     label: 'Story Time / POV',
     description: 'Cinematic dark look for immersive first-person or storytelling narratives with a progress bar.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: '16:9',
   },
   {
     id: 'motivation',
     label: 'Motivational Quote',
     description: 'Bold kinetic typography with slow zoom — one powerful message per scene, minimal captions.',
     defaultSubtitleTheme: 'minimal',
+    recommendedFormat: '9:16',
   },
   {
     id: 'mystery',
     label: 'Mystery / Dark Documentary',
     description: 'Vignette and grain overlay with typewriter-style captions for suspense and documentary storytelling.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: '16:9',
   },
   {
     id: 'nostalgia-montage',
     label: 'Nostalgia Montage',
     description: 'Ghibli-style photo essay — Ken Burns pans, Hindi narration, classic captions. No characters needed.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: 'both',
   },
   {
     id: 'devotional',
     label: 'Devotional / Mythology',
     description: 'Saffron and gold cinematic look for mythology, festival and bhakti stories.',
     defaultSubtitleTheme: 'classic',
+    recommendedFormat: '9:16',
   },
 ];
 
@@ -183,4 +199,9 @@ export const FPS_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
 export function getDefaultSubtitleThemeForTemplate(templateId?: string): SubtitleThemeId {
   const match = VIDEO_TEMPLATE_OPTIONS.find((item) => item.id === templateId);
   return match?.defaultSubtitleTheme || 'speech-bubble';
+}
+
+export function getRecommendedFormatForTemplate(templateId?: string): '9:16' | '16:9' | 'both' {
+  const match = VIDEO_TEMPLATE_OPTIONS.find((item) => item.id === templateId);
+  return match?.recommendedFormat ?? 'both';
 }

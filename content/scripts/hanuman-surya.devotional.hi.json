@@ -1,0 +1,101 @@
+{
+  "title": "हनुमान और सूर्य",
+  "hook": "क्या आप जानते हैं — हनुमान जी ने बचपन में सूरज को खा लिया था?",
+  "templateId": "devotional",
+  "language": "hi",
+  "voiceEngine": "edge",
+  "aspectRatio": "9:16",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "title": "हनुमान की भूख",
+      "durationMs": 6000,
+      "camera": "zoom-in",
+      "transition": "fade",
+      "background": {
+        "prompt": "Baby Hanuman floating in the sky reaching for the glowing sun, divine golden light, celestial clouds, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "क्या आप जानते हैं — हनुमान जी ने बचपन में सूरज को खा लिया था?"
+      }
+    },
+    {
+      "id": "scene-2",
+      "title": "शिशु हनुमान की लीला",
+      "durationMs": 6000,
+      "camera": "pan-left",
+      "transition": "dissolve",
+      "background": {
+        "prompt": "Infant Hanuman leaping into the sky with both arms outstretched toward a radiant sun, celestial morning light, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "एक बार शिशु हनुमान को बहुत भूख लगी। आकाश में चमकता सूर्य उन्हें फल जैसा दिखा।"
+      }
+    },
+    {
+      "id": "scene-3",
+      "title": "इंद्र का वज्र",
+      "durationMs": 6000,
+      "camera": "slow-zoom-in",
+      "transition": "fade",
+      "background": {
+        "prompt": "God Indra on a white elephant in the sky throwing a thunderbolt, dramatic storm clouds, golden divine light breaking through, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "हनुमान जी उड़कर सूर्य को निगलने लगे। इंद्र देव घबरा गए और वज्र चला दिया।"
+      }
+    },
+    {
+      "id": "scene-4",
+      "title": "अमर हनुमान",
+      "durationMs": 6000,
+      "camera": "pan-right",
+      "transition": "dissolve",
+      "background": {
+        "prompt": "Young Hanuman lying on a mountain peak glowing with divine energy, rays of light emanating from his body, sky turning golden, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "हनुमान जी गिरे — पर मरे नहीं। वायुदेव क्रोधित हो गए और सृष्टि की वायु रोक ली।"
+      }
+    },
+    {
+      "id": "scene-5",
+      "title": "देवताओं के वरदान",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": "fade",
+      "background": {
+        "prompt": "Assembly of gods in the sky blessing the young Hanuman who stands with folded hands on a golden cloud, divine light and flower petals raining down, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "सभी देवता आए। ब्रह्मा, इंद्र, सूर्य — सबने हनुमान जी को अमरत्व और शक्ति के वरदान दिए।"
+      }
+    },
+    {
+      "id": "scene-6",
+      "title": "शक्ति का रहस्य",
+      "durationMs": 6000,
+      "camera": "tilt-up",
+      "transition": "dissolve",
+      "background": {
+        "prompt": "Powerful adult Hanuman standing on a mountain with the sun behind him as a halo, divine and majestic, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "यही है हनुमान जी की असीम शक्ति का राज — देवताओं के आशीर्वाद से वे अजेय बने।"
+      }
+    },
+    {
+      "id": "scene-7",
+      "title": "जय हनुमान",
+      "durationMs": 6000,
+      "camera": "slow-zoom-in",
+      "transition": "fade",
+      "background": {
+        "prompt": "Hanuman in devotion with Ram's name written on his heart glowing, golden divine temple setting, reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": "जय हनुमान — जिनकी भूख ने उन्हें अमर बना दिया। जय श्रीराम!"
+      }
+    }
+  ]
+}

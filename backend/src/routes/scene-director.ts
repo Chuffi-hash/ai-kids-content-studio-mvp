@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { SceneDirectorService } from '../services/scene-director/scene-director.service.js';
+import { planSceneTransitions } from '../services/scene-director/transition-planner.js';
 import {
   getStoryByStoryId,
   getScenesByStoryId,
@@ -36,6 +37,19 @@ sceneDirectorRouter.post('/auto-direct/:storyId', async (req, res) => {
 
     const directedScenes: any[] = [];
 
+    // Plan every scene's entry transition up front so neighbours (location change,
+    // slide streak limit) can be compared. User-set transitions are kept as they are.
+    const transitionPlan = planSceneTransitions(
+      scenes.map((s: any) => ({
+        sceneId: s.sceneId || s.id,
+        title: s.title,
+        visualPrompt: s.visualPrompt,
+        narration: s.narration,
+        existing: s.animationData?.transition,
+      })),
+      { format, transitionsEnabled: req.body.transitionsEnabled !== false }
+    );
+
     for (let i = 0; i < scenes.length; i++) {
       const scene = scenes[i];
       const sceneNum = scene.number || i + 1;
@@ -61,6 +75,7 @@ sceneDirectorRouter.post('/auto-direct/:storyId', async (req, res) => {
         dialogueLines: rawDialogues,
         narration: scene.narration,
         existingBackgroundUrl: animData.background?.imageUrl || scene.imageUrl,
+        transition: transitionPlan[i]?.transition,
       });
 
       const updatedAnimData = sceneDirector.applyDirectionToAnimationData(direction, animData);

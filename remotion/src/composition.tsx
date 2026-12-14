@@ -33,6 +33,16 @@ import { VectorCharacter } from './characters/VectorCharacter';
 import { RasterCharacter } from './characters/RasterCharacter';
 import { calculateResponsiveCharacterPlacement } from './characters/placement-engine';
 import { ChannelBrandingOverlay } from './branding/ChannelBrandingOverlay';
+import {
+  easeProgress,
+  getMotionBlurPx,
+  getElementMotion,
+  getSlideTransform,
+  resolveSlide,
+  slideCssTransform,
+  type ElementMotionConfig,
+  type ResolvedSlide,
+} from './transitions';
 import { EducationalOverlayRenderer } from './overlays/EducationalOverlay';
 import { getVideoTemplate, SubtitleTheme, VideoTemplate } from './templates';
 
@@ -642,6 +652,78 @@ function StorybookScenicBackdrop({
 const SCENE_PREMOUNT_FRAMES = (fps: number) => Math.max(1, Math.round(fps * 1.5));
 const AUDIO_PREMOUNT_FRAMES = (fps: number) => Math.max(1, Math.round(fps * 1));
 
+/** SVG wrapper that applies an element's enter/exit slide or fade. Renders children untouched when none is set. */
+function MotionG({
+  motion,
+  tMs,
+  startMs,
+  endMs,
+  width,
+  height,
+  children,
+}: {
+  motion?: ElementMotionConfig;
+  tMs: number;
+  startMs: number;
+  endMs: number;
+  width: number;
+  height: number;
+  children: React.ReactNode;
+}) {
+  const state = getElementMotion(motion, tMs, startMs, endMs);
+  if (!state) return <>{children}</>;
+  return (
+    <g opacity={state.opacity} transform={`translate(${(state.xPct / 100) * width} ${(state.yPct / 100) * height})`}>
+      {children}
+    </g>
+  );
+}
+
+/**
+ * Caption enter/exit. The caption segment is the current chunk's first-to-last word timing, so each
+ * chunk slides in and out on its own. Chunks without word timings are left static (no timing to key off).
+ */
+function CaptionMotion({
+  motion,
+  subtitle,
+  width,
+  height,
+  children,
+}: {
+  motion?: ElementMotionConfig;
+  subtitle: ActiveSubtitleState;
+  width: number;
+  height: number;
+  children: React.ReactNode;
+}) {
+  const words = (subtitle.chunk.words || []).filter((w) => Number.isFinite(w.startMs) && Number.isFinite(w.endMs));
+  if (words.length === 0) return <>{children}</>;
+  const state = getElementMotion(motion, subtitle.relativeMs, words[0].startMs as number, words[words.length - 1].endMs as number);
+  if (!state) return <>{children}</>;
+  // Captions sit near the frame edge, so a full-frame slide would hide them for most of the move.
+  // Travel a short distance and fade by how far along the slide it is instead.
+  const CAPTION_TRAVEL = 0.12;
+  const remaining = Math.min(1, Math.hypot(state.xPct, state.yPct) / 100);
+  const opacity = state.opacity * (1 - remaining);
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: '100%',
+        height: '100%',
+        zIndex: 40,
+        pointerEvents: 'none',
+        opacity,
+        transform: `translate3d(${state.xPct * CAPTION_TRAVEL}%, ${state.yPct * CAPTION_TRAVEL}%, 0)`,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function SceneView({
   scene,
   format,
@@ -657,6 +739,8 @@ function SceneView({
   height: fallbackHeight = 720,
   transitionInFrames = 0,
   transitionOutFrames = 0,
+  transitionIn = null,
+  transitionOut = null,
 }: {
   scene: Scene;
   format: AspectRatio;
@@ -672,6 +756,8 @@ function SceneView({
   height?: number;
   transitionInFrames?: number;
   transitionOutFrames?: number;
+  transitionIn?: ResolvedSlide | null;
+  transitionOut?: ResolvedSlide | null;
 }) {
   let frame = 0;
   try {
@@ -705,13 +791,31 @@ function SceneView({
 
   // Scene fades use the shared sequence layout, so preview and MP4 export
   // animate exactly the same incoming/outgoing overlap frames.
-  const fadeIn = transitionInFrames > 0
+  // Slides move the visuals instead of fading them, so opacity stays at 1.
+  const fadeIn = transitionInFrames > 0 && !transitionIn
     ? Math.max(0, Math.min(1, frame / transitionInFrames))
     : 1;
-  const fadeOut = transitionOutFrames > 0
+  const fadeOut = transitionOutFrames > 0 && !transitionOut
     ? Math.max(0, Math.min(1, (totalFrames - 1 - contentFrame) / transitionOutFrames))
     : 1;
   const sceneOpacity = Math.min(fadeIn, fadeOut);
+
+  // Scene slide: the visuals layer (background, characters, overlays) moves; branding and captions stay put.
+  const slideInActive = Boolean(transitionIn) && transitionInFrames > 0 && frame < transitionInFrames;
+  const slideOutStart = totalFrames - transitionOutFrames;
+  const slideOutActive = Boolean(transitionOut) && transitionOutFrames > 0 && contentFrame >= slideOutStart;
+  let sceneSlideTransform: string | undefined;
+  let sceneSlideBlurPx = 0;
+  if (slideInActive && transitionIn) {
+    const raw = frame / transitionInFrames;
+    sceneSlideTransform = slideCssTransform(getSlideTransform(easeProgress(raw, transitionIn.easing), transitionIn.direction, 'in'));
+    if (transitionIn.motionBlur) sceneSlideBlurPx = getMotionBlurPx(raw, transitionIn.easing, height);
+  } else if (slideOutActive && transitionOut) {
+    const raw = Math.min(1, (contentFrame - slideOutStart) / transitionOutFrames);
+    sceneSlideTransform = slideCssTransform(getSlideTransform(easeProgress(raw, transitionOut.easing), transitionOut.direction, 'out'));
+    if (transitionOut.motionBlur) sceneSlideBlurPx = getMotionBlurPx(raw, transitionOut.easing, height);
+  }
+  const isSlideWindow = slideInActive || slideOutActive;
 
   // Active Shot within Scene (if multi-shot breakdown exists)
   const shots = scene.shots && scene.shots.length > 0 ? scene.shots : undefined;
@@ -724,10 +828,22 @@ function SceneView({
   // Shot-level transition handling (crossfade / cut between shots)
   const shotTransition = activeShot?.transition;
   const transitionType = shotTransition?.type || 'cut';
-  const transitionDurationMs = Math.max(100, Math.min(2000, shotTransition?.durationMs || 500));
+  const shotSlide = resolveSlide(shotTransition);
+  const transitionDurationMs = shotSlide
+    ? shotSlide.durationMs
+    : Math.max(100, Math.min(2000, shotTransition?.durationMs || 500));
   const timeIntoShotMs = activeShot ? sceneRelativeMs - activeShot.startMs : 0;
-  const isCrossfading = transitionType === 'fade' && resolvedShotIndex > 0 && timeIntoShotMs < transitionDurationMs;
-  const crossfadeAlpha = isCrossfading ? Math.min(1, Math.max(0, timeIntoShotMs / transitionDurationMs)) : 1;
+  const isCrossfading = (transitionType === 'fade' || Boolean(shotSlide)) && resolvedShotIndex > 0 && timeIntoShotMs < transitionDurationMs;
+  const isSlidingShot = isCrossfading && Boolean(shotSlide);
+  const shotRawProgress = isCrossfading ? Math.min(1, Math.max(0, timeIntoShotMs / transitionDurationMs)) : 1;
+  const crossfadeAlpha = shotRawProgress;
+  const outgoingShotAlpha = isSlidingShot ? 1 : 1 - crossfadeAlpha;
+  const incomingShotAlpha = isSlidingShot ? 1 : (isCrossfading ? crossfadeAlpha : 1);
+  const shotEased = isSlidingShot && shotSlide ? easeProgress(shotRawProgress, shotSlide.easing) : 1;
+  const shotOutOffset = isSlidingShot && shotSlide ? getSlideTransform(shotEased, shotSlide.direction, 'out') : { xPct: 0, yPct: 0 };
+  const shotInOffset = isSlidingShot && shotSlide ? getSlideTransform(shotEased, shotSlide.direction, 'in') : { xPct: 0, yPct: 0 };
+  const shotBlurPx = isSlidingShot && shotSlide?.motionBlur ? getMotionBlurPx(shotRawProgress, shotSlide.easing, height) : 0;
+  const shotBlurFilter = shotBlurPx > 0.05 ? `blur(${shotBlurPx.toFixed(2)}px)` : undefined;
   const prevShot = isCrossfading && shots ? shots[resolvedShotIndex - 1] : undefined;
 
   // Resolve camera settings
@@ -1050,7 +1166,20 @@ function SceneView({
   })();
 
   return (
-    <AbsoluteFill style={{ backgroundColor: '#101726', overflow: 'hidden', opacity: sceneOpacity }}>
+    <AbsoluteFill style={{ backgroundColor: isSlideWindow ? 'transparent' : '#101726', overflow: 'hidden', opacity: sceneOpacity }}>
+      {/* Scene slide wrapper: moves visuals only; branding and captions below stay fixed */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: '100%',
+          backgroundColor: '#101726',
+          transform: sceneSlideTransform,
+          filter: sceneSlideBlurPx > 0.05 ? `blur(${sceneSlideBlurPx.toFixed(2)}px)` : undefined,
+        }}
+      >
       {/* Camera 2D Transform Container */}
       <div
         style={{
@@ -1121,7 +1250,7 @@ function SceneView({
             <>
           {/* Outgoing Shot Background (during crossfade) */}
           {isCrossfading && prevShot && (
-            <AbsoluteFill style={{ zIndex: 1, opacity: 1 - crossfadeAlpha }}>
+            <AbsoluteFill style={{ zIndex: 1, opacity: outgoingShotAlpha, transform: isSlidingShot ? slideCssTransform(shotOutOffset) : undefined, filter: shotBlurFilter }}>
               {prevShot.videoUrl ? (
                 <Video
                   src={prevShot.videoUrl.startsWith('http') || prevShot.videoUrl.startsWith('data:') ? prevShot.videoUrl : staticFile(prevShot.videoUrl)}
@@ -1139,7 +1268,7 @@ function SceneView({
           )}
 
           {/* Active Shot Background */}
-          <AbsoluteFill style={{ zIndex: 2, opacity: isCrossfading ? crossfadeAlpha : 1 }}>
+          <AbsoluteFill style={{ zIndex: 2, opacity: incomingShotAlpha, transform: isSlidingShot ? slideCssTransform(shotInOffset) : undefined, filter: shotBlurFilter }}>
             {activeShot?.videoUrl || scene.videoSrc ? (
               <AbsoluteFill>
                 <Video
@@ -1208,13 +1337,22 @@ function SceneView({
             style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 5, overflow: 'visible', pointerEvents: 'none' }}
           >
             {belowOverlays.map((o) => (
-              <EducationalOverlayRenderer
+              <MotionG
                 key={o.id}
-                overlay={o}
-                sceneRelativeMs={sceneRelativeMs}
-                viewportWidth={width}
-                viewportHeight={height}
-              />
+                motion={(o as any).motion}
+                tMs={sceneRelativeMs}
+                startMs={o.startMs ?? 0}
+                endMs={o.durationMs ? (o.startMs ?? 0) + o.durationMs : scene.durationMs}
+                width={width}
+                height={height}
+              >
+                <EducationalOverlayRenderer
+                  overlay={o}
+                  sceneRelativeMs={sceneRelativeMs}
+                  viewportWidth={width}
+                  viewportHeight={height}
+                />
+              </MotionG>
             ))}
           </svg>
         )}
@@ -1228,7 +1366,7 @@ function SceneView({
         >
           {/* Outgoing characters during crossfade */}
           {isCrossfading && prevShot && sortedOutgoingInstances.length > 0 && (
-            <g opacity={1 - crossfadeAlpha}>
+            <g opacity={outgoingShotAlpha} transform={isSlidingShot ? `translate(${(shotOutOffset.xPct / 100) * width} ${(shotOutOffset.yPct / 100) * height})` : undefined}>
               {sortedOutgoingInstances.map((inst) => {
                 const isRaster = (inst as any).characterType === 'raster' || Boolean((inst as any).imageUrl) || Boolean((inst as any).directionalViews);
                 const pose = evaluateCharacterPose(
@@ -1240,27 +1378,39 @@ function SceneView({
                 );
                 if (isRaster) {
                   return (
-                    <RasterCharacter
+                    <MotionG
                       key={`prev-${inst.instanceId}`}
-                      instance={inst as any}
-                      pose={pose}
-                    />
+                      motion={(inst as any).motion}
+                      tMs={sceneRelativeMs}
+                      startMs={0}
+                      endMs={scene.durationMs}
+                      width={width}
+                      height={height}
+                    >
+                      <RasterCharacter instance={inst as any} pose={pose} />
+                    </MotionG>
                   );
                 }
                 const rig = inst.customRig || getVectorRig(inst.characterId);
                 return (
-                  <VectorCharacter
+                  <MotionG
                     key={`prev-${inst.instanceId}`}
-                    rig={rig}
-                    pose={pose}
-                  />
+                    motion={(inst as any).motion}
+                    tMs={sceneRelativeMs}
+                    startMs={0}
+                    endMs={scene.durationMs}
+                    width={width}
+                    height={height}
+                  >
+                    <VectorCharacter rig={rig} pose={pose} />
+                  </MotionG>
                 );
               })}
             </g>
           )}
 
           {/* Active / Incoming Characters (Supports both Vector Rigs and AI Raster Characters) */}
-          <g opacity={isCrossfading ? crossfadeAlpha : 1}>
+          <g opacity={incomingShotAlpha} transform={isSlidingShot ? `translate(${(shotInOffset.xPct / 100) * width} ${(shotInOffset.yPct / 100) * height})` : undefined}>
             {sortedIncomingInstances.map((inst) => {
               const isRaster = (inst as any).characterType === 'raster' || Boolean((inst as any).imageUrl) || Boolean((inst as any).directionalViews);
               const pose = evaluateCharacterPose(
@@ -1272,20 +1422,32 @@ function SceneView({
               );
               if (isRaster) {
                 return (
-                  <RasterCharacter
+                  <MotionG
                     key={`curr-${inst.instanceId}`}
-                    instance={inst as any}
-                    pose={pose}
-                  />
+                    motion={(inst as any).motion}
+                    tMs={sceneRelativeMs}
+                    startMs={0}
+                    endMs={scene.durationMs}
+                    width={width}
+                    height={height}
+                  >
+                    <RasterCharacter instance={inst as any} pose={pose} />
+                  </MotionG>
                 );
               }
               const rig = inst.customRig || getVectorRig(inst.characterId);
               return (
-                <VectorCharacter
+                <MotionG
                   key={`curr-${inst.instanceId}`}
-                  rig={rig}
-                  pose={pose}
-                />
+                  motion={(inst as any).motion}
+                  tMs={sceneRelativeMs}
+                  startMs={0}
+                  endMs={scene.durationMs}
+                  width={width}
+                  height={height}
+                >
+                  <VectorCharacter rig={rig} pose={pose} />
+                </MotionG>
               );
             })}
           </g>
@@ -1323,26 +1485,39 @@ function SceneView({
             style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 20, overflow: 'visible', pointerEvents: 'none' }}
           >
             {aboveOverlays.map((o) => (
-              <EducationalOverlayRenderer
+              <MotionG
                 key={o.id}
-                overlay={o}
-                sceneRelativeMs={sceneRelativeMs}
-                viewportWidth={width}
-                viewportHeight={height}
-              />
+                motion={(o as any).motion}
+                tMs={sceneRelativeMs}
+                startMs={o.startMs ?? 0}
+                endMs={o.durationMs ? (o.startMs ?? 0) + o.durationMs : scene.durationMs}
+                width={width}
+                height={height}
+              >
+                <EducationalOverlayRenderer
+                  overlay={o}
+                  sceneRelativeMs={sceneRelativeMs}
+                  viewportWidth={width}
+                  viewportHeight={height}
+                />
+              </MotionG>
             ))}
           </svg>
         )}
       </div>
+      </div>
 
-      {/* Layer 6: Channel Branding & Logo Overlay (zIndex: 35 - Above Foreground, Below Captions) */}
-      <ChannelBrandingOverlay
-        branding={branding}
-        format={format}
-        viewportWidth={width}
-        viewportHeight={height}
-        currentTimeMs={sceneRelativeMs}
-      />
+      {/* Layer 6: Channel Branding & Logo Overlay (zIndex: 35 - Above Foreground, Below Captions).
+          Skipped in the outgoing scene's slide window so the logo is drawn once, not twice. */}
+      {!slideOutActive && (
+        <ChannelBrandingOverlay
+          branding={branding}
+          format={format}
+          viewportWidth={width}
+          viewportHeight={height}
+          currentTimeMs={sceneRelativeMs}
+        />
+      )}
 
       {/* Screen-Space Overlays: Scene Title with Template Visual Styling — hidden for nostalgia-montage (clean cinematic look) */}
       {scene.title && !isNostalgia && (
@@ -1487,7 +1662,9 @@ function SceneView({
       )}
 
       {/* Screen-Space Subtitles / Captions (Active Dialogue or Scene Caption / Narration) */}
-      {activeSubtitle && (() => {
+      {activeSubtitle && (
+        <CaptionMotion motion={scene.captionMotion} subtitle={activeSubtitle} width={width} height={height}>
+      {(() => {
         const isNarratorSubtitle = activeSubtitle.type === 'narrator';
         const isBubble = subtitleTheme === 'speech-bubble';
         const isKaraoke = subtitleTheme === 'karaoke';
@@ -1708,6 +1885,8 @@ function SceneView({
           </div>
         );
       })()}
+        </CaptionMotion>
+      )}
 
       {/* Narration Audio: Strictly sequenced to startMs and durationMs */}
       {narrationUrl && (
@@ -1820,6 +1999,8 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
               height={dims.height}
               transitionInFrames={layout.transitionInFrames}
               transitionOutFrames={layout.transitionOutFrames}
+              transitionIn={layout.transitionIn}
+              transitionOut={layout.transitionOut}
             />
           </Sequence>
         );

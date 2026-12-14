@@ -171,6 +171,10 @@ export interface RemotionScene {
     transition?: {
       type?: string;
       durationMs?: number;
+      direction?: 'left' | 'right' | 'up' | 'down';
+      easing?: 'ease-in-out' | 'ease-out' | 'linear';
+      motionBlur?: boolean;
+      source?: 'user' | 'auto';
     };
     characterPlacements?: any[];
   }>;
@@ -227,6 +231,8 @@ export interface RemotionScene {
   }>;
   audioSchedule?: AudioSegment[];
   characterInstances?: Array<{
+    /** Optional enter/exit slide or fade (see remotion/src/transitions.ts ElementMotionConfig). */
+    motion?: Record<string, any>;
     instanceId: string;
     characterId: string;
     characterType?: 'vector' | 'raster';
@@ -282,7 +288,10 @@ export interface RemotionScene {
     startMs: number;
     durationMs: number;
   }>;
+  /** Optional per-chunk caption enter/exit slide or fade. */
+  captionMotion?: Record<string, any>;
   overlays?: Array<{
+    motion?: Record<string, any>;
     id: string;
     type: string;
     x?: number;
@@ -318,8 +327,12 @@ export interface RemotionScene {
   }>;
   formatVariants?: Record<string, any>;
   transition?: {
-    type?: 'cut' | 'fade';
+    type?: 'cut' | 'fade' | 'slide';
     durationMs?: number;
+    direction?: 'left' | 'right' | 'up' | 'down';
+    easing?: 'ease-in-out' | 'ease-out' | 'linear';
+    motionBlur?: boolean;
+    source?: 'user' | 'auto';
   };
 }
 
@@ -835,9 +848,11 @@ export class RemotionManifestAdapter {
               })
             : undefined;
 
-          const shotTransition = (st as any).transition ||
+          const shotTransitionRaw = (st as any).transition ||
             (st.shotDirection as any)?.transition ||
             ((st as any).transitionType ? { type: (st as any).transitionType, durationMs: (st as any).transitionDurationMs || 500 } : undefined);
+          // Shot transitions follow the same capability gate as scene transitions.
+          const shotTransition = caps.transitions ? shotTransitionRaw : undefined;
 
           return {
             id: st.shotId || st.id || `shot-${sceneNum}-${sIdx + 1}`,
@@ -1244,6 +1259,7 @@ export class RemotionManifestAdapter {
         }
 
         return {
+          ...(inst.motion ? { motion: inst.motion } : {}),
           instanceId: inst.instanceId,
           characterId: inst.characterId,
           characterType: charType,
@@ -1295,6 +1311,7 @@ export class RemotionManifestAdapter {
 
       // 7. Educational Overlays
       const adaptedOverlays = (animData.overlays || []).map((o: any) => ({
+        ...(o.motion ? { motion: o.motion } : {}),
         id: o.id,
         type: o.type,
         x: o.x ?? 640,
@@ -1388,6 +1405,7 @@ export class RemotionManifestAdapter {
         expressionCues: caps.facialExpressions ? adaptedExpCues : [],
         overlays: finalOverlays,
         formatVariants: animData.formatVariants || scene.formatVariants,
+        ...(animData.captionMotion ? { captionMotion: animData.captionMotion } : {}),
         transition,
       });
     }

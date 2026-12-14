@@ -1,6 +1,7 @@
 import { resolveSceneSpeechSchedule, getDialogueTiming, getNarrationTiming, updateScheduledDialogue } from '../../utils/sceneSpeechTiming';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { EditorScene } from '../../types/editor';
+import { EditorScene, TransitionSettings } from '../../types/editor';
+import { DEFAULT_FADE_MS, DEFAULT_SLIDE_MS } from '../../../../remotion/src/transitions';
 import { EducationalOverlayType, SceneDialogue } from '../../types/animation';
 import { TimelineContextMenu, TimelineContextMenuTarget } from './TimelineContextMenu';
 import { clampIntervalToScene, partitionDialogueLines } from '../../utils/timelineTrackLayout';
@@ -1629,8 +1630,20 @@ export const Timeline: React.FC<TimelineProps> = ({
                   </div>
 
                   {idx > 0 && (() => {
-                    const transitionType = (scene.animationData as any)?.transition?.type;
-                    const transitionLabel = transitionType === 'cut' ? 'cut' : 'smooth crossfade';
+                    const tr = (scene.animationData as any)?.transition as TransitionSettings | undefined;
+                    const transitionType = tr?.type;
+                    const isSlide = transitionType === 'slide';
+                    const arrows: Record<string, string> = { left: '←', right: '→', up: '↑', down: '↓' };
+                    const trMs = transitionType === 'cut' ? 0 : Number(tr?.durationMs) || (isSlide ? DEFAULT_SLIDE_MS : DEFAULT_FADE_MS);
+                    const transitionLabel =
+                      transitionType === 'cut'
+                        ? 'cut'
+                        : isSlide
+                        ? `slide ${tr?.direction || 'left'} ${trMs}ms`
+                        : `crossfade ${trMs}ms`;
+                    const shortLabel =
+                      transitionType === 'cut' ? 'cut' : isSlide ? `${arrows[tr?.direction || 'left'] || '←'} ${trMs}` : `fade ${trMs}`;
+                    const windowPx = Math.max(0, msToPx(scene.startMs + trMs) - msToPx(scene.startMs));
                     return (
                       <button
                         type="button"
@@ -1641,10 +1654,48 @@ export const Timeline: React.FC<TimelineProps> = ({
                           onSelectScene(scene.sceneId);
                           onSeek(scene.startMs);
                         }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'transition', scene } });
+                        }}
                         aria-label={`Transition before scene ${scene.number || idx + 1}: ${transitionLabel}`}
                         title={`Transition before Scene ${scene.number || idx + 1}: ${transitionLabel}`}
                       >
                         <TimelineTransitionIcon size={11} />
+                        {windowPx > 2 && (
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              position: 'absolute',
+                              left: '50%',
+                              bottom: -4,
+                              width: windowPx,
+                              height: 3,
+                              transform: 'translateX(-50%)',
+                              borderRadius: 2,
+                              background: isSlide ? '#8b5cf6' : '#38bdf8',
+                              opacity: 0.7,
+                              pointerEvents: 'none',
+                            }}
+                          />
+                        )}
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            left: '50%',
+                            top: -13,
+                            transform: 'translateX(-50%)',
+                            fontSize: 9,
+                            lineHeight: '10px',
+                            whiteSpace: 'nowrap',
+                            color: '#cbd5e1',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          {shortLabel}
+                        </span>
                       </button>
                     );
                   })()}
@@ -2539,6 +2590,15 @@ export const Timeline: React.FC<TimelineProps> = ({
           onPreviewNarration={onPreviewNarration}
           onRegenerateNarration={onRegenerateNarration}
           onSelectTrack={onSelectTrack}
+          onSetTransition={(sceneId, t) => {
+            onUpdateScenes(
+              scenes.map((s) =>
+                s.sceneId === sceneId
+                  ? { ...s, animationData: { ...(s.animationData as any), transition: { ...t, source: 'user' } } as any }
+                  : s
+              )
+            );
+          }}
         />
       )}
     </div>

@@ -76,6 +76,24 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
 
   const [importTemplateId, setImportTemplateId] = useState<string | undefined>(undefined);
 
+  // Auto-read settings from pasted JSON
+  useEffect(() => {
+    if (!rawText.trim()) return;
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed.voiceEngine && ['kokoro','fish_audio','edge_tts','edge'].includes(parsed.voiceEngine)) {
+        // normalise 'edge' → 'edge_tts' to match the dropdown values
+        setSelectedVoiceEngine((parsed.voiceEngine === 'edge' ? 'edge_tts' : parsed.voiceEngine) as 'kokoro' | 'fish_audio' | 'edge_tts');
+      }
+      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
+      if (parsed.aspectRatio && ['16:9','9:16','1:1','4:5'].includes(parsed.aspectRatio)) {
+        setTemplateAspectRatio(parsed.aspectRatio as typeof templateAspectRatio);
+      }
+      if (parsed.language === 'hi') setSelectedLanguage('Hindi');
+      else if (parsed.language === 'en') setSelectedLanguage('English');
+    } catch { /* not JSON — ignore */ }
+  }, [rawText]);
+
   const loadExampleScript = useCallback(async (file: string, language: string) => {
     const base = (import.meta as any).env?.BASE_URL || '/';
     const text = await fetch(`${base}script-templates/${file}`).then((r) => r.text());

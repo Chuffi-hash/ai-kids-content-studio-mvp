@@ -628,6 +628,8 @@ test('Timeline redesign renders mockup toolbar, scenes minimap, waveforms, statu
   assert.match(html, /aria-label="Jump to scene 2"/);
   assert.match(html, /class="ed-playhead-pill">0:04\.25<\/span>/);
   assert.match(html, /class="ed-tl-transition-btn"/);
+  // Marker shows the transition type and duration (default: crossfade 200ms) with a window bar.
+  assert.match(html, /aria-label="Transition before scene 2: crossfade 200ms"/);
 
   // Tracks, waveforms, keyframes, estimated generate triggers & statusbar
   assert.match(html, /class="ed-tl-kf"/);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { parseTransitionText } from './parser/transition-text.js';
 import { walkSequencesFromReferences } from '../animation/walk-sequences.js';
 import { stageMasterImageUrl } from '../animation/stage-image.js';
 import { cameraMovementFromDirection, shotTypeFromDirection } from './camera-intent.js';
@@ -601,6 +602,7 @@ export class ScenePreparationService {
         ...(cameraMovementFromDirection(sc.cameraDirection) ? { cameraMovement: cameraMovementFromDirection(sc.cameraDirection) } : {}),
         ...(shotTypeFromDirection(sc.cameraDirection) ? { shotType: shotTypeFromDirection(sc.cameraDirection) } : {}),
         background: undefined,
+        ...(parseTransitionText(sc.transition) ? { transition: parseTransitionText(sc.transition) } : {}),
         productionMetadata: {
           aspectRatio: sc.aspectRatio,
           cameraDirection: sc.cameraDirection,

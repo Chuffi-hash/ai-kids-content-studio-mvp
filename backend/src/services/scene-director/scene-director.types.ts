@@ -1,3 +1,16 @@
+export interface TransitionSettings {
+  type: 'fade' | 'cut' | 'slide';
+  durationMs: number;
+  /** Slide only: direction the content travels. Default 'left'. */
+  direction?: 'left' | 'right' | 'up' | 'down';
+  /** Slide only. Default 'ease-in-out'. */
+  easing?: 'ease-in-out' | 'ease-out' | 'linear';
+  /** Slide only. Default false. */
+  motionBlur?: boolean;
+  /** Who set it; the auto-director never overwrites 'user'. */
+  source?: 'user' | 'auto';
+}
+
 export type ShotType =
   | 'extreme_wide'
   | 'wide_establishing'
@@ -104,10 +117,7 @@ export interface StructuredSceneDirection {
   backgroundImageUrl?: string;
   cameraMovement: CameraMovementType;
   cameraZoom?: number;
-  transition: {
-    type: 'fade' | 'cut';
-    durationMs: number;
-  };
+  transition: TransitionSettings;
   characterPlacements: DirectedCharacterPlacement[];
 }
 
@@ -130,10 +140,7 @@ export interface CinematicShotData {
   requiredEffects: string[];
   startMs: number;
   endMs: number;
-  transition: {
-    type: 'fade' | 'cut';
-    durationMs: number;
-  };
+  transition: TransitionSettings;
   backgroundPrompt: string;
   videoPrompt: string;
   promptHistory: PromptVersionRecord[];

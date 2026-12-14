@@ -1,0 +1,179 @@
+{
+  "schemaVersion": "2.0",
+  "title": "राजू और दादी की चाय",
+  "language": "hi",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "9:16",
+  "templateId": "nostalgia-montage",
+  "estimatedDurationSeconds": 45,
+  "characters": [
+    {
+      "characterId": "char_raju",
+      "name": "राजू",
+      "role": "protagonist",
+      "gender": "male",
+      "species": "human",
+      "description": "10 साल का शरारती और जिज्ञासु लड़का",
+      "appearance": "Round-faced boy with short black hair, big curious eyes, wearing a striped kurta and navy shorts. Slightly chubby with an ever-present mischievous grin.",
+      "personality": "curious, energetic, loving",
+      "voice": {
+        "gender": "male",
+        "age": "child",
+        "tone": "cheerful and curious"
+      },
+      "identityLock": true
+    },
+    {
+      "characterId": "char_dadi",
+      "name": "दादी",
+      "role": "supporting",
+      "gender": "female",
+      "species": "human",
+      "description": "60 साल की ममतामयी दादी",
+      "appearance": "Elderly woman with silver hair in a neat bun, warm wrinkled face with kind eyes, wearing a simple cotton saree in soft yellow and white.",
+      "personality": "warm, wise, patient",
+      "voice": {
+        "gender": "female",
+        "age": "elderly",
+        "tone": "gentle and warm"
+      },
+      "identityLock": true
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "सुबह की खुशबू",
+      "durationSeconds": 8,
+      "backgroundPrompt": "Cozy Indian kitchen in early morning light, brass utensils on wooden shelves, a small clay stove with a teapot, warm golden light filtering through a small window, soft watercolor textures, vertical 9:16 composition, no text",
+      "narration": "वो सुबह की चाय की खुशबू — जो आज भी याद आती है।",
+      "charactersPresent": ["char_dadi", "char_raju"],
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_001_01",
+          "characterId": "char_raju",
+          "text": "दादी, आज भी चाय बनाओगी ना?",
+          "emotion": "hopeful",
+          "expression": "pleading eyes"
+        },
+        {
+          "dialogueId": "dlg_001_02",
+          "characterId": "char_dadi",
+          "text": "हाँ बेटा, तेरे लिए तो रोज़ बनाऊँगी।",
+          "emotion": "loving",
+          "expression": "warm smile"
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_dadi",
+          "animation": "stirring tea on the stove",
+          "startPosition": "center",
+          "endPosition": "center"
+        },
+        {
+          "characterId": "char_raju",
+          "animation": "standing on tiptoe to peek into the pot",
+          "startPosition": "left",
+          "endPosition": "left"
+        }
+      ],
+      "camera": {
+        "shotType": "medium"
+      }
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "चाय का राज़",
+      "durationSeconds": 9,
+      "backgroundPrompt": "Close-up of weathered hands adding cardamom and ginger to a simmering brass pot, steam rising in golden morning light, nostalgic warmth, soft watercolor textures, vertical 9:16 composition, no text",
+      "narration": "दादी की चाय में एक जादू था — जो कभी किसी बाज़ार में नहीं मिला।",
+      "charactersPresent": ["char_dadi", "char_raju"],
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_002_01",
+          "characterId": "char_raju",
+          "text": "दादी, इसमें क्या डालती हो? इतनी अच्छी क्यों लगती है?",
+          "emotion": "curious",
+          "expression": "wide-eyed wonder"
+        },
+        {
+          "dialogueId": "dlg_002_02",
+          "characterId": "char_dadi",
+          "text": "थोड़ा इलायची, थोड़ा अदरक — और बहुत सारा प्यार।",
+          "emotion": "content",
+          "expression": "peaceful smile"
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_dadi",
+          "animation": "adding spices to the tea",
+          "startPosition": "center",
+          "endPosition": "center"
+        }
+      ],
+      "camera": {
+        "shotType": "close-up"
+      }
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "साथ का पल",
+      "durationSeconds": 9,
+      "backgroundPrompt": "Grandmother and young boy sitting together on a wooden charpoy in the courtyard, two clay cups of tea between them, morning sunlight and birdsong atmosphere, soft watercolor textures, vertical 9:16 composition, no text",
+      "narration": "वो पल — जब दादी के साथ बैठकर चाय पीना ही खुशी थी।",
+      "charactersPresent": ["char_dadi", "char_raju"],
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_003_01",
+          "characterId": "char_raju",
+          "text": "दादी, जब मैं बड़ा होऊँगा — तो भी आपके साथ चाय पीऊँगा।",
+          "emotion": "sincere",
+          "expression": "earnest"
+        },
+        {
+          "dialogueId": "dlg_003_02",
+          "characterId": "char_dadi",
+          "text": "और मैं तेरे लिए बनाती रहूँगी — जब तक हाथ चलते हैं।",
+          "emotion": "bittersweet",
+          "expression": "gentle tear"
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_raju",
+          "animation": "leaning against dadi's shoulder",
+          "startPosition": "right",
+          "endPosition": "right"
+        },
+        {
+          "characterId": "char_dadi",
+          "animation": "patting raju on the head gently",
+          "startPosition": "left",
+          "endPosition": "left"
+        }
+      ],
+      "camera": {
+        "shotType": "two-shot"
+      }
+    },
+    {
+      "sceneId": "scene_004",
+      "sceneNumber": 4,
+      "title": "यादें रह जाती हैं",
+      "durationSeconds": 8,
+      "backgroundPrompt": "Single clay teacup on a window sill with morning mist outside, a photo frame nearby with a grandmother and child, warm nostalgic glow, soft watercolor textures, vertical 9:16 composition, no text",
+      "narration": "दादी अब नहीं हैं — पर उनकी चाय की खुशबू आज भी दिल में बसती है।",
+      "charactersPresent": [],
+      "dialogueLines": [],
+      "characterActions": [],
+      "camera": {
+        "shotType": "close-up"
+      }
+    }
+  ]
+}

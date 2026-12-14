@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { CinematicShot, EditorScene } from '../../types/editor';
+import { CinematicShot, EditorScene, TransitionSettings } from '../../types/editor';
+import { TransitionControls } from '../editor/TransitionControls';
 import {
   fetchShotsForStory,
   planShotsForStory,
@@ -27,6 +28,22 @@ interface ShotPlanningPanelProps {
   scenes?: EditorScene[];
   flowProjectId?: string | null;
   onShotUpdated?: (shot: CinematicShot) => void;
+}
+
+function getShotTransition(shot: CinematicShot): TransitionSettings | undefined {
+  const raw = shot as any;
+  if (raw.shotDirection?.transition?.type) return raw.shotDirection.transition as TransitionSettings;
+  if (raw.transitionType) return { type: raw.transitionType, durationMs: raw.transitionDurationMs || 500 } as TransitionSettings;
+  return undefined;
+}
+
+// The renderer reads shotDirection.transition (full config); the typed columns stay in sync for type and duration.
+function shotTransitionUpdate(shot: CinematicShot, t: TransitionSettings): Partial<CinematicShot> {
+  return {
+    transitionType: t.type,
+    transitionDurationMs: t.durationMs,
+    shotDirection: { ...((shot as any).shotDirection || {}), transition: t },
+  } as any;
 }
 
 const DebouncedPromptTextarea: React.FC<{
@@ -471,6 +488,17 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
                     <option value="push_in">Cinematic Push-In</option>
                   </select>
                 </div>
+
+                {idx > 0 && (
+                  <div style={{ gridColumn: '1 / -1' }}>
+                    <TransitionControls
+                      label="Transition into this shot"
+                      fallback={{ type: 'cut', durationMs: 0 }}
+                      value={getShotTransition(shot)}
+                      onChange={(t) => handleUpdateField(shot.shotId, shotTransitionUpdate(shot, t))}
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label style={{ display: 'block', color: '#64748b', marginBottom: '2px', fontWeight: 500 }}>Camera Angle</label>

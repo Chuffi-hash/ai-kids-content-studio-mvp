@@ -1,3 +1,4 @@
+import type { ElementMotionConfig } from '../../../remotion/src/transitions';
 export type CharacterAssetType =
   | 'vector_rig'      // Built-in modular SVG vector character
   | 'image'           // Flat raster transparent PNG sprite
@@ -34,6 +35,8 @@ export interface RasterAnimationSequence {
 }
 
 export interface CharacterInstance {
+  /** Optional enter/exit slide or fade around the character. Default none. */
+  motion?: ElementMotionConfig;
   instanceId: string;
   characterId: string;
   assetType: CharacterAssetType;
@@ -298,6 +301,8 @@ export type EducationalOverlayType =
   | 'butterflies';
 
 export interface EducationalOverlay {
+  /** Optional enter/exit slide or fade over the overlay's visible window. Default none. */
+  motion?: ElementMotionConfig;
   id: string;
   type: EducationalOverlayType;
   title?: string;
@@ -359,6 +364,8 @@ export interface FormatVariantPresentation {
 
 export interface VectorSceneData {
   version: 1;
+  /** Optional per-chunk caption enter/exit. Needs word timings. Default none. */
+  captionMotion?: ElementMotionConfig;
   viewport: { width: number; height: number };
   activeFormat?: AspectRatioType;
   formatVariants?: Record<string, FormatVariantPresentation>;

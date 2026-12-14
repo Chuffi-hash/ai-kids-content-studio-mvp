@@ -1,3 +1,4 @@
+import { resolveSlide, clampSlideFrames, type ElementMotionConfig, type ResolvedSlide } from './transitions';
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
 
 export type CharacterFacingDirection =
@@ -106,6 +107,8 @@ export interface RasterAnimationSequence {
 }
 
 export interface CharacterInstance {
+  /** Optional enter/exit slide or fade, applied around the character without touching its pose. */
+  motion?: ElementMotionConfig;
   instanceId: string;
   characterId: string;
   characterType?: 'vector' | 'raster';
@@ -254,6 +257,8 @@ export type EducationalOverlayType =
   | string;
 
 export interface EducationalOverlay {
+  /** Optional enter/exit slide or fade over the overlay's startMs..startMs+durationMs window. */
+  motion?: ElementMotionConfig;
   id: string;
   type: EducationalOverlayType;
   x?: number;
@@ -468,8 +473,16 @@ export function validateAudioTimeline(scenes: Scene[]): AudioTimelineValidationR
 }
 
 export interface TransitionConfig {
-  type?: 'cut' | 'fade';
+  type?: 'cut' | 'fade' | 'slide';
   durationMs?: number;
+  /** Slide only: direction the content travels. Default 'left'. */
+  direction?: 'left' | 'right' | 'up' | 'down';
+  /** Slide only. Default 'ease-in-out'. */
+  easing?: 'ease-in-out' | 'ease-out' | 'linear';
+  /** Slide only. Default false. */
+  motionBlur?: boolean;
+  /** Who set it; the auto-director never overwrites 'user'. */
+  source?: 'user' | 'auto';
 }
 
 export interface FormatVariantConfig {
@@ -537,6 +550,10 @@ export interface SceneShot {
   transition?: {
     type?: string;
     durationMs?: number;
+    direction?: 'left' | 'right' | 'up' | 'down';
+    easing?: 'ease-in-out' | 'ease-out' | 'linear';
+    motionBlur?: boolean;
+    source?: 'user' | 'auto';
   };
 }
 
@@ -561,6 +578,8 @@ export interface Scene {
   dialogues?: DialogueLine[];
   audioSchedule?: AudioSegment[];
   characterInstances?: CharacterInstance[];
+  /** Slide or fade each caption chunk in/out. Needs word timings; static otherwise. */
+  captionMotion?: ElementMotionConfig;
   animationClips?: AnimationClip[];
   expressionCues?: ExpressionCue[];
   overlays?: EducationalOverlay[];
@@ -804,6 +823,10 @@ export interface SceneSequenceLayout {
   durationInFrames: number;
   transitionInFrames: number;
   transitionOutFrames: number;
+  /** Slide config for the overlap INTO this scene (null for fade/cut). */
+  transitionIn: ResolvedSlide | null;
+  /** Slide config for the overlap OUT of this scene (the next scene's incoming slide). */
+  transitionOut: ResolvedSlide | null;
 }
 
 /**
@@ -821,7 +844,12 @@ export function getSceneSequenceLayout(
   }
 
   const durations = scenes.map((scene) => frames(scene.durationMs, fps));
+  const slides = scenes.map((scene, index) => (index === 0 ? null : resolveSlide(scene.transition)));
   const incomingOverlaps = scenes.map((scene, index) => {
+    const slide = slides[index];
+    if (slide) {
+      return clampSlideFrames(frames(slide.durationMs, fps), durations[index - 1], durations[index]);
+    }
     if (index === 0 || scene.transition?.type !== 'fade') return 0;
     const requestedMs = Math.max(100, Math.min(2000, scene.transition.durationMs || 500));
     const requestedFrames = frames(requestedMs, fps);
@@ -839,6 +867,8 @@ export function getSceneSequenceLayout(
   return scenes.map((scene, index) => {
     const transitionInFrames = incomingOverlaps[index];
     const transitionOutFrames = incomingOverlaps[index + 1] || 0;
+    const transitionIn = transitionInFrames > 0 ? slides[index] : null;
+    const transitionOut = transitionOutFrames > 0 ? slides[index + 1] ?? null : null;
     const from = Math.max(0, sequentialStart - transitionInFrames);
     const durationInFrames = durations[index] + transitionInFrames;
     sequentialStart += durations[index];
@@ -849,6 +879,8 @@ export function getSceneSequenceLayout(
       durationInFrames,
       transitionInFrames,
       transitionOutFrames,
+      transitionIn,
+      transitionOut,
     };
   });
 }

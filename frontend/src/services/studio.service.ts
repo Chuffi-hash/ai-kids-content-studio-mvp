@@ -22,10 +22,7 @@ export interface StructuredSceneDirection {
   backgroundImageUrl?: string;
   cameraMovement: string;
   cameraZoom?: number;
-  transition: {
-    type: 'fade' | 'cut';
-    durationMs: number;
-  };
+  transition: import('../types/editor').TransitionSettings;
   characterPlacements: Array<{
     instanceId: string;
     characterId: string;

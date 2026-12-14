@@ -11,6 +11,7 @@ import {
   normalizeCameraMovement,
 } from './scene-director.types.js';
 import { PromptSynthesizer } from '../story-generation/parser/prompt-synthesizer.js';
+import { planShotTransition } from './transition-planner.js';
 import {
   prisma,
   getShotsByStoryId,
@@ -121,6 +122,7 @@ export class ShotDirectorService {
     }
 
     const shots: CinematicShotData[] = [];
+    let slideRun = 0;
     let currentStartMs = 0;
 
     // Extract location from visual prompt or title
@@ -318,10 +320,11 @@ export class ShotDirectorService {
         requiredEffects,
         startMs: currentStartMs,
         endMs: shotEndMs,
-        transition: {
-          type: shotNum === 1 ? 'fade' : 'cut',
-          durationMs: shotNum === 1 ? 500 : 300,
-        },
+        transition: (() => {
+          const planned = planShotTransition(shotNum, cameraMovement, slideRun);
+          slideRun = planned.isSlide ? slideRun + 1 : 0;
+          return planned.transition;
+        })(),
         backgroundPrompt,
         videoPrompt,
         promptHistory: initialHistory,
@@ -358,6 +361,7 @@ export class ShotDirectorService {
     );
     const durationScale = rawSum > 0 ? totalDuration / rawSum : 1;
 
+    let aiSlideRun = 0;
     return rawShots.map((st, idx) => {
       const shotNum = st.number || idx + 1;
       const rawDur = typeof st.durationMs === 'number' && st.durationMs > 0
@@ -441,10 +445,11 @@ export class ShotDirectorService {
         requiredEffects: [],
         startMs: sStart,
         endMs: sEnd,
-        transition: {
-          type: shotNum === 1 ? 'fade' : 'cut',
-          durationMs: shotNum === 1 ? 500 : 300,
-        },
+        transition: (() => {
+          const planned = planShotTransition(shotNum, normalizedMove, aiSlideRun);
+          aiSlideRun = planned.isSlide ? aiSlideRun + 1 : 0;
+          return planned.transition;
+        })(),
         backgroundPrompt: bgPrompt,
         videoPrompt: vidPrompt,
         promptHistory: initialHistory,

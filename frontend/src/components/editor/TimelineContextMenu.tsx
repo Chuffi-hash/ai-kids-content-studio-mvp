@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { EditorScene } from '../../types/editor';
+import { EditorScene, TransitionSettings } from '../../types/editor';
+import { DEFAULT_FADE_MS, DEFAULT_SLIDE_MS } from '../../../../remotion/src/transitions';
 import { SceneDialogue, EducationalOverlay, EducationalOverlayType } from '../../types/animation';
 import { clampPopupPosition } from './editorLayout.utils';
 import {
@@ -19,7 +20,8 @@ export type TimelineContextMenuTarget =
   | { type: 'dialogue'; scene: EditorScene; dialogue: SceneDialogue }
   | { type: 'overlay'; scene: EditorScene; overlay: EducationalOverlay }
   | { type: 'instance'; scene: EditorScene; instanceId: string; characterName?: string }
-  | { type: 'header'; track: string; sceneId?: string };
+  | { type: 'header'; track: string; sceneId?: string }
+  | { type: 'transition'; scene: EditorScene };
 
 interface TimelineContextMenuProps {
   x: number;
@@ -43,6 +45,7 @@ interface TimelineContextMenuProps {
   onDuplicateScene?: (sceneId: string) => void;
   onDeleteScene?: (sceneId: string) => void;
   onSplitScene?: (sceneId: string, splitMs: number) => void;
+  onSetTransition?: (sceneId: string, transition: TransitionSettings) => void;
   onDeleteDialogue?: (dialogueId: string) => void;
   onDeleteOverlay?: (sceneId: string, overlayId: string) => void;
   onDuplicateOverlay?: (sceneId: string, overlayId: string) => void;
@@ -73,6 +76,7 @@ export const TimelineContextMenu: React.FC<TimelineContextMenuProps> = ({
   onDuplicateScene,
   onDeleteScene,
   onSplitScene,
+  onSetTransition,
   onDeleteDialogue,
   onDeleteOverlay,
   onDuplicateOverlay,
@@ -259,6 +263,38 @@ export const TimelineContextMenu: React.FC<TimelineContextMenuProps> = ({
             <span>Open Narration Voice Studio</span>
           </button>
         )}
+      </>
+    );
+  };
+
+  const renderTransitionMenu = (scene: EditorScene) => {
+    const current = (scene.animationData as any)?.transition as TransitionSettings | undefined;
+    const items: Array<{ label: string; value: TransitionSettings; active: boolean }> = [
+      { label: 'Cut', value: { type: 'cut', durationMs: 0 }, active: current?.type === 'cut' },
+      { label: 'Crossfade', value: { type: 'fade', durationMs: DEFAULT_FADE_MS }, active: !current || current.type === 'fade' },
+      ...(['left', 'right', 'up', 'down'] as const).map((d) => ({
+        label: `Slide ${d}`,
+        value: { type: 'slide' as const, direction: d, durationMs: DEFAULT_SLIDE_MS, easing: 'ease-in-out' as const },
+        active: current?.type === 'slide' && (current.direction || 'left') === d,
+      })),
+    ];
+    return (
+      <>
+        <div className="ed-context-header">Transition into Scene {scene.number}</div>
+        {items.map((it) => (
+          <button
+            key={it.label}
+            type="button"
+            className="ed-context-item"
+            style={it.active ? { fontWeight: 700 } : undefined}
+            onClick={() => {
+              onSetTransition?.(scene.sceneId, it.value);
+              onClose();
+            }}
+          >
+            <span>{it.active ? '✓ ' : ''}{it.label}</span>
+          </button>
+        ))}
       </>
     );
   };
@@ -726,6 +762,7 @@ export const TimelineContextMenu: React.FC<TimelineContextMenuProps> = ({
       {target.type === 'dialogue' && renderDialogueClipMenu(target.scene, target.dialogue)}
       {target.type === 'overlay' && renderOverlayClipMenu(target.scene, target.overlay)}
       {target.type === 'header' && renderHeaderMenu(target.track, target.sceneId)}
+      {target.type === 'transition' && renderTransitionMenu(target.scene)}
     </div>
   );
 };

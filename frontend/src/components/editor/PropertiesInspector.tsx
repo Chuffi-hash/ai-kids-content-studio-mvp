@@ -81,6 +81,10 @@ import {
 import { CollapsibleSection } from './CollapsibleSection';
 import { getAllBackgroundAssets, BackgroundAsset, autoDirectStory } from '../../services/studio.service';
 import ShotPlanningPanel from '../story/ShotPlanningPanel';
+import { TransitionControls } from './TransitionControls';
+import { ElementMotionControls } from './ElementMotionControls';
+import type { ElementMotionConfig } from '../../../../remotion/src/transitions';
+import type { TransitionSettings } from '../../types/editor';
 
 
 import { type InspectorSection, normalizeInspectorSection } from './PropertiesInspector.utils';
@@ -91,6 +95,9 @@ import {
 
 interface PropertiesInspectorProps {
   scene: EditorScene | null;
+  /** Seeks and plays from windowStartMs so the user can watch the transition into the active scene. */
+  onPreviewTransition?: (windowStartMs: number) => void;
+  onApplyTransitionToAll?: (transition: TransitionSettings) => void;
   characters: EditorCharacter[];
   playheadMs: number;
   storyId?: string;
@@ -232,6 +239,8 @@ export const PropertiesInspector: React.FC<PropertiesInspectorProps> = (props) =
 
 const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   scene,
+  onPreviewTransition,
+  onApplyTransitionToAll,
   characters,
   playheadMs,
   storyId,
@@ -1325,8 +1334,37 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     onUpdateScene(scene.sceneId, { animationData: anim as any });
   };
 
-  const handleTransitionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const val = e.target.value;
+  const baseAnimationData = () => (scene.animationData || {
+    version: 1,
+    viewport: { width: 1280, height: 720 },
+    characterInstances: [],
+    animationClips: [],
+  }) as any;
+
+  const saveAnimationData = (anim: any) => {
+    if (onUpdateAnimationData) onUpdateAnimationData(scene.sceneId, anim);
+    onUpdateScene(scene.sceneId, { animationData: anim });
+  };
+
+  const handleCaptionMotionChange = (motion: ElementMotionConfig | undefined) => {
+    const anim = { ...baseAnimationData() };
+    if (motion) anim.captionMotion = motion; else delete anim.captionMotion;
+    saveAnimationData(anim);
+  };
+
+  const handleInstanceMotionChange = (instanceId: string, motion: ElementMotionConfig | undefined) => {
+    const anim = baseAnimationData();
+    saveAnimationData({
+      ...anim,
+      characterInstances: (anim.characterInstances || []).map((inst: any) => {
+        if (inst.instanceId !== instanceId) return inst;
+        const { motion: _old, ...rest } = inst;
+        return motion ? { ...rest, motion } : rest;
+      }),
+    });
+  };
+
+  const handleTransitionChange = (next: TransitionSettings) => {
     const anim = {
       ...(scene.animationData || {
         version: 1,
@@ -1334,10 +1372,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
         characterInstances: [],
         animationClips: [],
       }),
-      transition: {
-        type: val,
-        durationMs: val === 'fade' ? 600 : 0,
-      },
+      transition: next,
     };
     if (onUpdateAnimationData) {
       onUpdateAnimationData(scene.sceneId, anim as any);
@@ -2152,17 +2187,25 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                     </select>
                   </div>
 
-                  <div className="ed-field-group">
-                    <label className="ed-field-label">Scene Transition</label>
-                    <select
-                      className="ed-select"
-                      value={(scene.animationData as any)?.transition?.type || 'fade'}
-                      onChange={handleTransitionChange}
-                    >
-                      <option value="fade">Smooth Crossfade (600ms)</option>
-                      <option value="cut">Direct Cinematic Cut</option>
-                    </select>
-                  </div>
+                  <TransitionControls
+                    label="Transition into this scene"
+                    hint="Plays as this scene starts, over the end of the previous scene. No effect on the first scene. Shown in the Remotion Player and the export, not the 2D canvas."
+                    value={(scene.animationData as any)?.transition as TransitionSettings | undefined}
+                    onChange={handleTransitionChange}
+                    onPreview={onPreviewTransition ? () => {
+                      const t = (scene.animationData as any)?.transition as TransitionSettings | undefined;
+                      const windowMs = t?.durationMs || 500;
+                      onPreviewTransition(Math.max(0, scene.startMs - windowMs - 300));
+                    } : undefined}
+                    onApplyToAll={onApplyTransitionToAll}
+                  />
+
+                  <ElementMotionControls
+                    label="Caption motion"
+                    value={(scene.animationData as any)?.captionMotion as ElementMotionConfig | undefined}
+                    onChange={handleCaptionMotionChange}
+                    hint="Slides or fades each caption chunk. Needs word timings (generate narration first)."
+                  />
                 </div>
               </CollapsibleSection>
 
@@ -4594,6 +4637,12 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                   />
                 );
               })()}
+              <ElementMotionControls
+                label="Character motion"
+                value={selectedCharacterInstance.motion as ElementMotionConfig | undefined}
+                onChange={(motion) => handleInstanceMotionChange(selectedCharacterInstance.instanceId, motion)}
+                hint="Slide or fade the character in/out around its normal walk, turn and lip-sync."
+              />
             </div>
               ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -4801,6 +4850,13 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
             onReorderOverlay={handleReorderOverlayDirection}
             playheadMs={playheadMs}
           />
+          {selectedOverlayId && overlays.some((o) => o.id === selectedOverlayId) && (
+            <ElementMotionControls
+              label="Overlay motion"
+              value={(overlays.find((o) => o.id === selectedOverlayId) as any)?.motion as ElementMotionConfig | undefined}
+              onChange={(motion) => handleUpdateOverlayInternal(selectedOverlayId, { motion } as any)}
+            />
+          )}
             </div>
           )}
 

@@ -20,6 +20,7 @@ import {
   VIDEO_TEMPLATE_OPTIONS,
   VideoTemplateId,
   getDefaultSubtitleThemeForTemplate,
+  getRecommendedFormatForTemplate,
 } from './productionOptions';
 import {
   getAlignmentStatusPresentation,
@@ -545,12 +546,48 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         void syncProductionSettings(nextTemplate, nextSubtitle);
                       }}
                     >
-                      {VIDEO_TEMPLATE_OPTIONS.map((tpl) => (
-                        <option key={tpl.id} value={tpl.id}>
-                          {tpl.label}
-                        </option>
-                      ))}
+                      <optgroup label="Shorts / Reels (9:16)">
+                        {VIDEO_TEMPLATE_OPTIONS.filter((t) => t.recommendedFormat === '9:16').map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Long Form (16:9)">
+                        {VIDEO_TEMPLATE_OPTIONS.filter((t) => t.recommendedFormat === '16:9').map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Any Format">
+                        {VIDEO_TEMPLATE_OPTIONS.filter((t) => t.recommendedFormat === 'both').map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>{tpl.label}</option>
+                        ))}
+                      </optgroup>
                     </select>
+                    {(() => {
+                      const selectedTpl = VIDEO_TEMPLATE_OPTIONS.find((t) => t.id === templateId);
+                      const rec = getRecommendedFormatForTemplate(templateId);
+                      const mismatch = rec !== 'both' && rec !== format;
+                      return (
+                        <>
+                          {selectedTpl?.description && (
+                            <small style={{ color: 'var(--ed-text-muted)', marginTop: 4, display: 'block' }}>
+                              {selectedTpl.description}
+                            </small>
+                          )}
+                          {mismatch && (
+                            <small style={{ color: 'var(--ed-warning, #d97706)', marginTop: 4, display: 'block' }}>
+                              Best with {rec === '9:16' ? '9:16 Vertical' : '16:9 Landscape'}.{' '}
+                              <button
+                                type="button"
+                                onClick={() => setFormat(rec as typeof format)}
+                                style={{ background: 'none', border: 'none', padding: 0, color: 'var(--ed-warning, #d97706)', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+                              >
+                                Switch
+                              </button>
+                            </small>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                   <div className="ed-field-group">
                     <label className="ed-field-label">Subtitle Style</label>

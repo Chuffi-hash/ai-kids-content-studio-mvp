@@ -3,6 +3,7 @@ import {
   CameraMovementType,
   StructuredSceneDirection,
   DirectedCharacterPlacement,
+  TransitionSettings,
 } from './scene-director.types.js';
 
 export class SceneDirectorService {
@@ -18,6 +19,8 @@ export class SceneDirectorService {
     dialogueLines?: Array<{ characterId?: string; characterName?: string; text?: string; emotion?: string }>;
     narration?: string;
     existingBackgroundUrl?: string;
+    /** Planned entry transition (see transition-planner). Falls back to the legacy fade. */
+    transition?: TransitionSettings;
   }): StructuredSceneDirection {
     const {
       sceneId,
@@ -135,7 +138,7 @@ export class SceneDirectorService {
       backgroundImageUrl: existingBackgroundUrl,
       cameraMovement,
       cameraZoom: shotType === 'closeup_speaker' ? 1.15 : 1.0,
-      transition: {
+      transition: options.transition || {
         type: 'fade',
         durationMs: 250,
       },

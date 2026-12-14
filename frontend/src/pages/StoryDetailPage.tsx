@@ -1,3 +1,4 @@
+import type { TransitionSettings } from '../types/editor';
 import { shareMouthAnchorAcrossScenes } from '../utils/mouthAnchorSync';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { DEFAULT_RASTER_MOUTH_ANCHOR } from '../../../remotion/src/characters/raster-mouth';
@@ -560,6 +561,14 @@ export default function StoryDetailPage() {
     }
   };
 
+  // Plays the transition into the active scene without switching the inspector to another scene.
+  const handlePreviewTransition = async (windowStartMs: number) => {
+    // Only the Remotion Player draws transitions; the 2D editor canvas does not.
+    if (previewMode !== 'remotion') await handleTogglePreviewMode('remotion');
+    setCurrentTimeMs(Math.max(0, Math.min(windowStartMs, totalDurationMs)));
+    setIsPlaying(true);
+  };
+
   const handleSeek = (newMs: number) => {
     const clampedMs = Math.max(0, Math.min(newMs, totalDurationMs));
     setCurrentTimeMs(clampedMs);
@@ -1050,6 +1059,23 @@ export default function StoryDetailPage() {
           ...s,
           animationData: newData,
         };
+      });
+      latestScenesRef.current = updated;
+      setScenes(updated);
+      triggerDebouncedSave(updated);
+    },
+    [pushHistorySnapshot, triggerDebouncedSave]
+  );
+
+  // Sets one transition on every scene except the first (the first has nothing to transition from).
+  const handleApplyTransitionToAll = useCallback(
+    (transition: TransitionSettings) => {
+      const currentScenes = latestScenesRef.current;
+      pushHistorySnapshot(currentScenes);
+      const updated = currentScenes.map((s, index) => {
+        if (index === 0) return s;
+        const base = s.animationData || { version: 1, viewport: { width: 1280, height: 720 }, characterInstances: [], animationClips: [] };
+        return { ...s, animationData: { ...base, transition: { ...transition, source: 'user' as const } } as any };
       });
       latestScenesRef.current = updated;
       setScenes(updated);
@@ -2715,6 +2741,8 @@ export default function StoryDetailPage() {
         {/* Right Properties Inspector */}
         <PropertiesInspector
           scene={activeScene}
+          onPreviewTransition={handlePreviewTransition}
+          onApplyTransitionToAll={handleApplyTransitionToAll}
           characters={story.characters || []}
           playheadMs={currentTimeMs}
           storyId={story.storyId}

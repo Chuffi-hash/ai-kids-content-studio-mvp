@@ -1,4 +1,5 @@
 import { SCENE_ILLUSTRATION_TEMPLATES } from '../google-flow/generation-prompt.service.js';
+import { parseTransitionText } from './parser/transition-text.js';
 import { walkSequencesFromReferences } from '../animation/walk-sequences.js';
 import { stageMasterImageUrl } from '../animation/stage-image.js';
 import { normalizeVoiceEngine, voiceForEngine } from '../audio-generation/character-voice.js';
@@ -1390,6 +1391,8 @@ export class StoryImporterService {
           expressionCues,
           dialogueLines,
           overlays,
+          // A script's transition note ("SLIDE LEFT", "CUT TO") becomes a real transition into this scene.
+          ...(parseTransitionText(draft.transition) ? { transition: parseTransitionText(draft.transition) } : {}),
           productionMetadata: {
             platform: (draft as any).platform,
             aspectRatio: draft.aspectRatio,

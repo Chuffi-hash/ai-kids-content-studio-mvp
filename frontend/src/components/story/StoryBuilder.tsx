@@ -297,6 +297,24 @@ export default function StoryBuilder({
       if (parsed.aspectRatio && ["16:9","9:16","1:1","4:5"].includes(parsed.aspectRatio)) setImportFormat(parsed.aspectRatio as any);
     } catch {/* not JSON, that's fine */}
   }, []);
+  // Auto-read settings from pasted JSON
+  useEffect(() => {
+    if (!importText.trim()) return;
+    try {
+      const parsed = JSON.parse(importText);
+      if (parsed.title) setImportTitle(parsed.title);
+      if (parsed.voiceEngine && ['kokoro','fish_audio','edge_tts','edge'].includes(parsed.voiceEngine)) {
+        setImportVoiceEngine((parsed.voiceEngine === 'edge' ? 'edge_tts' : parsed.voiceEngine) as 'kokoro' | 'fish_audio' | 'edge_tts');
+      }
+      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
+      if (parsed.aspectRatio && ['16:9','9:16','1:1','4:5'].includes(parsed.aspectRatio)) {
+        setImportFormat(parsed.aspectRatio as any);
+      }
+      if (parsed.language === 'hi') setImportLanguage('Hindi');
+      else if (parsed.language === 'en') setImportLanguage('English');
+    } catch { /* not JSON — ignore */ }
+  }, [importText]);
+
   const [importDuration, setImportDuration] = useState<number>(0); // 0 = No Limit (Auto / Full Script Length)
   const [isCustomDuration, setIsCustomDuration] = useState<boolean>(false);
   const [customDurationInput, setCustomDurationInput] = useState<string>("120");

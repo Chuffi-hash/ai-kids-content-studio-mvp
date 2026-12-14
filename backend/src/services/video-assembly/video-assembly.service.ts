@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { buildTransitionFilterGraph, ffmpegSupportsXfade, type FfmpegSegment } from './ffmpeg-transitions.js';
 import path from 'path';
 import { promisify } from 'util';
 import { execFile, spawn } from 'child_process';
@@ -427,6 +428,7 @@ export class VideoAssemblyService {
     try {
       const assembledPath = path.join(jobTempDir, 'assembled.mp4');
       const segmentFiles: string[] = [];
+      const segmentMeta: FfmpegSegment[] = [];
 
       for (let i = 0; i < scenes.length; i++) {
         const scene = scenes[i];
@@ -624,6 +626,8 @@ export class VideoAssemblyService {
 
         if ((job.status as string) === 'cancelled') return;
         segmentFiles.push(segmentPath);
+        // Only transitions the user/director explicitly stored are applied here; scenes without one stay hard cuts.
+        segmentMeta.push({ durationSec, transition: (scene as any).animationData?.transition ?? null });
       }
 
       if ((job.status as string) === 'cancelled') return;
@@ -638,8 +642,33 @@ export class VideoAssemblyService {
         .join('\n');
       await fs.promises.writeFile(concatListPath, concatContent, 'utf-8');
 
+      const transitionGraph = buildTransitionFilterGraph(segmentMeta, fps);
+      if (transitionGraph && !ffmpegSupportsXfade(ffmpegPath)) {
+        console.warn('[VideoAssembly] This FFmpeg build has no xfade filter (needs 4.3+); scene transitions fall back to hard cuts. Use the Remotion renderer for transitions.');
+      }
+      let joinedWithTransitions = false;
+      if (transitionGraph && segmentFiles.length > 1 && ffmpegSupportsXfade(ffmpegPath)) {
+        try {
+          await this.runTrackedProcess(jobId, ffmpegPath, [
+            '-nostdin',
+            '-y',
+            ...segmentFiles.flatMap((file) => ['-i', file]),
+            '-filter_complex', transitionGraph.filter,
+            '-map', `[${transitionGraph.videoLabel}]`,
+            '-map', `[${transitionGraph.audioLabel}]`,
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '192k',
+            assembledPath,
+          ]);
+          joinedWithTransitions = true;
+        } catch (transitionErr) {
+          if ((job.status as string) === 'cancelled') return;
+          console.warn('[VideoAssembly] Transition join failed, falling back to hard cuts:', transitionErr);
+        }
+      }
+
       // Use concat demuxer to concatenate all scene videos with process tracking
-      await this.runTrackedProcess(jobId, ffmpegPath, [
+      if (!joinedWithTransitions) await this.runTrackedProcess(jobId, ffmpegPath, [
         '-nostdin',
         '-y',
         '-f', 'concat',
