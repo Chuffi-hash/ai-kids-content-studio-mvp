@@ -1189,11 +1189,14 @@ export class RemotionManifestAdapter {
         narrEndMs,
         adaptedDialogues.reduce((max, d) => Math.max(max, d.startMs + d.durationMs), 0)
       );
+      // Guard: startMs/endMs may be undefined on draft/preview scenes not yet persisted.
+      const safeStartMs = scene.startMs ?? 0;
+      const safeEndMs = scene.endMs ?? (scene.estimatedDurationMs ?? 5000);
       const durationSec = Math.max(2.0, calculateExportSceneDurationSeconds({
         id: scene.id,
         sceneId: scene.sceneId,
-        startMs: scene.startMs,
-        endMs: scene.endMs,
+        startMs: safeStartMs,
+        endMs: safeEndMs,
         estimatedDurationMs: scene.estimatedDurationMs,
         actualAudioDurationMs: totalAudioEndMs + SCENE_END_BUFFER_MS,
       }));

@@ -393,18 +393,20 @@ export class AudioGenerationService {
     // A caller that names no voice (bulk generation, render-time regeneration) uses the
     // narrator voice saved on the scene, e.g. the Fish Audio narrator chosen at import.
     const savedNarration = (scene?.animationData as any)?.narrationConfig || {};
-    const useSaved = !options.provider && !options.voice;
+    // Always read saved voice/lang/emotion — only the provider switch should suppress the saved provider.
+    // Previously useSaved = !options.provider && !options.voice caused the saved voice to be dropped
+    // when the caller passed options.provider to switch TTS engine but omitted voice.
     const story = scene?.storyId ? await getStoryByStoryId(scene.storyId) : null;
     const storyAudioPrefs = getStoryAudioPrefs(story);
     // Provider precedence: explicit option > scene-saved narrationConfig > story-level voiceEngine
     const provider = options.provider
-      || (useSaved ? savedNarration.provider : undefined)
+      || savedNarration.provider
       || storyAudioPrefs.voiceEngine
       || undefined;
-    const voice = options.voice || (useSaved ? savedNarration.voice : undefined) || undefined;
-    const lang = options.lang || (useSaved ? savedNarration.lang : undefined) || undefined;
+    const voice = options.voice || savedNarration.voice || undefined;
+    const lang = options.lang || savedNarration.lang || undefined;
     // Emotion: explicit option > saved narrationConfig emotion > neutral
-    const emotion = options.emotion || (useSaved ? savedNarration.emotion : undefined) || 'neutral';
+    const emotion = options.emotion || savedNarration.emotion || 'neutral';
     const emotionIntensity = options.emotionIntensity !== undefined
       ? options.emotionIntensity
       : (useSaved ? savedNarration.emotionIntensity : undefined);
@@ -1234,7 +1236,8 @@ export class AudioGenerationService {
         // If the line has an explicit provider set, it must match the previously-generated
         // provider. This catches the case where a user switched a line from e.g. kokoro to
         // fish_audio: the character's saved voice config would otherwise shadow the change.
-        const lineProviderMatches = !line.provider || !meta.provider || meta.provider === line.provider;
+        // Guard: meta may be undefined for lines never yet generated — evaluate after Boolean(meta).
+        const lineProviderMatches = !meta || !line.provider || !meta.provider || meta.provider === line.provider;
 
         const isCompatible = Boolean(meta) && lineProviderMatches && (
           meta.text === line.text.trim() &&

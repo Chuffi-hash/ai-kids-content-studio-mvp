@@ -334,7 +334,8 @@ export class StoryImporterService {
       structuredStory.scenes,
       characterMapByName,
       resolvedCharacters,
-      structuredStory.estimatedDurationSeconds
+      structuredStory.estimatedDurationSeconds,
+      structuredStory.language
     );
 
     // 4. Inject auto-detected weather / lighting educational overlays and format variant if set
@@ -453,7 +454,7 @@ export class StoryImporterService {
         lighting: s.lighting,
         sceneNotes: Array.isArray(s.notes) ? s.notes : (s.notes ? [s.notes] : []),
         pacing: s.pacing,
-        durationSeconds: Number(s.durationSeconds) || Math.max(4, Math.round((s.narration?.length || 20) / 12)),
+        durationSeconds: Number(s.durationSeconds) > 0 ? Number(s.durationSeconds) : Math.max(4, Math.round((s.narration?.length || 20) / 12)),
       };
     });
 

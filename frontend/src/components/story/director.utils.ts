@@ -46,7 +46,9 @@ export function normalizeDirectorLifecycleState(
     return raw;
   }
   if (raw === 'PROCESSING') return 'GENERATING_STORY';
-  return 'QUEUED';
+  // Unknown states should NOT map to an active state — that would cause the poll
+  // loop to run forever. Treat them as terminal failures so the UI unblocks.
+  return 'FAILED';
 }
 
 export function isDirectorJobActive(

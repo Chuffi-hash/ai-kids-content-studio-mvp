@@ -443,6 +443,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   const [generateStorySpeechResult, setGenerateStorySpeechResult] = useState<SpeechGenJobStatus | null>(null);
   const [forceRegenerateStorySpeech, setForceRegenerateStorySpeech] = useState<boolean>(false);
   const speechGenPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Clear the speech-gen poll interval on unmount to prevent state updates on a dead component.
+  useEffect(() => () => { if (speechGenPollRef.current) clearInterval(speechGenPollRef.current); }, []);
 
   // Preview state
   const [isPreviewingVoice, setIsPreviewingVoice] = useState<boolean>(false);

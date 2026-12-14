@@ -202,13 +202,17 @@ export function validateAndNormalizeStory(
 
       // Normalize action to supported keywords or fallback
       let act = a.action.trim().toLowerCase();
-      if (!['walk', 'wave', 'jump', 'idle'].includes(act)) {
+      if (!['walk', 'wave', 'jump', 'turn', 'point', 'idle'].includes(act)) {
         if (act.includes('walk') || act.includes('run') || act.includes('step') || act.includes('move')) {
           act = 'walk';
         } else if (act.includes('wave') || act.includes('greet') || act.includes('hello')) {
           act = 'wave';
         } else if (act.includes('jump') || act.includes('hop') || act.includes('bounce')) {
           act = 'jump';
+        } else if (act.includes('turn') || act.includes('rotate') || act.includes('face')) {
+          act = 'turn';
+        } else if (act.includes('point') || act.includes('gesture')) {
+          act = 'point';
         } else {
           act = 'idle';
         }

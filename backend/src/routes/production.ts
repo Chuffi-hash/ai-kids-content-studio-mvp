@@ -438,7 +438,7 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
       : legacyAspectRatio || outputFormatToAspectRatio(productionConfig.activeOutputFormat);
     const effectiveFormat = format || savedFormat;
     const effectiveTemplateId = templateId || productionConfig.renderSettings.templateId || 'kids-story';
-    const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme;
+    const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme || 'speech-bubble';
 
     if (effectiveRenderer !== 'ffmpeg' && effectiveRenderer !== 'remotion') {
       return res.status(400).json({ message: 'renderer must be either "ffmpeg" or "remotion"' });

@@ -72,9 +72,10 @@ export function toSpeakingEmotion(raw: unknown): SpeakingEmotion {
   const clean = raw.normalize('NFC').toLowerCase().trim();
   if (SUPPORTED_SPEAKING_EMOTIONS.has(clean as SpeakingEmotion)) return clean as SpeakingEmotion;
   if (EMOTION_ALIAS[clean]) return EMOTION_ALIAS[clean];
-  // Partial match
+  // Partial match — only test key.includes(clean) for inputs of 4+ chars to prevent
+  // single-letter garbage (e.g. "a", "d", "m") from matching inside alias keys.
   for (const [key, value] of Object.entries(EMOTION_ALIAS)) {
-    if (clean.includes(key) || key.includes(clean)) return value;
+    if (clean.includes(key) || (clean.length >= 4 && key.includes(clean))) return value;
   }
   return 'neutral';
 }

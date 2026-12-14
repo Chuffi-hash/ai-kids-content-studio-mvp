@@ -53,11 +53,32 @@ export interface StoryLine {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-const segmenter = new Intl.Segmenter('hi', { granularity: 'word' });
+// Lazily initialised so the module loads safely on Node builds with small-icu
+// where Intl.Segmenter may be unavailable at startup.
+let _segmenter: Intl.Segmenter | null = null;
+function getSegmenter(): Intl.Segmenter | null {
+  if (_segmenter) return _segmenter;
+  try {
+    _segmenter = new Intl.Segmenter('hi', { granularity: 'word' });
+    return _segmenter;
+  } catch {
+    return null;
+  }
+}
 
 /** Finds all grapheme-based word spans for a string (Unicode-safe). */
 function wordSpans(text: string): Array<{ segment: string; index: number }> {
-  return [...segmenter.segment(text)]
+  const seg = getSegmenter();
+  if (!seg) {
+    // Fallback: split on whitespace/punctuation boundaries for environments without Intl.Segmenter
+    return text.split(/[\s\p{P}]+/u).reduce<Array<{ segment: string; index: number }>>((acc, word, _i, arr) => {
+      if (!word) return acc;
+      const idx = text.indexOf(word, acc.length > 0 ? acc[acc.length - 1].index + acc[acc.length - 1].segment.length : 0);
+      acc.push({ segment: word, index: idx });
+      return acc;
+    }, []);
+  }
+  return [...seg.segment(text)]
     .filter((s) => s.isWordLike)
     .map((s) => ({ segment: s.segment, index: s.index }));
 }

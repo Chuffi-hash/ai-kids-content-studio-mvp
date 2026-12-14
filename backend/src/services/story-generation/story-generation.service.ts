@@ -52,7 +52,8 @@ export class StoryGenerationService {
       structuredStory.scenes,
       characterMapByName,
       resolvedCharacters,
-      structuredStory.estimatedDurationSeconds
+      structuredStory.estimatedDurationSeconds,
+      structuredStory.language
     );
 
     // 4. Persist Story, Characters, and Scenes inside an atomic transaction
@@ -198,7 +199,8 @@ export class StoryGenerationService {
       structuredStory.scenes,
       characterMapByName,
       resolvedCharacters,
-      structuredStory.estimatedDurationSeconds
+      structuredStory.estimatedDurationSeconds,
+      structuredStory.language
     );
 
     return await StoryPersistenceService.regenerateExistingStory(
@@ -262,12 +264,23 @@ export class StoryGenerationService {
       ],
     };
 
-    (updatedAnimationData as any).dialogue = [
+    // Write in the current SceneDialogue shape so AudioGenerationService can find it.
+    // The old {speaker, line} format is not read by generateAllSceneDialogues.
+    const fallbackDialogueId = `dlg-regen-${sceneId}-${Date.now()}`;
+    (updatedAnimationData as any).dialogueLines = [
       {
-        speaker: mainChar.name,
-        line: `Look what I found! Let's explore together!`,
+        id: fallbackDialogueId,
+        speakerType: 'character',
+        characterId: mainChar.id,
+        characterName: mainChar.name,
+        text: `Look what I found! Let's explore together!`,
         emotion: 'neutral',
         emotionIntensity: 0,
+        startMs: 0,
+        durationMs: 0,
+        visemeCues: [],
+        lipSyncMeta: { mode: 'unaligned' },
+        audioStatus: 'pending' as const,
       },
     ];
     (updatedAnimationData as any).characterActions = [

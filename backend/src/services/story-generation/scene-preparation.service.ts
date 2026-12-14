@@ -99,7 +99,8 @@ export class ScenePreparationService {
     rawScenes: StructuredScene[],
     characterMapByName: Map<string, ResolvedCharacterInfo> = new Map(),
     allResolvedCharacters: ResolvedCharacterInfo[] = [],
-    targetDurationSeconds?: number
+    targetDurationSeconds?: number,
+    storyLanguage?: string
   ): PreparedSceneRecord[] {
     let runningTimeMs = 0;
 
@@ -287,9 +288,9 @@ export class ScenePreparationService {
           }
         }
 
-        // Resolve language and voice configuration (Hindi by default)
+        // Resolve language: per-line > story-level > text detection
         const effectiveLang = resolveEffectiveLanguage({
-          lang: (sc as any).language || d.lang,
+          lang: d.lang || storyLanguage,
           text: d.text || sc.narration,
         });
 
@@ -609,14 +610,14 @@ export class ScenePreparationService {
         (animationData as any).background = { ...((animationData as any).background || {}), panels: panelData };
       }
 
-      // Store narrator mood so generateNarrationAudio picks it up without a caller change
-      if (sc.narrationEmotion && sc.narrationEmotion !== 'neutral') {
-        (animationData as any).narrationConfig = {
-          ...((animationData as any).narrationConfig || {}),
-          emotion: sc.narrationEmotion,
-          emotionIntensity: sc.narrationEmotionIntensity ?? 15,
-        };
-      }
+      // Always store narrationConfig so provider/voice/emotion survive regeneration.
+      // The old guard (emotion !== 'neutral') dropped the config for the common neutral case,
+      // causing provider and voice to be lost on re-generation.
+      (animationData as any).narrationConfig = {
+        ...((animationData as any).narrationConfig || {}),
+        emotion: sc.narrationEmotion || 'neutral',
+        emotionIntensity: sc.narrationEmotionIntensity ?? 15,
+      };
 
       // Attach structured dialogue and actions to animationData for editor & inspector backward compatibility
       (animationData as any).dialogue = (sc.dialogue || []).map((d) => ({
