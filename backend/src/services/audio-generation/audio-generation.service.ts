@@ -383,7 +383,7 @@ export class AudioGenerationService {
     wordTimingIsApproximate: boolean;
     wordTimingWarning?: string;
   }> {
-    const { sceneId, narration, speed = 1.0, effect = 'normal', emotion = 'neutral', emotionIntensity } = options;
+    const { sceneId, narration, speed = 1.0, effect = 'normal' } = options;
 
     if (!narration || narration.trim().length === 0) {
       throw new Error('Narration text is required for audio generation');
@@ -403,6 +403,11 @@ export class AudioGenerationService {
       || undefined;
     const voice = options.voice || (useSaved ? savedNarration.voice : undefined) || undefined;
     const lang = options.lang || (useSaved ? savedNarration.lang : undefined) || undefined;
+    // Emotion: explicit option > saved narrationConfig emotion > neutral
+    const emotion = options.emotion || (useSaved ? savedNarration.emotion : undefined) || 'neutral';
+    const emotionIntensity = options.emotionIntensity !== undefined
+      ? options.emotionIntensity
+      : (useSaved ? savedNarration.emotionIntensity : undefined);
     const effectiveLang = resolveEffectiveLanguage({
       lang,
       text: narration,

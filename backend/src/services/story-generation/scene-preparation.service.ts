@@ -29,6 +29,13 @@ import {
   resolveEffectiveLanguage,
   resolveEffectiveVoice,
 } from '../audio-generation/language-resolver.service.js';
+import {
+  EMOTION_TO_FACIAL_EXPRESSION,
+} from '../audio-generation/emotion-suggester.service.js';
+import {
+  toSpeakingEmotion,
+  clampStoryIntensity,
+} from './story-emotion.js';
 
 /** Staging hints the parser writes for the schema fields gait and travelDirection. */
 const MOVEMENT_HINT_PATTERN = /\b(?:gait (?:walk|run|tiptoe|march)|travel (?:front-left|front-right|back-left|back-right|front|back|left|right))\b/giu;
@@ -297,43 +304,14 @@ export class ScenePreparationService {
           lang: effectiveLang,
         });
 
-        // Map emotion to speaking direction and facial expression
-        const emotionLower = (d.emotion || 'neutral').toLowerCase();
-        let speakingDirection: SpeakingDirection = 'neutral';
-        let facialExpression: FacialExpression = 'neutral';
-
-        if (emotionLower.includes('cheer') || emotionLower.includes('happy')) {
-          speakingDirection = 'cheerful';
-          facialExpression = 'happy';
-        } else if (emotionLower.includes('sad')) {
-          speakingDirection = 'sad';
-          facialExpression = 'sad';
-        } else if (emotionLower.includes('excit')) {
-          speakingDirection = 'excited';
-          facialExpression = 'happy';
-        } else if (emotionLower.includes('scare') || emotionLower.includes('fear')) {
-          speakingDirection = 'worried';
-          facialExpression = 'scared';
-        } else if (emotionLower.includes('worr')) {
-          speakingDirection = 'worried';
-          facialExpression = 'scared';
-        } else if (emotionLower.includes('angr')) {
-          speakingDirection = 'serious';
-          facialExpression = 'angry';
-        } else if (emotionLower.includes('curio')) {
-          speakingDirection = 'curious';
-          facialExpression = 'curious';
-        } else if (
-          emotionLower.includes('surpris') ||
-          emotionLower.includes('amaz') ||
-          emotionLower.includes('wonder')
-        ) {
-          speakingDirection = 'excited';
-          facialExpression = 'surprised';
-        } else if (emotionLower.includes('calm') || emotionLower.includes('gentle')) {
-          speakingDirection = 'calm';
-          facialExpression = 'neutral';
-        }
+        // Map emotion to speaking direction and facial expression using the full 16-value table
+        const resolvedEmotion = toSpeakingEmotion(d.emotion);
+        const facialExpression: FacialExpression =
+          (d.facialExpression as FacialExpression) ||
+          EMOTION_TO_FACIAL_EXPRESSION[resolvedEmotion] ||
+          'neutral';
+        const speakingDirection: SpeakingDirection =
+          (d.speakingDirection as SpeakingDirection) || resolvedEmotion;
 
         const lineDurationMs = Math.max(1500, estimateSpeechDurationMs(d.text));
         // Never generate mouth movement from text-only timing estimates. Alignment is added only after TTS audio exists.
@@ -348,10 +326,10 @@ export class ScenePreparationService {
           text: d.text,
           lang: effectiveLang,
           voice: charVoice,
-          speakingDirection: (d.speakingDirection as SpeakingDirection) || speakingDirection,
-          emotion: (d.emotion || 'neutral') as any,
-          emotionIntensity: d.emotionIntensity !== undefined ? d.emotionIntensity : (d.emotion && d.emotion !== 'neutral' ? 15 : 0),
-          facialExpression: (d.facialExpression as FacialExpression) || facialExpression,
+          speakingDirection,
+          emotion: resolvedEmotion as any,
+          emotionIntensity: clampStoryIntensity(d.emotionIntensity, resolvedEmotion),
+          facialExpression,
           speed: 1.0,
           startMs: currentDialogueStartMs,
           durationMs: lineDurationMs,
@@ -629,6 +607,15 @@ export class ScenePreparationService {
           prompt: p.backgroundPrompt,
         }));
         (animationData as any).background = { ...((animationData as any).background || {}), panels: panelData };
+      }
+
+      // Store narrator mood so generateNarrationAudio picks it up without a caller change
+      if (sc.narrationEmotion && sc.narrationEmotion !== 'neutral') {
+        (animationData as any).narrationConfig = {
+          ...((animationData as any).narrationConfig || {}),
+          emotion: sc.narrationEmotion,
+          emotionIntensity: sc.narrationEmotionIntensity ?? 15,
+        };
       }
 
       // Attach structured dialogue and actions to animationData for editor & inspector backward compatibility

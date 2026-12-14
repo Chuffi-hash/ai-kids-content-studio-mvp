@@ -421,9 +421,24 @@ Story Quality Requirements:
 2. Central Focus: A strong narrative hook — a character, a contrast (past vs present), or a journey.
 3. Visual Richness: Each scene must describe colors, lighting, location, and mood for animation.
 4. Actions: Use standard animation actions for characters: 'walk', 'wave', 'jump', or 'idle'.
-5. Narration: Clear, expressive lines suitable for the target audience.
-6. Dialogue: Short, meaningful character exchanges with emotions ('happy', 'curious', 'excited', 'calm', 'nostalgic', 'proud').
-
+5. Narration: Concrete sensory detail over vague adjectives. No restating the lesson in narration unless explicitly requested.
+6. Dialogue:
+   - Sound like real people or characters actually talking — short sentences, spoken contractions, no speeches.
+   - Each character's personality shapes their words: a shy character uses short hesitant lines; a bold one speaks directly.
+   - Show feelings through words and actions instead of naming them. "मुझे डर लग रहा है..." is acceptable once; saying "मैं बहुत खुश हूँ!" on every happy line is not.
+   - Allowed emotions: neutral, happy, excited, sad, worried, fearful, curious, calm, serious, angry, surprised, whispering, shouting, reassuring, confused, sleepy.
+   - Add "emotionIntensity" (0–40) to each dialogue line; vary it across the story, not all lines at the same level.
+   - The story must use more than 3 distinct emotions across its lines — do NOT make everything happy.
+   - Sad, worried and fearful lines are allowed at gentle intensity (10–20).
+7. Narrator mood: add "narrationEmotion" (from the same list, restricted to: neutral, calm, curious, happy, excited, sad, worried, serious, whispering, reassuring) and "narrationEmotionIntensity" (0–30) to each scene. Vary the narrator's mood to match the scene.
+${language.toLowerCase().includes('hindi') ? `
+Hindi writing rules:
+- Use everyday spoken Hindi: बहुत (not अत्यंत), फिर (not तत्पश्चात), लेकिन/पर (not किंतु), इसलिए (not अतः).
+- Do NOT start multiple lines with the same interjection (वाह, अरे, ओह). Use each at most once.
+- Do NOT spell out the moral in narration ("इस कहानी से हमें यह सीख मिलती है कि…") unless a lesson was requested.
+- Do NOT repeat "दोस्तों" or "प्यारे बच्चों" more than once across the whole story.
+- Keep English words in Devanagari (स्कूल, टीचर) but do NOT mix Latin-script English words inside Hindi sentences.
+` : ''}
 You MUST output ONLY a valid JSON object conforming to this exact schema (NO Markdown fences, NO commentary):
 {
   "title": "Title of the Story",
@@ -450,11 +465,14 @@ You MUST output ONLY a valid JSON object conforming to this exact schema (NO Mar
       "location": "e.g. Sunny Meadow",
       "timeOfDay": "e.g. Morning",
       "narration": "Voiceover narration spoken for this scene.",
+      "narrationEmotion": "calm",
+      "narrationEmotionIntensity": 15,
       "dialogue": [
         {
           "characterName": "Hero Name",
           "text": "Spoken dialogue line.",
-          "emotion": "excited"
+          "emotion": "excited",
+          "emotionIntensity": 25
         }
       ],
       "characterActions": [

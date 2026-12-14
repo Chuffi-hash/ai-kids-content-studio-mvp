@@ -7,11 +7,18 @@ import {
   StructuredCharacterAction,
   StoryGenerationInput,
 } from './story-generation.types.js';
+import {
+  toSpeakingEmotion,
+  clampStoryIntensity,
+  reconcileEmotionWithText,
+  toNarrationEmotion,
+} from './story-emotion.js';
 
 export const StructuredDialogueSchema = z.object({
   characterName: z.string().min(1, 'Character name in dialogue is required'),
   text: z.string().min(1, 'Dialogue line text is required'),
-  emotion: z.string().optional().default('happy'),
+  emotion: z.string().optional().default('neutral'),
+  emotionIntensity: z.coerce.number().optional(),
 });
 
 export const StructuredCharacterActionSchema = z.object({
@@ -37,6 +44,8 @@ export const StructuredSceneSchema = z.object({
   location: z.string().default('Outdoors'),
   timeOfDay: z.string().default('Daytime'),
   narration: z.string().min(1, 'Scene narration is required'),
+  narrationEmotion: z.string().optional(),
+  narrationEmotionIntensity: z.coerce.number().optional(),
   dialogue: z.array(StructuredDialogueSchema).default([]),
   characterActions: z.array(StructuredCharacterActionSchema).default([]),
   durationSeconds: z.coerce.number().positive('Duration must be positive').default(15),
@@ -166,10 +175,14 @@ export function validateAndNormalizeStory(
         });
         declaredCharacterNames.add(dName.toLowerCase());
       }
+      const rawEmotion = toSpeakingEmotion(d.emotion);
+      const { emotion } = reconcileEmotionWithText(d.text.trim(), rawEmotion);
+      const emotionIntensity = clampStoryIntensity(d.emotionIntensity, emotion);
       return {
         characterName: dName,
         text: d.text.trim(),
-        emotion: d.emotion || 'happy',
+        emotion,
+        emotionIntensity,
       };
     });
 
@@ -212,6 +225,9 @@ export function validateAndNormalizeStory(
     // Ensure duration is reasonable (at least 5s, at most 60s per scene)
     const durationSeconds = Math.max(5, Math.min(60, Number(sc.durationSeconds) || 15));
 
+    const narrationEmotion = toNarrationEmotion(sc.narrationEmotion);
+    const narrationEmotionIntensity = clampStoryIntensity(sc.narrationEmotionIntensity, narrationEmotion);
+
     return {
       sceneNumber,
       title: sc.title || `Scene ${sceneNumber}`,
@@ -220,6 +236,8 @@ export function validateAndNormalizeStory(
       location: sc.location || 'Story Setting',
       timeOfDay: sc.timeOfDay || 'Daytime',
       narration: sc.narration,
+      narrationEmotion,
+      narrationEmotionIntensity,
       dialogue: repairedDialogue,
       characterActions: repairedActions,
       durationSeconds,

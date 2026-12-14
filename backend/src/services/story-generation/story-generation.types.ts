@@ -75,6 +75,8 @@ export interface StructuredScene {
   pacing?: string;
   panels?: Array<{ label?: string; backgroundPrompt: string }>;
   durationSeconds: number;
+  narrationEmotion?: string;
+  narrationEmotionIntensity?: number;
 }
 
 export interface StructuredCharacter {
