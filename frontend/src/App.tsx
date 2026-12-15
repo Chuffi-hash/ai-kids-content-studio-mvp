@@ -25,7 +25,7 @@ export default function App() {
           <Route path="backgrounds" element={<BackgroundsPage />} />
           <Route path="assets" element={<AssetLibraryPage />} />
           <Route path="stories" element={<StoriesPage />} />
-          <Route path="production" element={<ProductionPage />} />
+          <Route path="production/:storyId?" element={<ProductionPage />} />
           <Route path="integrations/google-flow" element={<GoogleFlowPage />} />
           <Route path="google-flow" element={<GoogleFlowPage />} />
           <Route path="story/:storyId/read" element={<StorybookViewer />} />

@@ -1,27 +1,35 @@
-export type ProductionStatus = 'pending' | 'queued' | 'generating' | 'completed' | 'failed';
+export type ProductionTrackStatus =
+  | 'ready'
+  | 'missing'
+  | 'failed'
+  | 'optional'
+  | 'not-needed'
+  | 'generating';
 
-export interface ProductionTrack {
-  status: ProductionStatus;
+export interface ProductionTrackInfo {
+  status: ProductionTrackStatus;
   url?: string;
+  error?: string;
 }
 
-export interface ProductionScene {
+export interface ProductionSceneView {
   sceneId: string;
   sceneNumber: number;
   title: string;
-  description: string;
-  narration?: string;
-  image: ProductionTrack;
-  voice: ProductionTrack;
-  animation: ProductionTrack;
-  video: ProductionTrack;
+  narration: string;
+  image: ProductionTrackInfo;
+  voice: ProductionTrackInfo;
+  animation: ProductionTrackInfo;
+  video: ProductionTrackInfo;
 }
 
-export interface ProductionState {
-  storyId: string;
-  storyTitle: string;
-  storyLogline?: string;
-  storyLesson?: string;
-  currentStage: 'story' | 'scenes' | 'images' | 'voice' | 'animation' | 'assembly' | 'complete';
-  scenes: ProductionScene[];
-}
+export type ProductionTrackType = 'image' | 'voice' | 'animation' | 'video';
+
+export type ProductionFilter =
+  | 'all'
+  | 'needs-work'
+  | 'missing-image'
+  | 'missing-voice'
+  | 'failed'
+  | 'ready'
+  | 'exports';

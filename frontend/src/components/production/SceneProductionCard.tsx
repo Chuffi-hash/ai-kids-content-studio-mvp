@@ -1,135 +1,138 @@
 import React from 'react';
-import { ProductionScene, ProductionStatus } from '../../types/production';
+import { Link } from 'react-router-dom';
+import { ProductionSceneView, ProductionTrackStatus, ProductionTrackType } from '../../types/production';
 import { resolveAssetUrl } from '../../utils/urlHelper';
 import { CheckIcon, CloseIcon, ImageIcon, MicIcon, ClapperboardIcon, FilmIcon } from '../common/Icons';
 
-type TrackType = 'image' | 'voice' | 'animation' | 'video';
-
 interface SceneProductionCardProps {
-  scene: ProductionScene;
-  onGenerateTrack: (sceneId: string, trackType: TrackType) => void;
+  scene: ProductionSceneView;
+  storyId: string;
+  activeTrack?: ProductionTrackType;
+  onGenerateTrack: (sceneId: string, trackType: 'image' | 'voice' | 'video') => void;
 }
 
-function getStatusBadge(status: ProductionStatus) {
-  const statusConfig = {
-    pending: { label: 'Pending', className: 'status-badge--pending' },
-    queued: { label: 'Queued', className: 'status-badge--queued' },
-    generating: { label: 'Processing', className: 'status-badge--generating' },
-    completed: { label: 'Ready', className: 'status-badge--completed' },
-    failed: { label: 'Failed', className: 'status-badge--failed' },
-  };
+const STATUS_CONFIG: Record<ProductionTrackStatus, { label: string; className: string }> = {
+  ready: { label: 'Ready', className: 'production-status-badge--done' },
+  missing: { label: 'Missing', className: 'production-status-badge--missing' },
+  failed: { label: 'Failed', className: 'production-status-badge--failed' },
+  optional: { label: 'Optional', className: 'production-status-badge--optional' },
+  'not-needed': { label: 'Not needed', className: 'production-status-badge--optional' },
+  generating: { label: 'Generating…', className: 'production-status-badge--active' },
+};
 
-  const config = statusConfig[status];
+function StatusBadge({ status }: { status: ProductionTrackStatus }) {
+  const cfg = STATUS_CONFIG[status];
   return (
-    <span className={`status-badge ${config.className}`}>
-      {status === 'completed' && <CheckIcon size={12} color="#34d399" />}
-      {status === 'generating' && <span className="spinner" />}
-      {status === 'pending' && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', display: 'inline-block' }} />}
-      {status === 'failed' && <CloseIcon size={10} color="#fca5a5" />}
-      {config.label}
+    <span className={`production-status-badge ${cfg.className}`}>
+      {status === 'ready' && <CheckIcon size={10} color="currentColor" />}
+      {status === 'generating' && <span className="spinner" style={{ width: 10, height: 10 }} />}
+      {status === 'missing' && (
+        <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', display: 'inline-block' }} />
+      )}
+      {status === 'failed' && <CloseIcon size={9} color="currentColor" />}
+      {cfg.label}
     </span>
   );
 }
 
-function ProductionTrack({ 
-  icon, 
-  label, 
-  status, 
+function ProductionTrack({
+  icon,
+  label,
+  status,
+  error,
   onGenerate,
-  showRegenerate 
-}: { 
-  icon: React.ReactNode; 
-  label: string; 
-  status: ProductionStatus;
-  onGenerate: () => void;
+  showRegenerate,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  status: ProductionTrackStatus;
+  error?: string;
+  onGenerate?: () => void;
   showRegenerate?: boolean;
 }) {
   return (
     <div className="production-track">
       <span className="production-track-icon">{icon}</span>
       <span className="production-track-label">{label}</span>
-      {getStatusBadge(status)}
-      {status === 'pending' && (
-        <button className="track-action track-action--generate" onClick={onGenerate}>
-          Generate
-        </button>
+      <StatusBadge status={status} />
+      {status === 'missing' && onGenerate && (
+        <button className="track-action track-action--generate" onClick={onGenerate}>Generate</button>
       )}
-      {status === 'failed' && (
-        <button className="track-action track-action--retry" onClick={onGenerate}>
-          Retry
-        </button>
+      {status === 'failed' && onGenerate && (
+        <button className="track-action track-action--retry" onClick={onGenerate} title={error}>Retry</button>
       )}
-      {status === 'completed' && showRegenerate && (
-        <button className="track-action track-action--regenerate" onClick={onGenerate}>
-          Regenerate
-        </button>
+      {status === 'optional' && onGenerate && (
+        <button className="track-action track-action--generate" onClick={onGenerate}>Generate</button>
+      )}
+      {status === 'ready' && showRegenerate && onGenerate && (
+        <button className="track-action track-action--regenerate" onClick={onGenerate}>Regenerate</button>
+      )}
+      {status === 'failed' && error && (
+        <span className="production-track-error" title={error}>{error}</span>
       )}
     </div>
   );
 }
 
-export default function SceneProductionCard({ scene, onGenerateTrack }: SceneProductionCardProps) {
-  const hasDistinctDescription = scene.description.trim().toLowerCase() !== scene.title.trim().toLowerCase();
-
-  const handleImageLoad = (url: string) => {
-    console.log(`[SceneImage] Loaded: ${url}`);
-  };
-
-  const handleImageError = (url: string) => {
-    console.log(`[SceneImage] Failed to load: ${url}`);
-  };
+export default function SceneProductionCard({ scene, storyId, activeTrack, onGenerateTrack }: SceneProductionCardProps) {
+  const imageStatus = activeTrack === 'image' ? 'generating' : scene.image.status;
+  const voiceStatus = activeTrack === 'voice' ? 'generating' : scene.voice.status;
+  const videoStatus = activeTrack === 'video' ? 'generating' : scene.video.status;
+  const editorSceneUrl = `/stories/${storyId}/scenes/${scene.sceneId}`;
 
   return (
-    <div className="scene-production-card">
-      <div className="scene-production-header">
-        <div className="scene-number">Scene {String(scene.sceneNumber).padStart(2, '0')}</div>
-      </div>
-      <h3 className="scene-title">{scene.title}</h3>
-      <p className="scene-description">
-        {hasDistinctDescription ? scene.description : scene.narration || 'No scene details available yet.'}
-      </p>
-      {hasDistinctDescription && scene.narration && (
-        <p className="scene-narration"><span>Narration</span>{scene.narration}</p>
+    <article className="production-scene-card">
+      {scene.image.status === 'ready' && scene.image.url ? (
+        <Link to={editorSceneUrl} className="production-scene-media">
+          <img src={resolveAssetUrl(scene.image.url)} alt={`Scene ${scene.sceneNumber}`} />
+        </Link>
+      ) : (
+        <div className="production-scene-placeholder">🎬</div>
       )}
 
-      {scene.image.status === 'completed' && scene.image.url && (
-        <div className="generated-image">
-          <img
-            src={resolveAssetUrl(scene.image.url)}
-            alt={`Scene ${scene.sceneNumber}`}
-            onLoad={() => handleImageLoad(resolveAssetUrl(scene.image.url))}
-            onError={() => handleImageError(resolveAssetUrl(scene.image.url))}
-          />
-        </div>
-      )}
+      <div className="production-scene-copy">
+        <div className="production-scene-number">Scene {String(scene.sceneNumber).padStart(2, '0')}</div>
+        <strong className="production-scene-title">{scene.title}</strong>
+        {scene.narration && <p className="production-scene-narration">{scene.narration}</p>}
+      </div>
 
       <div className="production-tracks">
-        <ProductionTrack 
-          icon={<ImageIcon size={16} />} 
-          label="Image" 
-          status={scene.image.status} 
-          onGenerate={() => onGenerateTrack(scene.sceneId, 'image')}
-          showRegenerate={true}
+        <ProductionTrack
+          icon={<ImageIcon size={14} />}
+          label="Image"
+          status={imageStatus}
+          error={scene.image.error}
+          onGenerate={!activeTrack ? () => onGenerateTrack(scene.sceneId, 'image') : undefined}
+          showRegenerate
         />
-        <ProductionTrack 
-          icon={<MicIcon size={16} />} 
-          label="Voice" 
-          status={scene.voice.status} 
-          onGenerate={() => onGenerateTrack(scene.sceneId, 'voice')}
+        <ProductionTrack
+          icon={<MicIcon size={14} />}
+          label="Voice"
+          status={voiceStatus}
+          error={scene.voice.error}
+          onGenerate={!activeTrack ? () => onGenerateTrack(scene.sceneId, 'voice') : undefined}
+          showRegenerate
         />
-        <ProductionTrack 
-          icon={<ClapperboardIcon size={16} />} 
-          label="Animation" 
-          status={scene.animation.status} 
-          onGenerate={() => onGenerateTrack(scene.sceneId, 'animation')}
-        />
-        <ProductionTrack 
-          icon={<FilmIcon size={16} />} 
-          label="Video" 
-          status={scene.video.status} 
-          onGenerate={() => onGenerateTrack(scene.sceneId, 'video')}
+        <div className="production-track">
+          <span className="production-track-icon"><ClapperboardIcon size={14} /></span>
+          <span className="production-track-label">Animation</span>
+          <StatusBadge status={scene.animation.status === 'ready' ? 'ready' : 'not-needed'} />
+          <Link className="track-action" to={`/stories/${storyId}`}>Editor ↗</Link>
+        </div>
+        <ProductionTrack
+          icon={<FilmIcon size={14} />}
+          label="Video Clip"
+          status={videoStatus}
+          error={scene.video.error}
+          onGenerate={!activeTrack ? () => onGenerateTrack(scene.sceneId, 'video') : undefined}
+          showRegenerate
         />
       </div>
-    </div>
+
+      <div className="production-scene-footer">
+        <span />
+        <Link to={editorSceneUrl}>Open in Editor ↗</Link>
+      </div>
+    </article>
   );
 }
