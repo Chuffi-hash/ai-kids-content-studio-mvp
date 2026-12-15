@@ -187,6 +187,7 @@ export default function AssetLibraryPage() {
   const [search, setSearch] = useState('');
   const [storySearch, setStorySearch] = useState('');
   const assetBodyRef = useRef<HTMLDivElement>(null);
+  const autoOrganizedRef = useRef<Set<string>>(new Set());
   const [activeLocation, setActiveLocation] = useState<ActiveLocation>({ kind: 'all' });
   const [expandedFolders, setExpandedFolders] = useState<string[]>([]);
   const [selectedAssetKeys, setSelectedAssetKeys] = useState<string[]>([]);
@@ -257,6 +258,18 @@ export default function AssetLibraryPage() {
     () => storyBundle ? buildProjectAssets(storyBundle) : [],
     [storyBundle],
   );
+
+  // Auto-organize into scene folders the first time a story is opened without folders
+  useEffect(() => {
+    if (!selectedStoryId || !storyBundle || loadingProject || isOrganizing) return;
+    if (folders.length === 0 && assets.length > 0 && storyBundle.scenes.length > 0) {
+      if (!autoOrganizedRef.current.has(selectedStoryId)) {
+        autoOrganizedRef.current.add(selectedStoryId);
+        void autoOrganizeByScene();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedStoryId, storyBundle, folders, assets, loadingProject]);
 
   const selectedFolderId = activeLocation.kind === 'folder' ? activeLocation.folderId : null;
   const visibleAssets = useMemo(() => {
@@ -501,7 +514,8 @@ export default function AssetLibraryPage() {
       }
 
       await reloadFolders();
-      setActiveLocation({ kind: 'all' });
+      // After organizing, expand all scene folders so the user can see them
+      setExpandedFolders(Object.values(sceneToFolderId));
     } catch (organizeError: any) {
       setError(organizeError?.message || 'Could not auto-organize assets');
     } finally {
