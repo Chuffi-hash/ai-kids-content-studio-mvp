@@ -22,6 +22,8 @@ interface ProjectAsset {
   title: string;
   subtitle: string;
   url?: string | null;
+  /** Narration audio embedded in the scene card */
+  audioUrl?: string | null;
   sceneId?: string;
   storyId: string;
   character?: EditorCharacter;
@@ -61,6 +63,8 @@ function buildProjectAssets(story: EditorStory): ProjectAsset[] {
       title: `Scene ${scene.number}: ${scene.title}`,
       subtitle: scene.narration || 'Scene storyboard and production data',
       url: scene.imageUrl || scene.image?.imageUrl,
+      // Embed narration audio directly in the scene card instead of a separate card
+      audioUrl: scene.audioUrl || null,
       sceneId: scene.sceneId,
       storyId: story.storyId,
       scene,
@@ -136,21 +140,7 @@ function buildProjectAssets(story: EditorStory): ProjectAsset[] {
         scene,
       });
     }
-    if (scene.audioUrl) {
-      assets.push({
-        key: `audio:${scene.sceneId}`,
-        assetType: 'audio',
-        assetId: scene.sceneId,
-        category: 'audio',
-        title: `Scene ${scene.number} narration audio`,
-        subtitle: scene.title,
-        url: scene.audioUrl,
-        sceneId: scene.sceneId,
-        storyId: story.storyId,
-        scene,
-      });
-    }
-
+    // Narration audio is embedded in the scene card above; dialogue audio kept separate
     for (const line of scene.animationData?.dialogueLines || []) {
       if (!line.audioUrl) continue;
       assets.push({
@@ -833,6 +823,12 @@ export default function AssetLibraryPage() {
                             <button type="button" className="asset-card-placeholder" onClick={() => handleOpenAsset(asset)}>
                               {asset.category === 'characters' ? '👤' : asset.category === 'scenes' ? '🎬' : '📄'}
                             </button>
+                          )}
+                          {asset.audioUrl && asset.category === 'scenes' && (
+                            <div className="asset-card-narration-audio">
+                              <span className="asset-card-narration-label">🎙 Narration</span>
+                              <audio controls src={asset.audioUrl} />
+                            </div>
                           )}
                           <div className="asset-card-copy">
                             <strong>{asset.title}</strong>
