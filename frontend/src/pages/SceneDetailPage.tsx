@@ -1,116 +1,131 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { fetchStory, StorybookStory, StorybookScene } from '../services/storybook.service';
-import { generateSceneImage, updateScene, deleteScene } from '../services/scene.service';
+import { fetchEditorStory, generateSceneImage, generateSceneAllSpeech, generateSceneVideo, getStoryProductionConfig } from '../services/editor.service';
+import { outputFormatToAspectRatio } from '../types/productionConfig';
+import { updateScene, deleteScene } from '../services/scene.service';
+import { deriveSceneView } from '../components/production/production.utils';
+import { EditorStory, EditorScene } from '../types/editor';
 import { PageHeader } from '../components/common/PageHeader';
 import { BackButton } from '../components/common/BackButton';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { CloseIcon } from '../components/common/Icons';
-import { SceneAssetCard, AssetStatus } from '../components/scenes/SceneAssetCard';
+import { SceneAssetCard } from '../components/scenes/SceneAssetCard';
 import SceneModal from '../components/scenes/SceneModal';
 import '../components/scenes/scenes.css';
 
 export default function SceneDetailPage() {
   const { storyId, sceneId } = useParams<{ storyId: string; sceneId: string }>();
   const navigate = useNavigate();
-  const [story, setStory] = useState<StorybookStory | null>(null);
-  const [scene, setScene] = useState<StorybookScene | null>(null);
+  const [story, setStory] = useState<EditorStory | null>(null);
+  const [scene, setScene] = useState<EditorScene | null>(null);
   const [loading, setLoading] = useState(true);
-  const [generatingImage, setGeneratingImage] = useState(false);
+  const [activeAction, setActiveAction] = useState<'image' | 'voice' | 'video' | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [aspectRatio, setAspectRatio] = useState<string | undefined>(undefined);
 
-  useEffect(() => {
-    if (storyId) {
-      loadStory();
-    }
-  }, [storyId]);
-
-  async function loadStory() {
+  const loadStory = useCallback(async () => {
+    if (!storyId || !sceneId) return;
+    setLoading(true);
+    setApiError(null);
     try {
-      setLoading(true);
-      const data = await fetchStory(storyId!);
+      const data = await fetchEditorStory(storyId);
       setStory(data);
-      
-      const foundScene = data.scenes.find(s => s.sceneId === sceneId);
-      setScene(foundScene || null);
-    } catch (error) {
-      console.error('Failed to load story:', error);
-      setApiError('Failed to load story. Please try again.');
+      setScene(data.scenes.find((s) => s.sceneId === sceneId) || null);
+    } catch (err: any) {
+      setApiError(err?.message || 'Failed to load story.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [storyId, sceneId]);
 
-  async function handleGenerateImage() {
-    if (!scene || !story) return;
+  useEffect(() => {
+    void loadStory();
+  }, [loadStory]);
 
-    setGeneratingImage(true);
+  useEffect(() => {
+    if (!storyId) return;
+    let cancelled = false;
+    getStoryProductionConfig(storyId)
+      .then(({ config }) => {
+        if (!cancelled && config?.activeOutputFormat) {
+          setAspectRatio(outputFormatToAspectRatio(config.activeOutputFormat));
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [storyId]);
+
+  async function handleGenerateImage(forceRegenerate = false) {
+    if (!scene || !story || activeAction) return;
+    setActiveAction('image');
     setApiError(null);
-
     try {
-      const image = await generateSceneImage(
-        scene.sceneId,
-        story.storyId,
-        story.characters || []
-      );
-      
-      // Reload story to get updated scene data
-      const data = await fetchStory(storyId!);
-      setStory(data);
-      const foundScene = data.scenes.find(s => s.sceneId === sceneId);
-      setScene(foundScene || null);
-    } catch (error) {
-      console.error('Failed to generate image:', error);
-      setApiError('Failed to generate image. Please try again.');
+      await generateSceneImage(scene.sceneId, story.storyId, story.characters || [], undefined, {
+        cameraDirection: scene.cameraDirection || undefined,
+        aspectRatio,
+      });
+      await loadStory();
+    } catch (err: any) {
+      setApiError(err?.message || 'Failed to generate image.');
     } finally {
-      setGeneratingImage(false);
+      setActiveAction(null);
     }
   }
 
-  function handleEditScene() {
-    setIsEditing(true);
+  async function handleGenerateVoice(forceRegenerate = false) {
+    if (!scene || activeAction) return;
+    setActiveAction('voice');
+    setApiError(null);
+    try {
+      const result = await generateSceneAllSpeech(scene.sceneId, { forceRegenerate });
+      if (result.partialFailures && result.partialFailures.length > 0) {
+        setApiError(result.partialFailures.map((f) => f.error).join('; '));
+      }
+      await loadStory();
+    } catch (err: any) {
+      setApiError(err?.message || 'Failed to generate voice.');
+    } finally {
+      setActiveAction(null);
+    }
   }
 
-  async function handleUpdateScene(data: {
-    title?: string;
-    narration?: string;
-    number?: number;
-  }) {
-    if (!scene) return;
+  async function handleGenerateVideo() {
+    if (!scene || activeAction) return;
+    setActiveAction('video');
+    setApiError(null);
+    try {
+      await generateSceneVideo(scene.sceneId, scene.imageUrl || undefined, undefined, 'ffmpeg');
+      await loadStory();
+    } catch (err: any) {
+      setApiError(err?.message || 'Failed to generate video clip.');
+    } finally {
+      setActiveAction(null);
+    }
+  }
 
+  async function handleUpdateScene(data: { title?: string; narration?: string; number?: number }) {
+    if (!scene) return;
     try {
       setApiError(null);
       await updateScene(scene.sceneId, data);
       setIsEditing(false);
-      
-      // Reload story to get updated scene data
-      const updatedStory = await fetchStory(storyId!);
-      setStory(updatedStory);
-      const foundScene = updatedStory.scenes.find(s => s.sceneId === sceneId);
-      setScene(foundScene || null);
-    } catch (error) {
-      console.error('Failed to update scene:', error);
-      setApiError('Failed to update scene. Please try again.');
+      await loadStory();
+    } catch (err: any) {
+      setApiError(err?.message || 'Failed to update scene.');
     }
-  }
-
-  function handleDeleteScene() {
-    setDeleteConfirm(true);
   }
 
   async function confirmDeleteScene() {
     if (!scene) return;
-
     try {
       setApiError(null);
       await deleteScene(scene.sceneId);
       setDeleteConfirm(false);
       navigate(`/stories/${storyId}`);
-    } catch (error) {
-      console.error('Failed to delete scene:', error);
-      setApiError('Failed to delete scene. Please try again.');
+    } catch (err: any) {
+      setApiError(err?.message || 'Failed to delete scene.');
     }
   }
 
@@ -122,18 +137,57 @@ export default function SceneDetailPage() {
     return <div className="page">Scene not found</div>;
   }
 
+  const view = deriveSceneView(scene);
+
+  // Build asset statuses for the cards
+  const imageAsset = scene.image
+    ? { status: scene.image.status as 'completed' | 'generating' | 'pending' | 'failed', url: scene.image.imageUrl }
+    : view.image.status === 'missing' ? null : null;
+
+  const voiceAsset = (() => {
+    if (view.voice.status === 'not-needed') return { status: 'not-needed' as const };
+    if (view.voice.status === 'ready') {
+      const clips: Array<{ url: string; label: string }> = [];
+      if (scene.audioUrl) clips.push({ url: scene.audioUrl, label: 'Narration' });
+      const dialogueLines: any[] = Array.isArray((scene.animationData as any)?.dialogueLines)
+        ? (scene.animationData as any).dialogueLines : [];
+      dialogueLines
+        .filter((d) => d.audioUrl && (d.text || '').trim())
+        .forEach((d) => clips.push({ url: d.audioUrl, label: d.speaker || 'Dialogue' }));
+      return { status: 'completed' as const, url: scene.audioUrl || undefined, clips };
+    }
+    if (view.voice.status === 'failed') return { status: 'failed' as const };
+    if (view.voice.status === 'missing') return null;
+    return null;
+  })();
+
+  const animationAsset = (() => {
+    const instances = (scene.animationData as any)?.characterInstances;
+    const count = Array.isArray(instances) ? instances.length : 0;
+    if (count > 0) return { status: 'completed' as const, characterCount: count };
+    return { status: 'not-needed' as const };
+  })();
+
+  const videoAsset = scene.videoUrl
+    ? { status: 'completed' as const, url: scene.videoUrl }
+    : view.image.status !== 'ready'
+      ? { status: 'optional' as const }
+      : null;
+
+  const busy = activeAction !== null;
+
   return (
     <div className="page">
       <PageHeader
-        title={`${story.title} - Scene ${scene.number}`}
+        title={`${story.title} — Scene ${scene.number}`}
         subtitle={story.logline}
         actions={
           <div className="page-actions">
             <BackButton to={`/stories/${story.storyId}?tab=scenes`} label="Back to Scenes" />
-            <button className="btn btn-secondary btn-sm" onClick={handleEditScene}>
+            <button className="btn btn-secondary btn-sm" onClick={() => setIsEditing(true)}>
               Edit Scene
             </button>
-            <button className="btn btn-danger btn-sm" onClick={handleDeleteScene}>
+            <button className="btn btn-danger btn-sm" onClick={() => setDeleteConfirm(true)}>
               Delete Scene
             </button>
           </div>
@@ -165,25 +219,30 @@ export default function SceneDetailPage() {
           <div className="scene-assets-grid">
             <SceneAssetCard
               type="image"
-              asset={scene.image ? {
-                status: scene.image.status as any,
-                url: scene.image.imageUrl,
-              } : null}
-              onGenerate={handleGenerateImage}
-              onRegenerate={handleGenerateImage}
-              disabled={generatingImage}
+              asset={imageAsset}
+              onGenerate={() => void handleGenerateImage(false)}
+              onRegenerate={() => void handleGenerateImage(true)}
+              disabled={busy}
             />
             <SceneAssetCard
               type="voice"
-              asset={null}
+              asset={voiceAsset}
+              onGenerate={() => void handleGenerateVoice(false)}
+              onRegenerate={() => void handleGenerateVoice(true)}
+              disabled={busy}
             />
             <SceneAssetCard
               type="animation"
-              asset={null}
+              asset={animationAsset}
+              editorUrl={`/stories/${storyId}`}
             />
             <SceneAssetCard
               type="video"
-              asset={null}
+              asset={videoAsset}
+              onGenerate={view.image.status === 'ready' ? () => void handleGenerateVideo() : undefined}
+              onRegenerate={view.image.status === 'ready' ? () => void handleGenerateVideo() : undefined}
+              disabled={busy}
+              disabledReason={view.image.status !== 'ready' ? 'Generate an image first' : undefined}
             />
           </div>
         </div>

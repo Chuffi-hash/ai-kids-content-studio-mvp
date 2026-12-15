@@ -96,6 +96,7 @@ export interface StructuredStory {
   estimatedDurationSeconds: number;
   characters: StructuredCharacter[];
   scenes: StructuredScene[];
+  language?: string;
   platform?: string;
   aspectRatio?: string;
   hook?: string;

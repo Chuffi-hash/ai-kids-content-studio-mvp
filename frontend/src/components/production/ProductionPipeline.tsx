@@ -50,6 +50,14 @@ export default function ProductionPipeline({
   const stopRequestedRef = useRef(false);
   const storyRef = useRef(story);
   storyRef.current = story;
+  // Track the storyId that was current when this pipeline mounted
+  const mountedStoryIdRef = useRef(story.storyId);
+  mountedStoryIdRef.current = story.storyId;
+
+  // Stop "Generate Missing" when this pipeline is unmounted (story switched or page left)
+  useEffect(() => {
+    return () => { stopRequestedRef.current = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,8 +160,11 @@ export default function ProductionPipeline({
     let freshScenes: EditorScene[] | null = null;
     try {
       const fresh = await fetchEditorStory(story.storyId);
-      onStoryChange(fresh);
-      freshScenes = fresh.scenes;
+      // Only propagate if the user is still on this story
+      if (mountedStoryIdRef.current === story.storyId) {
+        onStoryChange(fresh);
+        freshScenes = fresh.scenes;
+      }
     } catch {}
 
     if (failure) {

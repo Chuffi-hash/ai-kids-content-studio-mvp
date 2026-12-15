@@ -541,6 +541,12 @@ productionRouter.post('/story/:storyId/export-variations', async (req, res) => {
   }
 });
 
+productionRouter.get('/story/:storyId/exports', (req, res) => {
+  const { storyId } = req.params;
+  const jobs = videoAssemblyService.getJobsByStory(storyId);
+  return res.json({ success: true, jobs });
+});
+
 productionRouter.get('/export/:jobId', (req, res) => {
   const { jobId } = req.params;
   const job = videoAssemblyService.getJob(jobId);

@@ -34,6 +34,7 @@ export interface TopToolbarProps {
   title: string;
   onTitleChange: (newTitle: string) => void;
   onBack: () => void;
+  onOpenProduction?: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -83,6 +84,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   title,
   onTitleChange,
   onBack,
+  onOpenProduction,
   canUndo,
   canRedo,
   onUndo,
@@ -505,6 +507,19 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
           <ArrowLeftIcon size={14} />
           {vis.showBackLabel && <span className="ed-tb-btn-label">Stories</span>}
         </button>
+
+        {onOpenProduction && (
+          <button
+            type="button"
+            className={`ed-tb-btn ${!vis.showBackLabel ? 'icon-only' : ''}`}
+            onClick={onOpenProduction}
+            title="Open this story's production dashboard"
+            aria-label="Open production dashboard"
+          >
+            <FilmIcon size={14} />
+            {vis.showBackLabel && <span className="ed-tb-btn-label">Production</span>}
+          </button>
+        )}
 
         <div className="ed-tb-title-wrap">
           <input

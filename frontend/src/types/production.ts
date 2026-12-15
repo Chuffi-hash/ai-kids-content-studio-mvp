@@ -10,6 +10,10 @@ export interface ProductionTrackInfo {
   status: ProductionTrackStatus;
   url?: string;
   error?: string;
+  /** Audio clips for voice tracks: narration + each dialogue line */
+  clips?: Array<{ url: string; label: string }>;
+  /** e.g. "2 of 3 voiced" label for partially-voiced scenes */
+  partialLabel?: string;
 }
 
 export interface ProductionSceneView {

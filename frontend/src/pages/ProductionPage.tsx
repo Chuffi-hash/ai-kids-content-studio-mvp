@@ -65,6 +65,13 @@ export default function ProductionPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // If stories are already loaded but no storyId (e.g. after navigate('/production')), pick first
+  useEffect(() => {
+    if (!storyId && stories.length > 0 && !loadingStories) {
+      navigate(`/production/${stories[0].storyId}`, { replace: true });
+    }
+  }, [storyId, stories, loadingStories, navigate]);
+
   const loadStory = useCallback(() => {
     if (!storyId) { setStory(null); return () => {}; }
     let cancelled = false;

@@ -171,3 +171,58 @@ test('ready count excludes scenes with not-needed voice (voice-only ready)', () 
   const counts = countSceneFilters([noVoiceScene], 0);
   assert.equal(counts.ready, 1);
 });
+
+// ── voice clips ───────────────────────────────────────────────────────────────
+
+test('voice track ready includes narration clip', () => {
+  const view = deriveSceneView(baseScene({ narration: 'Once upon a time.', audioUrl: '/storage/n.mp3' }));
+  assert.equal(view.voice.status, 'ready');
+  assert.ok(Array.isArray(view.voice.clips), 'clips should be an array');
+  assert.equal(view.voice.clips!.length, 1);
+  assert.equal(view.voice.clips![0].label, 'Narration');
+  assert.equal(view.voice.clips![0].url, '/storage/n.mp3');
+});
+
+test('voice track ready includes dialogue clips', () => {
+  const view = deriveSceneView(
+    baseScene({
+      animationData: {
+        dialogueLines: [
+          { id: 'd1', text: 'Hello!', speaker: 'Milo', audioUrl: '/storage/d1.mp3', audioStatus: 'completed' },
+          { id: 'd2', text: 'Hi there!', speaker: 'Luna', audioUrl: '/storage/d2.mp3', audioStatus: 'completed' },
+        ],
+      },
+    }),
+  );
+  assert.equal(view.voice.status, 'ready');
+  assert.equal(view.voice.clips!.length, 2);
+  assert.equal(view.voice.clips![0].label, 'Milo');
+  assert.equal(view.voice.clips![1].label, 'Luna');
+});
+
+test('voice track missing with partialLabel when some dialogue is voiced', () => {
+  const view = deriveSceneView(
+    baseScene({
+      narration: 'Once upon a time.',
+      // no audioUrl for narration
+      animationData: {
+        dialogueLines: [
+          { id: 'd1', text: 'Hello!', speaker: 'Milo', audioUrl: '/storage/d1.mp3', audioStatus: 'completed' },
+        ],
+      },
+    }),
+  );
+  assert.equal(view.voice.status, 'missing');
+  assert.ok(view.voice.partialLabel, 'should have partialLabel');
+  assert.ok(view.voice.partialLabel!.includes('of'), 'partialLabel should say "X of Y"');
+});
+
+test('SceneDetailPage no longer uses hardcoded asset={null} for voice or video', async () => {
+  // Verify the SceneDetailPage source does not contain the old hardcoded null pattern
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/pages/SceneDetailPage.tsx', import.meta.url), 'utf8');
+  // Old code had:  asset={null}\n            />\n            <SceneAssetCard\n              type="animation"
+  // which means voice and animation were hardcoded null.
+  assert.ok(!src.includes('type="voice"\n              asset={null}'), 'voice asset should not be hardcoded null');
+  assert.ok(!src.includes('type="video"\n              asset={null}'), 'video asset should not be hardcoded null');
+});

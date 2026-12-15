@@ -2502,6 +2502,7 @@ export default function StoryDetailPage() {
         storyId={story.storyId}
         onTitleChange={handleTitleChange}
         onBack={() => navigate('/stories')}
+        onOpenProduction={() => navigate(`/production/${story.storyId}`)}
         canUndo={canUndo}
         canRedo={canRedo}
         onUndo={handleUndo}

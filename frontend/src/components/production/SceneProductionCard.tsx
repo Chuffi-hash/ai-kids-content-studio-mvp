@@ -40,6 +40,7 @@ function ProductionTrack({
   label,
   status,
   error,
+  partialLabel,
   onGenerate,
   showRegenerate,
 }: {
@@ -47,6 +48,7 @@ function ProductionTrack({
   label: string;
   status: ProductionTrackStatus;
   error?: string;
+  partialLabel?: string;
   onGenerate?: () => void;
   showRegenerate?: boolean;
 }) {
@@ -54,7 +56,10 @@ function ProductionTrack({
     <div className="production-track">
       <span className="production-track-icon">{icon}</span>
       <span className="production-track-label">{label}</span>
-      <StatusBadge status={status} />
+      {partialLabel
+        ? <span className="production-status-badge production-status-badge--missing">{partialLabel}</span>
+        : <StatusBadge status={status} />
+      }
       {status === 'missing' && onGenerate && (
         <button className="track-action track-action--generate" onClick={onGenerate}>Generate</button>
       )}
@@ -110,9 +115,20 @@ export default function SceneProductionCard({ scene, storyId, activeTrack, onGen
           label="Voice"
           status={voiceStatus}
           error={scene.voice.error}
+          partialLabel={voiceStatus === 'missing' ? scene.voice.partialLabel : undefined}
           onGenerate={!activeTrack ? () => onGenerateTrack(scene.sceneId, 'voice') : undefined}
           showRegenerate
         />
+        {voiceStatus === 'ready' && scene.voice.clips && scene.voice.clips.length > 0 && (
+          <div className="production-voice-players">
+            {scene.voice.clips.map((clip, i) => (
+              <div key={i} className="production-voice-row">
+                <span className="production-voice-label">{clip.label}</span>
+                <audio controls src={resolveAssetUrl(clip.url)} preload="none" className="production-voice-player" />
+              </div>
+            ))}
+          </div>
+        )}
         <div className="production-track">
           <span className="production-track-icon"><ClapperboardIcon size={14} /></span>
           <span className="production-track-label">Animation</span>
@@ -131,7 +147,7 @@ export default function SceneProductionCard({ scene, storyId, activeTrack, onGen
 
       <div className="production-scene-footer">
         <span />
-        <Link to={editorSceneUrl}>Open in Editor ↗</Link>
+        <Link to={editorSceneUrl}>Scene details ↗</Link>
       </div>
     </article>
   );

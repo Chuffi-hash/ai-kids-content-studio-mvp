@@ -409,7 +409,7 @@ export class AudioGenerationService {
     const emotion = options.emotion || savedNarration.emotion || 'neutral';
     const emotionIntensity = options.emotionIntensity !== undefined
       ? options.emotionIntensity
-      : (useSaved ? savedNarration.emotionIntensity : undefined);
+      : savedNarration.emotionIntensity;
     const effectiveLang = resolveEffectiveLanguage({
       lang,
       text: narration,

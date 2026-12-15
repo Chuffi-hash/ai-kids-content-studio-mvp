@@ -640,6 +640,16 @@ export async function cancelExportJob(jobId: string): Promise<ExportJobStatus> {
   return data.job || data;
 }
 
+export async function listStoryExportJobs(storyId: string): Promise<ExportJobStatus[]> {
+  const res = await fetch(`${API_URL}/api/production/story/${storyId}/exports`);
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw new Error(error.message || 'Failed to list export jobs');
+  }
+  const data = await res.json();
+  return data.jobs || [];
+}
+
 export async function getSceneVersions(sceneId: string): Promise<SceneVersionItem[]> {
   const res = await fetch(`${API_URL}/api/content/scenes/${sceneId}/versions`);
   if (!res.ok) throw new Error('Failed to get scene versions');

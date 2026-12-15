@@ -345,6 +345,15 @@ export class VideoAssemblyService {
   }
 
   /**
+   * Lists export jobs for a story, newest first.
+   */
+  getJobsByStory(storyId: string): ExportJob[] {
+    return Array.from(jobs.values())
+      .filter((j) => j.storyId === storyId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  /**
    * Executes the full video assembly pipeline using FFmpeg or Remotion.
    */
   private async processExport(options: {

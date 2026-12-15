@@ -29,8 +29,23 @@ function deriveVoiceTrack(scene: EditorScene): ProductionTrackInfo {
 
   const narrationReady = !needsNarration || Boolean(scene.audioUrl);
   const dialogueReady = dialogueWithText.every((d) => Boolean(d.audioUrl));
+
   if (narrationReady && dialogueReady) {
-    return { status: 'ready', url: scene.audioUrl || undefined };
+    // Build clip list for audio players
+    const clips: Array<{ url: string; label: string }> = [];
+    if (scene.audioUrl) clips.push({ url: scene.audioUrl, label: 'Narration' });
+    dialogueWithText
+      .filter((d) => d.audioUrl)
+      .forEach((d) => clips.push({ url: d.audioUrl, label: d.speaker || 'Dialogue' }));
+    return { status: 'ready', url: scene.audioUrl || undefined, clips };
+  }
+
+  // Partial: some dialogue voiced but narration missing (or some dialogue missing)
+  const totalNeeded = (needsNarration ? 1 : 0) + dialogueWithText.length;
+  const totalVoiced = (narrationReady ? (needsNarration ? 1 : 0) : 0) +
+    dialogueWithText.filter((d) => Boolean(d.audioUrl)).length;
+  if (totalVoiced > 0) {
+    return { status: 'missing', partialLabel: `${totalVoiced} of ${totalNeeded} voiced` };
   }
   return { status: 'missing' };
 }

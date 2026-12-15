@@ -174,11 +174,8 @@ const INTERJECTION_RE = /^(वाह[!,]?|अरे वाह[!,]?|ओह[!,]?|�
 
 /** Returns the first "word" (grapheme cluster, word-like) in a string. */
 function firstWord(text: string): string {
-  const segs = [...segmenter.segment(text)];
-  for (const s of segs) {
-    if (s.isWordLike && s.segment.trim()) return s.segment.toLowerCase();
-  }
-  return '';
+  const spans = wordSpans(text);
+  return spans.length > 0 ? spans[0].segment.toLowerCase() : '';
 }
 
 /** Sample variance of an array of numbers. */
@@ -209,7 +206,7 @@ export function lintStory(lines: StoryLine[], language: 'hi' | 'en' = 'hi'): Sto
     const fw = firstWord(line.text);
     if (fw) openings.push(fw);
 
-    const words = [...segmenter.segment(line.text)].filter((s) => s.isWordLike).length;
+    const words = wordSpans(line.text).length;
     wordCounts.push(words);
 
     if (line.emotion) {
