@@ -201,6 +201,7 @@ export default function AssetLibraryPage() {
   const [isMovingAssets, setIsMovingAssets] = useState(false);
   const [showDeleteAssetsConfirm, setShowDeleteAssetsConfirm] = useState(false);
   const [isDeletingAssets, setIsDeletingAssets] = useState(false);
+  const [isOrganizing, setIsOrganizing] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -468,6 +469,46 @@ export default function AssetLibraryPage() {
     }
   }
 
+  async function autoOrganizeByScene() {
+    if (!selectedStoryId || !storyBundle || isOrganizing) return;
+    setIsOrganizing(true);
+    setError(null);
+    try {
+      const scenes = [...storyBundle.scenes].sort((a, b) => a.number - b.number);
+      let currentFolders = [...folders];
+      const sceneToFolderId: Record<string, string> = {};
+
+      for (const scene of scenes) {
+        const folderName = `Scene ${scene.number}`;
+        let folder = currentFolders.find((f) => f.name === folderName && !f.parentId);
+        if (!folder) {
+          folder = await createStoryAssetFolder(selectedStoryId, { name: folderName, parentId: null });
+          currentFolders.push(folder);
+        }
+        sceneToFolderId[scene.sceneId] = folder.id;
+      }
+
+      for (const scene of scenes) {
+        const folderId = sceneToFolderId[scene.sceneId];
+        if (!folderId) continue;
+        const sceneAssets = assets.filter((a) => a.sceneId === scene.sceneId);
+        if (sceneAssets.length === 0) continue;
+        await moveStoryAssetsToFolder(
+          selectedStoryId,
+          sceneAssets.map((a) => ({ assetType: a.assetType, assetId: a.assetId })),
+          folderId,
+        );
+      }
+
+      await reloadFolders();
+      setActiveLocation({ kind: 'all' });
+    } catch (organizeError: any) {
+      setError(organizeError?.message || 'Could not auto-organize assets');
+    } finally {
+      setIsOrganizing(false);
+    }
+  }
+
   function getFolderPath(folderId: string): string {
     const pathSegments: string[] = [];
     const visited = new Set<string>();
@@ -666,9 +707,20 @@ export default function AssetLibraryPage() {
                 <h2>{selectedStory?.title || 'Project assets'}</h2>
                 <code className="asset-project-id">{selectedStoryId}</code>
               </div>
-              <button type="button" className="btn btn-primary" onClick={() => { setFolderName(''); setFolderDialog('create'); }}>
-                ＋ New folder
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void autoOrganizeByScene()}
+                  disabled={isOrganizing || !storyBundle || storyBundle.scenes.length === 0}
+                  title="Create Scene 1, Scene 2… folders and move each scene's assets into them"
+                >
+                  {isOrganizing ? 'Organizing…' : '📂 Auto-organize by scene'}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={() => { setFolderName(''); setFolderDialog('create'); }}>
+                  ＋ New folder
+                </button>
+              </div>
             </div>
 
             {loadingProject ? (
