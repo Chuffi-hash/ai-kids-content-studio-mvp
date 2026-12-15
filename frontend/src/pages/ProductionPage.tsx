@@ -10,7 +10,7 @@ import "./asset-library.css";
 import "../components/production/production-pipeline.css";
 
 const ZERO_COUNTS: Record<ProductionFilter, number> = {
-  all: 0, 'needs-work': 0, 'missing-image': 0, 'missing-voice': 0, failed: 0, ready: 0, exports: 0,
+  all: 0, 'needs-work': 0, 'missing-image': 0, 'missing-voice': 0, failed: 0, ready: 0, exports: 0, publish: 0,
 };
 
 const FILTER_OPTS: Array<{ id: ProductionFilter; icon: string; label: string }> = [
@@ -21,6 +21,7 @@ const FILTER_OPTS: Array<{ id: ProductionFilter; icon: string; label: string }> 
   { id: 'failed',        icon: '❌', label: 'Failed' },
   { id: 'ready',         icon: '✅', label: 'Ready' },
   { id: 'exports',       icon: '📦', label: 'Exports' },
+  { id: 'publish',       icon: '🚀', label: 'Publish' },
 ];
 
 export default function ProductionPage() {

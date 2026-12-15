@@ -36,4 +36,19 @@ export type ProductionFilter =
   | 'missing-voice'
   | 'failed'
   | 'ready'
-  | 'exports';
+  | 'exports'
+  | 'publish';
+
+/** Metadata saved per story for social publishing */
+export interface PublishMetadata {
+  title: string;
+  description: string;
+  hashtags: string;          // comma-separated e.g. "#kids #story"
+  category: string;          // e.g. "Education"
+  language: string;          // e.g. "hi" | "en"
+  targetAudience: 'kids' | 'general';
+  visibility: 'public' | 'unlisted' | 'private';
+  platforms: Array<'youtube' | 'youtube_shorts' | 'instagram' | 'tiktok' | 'facebook'>;
+  scheduleAt: string;        // ISO date string or ''
+  customThumbnailUrl: string;
+}

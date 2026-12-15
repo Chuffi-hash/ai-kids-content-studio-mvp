@@ -4,6 +4,8 @@ import { ProductionFilter, ProductionTrackType } from '../../types/production';
 import PipelineProgress from './PipelineProgress';
 import SceneProductionList from './SceneProductionList';
 import { ExportModal } from '../editor/ExportModal';
+import PublishPanel from './PublishPanel';
+import PreviewModal from './PreviewModal';
 import {
   deriveSceneView,
   deriveSceneViews,
@@ -47,6 +49,7 @@ export default function ProductionPipeline({
   const [aspectRatio, setAspectRatio] = useState<string | undefined>(undefined);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [exportJobs, setExportJobs] = useState<ExportJobStatus[]>([]);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const stopRequestedRef = useRef(false);
   const storyRef = useRef(story);
   storyRef.current = story;
@@ -234,6 +237,9 @@ export default function ProductionPipeline({
             <code className="asset-project-id">{story.storyId}</code>
           </div>
           <div className="production-heading-actions">
+            <button className="btn btn-secondary" onClick={() => setIsPreviewOpen(true)}>
+              ▶ Preview
+            </button>
             {isRunningAll ? (
               <button className="btn btn-secondary" onClick={() => { stopRequestedRef.current = true; }}>
                 Stop
@@ -249,27 +255,34 @@ export default function ProductionPipeline({
           </div>
         </div>
 
-        <div className="production-toolbar">
-          <PipelineProgress scenes={overriddenViews} />
-          <div className="asset-search">
-            <SearchIcon size={14} className="asset-search-icon" />
-            <input
-              type="search"
-              value={sceneSearch}
-              onChange={(e) => onSceneSearchChange(e.target.value)}
-              placeholder="Search scenes…"
-              aria-label="Search scenes"
-            />
+        {filter !== 'publish' && (
+          <div className="production-toolbar">
+            <PipelineProgress scenes={overriddenViews} />
+            <div className="asset-search">
+              <SearchIcon size={14} className="asset-search-icon" />
+              <input
+                type="search"
+                value={sceneSearch}
+                onChange={(e) => onSceneSearchChange(e.target.value)}
+                placeholder="Search scenes…"
+                aria-label="Search scenes"
+              />
+            </div>
+            <span className="asset-explorer-count">
+              {displayedScenes.length} {displayedScenes.length === 1 ? 'scene' : 'scenes'}
+            </span>
           </div>
-          <span className="asset-explorer-count">
-            {displayedScenes.length} {displayedScenes.length === 1 ? 'scene' : 'scenes'}
-          </span>
-        </div>
+        )}
       </div>
 
       {/* Scrolling body */}
       <div className="asset-explorer-body production-body">
-        {filter === 'exports' ? (
+        {filter === 'publish' ? (
+          <PublishPanel
+            story={story}
+            onPreview={() => setIsPreviewOpen(true)}
+          />
+        ) : filter === 'exports' ? (
           <div className="production-export-panel">
             {exportJobs.length === 0 ? (
               <div className="production-export-empty">
@@ -317,6 +330,14 @@ export default function ProductionPipeline({
           />
         )}
       </div>
+
+      {isPreviewOpen && (
+        <PreviewModal
+          storyId={story.storyId}
+          format={aspectRatio || '16:9'}
+          onClose={() => setIsPreviewOpen(false)}
+        />
+      )}
 
       <ExportModal
         isOpen={isExportOpen}

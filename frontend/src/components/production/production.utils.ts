@@ -117,7 +117,7 @@ export function filterSceneViews(
     );
   else if (filter === 'failed') result = views.filter(hasFailed);
   else if (filter === 'ready') result = views.filter(isFullyReady);
-  // 'all' and 'exports' pass all scenes through (exports shows the export panel)
+  // 'all', 'exports' and 'publish' pass all scenes through (panel shown by parent)
 
   const q = search.trim().toLowerCase();
   if (q) result = result.filter((v) => v.title.toLowerCase().includes(q) || v.narration.toLowerCase().includes(q));
@@ -138,5 +138,6 @@ export function countSceneFilters(
     failed: views.filter(hasFailed).length,
     ready: views.filter(isFullyReady).length,
     exports: exportCount,
+    publish: 0,  // publish panel is always available; count is cosmetic
   };
 }
