@@ -11,6 +11,7 @@ import {
   uploadShotAsset,
   deleteShotRecord,
   restoreShotPromptVersion,
+  generateShotInFlow,
 } from '../../services/shot.service';
 import {
   SparklesIcon,
@@ -127,6 +128,7 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedShotId, setCopiedShotId] = useState<string | null>(null);
   const [copiedVideoShotId, setCopiedVideoShotId] = useState<string | null>(null);
+  const [generatingShotId, setGeneratingShotId] = useState<string | null>(null);
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
   const [historyModalShot, setHistoryModalShot] = useState<CinematicShot | null>(null);
   const [instructionModal, setInstructionModal] = useState<{ shotId: string; type: 'background' | 'video' | 'both' } | null>(null);
@@ -281,6 +283,31 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
     }
   };
 
+  const handleGenerateShotInFlow = async (shotId: string) => {
+    setGeneratingShotId(shotId);
+    setError(null);
+    try {
+      const res = await generateShotInFlow(shotId);
+      if (res.message) {
+        // Job submitted — image will arrive via background worker; reload shots after a moment
+        setTimeout(() => loadShots(), 8000);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to start Flow generation');
+    } finally {
+      setGeneratingShotId(null);
+    }
+  };
+
+  const getShotMode = (shot: CinematicShot): 'animated' | 'painted' => {
+    return (shot as any).shotDirection?.mode || 'animated';
+  };
+
+  const handleSetShotMode = (shotId: string, mode: 'animated' | 'painted', shot: CinematicShot) => {
+    const existing = (shot as any).shotDirection || {};
+    handleUpdateField(shotId, { shotDirection: { ...existing, mode } } as any);
+  };
+
   // Filter shots if activeSceneId is provided, or show all
   const filteredShots = activeSceneId
     ? shots.filter((s) => s.sceneId === activeSceneId)
@@ -395,13 +422,16 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
         {filteredShots.map((shot, idx) => {
           const isApproved = shot.approvalStatus === 'approved';
           const hasAsset = Boolean(shot.backgroundUrl || shot.videoUrl);
+          const shotMode = getShotMode(shot);
+          const isPainted = shotMode === 'painted';
+          const isGeneratingThis = generatingShotId === shot.shotId;
 
           return (
             <div
               key={shot.shotId}
               style={{
                 background: 'var(--ed-surface, #ffffff)',
-                border: '1px solid ' + (isApproved ? 'rgba(16, 185, 129, 0.4)' : 'var(--ed-border, #e2e8f0)'),
+                border: '1px solid ' + (isApproved ? 'rgba(16, 185, 129, 0.4)' : isPainted ? 'rgba(249, 115, 22, 0.35)' : 'var(--ed-border, #e2e8f0)'),
                 borderRadius: '10px',
                 padding: '14px',
                 display: 'flex',
@@ -413,7 +443,7 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
               {/* Shot Top Row */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 700, background: '#7c3aed', color: '#ffffff', padding: '2px 8px', borderRadius: '4px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, background: isPainted ? '#ea580c' : '#7c3aed', color: '#ffffff', padding: '2px 8px', borderRadius: '4px' }}>
                     Shot {shot.number}
                   </span>
                   <input
@@ -424,7 +454,40 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
                   />
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {/* Mode Toggle */}
+                  <div style={{ display: 'inline-flex', borderRadius: '6px', border: '1px solid var(--ed-border, #cbd5e1)', overflow: 'hidden', fontSize: '11px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleSetShotMode(shot.shotId, 'animated', shot)}
+                      style={{
+                        padding: '3px 8px',
+                        border: 'none',
+                        background: !isPainted ? '#7c3aed' : 'transparent',
+                        color: !isPainted ? '#fff' : '#64748b',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Animated
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetShotMode(shot.shotId, 'painted', shot)}
+                      style={{
+                        padding: '3px 8px',
+                        border: 'none',
+                        borderLeft: '1px solid var(--ed-border, #cbd5e1)',
+                        background: isPainted ? '#ea580c' : 'transparent',
+                        color: isPainted ? '#fff' : '#64748b',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Painted
+                    </button>
+                  </div>
+
                   <span style={{ fontSize: '11px', color: '#64748b' }}>
                     {(shot.durationMs / 1000).toFixed(1)}s
                   </span>
@@ -451,6 +514,50 @@ export const ShotPlanningPanel: React.FC<ShotPlanningPanelProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Generate in Flow row (painted shots only) */}
+              {isPainted && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(249, 115, 22, 0.06)', border: '1px solid rgba(249, 115, 22, 0.2)', borderRadius: '6px', padding: '8px 10px' }}>
+                  {shot.backgroundUrl ? (
+                    <img src={shot.backgroundUrl} alt="Painted shot" style={{ width: '56px', height: '32px', objectFit: 'cover', borderRadius: '4px', flexShrink: 0 }} />
+                  ) : (
+                    <span style={{ fontSize: '20px' }}>🖼️</span>
+                  )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#c2410c' }}>
+                      {shot.backgroundUrl ? 'Painted picture attached' : 'Painted shot — no picture yet'}
+                    </span>
+                    <p style={{ margin: '1px 0 0 0', fontSize: '11px', color: '#78716c' }}>
+                      {shot.backgroundUrl
+                        ? 'Characters will be hidden; camera movement still applies.'
+                        : 'Generate or upload a picture with both characters in the scene.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateShotInFlow(shot.shotId)}
+                    disabled={isGeneratingThis}
+                    style={{
+                      flexShrink: 0,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '11px',
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid rgba(249, 115, 22, 0.4)',
+                      background: isGeneratingThis ? 'rgba(249, 115, 22, 0.08)' : 'rgba(249, 115, 22, 0.12)',
+                      color: '#c2410c',
+                      cursor: isGeneratingThis ? 'not-allowed' : 'pointer',
+                      fontWeight: 600,
+                    }}
+                    title="Send to Google Flow to generate a painted picture with both characters"
+                  >
+                    <SparklesIcon size={12} />
+                    <span>{isGeneratingThis ? 'Sending...' : 'Generate in Flow'}</span>
+                  </button>
+                </div>
+              )}
 
               {/* Shot Framing & Camera Controls */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px', fontSize: '11.5px' }}>

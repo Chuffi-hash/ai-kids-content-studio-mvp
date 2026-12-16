@@ -20,25 +20,41 @@ const MIN_EDGE_SENTENCE_PAUSE_SEC = 0.45;
 
 export const EDGE_VOICES_CATALOGUE: SupportedVoice[] = [
   // Hindi — Microsoft Neural (best free Hindi voices available)
-  { id: 'edge_hi_swara',  name: 'Swara (Hindi Female - Microsoft Neural)', gender: 'female', lang: 'hi', accent: 'Hindi' },
-  { id: 'edge_hi_madhur', name: 'Madhur (Hindi Male - Microsoft Neural)',   gender: 'male',   lang: 'hi', accent: 'Hindi' },
+  { id: 'edge_hi_swara',        name: 'Swara — Hindi Female (Microsoft Neural)',        gender: 'female', lang: 'hi', accent: 'Hindi' },
+  { id: 'edge_hi_swara_young',  name: 'Swara Young — Hindi Female (higher pitch)',      gender: 'female', lang: 'hi', accent: 'Hindi' },
+  { id: 'edge_hi_swara_mature', name: 'Swara Mature — Hindi Female (lower pitch)',      gender: 'female', lang: 'hi', accent: 'Hindi' },
+  { id: 'edge_hi_madhur',       name: 'Madhur — Hindi Male (Microsoft Neural)',         gender: 'male',   lang: 'hi', accent: 'Hindi' },
+  { id: 'edge_hi_madhur_young', name: 'Madhur Young — Hindi Male (higher pitch)',       gender: 'male',   lang: 'hi', accent: 'Hindi' },
+  { id: 'edge_hi_madhur_deep',  name: 'Madhur Deep — Hindi Male (lower pitch)',         gender: 'male',   lang: 'hi', accent: 'Hindi' },
   // English
-  { id: 'edge_en_aria',   name: 'Aria (English Female - Microsoft Neural)', gender: 'female', lang: 'en-us', accent: 'American' },
-  { id: 'edge_en_guy',    name: 'Guy (English Male - Microsoft Neural)',     gender: 'male',   lang: 'en-us', accent: 'American' },
-  { id: 'edge_en_jenny',  name: 'Jenny (English Female - Microsoft Neural)', gender: 'female', lang: 'en-us', accent: 'American' },
-  { id: 'edge_en_ryan',   name: 'Ryan (English Male - British Neural)',      gender: 'male',   lang: 'en-gb', accent: 'British' },
-  { id: 'edge_en_sonia',  name: 'Sonia (English Female - British Neural)',   gender: 'female', lang: 'en-gb', accent: 'British' },
+  { id: 'edge_en_aria',   name: 'Aria (English Female - Microsoft Neural)',  gender: 'female', lang: 'en-us', accent: 'American' },
+  { id: 'edge_en_guy',    name: 'Guy (English Male - Microsoft Neural)',      gender: 'male',   lang: 'en-us', accent: 'American' },
+  { id: 'edge_en_jenny',  name: 'Jenny (English Female - Microsoft Neural)',  gender: 'female', lang: 'en-us', accent: 'American' },
+  { id: 'edge_en_ryan',   name: 'Ryan (English Male - British Neural)',       gender: 'male',   lang: 'en-gb', accent: 'British' },
+  { id: 'edge_en_sonia',  name: 'Sonia (English Female - British Neural)',    gender: 'female', lang: 'en-gb', accent: 'British' },
 ];
 
-// Map internal voice IDs to Edge TTS short names
+// Map internal voice IDs to Edge TTS short names (variants share the base voice's short name)
 const EDGE_ID_TO_SHORTNAME: Record<string, string> = {
-  edge_hi_swara:  'hi-IN-SwaraNeural',
-  edge_hi_madhur: 'hi-IN-MadhurNeural',
-  edge_en_aria:   'en-US-AriaNeural',
-  edge_en_guy:    'en-US-GuyNeural',
-  edge_en_jenny:  'en-US-JennyNeural',
-  edge_en_ryan:   'en-GB-RyanNeural',
-  edge_en_sonia:  'en-GB-SoniaNeural',
+  edge_hi_swara:        'hi-IN-SwaraNeural',
+  edge_hi_swara_young:  'hi-IN-SwaraNeural',
+  edge_hi_swara_mature: 'hi-IN-SwaraNeural',
+  edge_hi_madhur:       'hi-IN-MadhurNeural',
+  edge_hi_madhur_young: 'hi-IN-MadhurNeural',
+  edge_hi_madhur_deep:  'hi-IN-MadhurNeural',
+  edge_en_aria:         'en-US-AriaNeural',
+  edge_en_guy:          'en-US-GuyNeural',
+  edge_en_jenny:        'en-US-JennyNeural',
+  edge_en_ryan:         'en-GB-RyanNeural',
+  edge_en_sonia:        'en-GB-SoniaNeural',
+};
+
+/** Base pitch offset (Hz) applied before emotion pitch — makes character variants sound distinct. */
+const VOICE_BASE_PITCH_HZ: Record<string, number> = {
+  edge_hi_swara_young:  20,
+  edge_hi_swara_mature: -15,
+  edge_hi_madhur_young: 20,
+  edge_hi_madhur_deep:  -20,
 };
 
 // Map Kokoro/Fish voice IDs to their Edge equivalent by gender/language
@@ -185,6 +201,12 @@ export class EdgeTTSProvider implements TTSProvider {
     const finalRate = speedPct + emotionRatePct;
     const rateStr = finalRate >= 0 ? `+${finalRate}%` : `${finalRate}%`;
 
+    // Combine base (voice-variant) pitch + emotion pitch
+    const basePitchHz = VOICE_BASE_PITCH_HZ[edgeVoiceId] ?? 0;
+    const emotionPitchHz = parseInt(emotionParams.pitch) || 0;
+    const finalPitchHz = basePitchHz + emotionPitchHz;
+    const pitchStr = finalPitchHz >= 0 ? `+${finalPitchHz}Hz` : `${finalPitchHz}Hz`;
+
     const effect = (options.effect as string) || 'normal';
     const sentences = splitIntoSentences(text.trim());
 
@@ -195,7 +217,7 @@ export class EdgeTTSProvider implements TTSProvider {
     try {
       for (let i = 0; i < sentences.length; i++) {
         const segFile = `${tmpRoot}_seg${i}.mp3`;
-        await this._synthesizeSentence(sentences[i], shortName, rateStr, emotionParams.pitch, segFile);
+        await this._synthesizeSentence(sentences[i], shortName, rateStr, pitchStr, segFile);
         segmentFiles.push(segFile);
       }
 

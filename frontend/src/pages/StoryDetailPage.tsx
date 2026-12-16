@@ -281,6 +281,44 @@ export default function StoryDetailPage() {
     loadStoryData();
   }, [loadStoryData]);
 
+  // Lightweight audio-only refresh used after Generate All Story Audio completes.
+  // Does NOT show the full-page loader or clear UI selections.
+  const refreshSceneAudio = useCallback(async () => {
+    if (!storyId) return;
+    try {
+      const freshStory = await editorService.fetchEditorStory(storyId);
+      const freshScenes = freshStory.scenes || [];
+      const updated = latestScenesRef.current.map((s) => {
+        const fresh = freshScenes.find((f) => f.sceneId === s.sceneId);
+        if (!fresh) return s;
+        const freshAnim = (fresh.animationData as any) || {};
+        const existingAnim = (s.animationData as any) || {};
+        return {
+          ...s,
+          audioUrl: fresh.audioUrl ?? s.audioUrl,
+          actualAudioDurationMs: fresh.actualAudioDurationMs ?? s.actualAudioDurationMs,
+          endMs: fresh.endMs > s.startMs ? fresh.endMs : s.endMs,
+          animationData: {
+            ...existingAnim,
+            narrationSourceText: freshAnim.narrationSourceText ?? existingAnim.narrationSourceText,
+            narrationSpokenText: freshAnim.narrationSpokenText ?? existingAnim.narrationSpokenText,
+            narrationWordTimings: freshAnim.narrationWordTimings ?? existingAnim.narrationWordTimings,
+            narrationWordTimingSource: freshAnim.narrationWordTimingSource ?? existingAnim.narrationWordTimingSource,
+            narrationWordTimingIsApproximate: freshAnim.narrationWordTimingIsApproximate ?? existingAnim.narrationWordTimingIsApproximate,
+            narrationWordTimingWarning: freshAnim.narrationWordTimingWarning ?? existingAnim.narrationWordTimingWarning,
+            dialogueLines: freshAnim.dialogueLines ?? existingAnim.dialogueLines,
+          },
+        };
+      });
+      const reflowed = recalculateContiguousTimeline(updated);
+      latestScenesRef.current = reflowed;
+      setScenes(reflowed);
+      setPreviewRefreshKey((k) => k + 1);
+    } catch (e) {
+      console.warn('[refreshSceneAudio] fetch failed', e);
+    }
+  }, [storyId]);
+
   // Load versions whenever active scene changes
   useEffect(() => {
     if (!activeSceneId) {
@@ -2756,6 +2794,7 @@ export default function StoryDetailPage() {
           onGenerateImage={(scId, prompt, options) => handleGenerateImage(scId, prompt, options)}
           onGenerateVoice={(scId, opts) => handleGenerateVoice(scId, opts)}
           onGenerateAllSpeech={(scId, opts) => handleGenerateAllSpeech(scId, opts)}
+          onStorySpeechProgress={refreshSceneAudio}
           onRemoveVoice={handleRemoveVoice}
           onGenerateVideo={(scId) => handleGenerateVideo(scId)}
           onSplitScene={handleSplitScene}

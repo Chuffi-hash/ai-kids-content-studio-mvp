@@ -73,7 +73,7 @@ export class StoryPersistenceService {
         });
       }
 
-      // 4. Create Scenes in order
+      // 4. Create Scenes in order, then Shots from beats if present
       const createdScenes = [];
       for (const prepScene of preparedScenes) {
         const sceneId = `${storyId}-scene-${prepScene.sceneNumber}`;
@@ -97,6 +97,45 @@ export class StoryPersistenceService {
           },
         });
         createdScenes.push(sc);
+
+        // Create one Shot per beat (beats come from the script's beats array)
+        if (prepScene.beats && prepScene.beats.length > 0) {
+          for (let beatIdx = 0; beatIdx < prepScene.beats.length; beatIdx++) {
+            const beat = prepScene.beats[beatIdx];
+            const durationMs = Math.round(beat.durationSeconds * 1000);
+            const shotId = `shot-${sceneId}-${beatIdx + 1}-${randomUUID().slice(0, 6)}`;
+            await tx.shot.create({
+              data: {
+                id: randomUUID(),
+                shotId,
+                storyId,
+                sceneId,
+                number: beatIdx + 1,
+                order: beatIdx + 1,
+                title: beat.action.slice(0, 80) || `Shot ${beatIdx + 1}`,
+                description: beat.action,
+                durationMs,
+                shotType: beat.camera?.shotType || 'wide_establishing',
+                cameraAngle: beat.camera?.angle || 'eye_level',
+                cameraMovement: beat.camera?.movement || 'static',
+                lighting: 'Natural day lighting',
+                // mode is stored in shotDirection so no migration is needed
+                shotDirection: { mode: beat.mode, beatAction: beat.action, characterActions: beat.characterActions || [] } as any,
+                characterInstructions: beat.characterActions && beat.characterActions.length > 0
+                  ? beat.characterActions as any
+                  : null,
+                backgroundPrompt: null,
+                videoPrompt: null,
+                promptHistory: [],
+                backgroundUrl: null,
+                videoUrl: null,
+                assetStatus: 'pending',
+                approvalStatus: 'pending',
+                productionStatus: 'draft',
+              },
+            });
+          }
+        }
       }
 
       return {
@@ -175,7 +214,7 @@ export class StoryPersistenceService {
         });
       }
 
-      // 4. Create new scenes
+      // 4. Create new scenes (and beats → shots)
       const createdScenes = [];
       for (const prepScene of preparedScenes) {
         const sceneId = `${existingStoryId}-scene-${prepScene.sceneNumber}`;
@@ -199,6 +238,43 @@ export class StoryPersistenceService {
           },
         });
         createdScenes.push(sc);
+
+        if (prepScene.beats && prepScene.beats.length > 0) {
+          for (let beatIdx = 0; beatIdx < prepScene.beats.length; beatIdx++) {
+            const beat = prepScene.beats[beatIdx];
+            const durationMs = Math.round(beat.durationSeconds * 1000);
+            const shotId = `shot-${sceneId}-${beatIdx + 1}-${randomUUID().slice(0, 6)}`;
+            await tx.shot.create({
+              data: {
+                id: randomUUID(),
+                shotId,
+                storyId: existingStoryId,
+                sceneId,
+                number: beatIdx + 1,
+                order: beatIdx + 1,
+                title: beat.action.slice(0, 80) || `Shot ${beatIdx + 1}`,
+                description: beat.action,
+                durationMs,
+                shotType: beat.camera?.shotType || 'wide_establishing',
+                cameraAngle: beat.camera?.angle || 'eye_level',
+                cameraMovement: beat.camera?.movement || 'static',
+                lighting: 'Natural day lighting',
+                shotDirection: { mode: beat.mode, beatAction: beat.action, characterActions: beat.characterActions || [] } as any,
+                characterInstructions: beat.characterActions && beat.characterActions.length > 0
+                  ? beat.characterActions as any
+                  : null,
+                backgroundPrompt: null,
+                videoPrompt: null,
+                promptHistory: [],
+                backgroundUrl: null,
+                videoUrl: null,
+                assetStatus: 'pending',
+                approvalStatus: 'pending',
+                productionStatus: 'draft',
+              },
+            });
+          }
+        }
       }
 
       return {

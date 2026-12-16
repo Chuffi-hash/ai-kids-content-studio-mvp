@@ -164,3 +164,12 @@ export async function deleteShotRecord(shotId: string): Promise<{ success: boole
   }
   return res.json();
 }
+
+export async function generateShotInFlow(shotId: string): Promise<{ success: boolean; jobId?: string; message?: string }> {
+  const res = await fetch(`${API_URL}/api/shots/${shotId}/generate`, {
+    method: 'POST',
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'Failed to start Flow generation for shot');
+  return body;
+}

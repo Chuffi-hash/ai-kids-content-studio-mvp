@@ -138,6 +138,8 @@ interface PropertiesInspectorProps {
       provider?: string;
     }
   ) => Promise<void>;
+  /** Called each time a scene's audio finishes during Generate All, so the timeline updates live. */
+  onStorySpeechProgress?: () => Promise<void>;
   onRemoveVoice?: (sceneId: string) => Promise<void>;
   onGenerateVideo: (sceneId: string, workflow?: 'ffmpeg' | 'ai') => Promise<void>;
   onSplitScene: (sceneId: string, splitMs: number) => void;
@@ -253,6 +255,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   onGenerateImage,
   onGenerateVoice,
   onGenerateAllSpeech,
+  onStorySpeechProgress,
   onRemoveVoice,
   onGenerateVideo,
   onSplitScene,
@@ -426,7 +429,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   const [isKokoroAvailable, setIsKokoroAvailable] = useState<boolean>(true);
   const [fishAudioVoices, setFishAudioVoices] = useState<SupportedVoice[]>([]);
   const [isFishAudioAvailable, setIsFishAudioAvailable] = useState<boolean>(false);
-  const [selectedProvider, setSelectedProvider] = useState<'kokoro' | 'fish_audio' | 'google'>('kokoro');
+  const [edgeTtsVoices, setEdgeTtsVoices] = useState<SupportedVoice[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState<'kokoro' | 'fish_audio' | 'google' | 'edge_tts'>('kokoro');
   const [selectedLanguage, setSelectedLanguage] = useState<string>('hi');
   const [selectedVoice, setSelectedVoice] = useState<string>('hf_alpha');
   const [voiceEmotion, setVoiceEmotion] = useState<SpeakingEmotion>('neutral');
@@ -504,7 +508,9 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     const curOverrides = currentBg.visualOverrides || {};
 
     if (didSceneChange) {
-      setSelectedProvider(narrationCfg?.provider || (isKokoroAvailable ? 'kokoro' : (isFishAudioAvailable ? 'fish_audio' : 'google')));
+      // Provider precedence: narrationConfig > story voice engine > available Kokoro/Fish/Google
+      const fallbackProvider = storyVoiceEngine || (isKokoroAvailable ? 'kokoro' : (isFishAudioAvailable ? 'fish_audio' : 'google'));
+      setSelectedProvider(narrationCfg?.provider || fallbackProvider);
       setSelectedVoice(narrationCfg?.voice || 'hf_alpha');
       setSelectedLanguage(narrationCfg?.lang || 'hi');
       setVoiceEmotion(narrationCfg?.emotion || 'neutral');
@@ -551,6 +557,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     visualBible,
     isKokoroAvailable,
     isFishAudioAvailable,
+    storyVoiceEngine,
   ]);
 
   // Load story-level audio prefs
@@ -613,6 +620,20 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       } else {
         list = presets;
       }
+    } else if (selectedProvider === 'edge_tts') {
+      // Use API-supplied list; fall back to known defaults when list hasn't loaded yet
+      if (edgeTtsVoices.length > 0) {
+        list = edgeTtsVoices.filter((v: any) => !selectedLanguage || v.lang === selectedLanguage || v.id.startsWith('edge_' + selectedLanguage.replace('-', '_')));
+      } else {
+        list = [
+          { id: 'edge_hi_swara', name: 'Swara — Hindi Female (Microsoft)', gender: 'female', lang: 'hi' },
+          { id: 'edge_hi_madhur', name: 'Madhur — Hindi Male (Microsoft)', gender: 'male', lang: 'hi' },
+          { id: 'edge_hi_madhur_young', name: 'Madhur Young — Hindi Male', gender: 'male', lang: 'hi' },
+          { id: 'edge_hi_madhur_deep', name: 'Madhur Deep — Hindi Male', gender: 'male', lang: 'hi' },
+          { id: 'edge_hi_swara_young', name: 'Swara Young — Hindi Female', gender: 'female', lang: 'hi' },
+          { id: 'edge_hi_swara_mature', name: 'Swara Mature — Hindi Female', gender: 'female', lang: 'hi' },
+        ].filter((v) => !selectedLanguage || v.lang === selectedLanguage);
+      }
     } else if (selectedProvider === 'google') {
       list = [
         { id: 'hi-IN-Standard', name: 'Google Hindi Standard (Male/Female)', gender: 'neutral', lang: 'hi' },
@@ -646,7 +667,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     }
 
     return list;
-  }, [selectedProvider, fishAudioVoices, ttsVoices, selectedLanguage, narratorGenderFilter]);
+  }, [selectedProvider, fishAudioVoices, ttsVoices, edgeTtsVoices, selectedLanguage, narratorGenderFilter]);
 
   // Keep selected voice valid when provider or filter shifts
   useEffect(() => {
@@ -655,7 +676,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     }
   }, [narratorVoicesList, selectedVoice]);
 
-  // Fetch TTS voices on mount
+  // Fetch TTS voices on mount — only populate lists, never overwrite the provider/voice
+  // that was already loaded from narrationConfig in the scene effect above.
   useEffect(() => {
     getTTSVoices()
       .then((data) => {
@@ -663,10 +685,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
         setIsKokoroAvailable(data.isKokoroAvailable);
         if (data.fishAudioVoices) setFishAudioVoices(data.fishAudioVoices);
         setIsFishAudioAvailable(Boolean(data.isFishAudioAvailable));
-        setSelectedProvider(data.isKokoroAvailable ? 'kokoro' : (data.isFishAudioAvailable ? 'fish_audio' : 'google'));
-        if (data.voices.length > 0) {
-          const hasHfAlpha = data.voices.some((v) => v.id === 'hf_alpha');
-          setSelectedVoice(hasHfAlpha ? 'hf_alpha' : data.voices[0].id);
+        if (Array.isArray((data as any).edgeTTSVoices)) {
+          setEdgeTtsVoices((data as any).edgeTTSVoices);
         }
       })
       .catch((err) => console.warn('Could not load TTS voices:', err));
@@ -2479,15 +2499,23 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                           const { jobId, scenesTotal } = await startGenerateAllStorySpeech(storyId, { forceRegenerate: forceRegenerateStorySpeech });
                           // Prime result state with running info
                           setGenerateStorySpeechResult({ jobId, storyId: storyId!, status: 'running', sceneIndex: 0, scenesTotal, scenesProcessed: 0, errors: [] });
+                          let lastProcessed = 0;
                           // Poll every 2 s until done
                           speechGenPollRef.current = setInterval(async () => {
                             try {
                               const status = await getGenerateAllStorySpeechStatus(storyId!, jobId);
                               setGenerateStorySpeechResult(status);
+                              // Refresh timeline whenever a new scene finishes
+                              if (status.scenesProcessed > lastProcessed) {
+                                lastProcessed = status.scenesProcessed;
+                                onStorySpeechProgress?.().catch(() => {});
+                              }
                               if (status.status !== 'running') {
                                 clearInterval(speechGenPollRef.current!);
                                 speechGenPollRef.current = null;
                                 setIsGeneratingStorySpeech(false);
+                                // Final refresh to pick up the last scene
+                                onStorySpeechProgress?.().catch(() => {});
                               }
                             } catch {
                               clearInterval(speechGenPollRef.current!);

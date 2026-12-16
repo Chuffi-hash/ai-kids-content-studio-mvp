@@ -41,6 +41,12 @@ transitions, visual effects, music and sound, on-screen text and the end screen.
   `characterName` in dialogue must equal that `name` character-for-character.
 - `appearance`, `clothing` and `identityLock` describe a look that never changes between scenes.
 - `voice.gender` is required (`male`, `female`, `neutral`); add `voice.age` (`child`, `teen`, `adult`, `elder`).
+- **Human character age:** For human characters set `"age"` to a number string such as `"8"`, `"22"` or `"55"`. It is optional — omit it for animals and mythological figures, or when age is unknown. The studio uses it to pick the right voice pitch automatically:
+  - Age ≤ 12 → child (high-pitched young voice)
+  - Age 13–25 → teen / young adult
+  - Age 26–55 → adult (default)
+  - Age 56+ → elder (deeper / mature voice)
+  `voice.age` overrides this automatic mapping if you set it explicitly.
 
 **Scenes**
 - `charactersPresent` lists every character who speaks or acts in that scene, and nobody else.
@@ -268,7 +274,7 @@ exactly who is seen, how they feel beat by beat, and which way they face.
       "aliases": ["optional other names used in dialogue"],
       "role": "protagonist | supporting | antagonist | mentor | minor",
       "species": "string",
-      "age": "string",
+      "age": "optional — number string for humans (e.g. \"22\"), descriptive for others (e.g. \"ancient\")",
       "appearance": "fixed look: body, colours, face",
       "clothing": "fixed outfit",
       "distinctiveFeatures": "optional",

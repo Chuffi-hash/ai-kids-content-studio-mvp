@@ -1978,6 +1978,8 @@ export class FlowBrowserWorker {
         googleFlowEditId: editorRef?.editId || input.googleFlowEditId || undefined,
         googleFlowParentAssetId: input.googleFlowParentAssetId || undefined,
         googleFlowVersion: typeof input.googleFlowVersion === "number" ? input.googleFlowVersion : undefined,
+        shotId: input.shotId ? String(input.shotId) : undefined,
+        flowCharacterNames: Array.isArray(input.flowCharacterNames) ? input.flowCharacterNames : undefined,
         status: "created",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -4043,6 +4045,23 @@ export class FlowBrowserWorker {
     job.status = "prompt_filled";
     job.message = "Prompt populated into Google Flow Agent box.";
     this.touch(job);
+
+    // Attach character references for shot generation jobs
+    if (Array.isArray(job.flowCharacterNames) && job.flowCharacterNames.length > 0) {
+      const refAssets = job.flowCharacterNames.map((name) => ({
+        type: "character",
+        flowCharacterName: name,
+      }));
+      const attached = await this.attachFlowIngredients(job, refAssets, page);
+      if (!attached) {
+        throw new Error(
+          `Failed to attach character references for: ${job.flowCharacterNames.join(", ")}. ` +
+          `Make sure these characters are saved in Flow before generating a shot picture.`
+        );
+      }
+      job.message = `Character references attached: ${job.flowCharacterNames.join(", ")}`;
+      this.touch(job);
+    }
 
     const submitLocator = page.locator(
       'flow-creative-agent-prompt-box button[aria-label="Start generation"], ' +
@@ -7850,6 +7869,7 @@ export class FlowBrowserWorker {
               body: JSON.stringify({
                 sceneId: job.sceneId,
                 storyId: job.storyId,
+                shotId: job.shotId || null,
                 imageBufferOrBase64: dataUri,
                 aspectRatio: job.aspectRatio || "16:9",
                 filename:

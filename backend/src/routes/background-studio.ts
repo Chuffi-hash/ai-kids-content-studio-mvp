@@ -137,6 +137,7 @@ backgroundStudioRouter.post('/import-flow', async (req, res) => {
       aspectRatio,
       storyId,
       sceneId,
+      shotId,
       prompt,
       fit,
       cameraDirection,
@@ -170,6 +171,8 @@ backgroundStudioRouter.post('/import-flow', async (req, res) => {
         aspectRatio,
         storyId,
         sceneId,
+        // When shotId is provided, skip updating the scene background (shot-only import)
+        ...(shotId ? { skipSceneUpdate: true } : {}),
         prompt: prompt || notes,
         fit,
         cameraDirection,
@@ -187,6 +190,16 @@ backgroundStudioRouter.post('/import-flow', async (req, res) => {
         provider: provider || 'google_flow',
         model: model || 'google_flow',
       });
+
+      // When shotId is provided, save the picture to the shot (not the scene background)
+      if (shotId && result.imageUrl) {
+        try {
+          const { updateShot } = await import('../services/database/database.service.js');
+          await updateShot(shotId, { backgroundUrl: result.imageUrl, assetStatus: 'approved' }, { isUserAction: false });
+        } catch (shotUpdateErr: any) {
+          console.warn('[BackgroundStudio] Could not save to shot backgroundUrl:', shotUpdateErr.message);
+        }
+      }
 
       return res.json({
         success: true,

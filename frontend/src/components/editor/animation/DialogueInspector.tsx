@@ -79,6 +79,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
   // TTS Voices
   const [ttsVoices, setTtsVoices] = useState<SupportedVoice[]>([]);
   const [fishAudioVoices, setFishAudioVoices] = useState<SupportedVoice[]>([]);
+  const [edgeTtsVoices, setEdgeTtsVoices] = useState<SupportedVoice[]>([]);
   const [isKokoroAvailable, setIsKokoroAvailable] = useState<boolean>(true);
   const [isFishAudioAvailable, setIsFishAudioAvailable] = useState<boolean>(true);
 
@@ -136,6 +137,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
         if (!active) return;
         setTtsVoices(data.voices || []);
         setFishAudioVoices(data.fishAudioVoices || []);
+        if (Array.isArray((data as any).edgeTTSVoices)) setEdgeTtsVoices((data as any).edgeTTSVoices);
         setIsKokoroAvailable(data.isKokoroAvailable);
         setIsFishAudioAvailable(Boolean(data.isFishAudioAvailable));
       })
@@ -335,7 +337,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
   );
 
   // Resolve active provider
-  const currentProvider: 'kokoro' | 'fish_audio' | 'google' = useMemo(() => {
+  const currentProvider: 'kokoro' | 'fish_audio' | 'google' | 'edge_tts' = useMemo(() => {
     if (usesCharacterVoice) {
       return (characterVoiceConfig?.provider || inferVoiceProvider(characterVoiceConfig?.voiceId) || 'kokoro') as any;
     }
@@ -345,8 +347,11 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
     return 'kokoro';
   }, [selectedDialogue, characterVoiceConfig, usesCharacterVoice]);
 
-  const fallbackVoiceFor = (providerId: string, lang: string) =>
-    providerId === 'fish_audio' ? 'fish_default' : (lang === 'hi' ? 'hf_alpha' : 'af_heart');
+  const fallbackVoiceFor = (providerId: string, lang: string) => {
+    if (providerId === 'fish_audio') return 'fish_default';
+    if (providerId === 'edge_tts') return lang === 'hi' ? 'edge_hi_madhur' : 'edge_en_guy';
+    return lang === 'hi' ? 'hf_alpha' : 'af_heart';
+  };
   const effectiveLineVoice = usesCharacterVoice
     ? (characterVoiceConfig!.voiceId as string)
     : (selectedDialogue?.voice || fallbackVoiceFor(currentProvider, selectedDialogue?.lang || 'hi'));
@@ -364,13 +369,24 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
   };
 
   // Handle provider switching safely
-  const handleSelectProvider = (newProvider: 'kokoro' | 'fish_audio' | 'google') => {
+  const handleSelectProvider = (newProvider: 'kokoro' | 'fish_audio' | 'google' | 'edge_tts') => {
     if (!selectedDialogue || newProvider === currentProvider) return;
     const currentLang = selectedDialogue.lang || 'hi';
 
     // Switching provider changes the voice: for "This Line Only" it marks the line as an
     // override; for "Character Default" it becomes the character's voice everywhere.
     const voiceOverride = editScope === 'line';
+    if (newProvider === 'edge_tts') {
+      const nextVoice = currentLang === 'hi' ? 'edge_hi_madhur' : 'edge_en_guy';
+      onUpdateDialogue(selectedDialogue.id, {
+        provider: 'edge_tts',
+        model: undefined,
+        voice: nextVoice,
+        voiceOverride,
+      });
+      if (!voiceOverride) saveVoiceAsCharacterDefault({ provider: 'edge_tts', voice: nextVoice, lang: currentLang });
+      return;
+    }
     if (newProvider === 'fish_audio') {
       const nextVoice = characterVoiceConfig?.voiceId?.startsWith('fish_')
         ? characterVoiceConfig.voiceId
@@ -436,6 +452,19 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
       } else {
         list = presets;
       }
+    } else if (currentProvider === 'edge_tts') {
+      if (edgeTtsVoices.length > 0) {
+        list = edgeTtsVoices.filter((v) => !currentLang || v.lang === currentLang || v.lang?.startsWith(currentLang));
+      } else {
+        list = ([
+          { id: 'edge_hi_swara',        name: 'Swara — Hindi Female (Microsoft)',   lang: 'hi', gender: 'female' as const },
+          { id: 'edge_hi_swara_young',  name: 'Swara Young — Hindi Female',          lang: 'hi', gender: 'female' as const },
+          { id: 'edge_hi_swara_mature', name: 'Swara Mature — Hindi Female',         lang: 'hi', gender: 'female' as const },
+          { id: 'edge_hi_madhur',       name: 'Madhur — Hindi Male (Microsoft)',     lang: 'hi', gender: 'male' as const },
+          { id: 'edge_hi_madhur_young', name: 'Madhur Young — Hindi Male',           lang: 'hi', gender: 'male' as const },
+          { id: 'edge_hi_madhur_deep',  name: 'Madhur Deep — Hindi Male',            lang: 'hi', gender: 'male' as const },
+        ] as SupportedVoice[]).filter((v) => !currentLang || v.lang === currentLang);
+      }
     } else if (currentProvider === 'google') {
       list = currentLang === 'hi'
         ? [
@@ -474,7 +503,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
     }
 
     return list;
-  }, [currentProvider, ttsVoices, fishAudioVoices, currentLang, dialogueGenderFilter]);
+  }, [currentProvider, ttsVoices, fishAudioVoices, edgeTtsVoices, currentLang, dialogueGenderFilter]);
 
   // Audio preview handler
   const handleTogglePlayDialogue = () => {

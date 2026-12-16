@@ -3,12 +3,14 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ShotDirectorService } from '../services/scene-director/shot-director.service.js';
+import { StoryContextService } from '../services/google-flow/story-context.service.js';
 import {
   getShotsByStoryId,
   getShotsBySceneId,
   getShotById,
   updateShot,
   deleteShot,
+  getSceneBySceneId,
 } from '../services/database/database.service.js';
 
 export const shotRouter = Router();
@@ -262,6 +264,95 @@ shotRouter.post('/:shotId/asset', async (req, res) => {
   } catch (error: any) {
     console.error('[ShotRouter] Failed to associate asset with shot:', error);
     return res.status(500).json({ error: error.message || 'Failed to associate asset' });
+  }
+});
+
+// POST /api/shots/:shotId/generate — Generate a painted-shot picture via Google Flow
+// The job is submitted to the Flow worker; it stores the result in the shot's backgroundUrl.
+shotRouter.post('/:shotId/generate', async (req, res) => {
+  try {
+    const { shotId } = req.params;
+    const shot = await getShotById(shotId);
+    if (!shot) return res.status(404).json({ error: `Shot ${shotId} not found` });
+
+    const scene = await getSceneBySceneId(shot.sceneId);
+    if (!scene) return res.status(404).json({ error: `Scene ${shot.sceneId} not found` });
+
+    const storyId = shot.storyId;
+    const workerUrl = process.env.FLOW_WORKER_URL || 'http://localhost:7892';
+    const token = process.env.FLOW_WORKER_TOKEN;
+
+    // Build story context to get character descriptions and Flow names
+    const context = await StoryContextService.resolveStoryContext(storyId, { sceneId: shot.sceneId });
+
+    // Build shot-specific prompt: action + location + character appearances
+    const shotDirection = (shot.shotDirection as any) || {};
+    const beatAction = shotDirection.beatAction || shot.description || 'Scene';
+    const characterDescs = (context.characters || [])
+      .filter((c: any) => c.flowMapping?.flowCharacterName)
+      .map((c: any) => `${c.name} (${c.appearance?.clothing || c.appearance?.description || c.description || ''})`);
+    const locationDesc = (scene as any).cameraDirection || context.scenes?.[0]?.location || 'Setting';
+    const aspectRatio = (scene.animationData as any)?.activeFormat || (scene.animationData as any)?.viewport?.width > (scene.animationData as any)?.viewport?.height ? '16:9' : '9:16';
+
+    const characterSection = characterDescs.length > 0
+      ? `Characters in the scene: ${characterDescs.join('; ')}.`
+      : '';
+    const prompt = [
+      `Create one illustrated scene showing: ${beatAction}.`,
+      characterSection,
+      `Setting: ${locationDesc}.`,
+      `Style: children\'s story illustration, warm and expressive.`,
+    ].filter(Boolean).join(' ');
+
+    // Check if Flow worker is available
+    const flowCharacterNames = (context.characters || [])
+      .filter((c: any) => c.flowMapping?.flowCharacterName)
+      .map((c: any) => c.flowMapping.flowCharacterName);
+    if (flowCharacterNames.length === 0) {
+      return res.status(400).json({
+        error: 'No Flow characters saved yet. Save both characters in Flow first, then try again.',
+        hint: 'Go to Character Studio → open each character → "Open in Flow" → save it in Flow',
+      });
+    }
+
+    // Submit background job to the Flow worker
+    const submitRes = await fetch(`${workerUrl}/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({
+        targetType: 'background',
+        storyId,
+        sceneId: shot.sceneId,
+        shotId: shot.shotId,
+        prompt,
+        aspectRatio,
+        flowCharacterNames,
+        projectUrl: context.story.flowProjectId
+          ? `https://flow.google.com/project/${context.story.flowProjectId}`
+          : undefined,
+      }),
+    }).catch(() => null);
+
+    if (!submitRes || !submitRes.ok) {
+      const errData = submitRes ? await submitRes.json().catch(() => ({})) as any : {};
+      return res.status(502).json({
+        error: errData.message || 'Flow worker did not accept the job. Make sure the Flow browser is open.',
+      });
+    }
+
+    const submitPayload = await submitRes.json() as any;
+    const workerJobId = submitPayload.job?.id;
+
+    return res.json({
+      success: true,
+      workerJobId,
+      shotId: shot.shotId,
+      sceneId: shot.sceneId,
+      message: 'Generation job submitted to Flow. The picture will appear in this shot when done.',
+    });
+  } catch (error: any) {
+    console.error('[ShotRouter] Failed to generate shot picture:', error);
+    return res.status(500).json({ error: error.message || 'Failed to generate shot picture' });
   }
 });
 

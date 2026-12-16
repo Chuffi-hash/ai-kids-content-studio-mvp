@@ -25,6 +25,7 @@ function usable(voice?: string | null): voice is string {
 export function inferVoiceProvider(voice?: string | null): string | undefined {
   if (!usable(voice)) return undefined;
   const v = voice.trim();
+  if (v.startsWith('edge_')) return 'edge_tts';
   if (v.startsWith('fish_') || /^[0-9a-f]{32}$/i.test(v)) return 'fish_audio';
   if (isKokoroVoice(v)) return 'kokoro';
   if (/^[a-z]{2}-[A-Z]{2}-/.test(v)) return 'google';
@@ -84,15 +85,18 @@ const FISH_VOICES_BY_GENDER: Record<'hi' | 'en', Record<'female' | 'male', strin
 };
 
 
-/** Edge TTS (Microsoft Neural) presets by gender. */
+/** Edge TTS (Microsoft Neural) presets by gender.
+ *  Variants (young/deep/mature) use the same neural voice at different pitch offsets
+ *  so characters in the same story sound distinct without needing a different voice licence.
+ */
 const EDGE_VOICES_BY_GENDER: Record<'hi' | 'en', Record<'female' | 'male', string[]>> = {
   hi: {
-    female: ['edge_hi_swara'],
-    male: ['edge_hi_madhur'],
+    female: ['edge_hi_swara', 'edge_hi_swara_young', 'edge_hi_swara_mature'],
+    male:   ['edge_hi_madhur', 'edge_hi_madhur_young', 'edge_hi_madhur_deep'],
   },
   en: {
     female: ['edge_en_aria', 'edge_en_jenny', 'edge_en_sonia'],
-    male: ['edge_en_guy', 'edge_en_ryan'],
+    male:   ['edge_en_guy', 'edge_en_ryan'],
   },
 };
 
@@ -101,16 +105,37 @@ function kokoroGender(voiceId: string): 'female' | 'male' {
   return /^[a-z]m_/i.test(voiceId) ? 'male' : 'female';
 }
 
+/** Maps a numeric age string to a voice age category. Returns undefined for non-numeric or missing input. */
+function ageToVoiceAge(ageStr?: string | null): 'child' | 'teen' | 'adult' | 'elder' | undefined {
+  if (!ageStr) return undefined;
+  const n = parseInt(ageStr, 10);
+  if (isNaN(n)) return undefined;
+  if (n <= 12) return 'child';
+  if (n <= 25) return 'teen';
+  if (n <= 55) return 'adult';
+  return 'elder';
+}
+
+/** For Edge TTS, return the preferred voice suffix for a gender+age combination. */
+function edgeAgeSuffix(gender: 'female' | 'male', voiceAge: 'child' | 'teen' | 'adult' | 'elder'): string | null {
+  if (voiceAge === 'child' || voiceAge === 'teen') return '_young';
+  if (voiceAge === 'elder') return gender === 'male' ? '_deep' : '_mature';
+  return null; // adult → base voice (no suffix)
+}
+
 /**
  * The voice a new character (or the narrator) starts with for the story's voice engine.
  * `kokoroVoiceId` is the name-based Kokoro choice; with Fish Audio the same gender is kept
  * and characters get different voices while there are enough (`taken` is updated).
+ * `ageStr` is the character's optional age (number string, e.g. "22") used to prefer
+ * age-appropriate Edge TTS pitch variants.
  */
 export function voiceForEngine(
   engine: StoryVoiceEngine | undefined,
   kokoroVoiceId: string,
   lang: 'hi' | 'en',
   taken: Set<string>,
+  ageStr?: string | null,
 ): { voiceId: string; provider: string } {
   if (engine === 'fish_audio') {
     const options = FISH_VOICES_BY_GENDER[lang][kokoroGender(kokoroVoiceId)];
@@ -119,8 +144,18 @@ export function voiceForEngine(
     return { voiceId, provider: 'fish_audio' };
   }
   if (engine === 'edge_tts') {
-    const options = EDGE_VOICES_BY_GENDER[lang][kokoroGender(kokoroVoiceId)];
-    const voiceId = options.find((option) => !taken.has(option)) || options[taken.size % options.length];
+    const gender = kokoroGender(kokoroVoiceId);
+    const options = EDGE_VOICES_BY_GENDER[lang][gender];
+    const voiceAge = ageToVoiceAge(ageStr);
+    // Try age-matched variant first, then fall back to any unused voice
+    let voiceId: string | undefined;
+    if (voiceAge) {
+      const suffix = edgeAgeSuffix(gender, voiceAge);
+      voiceId = options.find((o) => !taken.has(o) && (suffix ? o.endsWith(suffix) : !o.match(/_young$|_deep$|_mature$/)));
+    }
+    if (!voiceId) {
+      voiceId = options.find((o) => !taken.has(o)) ?? options[taken.size % options.length];
+    }
     taken.add(voiceId);
     return { voiceId, provider: 'edge_tts' };
   }

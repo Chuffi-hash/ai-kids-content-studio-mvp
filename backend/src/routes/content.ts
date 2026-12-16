@@ -1614,9 +1614,9 @@ contentRouter.post("/stories/:storyId/speech/generate-all", async (req, res) => 
       return res.status(404).json({ message: "Story not found" });
     }
 
-    // Fetch scenes ordered
+    // Fetch only non-deleted scenes ordered
     const scenes = await prisma.scene.findMany({
-      where: { storyId },
+      where: { storyId, deletedAt: null },
       orderBy: { order: 'asc' },
       select: { sceneId: true },
     });
@@ -1642,10 +1642,16 @@ contentRouter.post("/stories/:storyId/speech/generate-all", async (req, res) => 
         job.sceneIndex = i;
         job.updatedAt = new Date();
         try {
-          await audioGenerationService.generateSceneSpeechAudio(scene.sceneId, {
+          const result = await audioGenerationService.generateSceneSpeechAudio(scene.sceneId, {
             forceRegenerate: Boolean(forceRegenerate),
           });
-          job.scenesProcessed++;
+          // Count as processed only when no partial failures occurred
+          const partialFails = (result as any)?.partialFailures;
+          if (partialFails && partialFails.length > 0) {
+            job.errors.push({ sceneId: scene.sceneId, error: `Partial failure: ${partialFails.map((f: any) => f.error || f).join('; ')}` });
+          } else {
+            job.scenesProcessed++;
+          }
         } catch (err: any) {
           job.errors.push({ sceneId: scene.sceneId, error: err?.message || 'Unknown error' });
         }

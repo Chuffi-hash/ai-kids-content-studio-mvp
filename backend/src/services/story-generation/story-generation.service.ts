@@ -342,7 +342,7 @@ Please output a strictly valid JSON object matching this schema exactly:
   "genre": "${input.genre || 'Adventure'}",
   "estimatedDurationSeconds": ${input.desiredDurationSeconds || 60},
   "characters": [
-    { "name": "string", "role": "protagonist", "species": "string", "description": "string", "personality": ["string"] }
+    { "name": "string", "role": "protagonist", "species": "string", "age": "optional — number string for humans (e.g. 22), omit for animals", "description": "string", "personality": ["string"] }
   ],
   "scenes": [
     {

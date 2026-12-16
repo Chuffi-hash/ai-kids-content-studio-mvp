@@ -822,7 +822,9 @@ function SceneView({
   const activeShotIndex = shots
     ? shots.findIndex((s) => sceneRelativeMs >= s.startMs && sceneRelativeMs < s.endMs)
     : -1;
-  const resolvedShotIndex = activeShotIndex >= 0 ? activeShotIndex : 0;
+  // When the scene runs past the last shot's end (e.g. voice made the scene longer),
+  // hold the last shot instead of jumping back to shot 0.
+  const resolvedShotIndex = activeShotIndex >= 0 ? activeShotIndex : (shots ? shots.length - 1 : 0);
   const activeShot = shots ? shots[resolvedShotIndex] : undefined;
 
   // Shot-level transition handling (crossfade / cut between shots)
@@ -867,6 +869,10 @@ function SceneView({
   }
 
   const isNostalgia = template.id === 'nostalgia-montage';
+  // A "painted" shot (mode=painted) with its picture hides cutout characters — the full-scene
+  // illustration already includes the characters. Without a picture, cutouts stay visible.
+  const activeShotMode = (activeShot as any)?.shotDirection?.mode;
+  const isPaintedShotWithPicture = activeShotMode === 'painted' && Boolean(activeShot?.backgroundUrl);
   const cameraTransform = computeCameraTransform({
     movement: rawMovement,
     rotation: rawRotation,
@@ -1139,6 +1145,8 @@ function SceneView({
     if (subtitleTheme !== 'speech-bubble' || !activeSubtitle || activeSubtitle.type !== 'dialogue' || !activeDialogue) {
       return null;
     }
+    // Painted shots hide cutouts — the speech bubble would point at thin air.
+    if (isPaintedShotWithPicture) return null;
     if (isCrossfading) return null;
     const speaker = (() => {
       if (activeDialogue.characterInstanceId) {
@@ -1362,7 +1370,7 @@ function SceneView({
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
-          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 10, overflow: 'visible', pointerEvents: 'none', display: template.id === 'nostalgia-montage' ? 'none' : undefined }}
+          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 10, overflow: 'visible', pointerEvents: 'none', display: (isNostalgia || isPaintedShotWithPicture) ? 'none' : undefined }}
         >
           {/* Outgoing characters during crossfade */}
           {isCrossfading && prevShot && sortedOutgoingInstances.length > 0 && (

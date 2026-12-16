@@ -216,7 +216,7 @@ export interface StoryboardIntermediateRepresentation {
   genre: string;
   look: ProjectLookDNA;
   bibles: ProjectBibles;
-  characters: Array<{ name: string; role?: string; description?: string; voice?: string; species?: string; appearance?: any; characterKey?: string; aliases?: string[]; gender?: string; personality?: string; assetNeeds?: { onScreen?: boolean; expressions?: string[]; canonicalViews?: string[]; walks?: string[] } }>;
+  characters: Array<{ name: string; role?: string; description?: string; voice?: string; species?: string; age?: string; appearance?: any; characterKey?: string; aliases?: string[]; gender?: string; personality?: string; assetNeeds?: { onScreen?: boolean; expressions?: string[]; canonicalViews?: string[]; walks?: string[] } }>;
   scenes: ParsedScene[];
   warnings: ScriptWarning[];
   originalText: string;

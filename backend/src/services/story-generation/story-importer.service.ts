@@ -128,6 +128,13 @@ export interface DraftStoryboardScene {
   sceneNotes?: string[];
   pacing?: string;
   panels?: Array<{ label?: string; backgroundPrompt: string }>;
+  beats?: Array<{
+    mode: 'animated' | 'painted';
+    action: string;
+    durationSeconds: number;
+    camera?: { shotType?: string; movement?: string; angle?: string };
+    characterActions?: Array<{ characterName: string; action: string; description?: string }>;
+  }>;
   suggestedOverlays: DraftOverlayItem[];
   breakdown?: ProductionBreakdown;
   shots?: any[];
@@ -167,7 +174,7 @@ export interface ImportDraftScenesInput {
   storyId: string;
   scenes: DraftStoryboardScene[];
   /** Characters from the parse result, used for gender-aware voice assignment. */
-  characters?: Array<{ name: string; gender?: string; description?: string; role?: string; species?: string }>;
+  characters?: Array<{ name: string; gender?: string; description?: string; role?: string; species?: string; age?: string }>;
   importMode: 'replace' | 'append';
   updateStoryMetadata?: boolean;
   title?: string;
@@ -455,6 +462,16 @@ export class StoryImporterService {
         sceneNotes: Array.isArray(s.notes) ? s.notes : (s.notes ? [s.notes] : []),
         pacing: s.pacing,
         durationSeconds: Number(s.durationSeconds) > 0 ? Number(s.durationSeconds) : Math.max(4, Math.round((s.narration?.length || 20) / 12)),
+        // Pass beats through; characterId → characterName resolution happens in the import step
+        ...(Array.isArray(s.beats) ? {
+          beats: s.beats.map((b: any) => ({
+            mode: b.mode === 'painted' ? 'painted' as const : 'animated' as const,
+            action: String(b.action || ''),
+            durationSeconds: typeof b.durationSeconds === 'number' ? b.durationSeconds : 2,
+            camera: b.camera ? { shotType: b.camera.shotType, movement: b.camera.movement, angle: b.camera.angle } : undefined,
+            characterActions: Array.isArray(b.characterActions) ? b.characterActions : undefined,
+          }))
+        } : {}),
       };
     });
 
@@ -772,10 +789,12 @@ export class StoryImporterService {
     const voiceLang: 'hi' | 'en' = isHindi ? 'hi' : 'en';
     // Build a name->gender map from declared characters (with gender) or by inference
     const charGenderMap = new Map<string, import('../audio-generation/language-resolver.service.js').CharacterGender>();
+    const charAgeMap = new Map<string, string>();
     for (const ch of (input.characters || [])) {
       const cName = String(ch.name || '').trim();
       const cGender = normalizeCharacterGender(ch.gender) ?? inferCharacterGender(ch.name, ch.description);
       if (cName && cGender) charGenderMap.set(cName.toLowerCase(), cGender);
+      if (cName && ch.age) charAgeMap.set(cName.toLowerCase(), String(ch.age));
     }
     // Narrator first, so characters get the other voices of the engine when there are enough.
     const takenVoices = new Set<string>();
@@ -933,7 +952,7 @@ export class StoryImporterService {
           const isSammy = lower === 'sammy' || lower.startsWith('sammy ');
 
           const charGender = charGenderMap.get(name.toLowerCase()) ?? inferCharacterGender(name);
-          const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(name, voiceLang, charGender), voiceLang, takenVoices);
+          const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(name, voiceLang, charGender), voiceLang, takenVoices, charAgeMap.get(name.toLowerCase()));
           const voiceConfig = {
             voiceId: engineVoice.voiceId,
             provider: engineVoice.provider,
@@ -1311,67 +1330,113 @@ export class StoryImporterService {
           });
         }
 
-        // Build character animation clips
+        // Build character animation clips — all actions for each character, in order
         const clips: AnimationClip[] = characterInstances.flatMap((ci): AnimationClip[] => {
-          const matchingAction = (draft.characterActions || []).find(
+          const matchingActions = (draft.characterActions || []).filter(
             (a) => cleanSpeakerName(a.characterName || '').toLowerCase() === ci.name?.toLowerCase()
           );
-          const act = matchingAction?.action || 'idle';
-          const beatText = [matchingAction?.action, (matchingAction as any)?.description].filter(Boolean).join(' - ');
-          // "facing front-left" is the stance the character holds when it is not walking somewhere.
-          const stance = act === 'walk' ? undefined : facingFromText(beatText);
-          if (stance) {
-            ci.facingDirection = stance as any;
-            ci.flipX = false;
-          }
-          if (act === 'jump' || act === 'wave' || act === 'point') {
-            // A gesture at its natural length, then idle: one jump stretched over the whole
-            // scene would hang in the air for seconds.
-            return planGestureClips(act, beatText, 0, durationMs, true).map((plan, index) => ({
-              clipId: index === 0 ? `clip-${ci.instanceId}-${act}` : `clip-${ci.instanceId}-${act}-${index}`,
+
+          if (matchingActions.length === 0) {
+            return [{
+              clipId: `clip-${ci.instanceId}-idle`,
               instanceId: ci.instanceId,
-              action: plan.action,
-              startMs: plan.startMs,
-              durationMs: plan.durationMs,
-              loop: plan.loop,
-            }));
-          }
-          if (act === 'walk') {
-            // A walk travels once along a path (direction, depth, gait from the beat) and the
-            // character then stands where it arrived; it no longer walks on the spot all scene.
-            const plan = planWalkClip(
-              beatText,
-              { x: ci.x, y: ci.y },
-              viewportForAspectRatio(draft.aspectRatio),
-              Math.min(Math.max(1800, Math.round(durationMs * 0.45)), 3000),
-              durationMs,
-            );
-            const walkClip: AnimationClip = {
-              clipId: `clip-${ci.instanceId}-walk`,
-              instanceId: ci.instanceId,
-              action: 'walk',
+              action: 'idle' as any,
               startMs: 0,
-              durationMs: plan.durationMs,
-              loop: false,
-              speedMultiplier: plan.speedMultiplier,
-              motionMode: 'motion_path',
-              motionPath: plan.motionPath,
-              facingDirection: plan.facingDirection as any,
-              gait: plan.gait,
-            };
-            const restMs = durationMs - plan.durationMs - 100;
-            return restMs > 300
-              ? [walkClip, { clipId: `clip-${ci.instanceId}-idle`, instanceId: ci.instanceId, action: 'idle', startMs: plan.durationMs + 100, durationMs: restMs, loop: true }]
-              : [walkClip];
+              durationMs,
+              loop: true,
+            }];
           }
-          return [{
-            clipId: `clip-${ci.instanceId}-${act}`,
-            instanceId: ci.instanceId,
-            action: (['idle', 'walk', 'turn', 'wave', 'jump', 'point'].includes(act) ? act : 'idle') as any,
-            startMs: 0,
-            durationMs,
-            loop: true,
-          }];
+
+          const isCompound = matchingActions.length > 1;
+          // Each action gets a proportional time slice; the last action fills remaining time.
+          const slotMs = isCompound
+            ? Math.max(750, Math.floor(durationMs / matchingActions.length))
+            : durationMs;
+
+          let nextStartMs = 0;
+          const actionClips: AnimationClip[] = [];
+
+          matchingActions.forEach((matchingAction, actionIdx) => {
+            const isFinalAction = actionIdx === matchingActions.length - 1;
+            const remainingMs = Math.max(500, durationMs - nextStartMs);
+            const timeSlotMs = isFinalAction ? remainingMs : Math.min(slotMs, remainingMs);
+            const act = matchingAction.action || 'idle';
+            const beatText = [matchingAction.action, (matchingAction as any)?.description].filter(Boolean).join(' - ');
+            // "facing front-left" is the stance the character holds when it is not walking somewhere.
+            const stance = act === 'walk' ? undefined : facingFromText(beatText);
+            if (stance) {
+              ci.facingDirection = stance as any;
+              ci.flipX = false;
+            }
+
+            if (act === 'jump' || act === 'wave' || act === 'point') {
+              planGestureClips(act, beatText, nextStartMs, timeSlotMs, isFinalAction).forEach((plan, index) => {
+                actionClips.push({
+                  clipId: index === 0
+                    ? `clip-${ci.instanceId}-${actionIdx}-${act}`
+                    : `clip-${ci.instanceId}-${actionIdx}-${act}-${index}`,
+                  instanceId: ci.instanceId,
+                  action: plan.action,
+                  startMs: plan.startMs,
+                  durationMs: plan.durationMs,
+                  loop: plan.loop,
+                });
+              });
+              nextStartMs += timeSlotMs;
+              return;
+            }
+
+            if (act === 'walk') {
+              const plan = planWalkClip(
+                beatText,
+                { x: ci.x, y: ci.y },
+                viewportForAspectRatio(draft.aspectRatio),
+                Math.min(Math.max(1800, Math.round(timeSlotMs * 0.45)), 3000),
+                timeSlotMs,
+              );
+              const walkClip: AnimationClip = {
+                clipId: `clip-${ci.instanceId}-${actionIdx}-walk`,
+                instanceId: ci.instanceId,
+                action: 'walk',
+                startMs: nextStartMs,
+                durationMs: plan.durationMs,
+                loop: false,
+                speedMultiplier: plan.speedMultiplier,
+                motionMode: 'motion_path',
+                motionPath: plan.motionPath,
+                facingDirection: plan.facingDirection as any,
+                gait: plan.gait,
+              };
+              actionClips.push(walkClip);
+              const afterWalkStart = nextStartMs + plan.durationMs + 100;
+              const slotEnd = isFinalAction ? durationMs : nextStartMs + timeSlotMs;
+              const restMs = slotEnd - afterWalkStart;
+              if (restMs > 300) {
+                actionClips.push({
+                  clipId: `clip-${ci.instanceId}-${actionIdx}-idle`,
+                  instanceId: ci.instanceId,
+                  action: 'idle',
+                  startMs: afterWalkStart,
+                  durationMs: restMs,
+                  loop: isFinalAction,
+                });
+              }
+              nextStartMs += timeSlotMs;
+              return;
+            }
+
+            actionClips.push({
+              clipId: `clip-${ci.instanceId}-${actionIdx}-${act}`,
+              instanceId: ci.instanceId,
+              action: (['idle', 'walk', 'turn', 'wave', 'jump', 'point'].includes(act) ? act : 'idle') as any,
+              startMs: nextStartMs,
+              durationMs: timeSlotMs,
+              loop: isFinalAction,
+            });
+            nextStartMs += timeSlotMs;
+          });
+
+          return actionClips;
         });
 
         const animationData: VectorSceneData = {
@@ -1440,6 +1505,44 @@ export class StoryImporterService {
             animationData,
           },
         });
+
+        // Create Shots from beats if the script provided them
+        if (draft.beats && draft.beats.length > 0) {
+          for (let beatIdx = 0; beatIdx < draft.beats.length; beatIdx++) {
+            const beat = draft.beats[beatIdx];
+            const beatDurationMs = Math.round(beat.durationSeconds * 1000);
+            const shotId = `shot-${sceneId}-${beatIdx + 1}-${randomUUID().slice(0, 6)}`;
+            await tx.shot.create({
+              data: {
+                id: randomUUID(),
+                shotId,
+                storyId,
+                sceneId,
+                number: beatIdx + 1,
+                order: beatIdx + 1,
+                title: beat.action.slice(0, 80) || `Shot ${beatIdx + 1}`,
+                description: beat.action,
+                durationMs: beatDurationMs,
+                shotType: beat.camera?.shotType || 'wide_establishing',
+                cameraAngle: beat.camera?.angle || 'eye_level',
+                cameraMovement: beat.camera?.movement || 'static',
+                lighting: 'Natural day lighting',
+                shotDirection: { mode: beat.mode, beatAction: beat.action, characterActions: beat.characterActions || [] },
+                characterInstructions: beat.characterActions && beat.characterActions.length > 0
+                  ? beat.characterActions
+                  : null,
+                backgroundPrompt: null,
+                videoPrompt: null,
+                promptHistory: [],
+                backgroundUrl: null,
+                videoUrl: null,
+                assetStatus: 'pending',
+                approvalStatus: 'pending',
+                productionStatus: 'draft',
+              },
+            });
+          }
+        }
       }
 
       // 6. Persist story-level production metadata without replacing the existing visual Bible.
@@ -1604,7 +1707,7 @@ export class StoryImporterService {
       let charId = charRec?.id;
       if (!charRec) {
         const charGender = normalizeCharacterGender((char as any).gender) ?? inferCharacterGender(cleanName, (char as any).description);
-        const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(cleanName, voiceLang, charGender), voiceLang, takenVoices);
+        const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(cleanName, voiceLang, charGender), voiceLang, takenVoices, (char as any).age);
         const voiceConfig = {
           voiceId: engineVoice.voiceId,
           provider: engineVoice.provider,

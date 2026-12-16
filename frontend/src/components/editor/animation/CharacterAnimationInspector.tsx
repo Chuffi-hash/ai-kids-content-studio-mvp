@@ -169,14 +169,16 @@ const SPEAKING_DIRECTIONS: Array<{ id: SpeakingDirection; label: string; emoji: 
 function resolveVoiceIdentity(
   scenePerformance: { voiceId?: string; lang?: string; provider?: string } | undefined,
   config: CharacterVoiceConfig | undefined,
-): { voiceId: string; provider: 'kokoro' | 'fish_audio'; lang: 'hi' | 'en' } {
+): { voiceId: string; provider: 'kokoro' | 'fish_audio' | 'edge_tts'; lang: 'hi' | 'en' } {
   const saved = config?.voiceId && config.voiceId !== 'default' ? config.voiceId : undefined;
   const lang: 'hi' | 'en' = (saved ? config?.lang : (scenePerformance?.lang || config?.lang)) === 'en' ? 'en' : 'hi';
   const voiceId = saved || scenePerformance?.voiceId || (lang === 'hi' ? 'hf_alpha' : 'af_heart');
   const provider = saved
     ? (config?.provider || inferVoiceProvider(saved))
     : ((scenePerformance as any)?.provider || inferVoiceProvider(voiceId));
-  return { voiceId, provider: provider === 'fish_audio' ? 'fish_audio' : 'kokoro', lang };
+  if (provider === 'fish_audio') return { voiceId, provider: 'fish_audio', lang };
+  if (provider === 'edge_tts') return { voiceId, provider: 'edge_tts', lang };
+  return { voiceId, provider: 'kokoro', lang };
 }
 
 export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorProps> = ({
@@ -397,7 +399,7 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
   // so it is what this panel shows; a per-scene voice only applies to characters without one.
   const initialIdentity = resolveVoiceIdentity(scenePerformance, initialVoiceConfig);
 
-  const [voiceProvider, setVoiceProvider] = useState<'kokoro' | 'fish_audio'>(initialIdentity.provider);
+  const [voiceProvider, setVoiceProvider] = useState<'kokoro' | 'fish_audio' | 'edge_tts'>(initialIdentity.provider);
   const [voiceLang, setVoiceLang] = useState<'hi' | 'en'>(initialIdentity.lang);
   const [voiceId, setVoiceId] = useState<string>(initialIdentity.voiceId);
   const [voiceEmotion, setVoiceEmotion] = useState<SpeakingEmotion>(scenePerformance?.emotion || initialVoiceConfig.emotion || 'neutral');

@@ -76,6 +76,14 @@ function isNarratorSpeaker(value: string | undefined): boolean {
     NARRATOR_SPEAKER_ALIASES.has(withoutVoiceOverSuffix);
 }
 
+export interface PreparedSceneBeat {
+  mode: 'animated' | 'painted';
+  action: string;
+  durationSeconds: number;
+  camera?: { shotType?: string; movement?: string; angle?: string };
+  characterActions?: Array<{ characterName: string; action: string; description?: string }>;
+}
+
 export interface PreparedSceneRecord {
   sceneNumber: number;
   order: number;
@@ -88,6 +96,7 @@ export interface PreparedSceneRecord {
   cameraDirection: string;
   characterIds: string; // JSON array of character IDs
   animationData: VectorSceneData;
+  beats?: PreparedSceneBeat[];
 }
 
 export class ScenePreparationService {
@@ -649,6 +658,7 @@ export class ScenePreparationService {
         cameraDirection,
         characterIds: JSON.stringify(characterIdsArray),
         animationData,
+        ...(sc.beats ? { beats: sc.beats as PreparedSceneBeat[] } : {}),
       };
     });
   }

@@ -1,0 +1,595 @@
+{
+  "schemaVersion": "2.0",
+  "templateId": "moral-story",
+  "title": "बड़ा भाई vs छोटा भाई",
+  "logline": "वीर को लगता है उसका बड़ा भाई आरव बस डाँटता है। एक रात उसे पता चलता है कि उसकी फ़ीस के लिए आरव ने पापा की घड़ी बेच दी थी।",
+  "lesson": "जो सख़्त दिखते हैं, अक्सर वही सबसे ज़्यादा फ़िक्र करते हैं।",
+  "targetAudience": "All ages",
+  "genre": "Emotional / Family",
+  "language": "Hindi",
+  "voiceEngine": "kokoro",
+  "aspectRatio": "9:16",
+  "estimatedDurationSeconds": 58,
+  "characters": [
+    {
+      "characterId": "char_001",
+      "name": "सूत्रधार",
+      "role": "narrator",
+      "gender": "male",
+      "species": "human",
+      "description": "धीमी, भावुक आवाज़।",
+      "personality": "शांत, दिल से बोलने वाला कहानीकार।",
+      "voice": {
+        "gender": "male",
+        "age": "adult",
+        "tone": "calm, warm, emotional"
+      },
+      "assetNeeds": {
+        "onScreen": false,
+        "expressions": [],
+        "canonicalViews": [],
+        "walks": []
+      }
+    },
+    {
+      "characterId": "char_002",
+      "name": "आरव",
+      "role": "protagonist",
+      "gender": "male",
+      "species": "human",
+      "age": "22",
+      "description": "बड़ा भाई, 22 साल, ऊपर से सख़्त, अंदर से नरम।",
+      "personality": "कम बोलता है, फ़िक्र दिखाता नहीं, छुपकर त्याग करता है।",
+      "appearance": "22-year-old Indian young man, short black hair, tired kind eyes, wearing a green full-sleeve sweater and dark trousers, a pale mark on his left wrist where a watch used to be",
+      "clothing": "green sweater, dark trousers",
+      "voice": {
+        "gender": "male",
+        "age": "teen",
+        "tone": "low, firm, gentle underneath"
+      },
+      "defaultExpression": "serious",
+      "identityLock": "green sweater, dark trousers, pale watch mark on left wrist, short black hair",
+      "assetNeeds": {
+        "onScreen": true,
+        "expressions": [
+          "serious",
+          "angry",
+          "worried",
+          "happy"
+        ],
+        "canonicalViews": [
+          "front",
+          "right",
+          "left"
+        ],
+        "walks": [
+          "walk:right",
+          "walk:left"
+        ]
+      }
+    },
+    {
+      "characterId": "char_003",
+      "name": "वीर",
+      "role": "supporting",
+      "gender": "male",
+      "species": "human",
+      "age": "12",
+      "description": "छोटा भाई, 12 साल, शरारती और भावुक।",
+      "personality": "मस्तमौला, भैया की डाँट से चिढ़ता है, दिल का साफ़।",
+      "appearance": "12-year-old Indian boy, messy black hair, big expressive eyes, wearing a red hoodie and blue jeans",
+      "clothing": "red hoodie, blue jeans",
+      "voice": {
+        "gender": "male",
+        "age": "child",
+        "tone": "bright, sulky, then tearful"
+      },
+      "defaultExpression": "happy",
+      "identityLock": "red hoodie, blue jeans, messy black hair",
+      "assetNeeds": {
+        "onScreen": true,
+        "expressions": [
+          "happy",
+          "sad",
+          "angry",
+          "surprised",
+          "happy"
+        ],
+        "canonicalViews": [
+          "front",
+          "right",
+          "left"
+        ],
+        "walks": [
+          "walk:right",
+          "walk:left",
+          "tiptoe:right"
+        ]
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "सवाल",
+      "durationSeconds": 4,
+      "location": "घर का हॉल — शाम",
+      "timeOfDay": "Evening",
+      "backgroundPrompt": "Cosy Indian middle-class living room at evening, floral sofa, framed family photos, warm lamp, two brothers standing apart, empty centre, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "हुक: दोनों भाई आमने-सामने, आरव हाथ बाँधे, वीर मुँह फुलाए।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "क्या बड़े भाई का गुस्सा, सच में गुस्सा होता है?",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Arms crossed, stern look",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "serious"
+        },
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Pouting, looking away",
+          "startPosition": "right",
+          "endPosition": "right",
+          "expression": "sad"
+        }
+      ],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Slow push in"
+      }
+    },
+    {
+      "sceneId": "scene_002",
+      "sceneNumber": 2,
+      "title": "रोक-टोक",
+      "durationSeconds": 5,
+      "location": "हॉल",
+      "timeOfDay": "Evening",
+      "backgroundPrompt": "Indian living room, school bag on sofa, open notebook on table, TV on in background, warm evening light, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "वीर सोफ़े पर पैर पसारे, आरव घूरता हुआ।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "वीर को लगता था, भैया बस उसे रोकते-टोकते रहते हैं।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Lounging on the sofa with headphones",
+          "startPosition": "right",
+          "endPosition": "right",
+          "expression": "happy"
+        },
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Pointing at the notebook, frowning",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "angry"
+        }
+      ],
+      "camera": {
+        "shotType": "Medium shot",
+        "movement": "Pan right"
+      }
+    },
+    {
+      "sceneId": "scene_003",
+      "sceneNumber": 3,
+      "title": "हर बात पर डाँट",
+      "durationSeconds": 5,
+      "location": "हॉल / दरवाज़ा",
+      "timeOfDay": "Evening",
+      "backgroundPrompt": "Indian apartment doorway, wall clock showing late evening, shoes at the door, warm dim light, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "होमवर्क, देर से घर आना — हर बात पर आरव की उँगली।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "होमवर्क पर डाँट। देर से आने पर डाँट। हर बात पर डाँट।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Pointing finger at the door and clock, stern",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "angry"
+        },
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Head down, school bag on shoulder",
+          "startPosition": "right",
+          "endPosition": "right",
+          "expression": "sad"
+        }
+      ],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Slow zoom in"
+      }
+    },
+    {
+      "sceneId": "scene_004",
+      "sceneNumber": 4,
+      "title": "नाराज़गी",
+      "durationSeconds": 5,
+      "location": "हॉल",
+      "timeOfDay": "Night",
+      "backgroundPrompt": "Indian living room at night, one lamp on, two brothers facing each other, tension, soft shadows, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "वीर फट पड़ता है। आरव चुप।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "एक दिन वीर से रहा नहीं गया।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_004_01",
+          "speakerType": "character",
+          "characterId": "char_003",
+          "characterName": "वीर",
+          "text": "भैया, आप हमेशा मुझसे नाराज़ क्यों रहते हो?",
+          "emotion": "sad",
+          "expression": "sad",
+          "delivery": "voice cracking, half angry half crying",
+          "requiresLipSync": true,
+          "onScreen": true
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Shouting, eyes wet",
+          "startPosition": "right",
+          "endPosition": "right",
+          "expression": "sad"
+        },
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Silent, looks away",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "worried"
+        }
+      ],
+      "camera": {
+        "shotType": "Close-up",
+        "movement": "Handheld shake"
+      }
+    },
+    {
+      "sceneId": "scene_005",
+      "sceneNumber": 5,
+      "title": "खाली कलाई",
+      "durationSeconds": 5,
+      "location": "हॉल",
+      "timeOfDay": "Night",
+      "backgroundPrompt": "Close view of a young man's left wrist with a pale watch mark, hand tucked behind his back, dim warm light, no face, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "आरव जवाब नहीं देता, बस अपनी खाली कलाई छुपा लेता है।",
+      "charactersPresent": [
+        "char_002"
+      ],
+      "narration": "आरव कुछ नहीं बोला। बस चुपचाप अपनी कलाई छुपा ली।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Hides his bare left wrist behind his back",
+          "startPosition": "center",
+          "endPosition": "center",
+          "expression": "worried"
+        }
+      ],
+      "camera": {
+        "shotType": "Close-up",
+        "movement": "Slow push in on wrist"
+      }
+    },
+    {
+      "sceneId": "scene_006",
+      "sceneNumber": 6,
+      "title": "पापा की घड़ी",
+      "durationSeconds": 5,
+      "location": "पुरानी तस्वीर / कमरा",
+      "timeOfDay": "Night",
+      "backgroundPrompt": "Old framed photo of a father handing a wristwatch to his young son, sepia warm tones, wooden shelf, soft glow, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "पापा की दी हुई घड़ी — जो कई दिन से ग़ायब है।",
+      "charactersPresent": [
+        "char_002"
+      ],
+      "narration": "पापा की दी हुई उसकी घड़ी, कई दिन से ग़ायब थी।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Looks at the old photo, thoughtful",
+          "startPosition": "center",
+          "endPosition": "center",
+          "expression": "worried"
+        }
+      ],
+      "camera": {
+        "shotType": "Close-up",
+        "movement": "Slow zoom out"
+      },
+      "transition": "Dissolve"
+    },
+    {
+      "sceneId": "scene_007",
+      "sceneNumber": 7,
+      "title": "आधी रात",
+      "durationSeconds": 5,
+      "location": "गलियारा — रात",
+      "timeOfDay": "Night",
+      "backgroundPrompt": "Dark Indian home hallway at midnight, thin line of warm light under a closed room door, small boy in red hoodie in the shadow, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "रात को वीर पानी लेने उठता है। भैया के कमरे की बत्ती जल रही है।",
+      "charactersPresent": [
+        "char_003"
+      ],
+      "narration": "रात को वीर पानी पीने उठा। भैया के कमरे की बत्ती जल रही थी।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_003",
+          "animation": "walk",
+          "gait": "tiptoe",
+          "travelDirection": "right",
+          "action": "Tiptoes towards the lit door",
+          "startPosition": "left",
+          "endPosition": "right",
+          "expression": "surprised"
+        }
+      ],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Slow push in"
+      }
+    },
+    {
+      "sceneId": "scene_008",
+      "sceneNumber": 8,
+      "title": "दरार से",
+      "durationSeconds": 5,
+      "location": "आरव का कमरा",
+      "timeOfDay": "Night",
+      "backgroundPrompt": "Small Indian bedroom desk at night, a young man counting notes with a calculator, a school fee receipt beside him, laptop glow, seen through a door gap, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "वीर दरार से झाँकता है — आरव पैसे गिन रहा है, पास में वीर की फ़ीस की रसीद।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "भैया पैसे गिन रहे थे। पास में वीर की स्कूल फ़ीस की रसीद रखी थी।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Counting notes, rubbing tired eyes",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "worried"
+        },
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Peeks through the door gap",
+          "startPosition": "right",
+          "endPosition": "right",
+          "expression": "surprised"
+        }
+      ],
+      "camera": {
+        "shotType": "Over-the-shoulder shot",
+        "movement": "Slow zoom in"
+      }
+    },
+    {
+      "sceneId": "scene_009",
+      "sceneNumber": 9,
+      "title": "पर्ची",
+      "durationSeconds": 5,
+      "location": "आरव का कमरा",
+      "timeOfDay": "Night",
+      "backgroundPrompt": "Close view of a small shop receipt on a wooden desk, a missing watch box beside it, warm lamp light, no people, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "रसीद के नीचे घड़ी की दुकान की पर्ची।",
+      "charactersPresent": [
+        "char_003"
+      ],
+      "narration": "उसके नीचे एक पर्ची थी। पापा वाली घड़ी, बेची जा चुकी थी।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Holds the receipt with trembling hands, eyes filling",
+          "startPosition": "center",
+          "endPosition": "center",
+          "expression": "sad"
+        }
+      ],
+      "camera": {
+        "shotType": "Close-up",
+        "movement": "Push in on receipt"
+      }
+    },
+    {
+      "sceneId": "scene_010",
+      "sceneNumber": 10,
+      "title": "समझ",
+      "durationSeconds": 5,
+      "location": "आरव का कमरा",
+      "timeOfDay": "Night",
+      "backgroundPrompt": "Young boy with tears at a doorway, big brother asleep over his books at the desk under a warm lamp, quiet emotional mood, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "वीर समझ जाता है। आरव मेज़ पर सोया है।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "वीर को समझ आ गया। वो डाँट नहीं, फ़िक्र थी।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Stands still, tears rolling",
+          "startPosition": "right",
+          "endPosition": "right",
+          "expression": "sad"
+        },
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Asleep on the desk over books",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "serious"
+        }
+      ],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Slow zoom out"
+      }
+    },
+    {
+      "sceneId": "scene_011",
+      "sceneNumber": 11,
+      "title": "गले",
+      "durationSeconds": 6,
+      "location": "छत — सूर्यास्त",
+      "timeOfDay": "Evening",
+      "backgroundPrompt": "Indian rooftop at sunset, water tank and rooftops in distance, orange sky with birds, two brothers hugging, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "सुबह छत पर वीर भैया से लिपट जाता है।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "अगली शाम, छत पर वीर भैया से लिपट गया।",
+      "dialogueLines": [
+        {
+          "dialogueId": "dlg_011_01",
+          "speakerType": "character",
+          "characterId": "char_003",
+          "characterName": "वीर",
+          "text": "भैया, मुझे माफ़ कर दो।",
+          "emotion": "sad",
+          "expression": "sad",
+          "delivery": "small voice, choking",
+          "requiresLipSync": true,
+          "onScreen": true
+        },
+        {
+          "dialogueId": "dlg_011_02",
+          "speakerType": "character",
+          "characterId": "char_002",
+          "characterName": "आरव",
+          "text": "पगले, बड़े भाई का काम ही यही है।",
+          "emotion": "reassuring",
+          "expression": "happy",
+          "delivery": "soft laugh, gentle",
+          "requiresLipSync": true,
+          "onScreen": true
+        }
+      ],
+      "characterActions": [
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Hugs his brother tightly",
+          "startPosition": "right",
+          "endPosition": "center",
+          "expression": "sad"
+        },
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "front",
+          "action": "Hugs back, smiling softly",
+          "startPosition": "left",
+          "endPosition": "center",
+          "expression": "happy"
+        }
+      ],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Slow pull back"
+      },
+      "transition": "Fade"
+    },
+    {
+      "sceneId": "scene_012",
+      "sceneNumber": 12,
+      "title": "अंत",
+      "durationSeconds": 6,
+      "location": "छत — सूर्यास्त",
+      "timeOfDay": "Evening",
+      "backgroundPrompt": "Two brothers sitting on a rooftop ledge at golden sunset, arm over shoulder, city skyline, birds flying, peaceful, warm 2D Indian comic-style illustration, soft golden light, clean outlines, emotional, high detail, vertical 9:16 composition, no text",
+      "sceneDescription": "दोनों भाई छत पर बैठे हैं। जवाब: वो गुस्सा नहीं, प्यार था।",
+      "charactersPresent": [
+        "char_002",
+        "char_003"
+      ],
+      "narration": "बड़े भाई का गुस्सा, अक्सर प्यार का दूसरा नाम होता है। अपने भाई को ये ज़रूर भेजें।",
+      "dialogueLines": [],
+      "characterActions": [
+        {
+          "characterId": "char_002",
+          "animation": "idle",
+          "facingDirection": "right",
+          "action": "Arm around brother, gazing at the sunset",
+          "startPosition": "left",
+          "endPosition": "left",
+          "expression": "happy"
+        },
+        {
+          "characterId": "char_003",
+          "animation": "idle",
+          "facingDirection": "right",
+          "action": "Leans on brother's shoulder",
+          "startPosition": "right",
+          "endPosition": "right",
+          "expression": "happy"
+        }
+      ],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Slow zoom out"
+      },
+      "transition": "Fade out"
+    }
+  ]
+}

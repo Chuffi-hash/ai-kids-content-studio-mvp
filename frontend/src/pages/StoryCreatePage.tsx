@@ -579,7 +579,8 @@ export default function StoryCreatePage() {
         />
       )}
 
-      {!loading && !directorJob && step === "input" && (
+      {/* Keep StoryBuilder mounted so its script text survives a round-trip to review and back */}
+      <div style={{ display: (!loading && !directorJob && step === "input") ? undefined : 'none' }}>
         <StoryBuilder
           characters={characters}
           musicTracks={musicTracks}
@@ -591,7 +592,7 @@ export default function StoryCreatePage() {
           onLaunchDirector={handleLaunchDirector}
           onImport={handleImportScript}
         />
-      )}
+      </div>
     </div>
   );
 }

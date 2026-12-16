@@ -2293,9 +2293,15 @@ export class IntelligentScriptParser {
         const before = characterActions.length;
         const actionText = textOf(rawAction.action || rawAction.actions || rawAction.description || rawAction.pose);
         const explicitAnimation = String(rawAction.animation || '').toLowerCase().trim();
+        // When animation is explicitly "idle" but the text names a real action (point, wave, turn),
+        // prefer the text so the character actually does the named action.
+        const idleOverriddenByText =
+          explicitAnimation === 'idle' &&
+          actionText &&
+          /\b(?:point(?:s|ed|ing)?|wave(?:s|d|ing)?|turn(?:s|ed|ing)?)\b/i.test(actionText);
         processCanonicalAction(
           rawAction.characterId || rawAction.characterKey || rawAction.characterName || rawAction.actor || rawAction.character,
-          (SUPPORTED_ANIMATION_ACTIONS as readonly string[]).includes(explicitAnimation) ? explicitAnimation : actionText,
+          (!idleOverriddenByText && (SUPPORTED_ANIMATION_ACTIONS as readonly string[]).includes(explicitAnimation)) ? explicitAnimation : actionText,
           rawAction.description || actionText,
         );
         // Staging detail (positions, facing, expression) travels with the beat description.
@@ -2406,6 +2412,36 @@ export class IntelligentScriptParser {
         desc: s.desc || '',
       }));
 
+      // Parse optional beats array — each beat becomes one Shot in the importer
+      const rawBeats = Array.isArray(sc.beats) ? sc.beats : undefined;
+      const parsedBeats = rawBeats
+        ? rawBeats.map((beat: any, beatIdx: number) => {
+            const mode: 'animated' | 'painted' = beat.mode === 'painted' ? 'painted' : 'animated';
+            const beatCharActions = Array.isArray(beat.characterActions)
+              ? beat.characterActions.flatMap((bca: any): Array<{ characterName: string; action: string; description?: string }> => {
+                  const charId = String(bca.characterId || bca.characterKey || bca.characterName || bca.actor || '');
+                  const resolved = resolveDeclaredCharacter(charId);
+                  if (resolved.unresolved || !resolved.name) {
+                    warnings.push({ code: 'BEAT_UNKNOWN_CHARACTER', message: `Scene ${sceneNumber} beat ${beatIdx + 1}: characterId "${charId}" not found in declared characters.`, line: sceneNumber, severity: 'warning' });
+                    return [];
+                  }
+                  const actionText = textOf(bca.action || bca.actions || bca.description || bca.pose);
+                  const explicitAnim = String(bca.animation || '').toLowerCase().trim();
+                  const idleOverride = explicitAnim === 'idle' && actionText && /\b(?:point(?:s|ed|ing)?|wave(?:s|d|ing)?|turn(?:s|ed|ing)?)\b/i.test(actionText);
+                  const resolvedAction = (!idleOverride && (SUPPORTED_ANIMATION_ACTIONS as readonly string[]).includes(explicitAnim)) ? explicitAnim : actionText;
+                  return [{ characterName: resolved.name, action: resolvedAction, description: bca.description || actionText }];
+                })
+              : [];
+            return {
+              mode,
+              action: String(beat.action || ''),
+              durationSeconds: typeof beat.durationSeconds === 'number' ? beat.durationSeconds : 2,
+              camera: beat.camera ? { shotType: beat.camera.shotType, movement: beat.camera.movement, angle: beat.camera.angle } : undefined,
+              characterActions: beatCharActions.length > 0 ? beatCharActions : undefined,
+            };
+          })
+        : undefined;
+
       parsedScenes.push({
         sceneNumber,
         title: sceneTitle,
@@ -2433,6 +2469,7 @@ export class IntelligentScriptParser {
         lighting: sc.lighting || undefined,
         sceneNotes: toMetadataList(sc.sceneNotes ?? sc.notes),
         ...(parsedPanels && parsedPanels.length >= 2 ? { panels: parsedPanels } : {}),
+        ...(parsedBeats ? { beats: parsedBeats } : {}),
         breakdown,
         suggestedOverlays,
         shots,

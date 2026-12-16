@@ -1,0 +1,173 @@
+{
+  "schemaVersion": "2.0",
+  "title": "बड़ा भाई vs छोटा भाई",
+  "language": "hi",
+  "genre": "moral-story",
+  "targetAgeGroup": "4-8",
+  "characters": [
+    {
+      "id": "char_001",
+      "name": "आरव",
+      "role": "protagonist",
+      "appearance": "10-year-old boy, green sweater, short black hair, warm brown skin",
+      "personality": "responsible, caring, sometimes strict with little brother"
+    },
+    {
+      "id": "char_002",
+      "name": "वीर",
+      "role": "deuteragonist",
+      "appearance": "7-year-old boy, red hoodie, big curious eyes, same warm brown skin as his brother",
+      "personality": "playful, impulsive, loves drawing, always learning"
+    }
+  ],
+  "scenes": [
+    {
+      "sceneNumber": 1,
+      "location": "घर का कमरा",
+      "timeOfDay": "morning",
+      "description": "आरव होमवर्क कर रहा है। वीर पास में तस्वीरें बना रहा है।",
+      "narration": "एक सुबह, आरव अपना होमवर्क कर रहा था। उसका छोटा भाई वीर पास में बैठकर तस्वीरें बना रहा था।",
+      "dialogue": [
+        { "character": "char_002", "text": "भैया, देखो मैंने कितनी अच्छी तस्वीर बनाई!" },
+        { "character": "char_001", "text": "वीर, पहले होमवर्क करो। तस्वीरें बाद में।" }
+      ],
+      "characterActions": [
+        { "characterId": "char_001", "animation": "idle", "action": "Sits at desk writing", "startPosition": "center", "endPosition": "center" },
+        { "characterId": "char_002", "animation": "point", "action": "Points proudly at his drawing", "startPosition": "right", "endPosition": "right" }
+      ]
+    },
+    {
+      "sceneNumber": 2,
+      "location": "घर का कमरा",
+      "timeOfDay": "morning",
+      "description": "वीर रूठकर बाहर चला जाता है।",
+      "narration": "वीर को बुरा लगा। वो रूठकर बाहर चला गया।",
+      "dialogue": [
+        { "character": "char_002", "text": "आप हमेशा डांटते हो! मैं नहीं करता होमवर्क!" }
+      ],
+      "characterActions": [
+        { "characterId": "char_002", "animation": "walk", "action": "Walks away angrily toward door", "startPosition": "right", "endPosition": "left", "gait": "normal" },
+        { "characterId": "char_001", "animation": "idle", "action": "Watches with concern", "startPosition": "center", "endPosition": "center" }
+      ]
+    },
+    {
+      "sceneNumber": 3,
+      "location": "बगीचा",
+      "timeOfDay": "morning",
+      "description": "वीर बगीचे में उदास बैठा है।",
+      "narration": "वीर बगीचे में एक पेड़ के नीचे उदास बैठ गया।",
+      "characterActions": [
+        { "characterId": "char_002", "animation": "idle", "action": "Sits alone under tree looking sad", "startPosition": "center", "endPosition": "center" }
+      ]
+    },
+    {
+      "sceneNumber": 4,
+      "location": "बगीचा",
+      "timeOfDay": "morning",
+      "description": "आरव वीर के पास आता है और माफी मांगता है।",
+      "narration": "थोड़ी देर बाद, आरव बाहर आया।",
+      "dialogue": [
+        { "character": "char_001", "text": "वीर, सॉरी। मैं गलत था। तुम्हारी तस्वीर सच में बहुत अच्छी थी।" }
+      ],
+      "characterActions": [
+        { "characterId": "char_001", "animation": "walk", "action": "Walks up to Veer", "startPosition": "right", "endPosition": "center", "gait": "normal" },
+        { "characterId": "char_002", "animation": "idle", "action": "Looks up at Aarav", "startPosition": "center", "endPosition": "center" }
+      ],
+      "beats": [
+        {
+          "mode": "animated",
+          "action": "Aarav walks across the garden toward Veer",
+          "durationSeconds": 2,
+          "camera": "medium",
+          "characterActions": [
+            { "characterId": "char_001", "animation": "walk", "action": "Walks to Veer", "startPosition": "right", "endPosition": "center" }
+          ]
+        },
+        {
+          "mode": "painted",
+          "action": "Aarav kneels next to Veer and puts a hand on his shoulder, both brothers looking at each other",
+          "durationSeconds": 3,
+          "camera": "medium_twoshot"
+        }
+      ]
+    },
+    {
+      "sceneNumber": 5,
+      "location": "बगीचा",
+      "timeOfDay": "morning",
+      "description": "दोनों भाई गले मिलते हैं।",
+      "narration": "वीर की आँखों में आँसू आ गए। दोनों भाई गले मिले।",
+      "characterActions": [
+        { "characterId": "char_001", "animation": "idle", "action": "Hugs Veer", "startPosition": "center", "endPosition": "center" },
+        { "characterId": "char_002", "animation": "idle", "action": "Hugs Aarav back, eyes teary", "startPosition": "center", "endPosition": "center" }
+      ],
+      "beats": [
+        {
+          "mode": "painted",
+          "action": "The two brothers hug tightly, Veer with teary eyes, Aarav smiling warmly",
+          "durationSeconds": 3,
+          "camera": "medium_twoshot"
+        },
+        {
+          "mode": "animated",
+          "action": "They break the hug and smile at each other",
+          "durationSeconds": 2,
+          "camera": "medium",
+          "characterActions": [
+            { "characterId": "char_001", "animation": "idle", "action": "Smiles at Veer", "startPosition": "center", "endPosition": "center" },
+            { "characterId": "char_002", "animation": "idle", "action": "Smiles back happily", "startPosition": "center", "endPosition": "center" }
+          ]
+        }
+      ]
+    },
+    {
+      "sceneNumber": 6,
+      "location": "घर का कमरा",
+      "timeOfDay": "morning",
+      "description": "दोनों साथ होमवर्क करते हैं।",
+      "narration": "फिर दोनों साथ अंदर गए। आरव ने वीर को होमवर्क करने में मदद की।",
+      "dialogue": [
+        { "character": "char_001", "text": "चलो, मैं तुम्हें होमवर्क में मदद करता हूं।" },
+        { "character": "char_002", "text": "सच में? थैंक यू भैया!" }
+      ],
+      "characterActions": [
+        { "characterId": "char_001", "animation": "point", "action": "Points at notebook helping Veer", "startPosition": "left", "endPosition": "left" },
+        { "characterId": "char_002", "animation": "idle", "action": "Writes in notebook happily", "startPosition": "right", "endPosition": "right" }
+      ]
+    },
+    {
+      "sceneNumber": 7,
+      "location": "घर का कमरा",
+      "timeOfDay": "evening",
+      "description": "होमवर्क खत्म। वीर अपनी तस्वीर दिखाता है।",
+      "narration": "होमवर्क खत्म होने के बाद, वीर ने अपनी तस्वीर आरव को दिखाई।",
+      "dialogue": [
+        { "character": "char_002", "text": "भैया, देखो। मैंने हम दोनों की तस्वीर बनाई!" },
+        { "character": "char_001", "text": "वाह! यह तो बहुत सुंदर है वीर!" }
+      ],
+      "characterActions": [
+        { "characterId": "char_002", "animation": "point", "action": "Holds up drawing proudly", "startPosition": "center", "endPosition": "center" },
+        { "characterId": "char_001", "animation": "idle", "action": "Looks at drawing with a big smile", "startPosition": "left", "endPosition": "left" }
+      ]
+    },
+    {
+      "sceneNumber": 8,
+      "location": "घर का कमरा",
+      "timeOfDay": "evening",
+      "description": "नैतिक सीख — moral of the story.",
+      "narration": "उस दिन दोनों को एक ज़रूरी बात समझ आई — बड़े भाई को प्यार से समझाना चाहिए, और छोटे भाई को बड़े की बात मानना चाहिए। तभी घर में खुशी रहती है।",
+      "characterActions": [
+        { "characterId": "char_001", "animation": "idle", "action": "Sits with arm around Veer", "startPosition": "center", "endPosition": "center" },
+        { "characterId": "char_002", "animation": "idle", "action": "Leans against Aarav contentedly", "startPosition": "center", "endPosition": "center" }
+      ],
+      "beats": [
+        {
+          "mode": "painted",
+          "action": "Aarav sits with his arm around Veer on the sofa, both smiling at a drawing they made together",
+          "durationSeconds": 4,
+          "camera": "medium_twoshot"
+        }
+      ]
+    }
+  ]
+}

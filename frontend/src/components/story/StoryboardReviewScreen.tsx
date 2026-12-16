@@ -303,9 +303,9 @@ export const StoryboardReviewScreen: React.FC<StoryboardReviewScreenProps> = ({
             style={{
               padding: '10px 14px',
               borderRadius: '8px',
-              background: 'rgba(245, 158, 11, 0.15)',
-              border: '1px solid #f59e0b',
-              color: '#fbbf24',
+              background: 'rgba(245, 158, 11, 0.12)',
+              border: '1px solid rgba(245, 158, 11, 0.5)',
+              color: 'var(--ed-text, #0f172a)',
               fontSize: '12px',
               marginBottom: '16px',
               display: 'flex',
@@ -313,7 +313,7 @@ export const StoryboardReviewScreen: React.FC<StoryboardReviewScreenProps> = ({
               gap: '8px',
             }}
           >
-            <AlertTriangleIcon size={16} />
+            <AlertTriangleIcon size={16} color="#d97706" />
             <span>
               <strong>Duration Notice:</strong> Total scene duration ({totalCalculatedDuration}s) is longer than your target video duration ({draft.targetDurationSeconds}s). You can adjust individual scene durations below.
             </span>
@@ -325,14 +325,14 @@ export const StoryboardReviewScreen: React.FC<StoryboardReviewScreenProps> = ({
             style={{
               padding: '12px 16px',
               borderRadius: '8px',
-              background: 'rgba(234, 179, 8, 0.1)',
-              border: '1px solid rgba(234, 179, 8, 0.35)',
+              background: 'rgba(234, 179, 8, 0.12)',
+              border: '1px solid rgba(234, 179, 8, 0.45)',
               marginBottom: '16px',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-              <AlertTriangleIcon size={16} color="#eab308" />
-              <strong style={{ fontSize: '13px', color: '#facc15' }}>
+              <AlertTriangleIcon size={16} color="#d97706" />
+              <strong style={{ fontSize: '13px', color: 'var(--ed-text, #0f172a)' }}>
                 Script Parser Diagnostics ({draft.warnings.length})
               </strong>
             </div>
@@ -345,17 +345,19 @@ export const StoryboardReviewScreen: React.FC<StoryboardReviewScreenProps> = ({
                     alignItems: 'baseline',
                     gap: '8px',
                     fontSize: '12px',
-                    color: w.severity === 'error' ? '#f87171' : w.severity === 'warning' ? '#fde047' : '#93c5fd',
+                    color: 'var(--ed-text, #0f172a)',
                   }}
                 >
                   <span
                     style={{
+                      flexShrink: 0,
                       fontSize: '10px',
                       fontWeight: 700,
                       padding: '1px 6px',
                       borderRadius: '4px',
-                      background: w.severity === 'error' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(234, 179, 8, 0.2)',
-                      border: `1px solid ${w.severity === 'error' ? '#ef4444' : '#eab308'}`,
+                      background: w.severity === 'error' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(234, 179, 8, 0.25)',
+                      border: `1px solid ${w.severity === 'error' ? '#ef4444' : '#d97706'}`,
+                      color: w.severity === 'error' ? '#dc2626' : '#92400e',
                       textTransform: 'uppercase',
                     }}
                   >
@@ -363,7 +365,7 @@ export const StoryboardReviewScreen: React.FC<StoryboardReviewScreenProps> = ({
                   </span>
                   <span>{w.message}</span>
                   {w.suggestion && (
-                    <span style={{ color: 'var(--ed-text-muted, #94a3b8)', fontStyle: 'italic' }}>
+                    <span style={{ color: 'var(--ed-text-muted, #64748b)', fontStyle: 'italic' }}>
                       — {w.suggestion}
                     </span>
                   )}

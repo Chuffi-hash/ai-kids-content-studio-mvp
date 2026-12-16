@@ -37,6 +37,8 @@ export interface ImportAssetOptions {
   storyId?: string;
   sceneId?: string;
   fit?: "cover" | "contain";
+  /** When true, skip updating the scene's imageUrl/animationData (used for shot-only imports). */
+  skipSceneUpdate?: boolean;
   prompt?: string;
   cameraDirection?: string;
   aspectRatio?: "16:9" | "9:16" | "1:1" | "4:5" | string;
@@ -544,11 +546,13 @@ export class GoogleFlowAssetImportService {
         },
       };
 
-      await updateScene(scene.sceneId, {
-        imageUrl: url,
-        activeBackgroundVersion: bgVersion.version,
-        animationData: updatedAnimData,
-      });
+      if (!options.skipSceneUpdate) {
+        await updateScene(scene.sceneId, {
+          imageUrl: url,
+          activeBackgroundVersion: bgVersion.version,
+          animationData: updatedAnimData,
+        });
+      }
 
       return {
         success: true,

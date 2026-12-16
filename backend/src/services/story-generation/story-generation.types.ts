@@ -50,6 +50,18 @@ export interface StructuredCharacterAction {
   description?: string;
 }
 
+export interface StructuredBeat {
+  mode: 'animated' | 'painted';
+  action: string;
+  durationSeconds: number;
+  camera?: {
+    shotType?: string;
+    movement?: string;
+    angle?: string;
+  };
+  characterActions?: StructuredCharacterAction[];
+}
+
 export interface StructuredScene {
   sceneNumber: number;
   title: string;
@@ -77,6 +89,7 @@ export interface StructuredScene {
   durationSeconds: number;
   narrationEmotion?: string;
   narrationEmotionIntensity?: number;
+  beats?: StructuredBeat[];
 }
 
 export interface StructuredCharacter {
