@@ -6,6 +6,8 @@ import { SearchIcon } from '../components/common/Icons';
 import { getStoryAssetFolders, createStoryAssetFolder, updateStoryAssetFolder, deleteStoryAssetFolder, moveStoryAssetToFolder, deleteStoryAssets, moveStoryAssetsToFolder, StoryAssetFolder } from '../services/asset-folders.service';
 import { getAllStories, getStoryAssetBundle, Story } from '../services/story.service';
 import type { EditorCharacter, EditorScene, EditorStory } from '../types/editor';
+import { listOverlayAssets, importOverlayAsset, getOverlayThumbnailUrl, getOverlayPreviewUrl, OverlayAsset } from '../services/overlay-asset.service';
+import { CreateOverlayPanel } from '../components/overlay/CreateOverlayPanel';
 import './asset-library.css';
 
 const ASSETS_PER_PAGE = 20;
@@ -194,6 +196,16 @@ export default function AssetLibraryPage() {
   const [isDeletingAssets, setIsDeletingAssets] = useState(false);
   const [isOrganizing, setIsOrganizing] = useState(false);
 
+  // Overlay library state
+  const [showOverlayLibrary, setShowOverlayLibrary] = useState(false);
+  const [showCreateOverlay, setShowCreateOverlay] = useState(false);
+  const [overlayAssets, setOverlayAssets] = useState<OverlayAsset[]>([]);
+  const [overlaySearch, setOverlaySearch] = useState('');
+  const [overlayLoading, setOverlayLoading] = useState(false);
+  const [overlayError, setOverlayError] = useState<string | null>(null);
+  const [uploadingOverlay, setUploadingOverlay] = useState(false);
+  const overlayFileInputRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
     let active = true;
     getAllStories()
@@ -248,6 +260,33 @@ export default function AssetLibraryPage() {
     () => storyBundle ? buildProjectAssets(storyBundle) : [],
     [storyBundle],
   );
+
+  // Load overlay assets when the overlay library is opened
+  useEffect(() => {
+    if (!showOverlayLibrary) return;
+    let active = true;
+    setOverlayLoading(true);
+    setOverlayError(null);
+    listOverlayAssets({ storyId: selectedStoryId || undefined })
+      .then((data) => { if (active) setOverlayAssets(data); })
+      .catch((err: any) => { if (active) setOverlayError(err?.message || 'Failed to load overlays'); })
+      .finally(() => { if (active) setOverlayLoading(false); });
+    return () => { active = false; };
+  }, [showOverlayLibrary, selectedStoryId]);
+
+  async function handleOverlayUpload(file: File) {
+    setUploadingOverlay(true);
+    setOverlayError(null);
+    try {
+      const meta = { storyId: selectedStoryId || undefined, name: file.name.replace(/\.[^.]+$/, '') };
+      const asset = await importOverlayAsset(file, meta);
+      setOverlayAssets((prev) => [asset, ...prev]);
+    } catch (err: any) {
+      setOverlayError(err?.message || 'Upload failed');
+    } finally {
+      setUploadingOverlay(false);
+    }
+  }
 
   // Auto-organize into scene folders the first time a story is opened without folders
   useEffect(() => {
@@ -328,6 +367,7 @@ export default function AssetLibraryPage() {
   function chooseCategory(category: AssetCategory | 'all') {
     setActiveLocation(category === 'all' ? { kind: 'all' } : { kind: 'category', category });
     setSelectedAssetKeys([]);
+    setShowOverlayLibrary(false);
   }
 
   function toggleAsset(assetKey: string) {
@@ -685,6 +725,16 @@ export default function AssetLibraryPage() {
                     <span className="asset-tree-count">{categoryCounts[category.id]}</span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  className={`asset-tree-row root ${showOverlayLibrary ? 'active' : ''}`}
+                  onClick={() => { setShowOverlayLibrary(true); setActiveLocation({ kind: 'all' }); setSelectedAssetKeys([]); }}
+                >
+                  <span className="asset-tree-icon">🎞</span>
+                  <span className="asset-tree-name">Overlay Library</span>
+                  <span className="asset-tree-count">{overlayAssets.length || ''}</span>
+                </button>
+
                 <div className="asset-tree-custom-heading">
                   <span className="asset-tree-section-label">MY FOLDERS</span>
                   <button type="button" onClick={() => { setFolderName(''); setFolderDialog('create'); }} title="Create folder">＋</button>
@@ -782,7 +832,113 @@ export default function AssetLibraryPage() {
             )}
             </div>
 
-            {!loadingProject && storyBundle && (
+            {/* Overlay Library section */}
+            {showOverlayLibrary && (
+              <div className="asset-explorer-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  <div style={{ flex: 1, position: 'relative', minWidth: '180px' }}>
+                    <SearchIcon size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }} />
+                    <input
+                      type="search"
+                      value={overlaySearch}
+                      onChange={(e) => setOverlaySearch(e.target.value)}
+                      placeholder="Search overlays…"
+                      style={{ width: '100%', paddingLeft: '32px', paddingRight: '10px', paddingTop: '6px', paddingBottom: '6px', fontSize: '13px', boxSizing: 'border-box', background: 'var(--input-bg, #1e293b)', border: '1px solid var(--border, #334155)', borderRadius: '6px', color: 'var(--text, #e2e8f0)' }}
+                    />
+                  </div>
+                  <input
+                    ref={overlayFileInputRef}
+                    type="file"
+                    accept=".png,.webp,.gif,.webm,.mp4,.svg,.lottie,.zip"
+                    style={{ display: 'none' }}
+                    onChange={(e) => { const file = e.target.files?.[0]; if (file) void handleOverlayUpload(file); if (overlayFileInputRef.current) overlayFileInputRef.current.value = ''; }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => overlayFileInputRef.current?.click()}
+                    disabled={uploadingOverlay}
+                  >
+                    {uploadingOverlay ? 'Uploading…' : '+ Import'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowCreateOverlay((v) => !v)}
+                  >
+                    {showCreateOverlay ? 'Cancel' : '+ Create'}
+                  </button>
+                </div>
+
+                {showCreateOverlay && (
+                  <CreateOverlayPanel
+                    storyId={selectedStoryId || undefined}
+                    onCreated={(asset) => {
+                      setOverlayAssets((prev) => [asset, ...prev]);
+                      setShowCreateOverlay(false);
+                    }}
+                    onClose={() => setShowCreateOverlay(false)}
+                  />
+                )}
+
+                {overlayError && (
+                  <div style={{ padding: '8px 12px', background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '6px', color: '#dc2626', fontSize: '13px' }}>
+                    {overlayError}
+                    <button type="button" onClick={() => setOverlayError(null)} style={{ marginLeft: '8px', background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626' }}>×</button>
+                  </div>
+                )}
+
+                {overlayLoading ? (
+                  <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted, #9ca3af)' }}>Loading overlay library…</div>
+                ) : overlayAssets.length === 0 ? (
+                  <div className="asset-library-empty-inline">
+                    <div style={{ fontSize: '28px', marginBottom: '8px' }}>🎞</div>
+                    <span>No overlays yet.</span>
+                    <small>Import a PNG, WebP, GIF, WebM or Lottie file to get started.</small>
+                  </div>
+                ) : (
+                  <div className="asset-card-grid">
+                    {overlayAssets
+                      .filter((ov) => !overlaySearch || ov.name.toLowerCase().includes(overlaySearch.toLowerCase()))
+                      .map((ov) => {
+                        const thumb = getOverlayThumbnailUrl(ov);
+                        const preview = getOverlayPreviewUrl(ov);
+                        const statusColor = ov.status === 'ready' ? '#10b981' : ov.status === 'needs_review' ? '#f59e0b' : ov.status === 'processing' ? '#3b82f6' : '#9ca3af';
+                        return (
+                          <article key={ov.id} className="asset-card" title={`${ov.name} · ${ov.format} · ${ov.status}`}>
+                            {thumb ? (
+                              <div className="asset-card-media" style={{ background: 'repeating-conic-gradient(#334155 0% 25%, #1e293b 0% 50%) 0 0 / 12px 12px' }}>
+                                <img src={thumb} alt={ov.name} loading="lazy" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                              </div>
+                            ) : preview && (ov.format === 'webm' || ov.format === 'mp4') ? (
+                              <div className="asset-card-media asset-card-video">▶ {ov.format}</div>
+                            ) : (
+                              <div className="asset-card-placeholder">🎞</div>
+                            )}
+                            <div className="asset-card-info">
+                              <strong className="asset-card-title">{ov.name}</strong>
+                              <span className="asset-card-subtitle" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                <span>{ov.format.toUpperCase()}</span>
+                                {ov.durationMs && <span>{(ov.durationMs / 1000).toFixed(1)}s</span>}
+                                <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', background: statusColor, flexShrink: 0 }} title={ov.status} />
+                              </span>
+                              {ov.tags?.length > 0 && (
+                                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                                  {ov.tags.slice(0, 3).map((tag) => (
+                                    <span key={tag} style={{ fontSize: '10px', padding: '1px 5px', background: 'var(--border, #334155)', borderRadius: '4px', color: 'var(--text-muted, #9ca3af)' }}>{tag}</span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!showOverlayLibrary && !loadingProject && storyBundle && (
               <>
                 <div className="asset-explorer-body" ref={assetBodyRef}>
                 {visibleAssets.length === 0 ? (

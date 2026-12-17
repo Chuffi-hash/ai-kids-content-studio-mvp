@@ -43,6 +43,7 @@ import {
   type ElementMotionConfig,
   type ResolvedSlide,
 } from './transitions';
+import { AssetOverlay, isAssetOverlay } from './overlays/AssetOverlay';
 import { EducationalOverlayRenderer } from './overlays/EducationalOverlay';
 import { getVideoTemplate, SubtitleTheme, VideoTemplate } from './templates';
 
@@ -1061,7 +1062,7 @@ function SceneView({
   const sortedOutgoingInstances = [...outgoingInstances].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
 
   // Overlays
-  const overlays = (scene.overlays || []).map((o) => {
+  const overlays = (scene.overlays || []).filter((o) => o.type !== 'asset').map((o) => {
     const override = overlayOverrides?.[o.id];
     if (override) {
       return {
@@ -1104,6 +1105,41 @@ function SceneView({
 
   const belowOverlays = overlays.filter((o) => o.layerDepth === 'below_characters');
   const aboveOverlays = overlays.filter((o) => o.layerDepth !== 'below_characters');
+
+  const charactersHidden = isNostalgia || isPaintedShotWithPicture;
+  const assetOverlays = (scene.overlays || [])
+    .filter(isAssetOverlay)
+    .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
+    .map((o) => {
+      const character = o.attach && !charactersHidden
+        ? instances.find((inst) => inst.instanceId === o.attach!.instanceId)
+        : undefined;
+      return (
+        <AssetOverlay
+          key={o.id}
+          overlay={o}
+          sceneDurationMs={scene.durationMs}
+          sceneRelativeMs={sceneRelativeMs}
+          leadInFrames={transitionInFrames}
+          frame={frame}
+          fps={fps}
+          format={format}
+          width={width}
+          height={height}
+          zIndex={o.layerDepth === 'below_characters' ? 5 : 20}
+          override={overlayOverrides?.[o.id]}
+          attachedTo={character && {
+            pose: evaluateCharacterPose(character, scaledClips, sceneRelativeMs, scene.expressionCues || [], scene.dialogues || []),
+            restScale: character.scale || 1,
+            isRaster: (character as any).characterType === 'raster' || Boolean((character as any).imageUrl) || Boolean((character as any).directionalViews),
+            rig: character.customRig || getVectorRig(character.characterId),
+            mouthAnchor: (character as any).mouthAnchor,
+            directionalViews: (character as any).directionalViews,
+            motion: (character as any).motion,
+          }}
+        />
+      );
+    });
 
   // Active dialogue line for subtitles
   const dialogues = scene.dialogues || [];
@@ -1512,6 +1548,9 @@ function SceneView({
             ))}
           </svg>
         )}
+
+        {/* Library overlays, behind (5) or in front of (20) the characters */}
+        {assetOverlays}
       </div>
       </div>
 

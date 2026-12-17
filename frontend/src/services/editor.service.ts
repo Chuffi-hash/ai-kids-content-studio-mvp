@@ -1102,12 +1102,23 @@ export async function getAudioPrefs(storyId: string): Promise<{ language?: strin
   return res.json();
 }
 
-export async function updateAudioPrefs(storyId: string, prefs: { language?: string; voiceEngine?: string }): Promise<void> {
-  await fetch(`${API_URL}/api/content/story/${storyId}/audio-prefs`, {
+export async function updateAudioPrefs(
+  storyId: string,
+  prefs: {
+    language?: string;
+    voiceEngine?: string;
+    characterVoice?: { characterId: string; voiceId: string; provider: string };
+  },
+): Promise<void> {
+  const res = await fetch(`${API_URL}/api/content/story/${storyId}/audio-prefs`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(prefs),
   });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as any).message || `Failed to save audio settings (${res.status})`);
+  }
 }
 
 export interface SpeechGenJobStatus {

@@ -670,6 +670,10 @@ export class AudioGenerationService {
 
     // A. Project defaults
     const storyAudioPrefs = getStoryAudioPrefs(story);
+    // Story-level voice map (assigned at import time, beats shared character saved voice)
+    const storyScriptProd = (story?.visualBible as any)?.scriptProduction;
+    const storyCharVoicesMap = storyScriptProd?.characterVoices as Record<string, { voiceId: string; provider: string }> | undefined;
+    const storyNarratorVoice = storyScriptProd?.narratorVoice as { voiceId: string; provider: string } | undefined;
     const projectLang = storyAudioPrefs.lang ?? 'hi';
     const projectVoice = projectLang === 'hi' ? 'hf_alpha' : 'af_heart';
 
@@ -759,20 +763,28 @@ export class AudioGenerationService {
     const lineEmotion = emotion || speakingDirection;
     const lineIntensity = emotionIntensity;
     const lineEffect = (effect && effect !== 'normal') ? effect : undefined;
-    // A character sounds the same in every scene: its saved voice beats copies stored on
-    // the line or the scene, unless the user picked this line's voice on purpose.
+    // A character sounds the same in every scene: story voice map beats shared character record,
+    // unless the user picked this line's voice on purpose.
+    const isNarratorLine = speakerType === 'narrator' ||
+      (!characterId && !characterInstanceId && characterName?.trim().toLowerCase() === 'narrator');
+    const storyVoiceForLine = isNarratorLine
+      ? storyNarratorVoice
+      : (characterId ? storyCharVoicesMap?.[characterId] : undefined);
     const voiceChoice = resolveCharacterVoiceChoice({
       line: { voice: lineVoiceId, provider, voiceOverride: options.voiceOverride },
       scene: { voiceId: sceneVoiceId, provider: sceneProvider },
       character: { voiceId: savedCharVoiceId, provider: savedCharProvider },
+      storyVoice: storyVoiceForLine,
     });
-    // An explicit provider parameter (from a per-line override or a caller-level choice) beats
-    // the character's saved/inferred provider so the user's choice is always respected.
-    // Final fallback: the story-level voiceEngine set in the Voice Engine selector.
-    const effectiveProvider = provider
-      || (voiceChoice.source === 'none'
-        ? (sceneProvider || charProvider || storyAudioPrefs.voiceEngine || undefined)
-        : (voiceChoice.provider || storyAudioPrefs.voiceEngine || undefined));
+    // Provider source follows voice source. When the voice comes from the story map or the
+    // character record, the provider also comes from there — the caller-passed `provider` only
+    // wins for explicit line overrides, so an old "kokoro" value on the line can't beat an
+    // Edge TTS voice from the story map.
+    const effectiveProvider = voiceChoice.source === 'line-override'
+      ? (provider || voiceChoice.provider || storyAudioPrefs.voiceEngine || undefined)
+      : voiceChoice.source === 'none'
+        ? (provider || sceneProvider || charProvider || storyAudioPrefs.voiceEngine || undefined)
+        : (voiceChoice.provider || storyAudioPrefs.voiceEngine || undefined);
 
     // Effective language resolution: Line override -> Scene override -> Character setting -> Text content -> Story project -> Default Hindi
     const effectiveLang = resolveEffectiveLanguage({
@@ -1053,7 +1065,7 @@ export class AudioGenerationService {
         text: d.text,
         audioUrl: d.audioUrl,
         durationMs: d.durationMs || 3000,
-        startMs: d.startMs,
+        startMs: d.startPinned || d.allowSimultaneous ? d.startMs : undefined,
         allowSimultaneous: d.allowSimultaneous,
         isEstimate: !Boolean(d.audioUrl),
       })),
@@ -1175,6 +1187,10 @@ export class AudioGenerationService {
 
     const story = scene.storyId ? await getStoryByStoryId(scene.storyId) : null;
     const projectLang = resolveEffectiveLanguage({ projectLang: (story as any)?.language });
+    // Story-level voice map (beats shared character saved voice)
+    const storyScriptProdBatch = (story?.visualBible as any)?.scriptProduction;
+    const storyCharVoicesBatch = storyScriptProdBatch?.characterVoices as Record<string, { voiceId: string; provider: string }> | undefined;
+    const storyNarratorVoiceBatch = storyScriptProdBatch?.narratorVoice as { voiceId: string; provider: string } | undefined;
 
     const animData = (scene as any).animationData;
     if (!animData || !Array.isArray(animData.dialogueLines) || animData.dialogueLines.length === 0) {
@@ -1200,17 +1216,20 @@ export class AudioGenerationService {
       } catch {
         // keep existing lineVoice
       }
-      // Same rule as single-line generation: the character's saved voice wins unless the
-      // line was overridden on purpose, so stale per-line copies are regenerated.
+      // Story voice beats shared character saved voice unless the line was overridden on purpose.
       const isNarratorLine = line.speakerType === 'narrator';
+      const storyVoiceForLine = isNarratorLine
+        ? storyNarratorVoiceBatch
+        : (line.characterId ? storyCharVoicesBatch?.[line.characterId] : undefined);
       const voiceChoice = resolveCharacterVoiceChoice({
         line: { voice: line.voice, provider: line.provider, voiceOverride: (line as any).voiceOverride },
         character: isNarratorLine ? null : { voiceId: charCfg?.voiceId, provider: charCfg?.provider },
+        storyVoice: storyVoiceForLine,
       });
       if (voiceChoice.voice) lineVoice = voiceChoice.voice;
 
       // line.provider is an explicit per-line choice; it beats the character's saved/inferred provider.
-      const effectiveLineProvider = options.provider || line.provider || voiceChoice.provider || charCfg?.provider;
+      const effectiveLineProvider = options.provider || (voiceChoice.source !== 'line' ? voiceChoice.provider : null) || charCfg?.provider;
 
       // Skip only when audio exists on disk, did not previously fail, and settings match
       if (line.audioUrl && line.audioStatus !== 'failed' && !options.forceRegenerate) {
@@ -1282,6 +1301,7 @@ export class AudioGenerationService {
         generated.id = line.id || generated.id;
         generated.speakerType = line.speakerType || generated.speakerType;
         generated.startMs = typeof line.startMs === 'number' ? line.startMs : generated.startMs;
+        generated.startPinned = line.startPinned;
         updatedDialogueLines[i] = generated;
       } catch (err: any) {
         const errMsg = sanitizeErrorMessage(err?.message || String(err));
@@ -1370,6 +1390,7 @@ export class AudioGenerationService {
         generated.id = line.id || generated.id;
         generated.speakerType = line.speakerType || generated.speakerType;
         generated.startMs = typeof line.startMs === 'number' ? line.startMs : generated.startMs;
+        generated.startPinned = line.startPinned;
         updatedDialogueLines[i] = generated;
       } catch (err: any) {
         const errMsg = sanitizeErrorMessage(err?.message || String(err));
@@ -1655,7 +1676,7 @@ export class AudioGenerationService {
         text: d.text,
         audioUrl: d.audioUrl,
         durationMs: d.durationMs || 3000,
-        startMs: d.startMs,
+        startMs: d.startPinned || d.allowSimultaneous ? d.startMs : undefined,
         allowSimultaneous: d.allowSimultaneous,
         isEstimate: !Boolean(d.audioUrl),
       })),

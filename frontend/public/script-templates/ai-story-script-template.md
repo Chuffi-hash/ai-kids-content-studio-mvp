@@ -41,12 +41,12 @@ transitions, visual effects, music and sound, on-screen text and the end screen.
   `characterName` in dialogue must equal that `name` character-for-character.
 - `appearance`, `clothing` and `identityLock` describe a look that never changes between scenes.
 - `voice.gender` is required (`male`, `female`, `neutral`); add `voice.age` (`child`, `teen`, `adult`, `elder`).
-- **Human character age:** For human characters set `"age"` to a number string such as `"8"`, `"22"` or `"55"`. It is optional — omit it for animals and mythological figures, or when age is unknown. The studio uses it to pick the right voice pitch automatically:
+- **Human character age:** For human characters set `"age"` to a number string such as `"8"`, `"22"` or `"55"`. It is optional — omit it for animals and mythological figures, or when age is unknown. The studio uses it to pick the right voice pitch automatically (Edge TTS / Hindi only; has no effect with Kokoro or Fish Audio):
   - Age ≤ 12 → child (high-pitched young voice)
-  - Age 13–25 → teen / young adult
-  - Age 26–55 → adult (default)
-  - Age 56+ → elder (deeper / mature voice)
-  `voice.age` overrides this automatic mapping if you set it explicitly.
+  - Age 13–17 → teen (young voice)
+  - Age 18–55 → adult (default pitch, base voice)
+  - Age 56+ → elder (deeper / mature pitch)
+  Set `voice.age` explicitly only when the automatic mapping would be wrong (e.g. a 25-year-old who sounds much older). `voice.age` overrides the automatic mapping.
 
 **Scenes**
 - `charactersPresent` lists every character who speaks or acts in that scene, and nobody else.
@@ -84,6 +84,17 @@ transitions, visual effects, music and sound, on-screen text and the end screen.
 - Keep each `text` under about 25 words; split longer speeches into several lines.
 
 **Allowed values**
+- `voiceEngine` (text-to-speech engine — set at the story level, not per scene):
+  - `"kokoro"` — Kokoro (local, offline, default). Works for all languages. No age-based pitch variants.
+  - `"edge_tts"` — Microsoft Edge TTS (online). Best quality for Hindi. Supports age-based voice pitch
+    when `age` is set on the character (Edge TTS / Hindi only):
+    - age ≤ 12 (child) → a boy's voice; a female narrator then uses a different voice (Emma)  
+    - age 13–17 (teen) → slightly higher pitch  
+    - age 18–55 (adult) → default base pitch  
+    - age 56+ (elder) → deeper pitch  
+  - With `"edge_tts"`, a comma adds a short pause (~0.3 s) and "…" a longer one (~0.5 s). Use them where a speaker breathes.
+  - `"fish_audio"` — Fish Audio (online, high quality). No age-based pitch variants.
+  - Omit `voiceEngine` to use the project default (usually Kokoro).
 - `emotion` (voice tone — drives audio generation):
   neutral, happy, cheerful, excited, sad, sleepy, confused, worried, curious, calm,
   serious, angry, surprised, whispering, shouting, reassuring, fearful
@@ -100,6 +111,7 @@ transitions, visual effects, music and sound, on-screen text and the end screen.
 - `visualEffects`: sunshine_rays, heat_shimmer, rain, moving_clouds, water_splashes, snowfall,
   fog_mist, falling_leaves, flying_birds, butterflies
 - `timeOfDay`: Dawn, Morning, Day, Afternoon, Evening, Sunset, Night
+- `weather` (optional, describe the conditions): Indoor, clear, cloudy, rainy, foggy, snowy, stormy, windy
 - `story.language`: Hindi or English · `story.aspectRatio`: 16:9, 9:16, 1:1, 4:5
 
 **Per-character asset declaration (REQUIRED on every character)**
@@ -253,6 +265,7 @@ exactly who is seen, how they feel beat by beat, and which way they face.
 ```json
 {
   "schemaVersion": "2.0",
+  "voiceEngine": "kokoro | edge_tts | fish_audio  (omit to use project default)",
   "story": {
     "title": "string",
     "language": "{{LANGUAGE}}",
@@ -274,7 +287,7 @@ exactly who is seen, how they feel beat by beat, and which way they face.
       "aliases": ["optional other names used in dialogue"],
       "role": "protagonist | supporting | antagonist | mentor | minor",
       "species": "string",
-      "age": "optional — number string for humans (e.g. \"22\"), descriptive for others (e.g. \"ancient\")",
+      "age": "optional — number string for humans e.g. \"8\", \"22\", \"55\" (drives voice pitch with edge_tts+Hindi); omit for animals/mythological",
       "appearance": "fixed look: body, colours, face",
       "clothing": "fixed outfit",
       "distinctiveFeatures": "optional",
@@ -317,7 +330,7 @@ exactly who is seen, how they feel beat by beat, and which way they face.
       "durationSeconds": 20,
       "location": "string",
       "timeOfDay": "Morning",
-      "weather": "optional",
+      "weather": "Indoor | clear | cloudy | rainy | foggy | snowy | stormy | windy  (optional)",
       "lighting": "optional",
       "sceneDescription": "what happens",
       "backgroundPrompt": "empty environment only, no characters, no text",

@@ -83,6 +83,16 @@ export type GenerationJob = Prisma.GenerationJobModel
  */
 export type AssetFolder = Prisma.AssetFolderModel
 /**
+ * Model OverlayAsset
+ * A reusable overlay file. Placements live in Scene.animationData.overlays (type "asset").
+ */
+export type OverlayAsset = Prisma.OverlayAssetModel
+/**
+ * Model StoryOverlayAsset
+ * 
+ */
+export type StoryOverlayAsset = Prisma.StoryOverlayAssetModel
+/**
  * Model AssetFolderItem
  * 
  */

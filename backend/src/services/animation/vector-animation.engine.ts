@@ -186,6 +186,8 @@ export interface SceneDialogue {
   allowSimultaneous?: boolean;
   /** Voice chosen for this line only; otherwise the character's saved voice is used. */
   voiceOverride?: boolean;
+  /** The user placed this line by hand; otherwise its start follows the measured audio. */
+  startPinned?: boolean;
   isFallback?: boolean;
   fallbackReason?: string;
   requestedVoice?: string;

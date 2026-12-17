@@ -37,6 +37,7 @@ export type AssetFolderSumAggregateOutputType = {
 export type AssetFolderMinAggregateOutputType = {
   id: string | null
   storyId: string | null
+  scope: string | null
   name: string | null
   parentId: string | null
   sortOrder: number | null
@@ -47,6 +48,7 @@ export type AssetFolderMinAggregateOutputType = {
 export type AssetFolderMaxAggregateOutputType = {
   id: string | null
   storyId: string | null
+  scope: string | null
   name: string | null
   parentId: string | null
   sortOrder: number | null
@@ -57,6 +59,7 @@ export type AssetFolderMaxAggregateOutputType = {
 export type AssetFolderCountAggregateOutputType = {
   id: number
   storyId: number
+  scope: number
   name: number
   parentId: number
   sortOrder: number
@@ -77,6 +80,7 @@ export type AssetFolderSumAggregateInputType = {
 export type AssetFolderMinAggregateInputType = {
   id?: true
   storyId?: true
+  scope?: true
   name?: true
   parentId?: true
   sortOrder?: true
@@ -87,6 +91,7 @@ export type AssetFolderMinAggregateInputType = {
 export type AssetFolderMaxAggregateInputType = {
   id?: true
   storyId?: true
+  scope?: true
   name?: true
   parentId?: true
   sortOrder?: true
@@ -97,6 +102,7 @@ export type AssetFolderMaxAggregateInputType = {
 export type AssetFolderCountAggregateInputType = {
   id?: true
   storyId?: true
+  scope?: true
   name?: true
   parentId?: true
   sortOrder?: true
@@ -193,7 +199,8 @@ export type AssetFolderGroupByArgs<ExtArgs extends runtime.Types.Extensions.Inte
 
 export type AssetFolderGroupByOutputType = {
   id: string
-  storyId: string
+  storyId: string | null
+  scope: string
   name: string
   parentId: string | null
   sortOrder: number
@@ -226,21 +233,24 @@ export type AssetFolderWhereInput = {
   OR?: Prisma.AssetFolderWhereInput[]
   NOT?: Prisma.AssetFolderWhereInput | Prisma.AssetFolderWhereInput[]
   id?: Prisma.StringFilter<"AssetFolder"> | string
-  storyId?: Prisma.StringFilter<"AssetFolder"> | string
+  storyId?: Prisma.StringNullableFilter<"AssetFolder"> | string | null
+  scope?: Prisma.StringFilter<"AssetFolder"> | string
   name?: Prisma.StringFilter<"AssetFolder"> | string
   parentId?: Prisma.StringNullableFilter<"AssetFolder"> | string | null
   sortOrder?: Prisma.IntFilter<"AssetFolder"> | number
   createdAt?: Prisma.DateTimeFilter<"AssetFolder"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AssetFolder"> | Date | string
-  story?: Prisma.XOR<Prisma.StoryScalarRelationFilter, Prisma.StoryWhereInput>
+  story?: Prisma.XOR<Prisma.StoryNullableScalarRelationFilter, Prisma.StoryWhereInput> | null
   parent?: Prisma.XOR<Prisma.AssetFolderNullableScalarRelationFilter, Prisma.AssetFolderWhereInput> | null
   children?: Prisma.AssetFolderListRelationFilter
   items?: Prisma.AssetFolderItemListRelationFilter
+  overlayAssets?: Prisma.OverlayAssetListRelationFilter
 }
 
 export type AssetFolderOrderByWithRelationInput = {
   id?: Prisma.SortOrder
-  storyId?: Prisma.SortOrder
+  storyId?: Prisma.SortOrderInput | Prisma.SortOrder
+  scope?: Prisma.SortOrder
   name?: Prisma.SortOrder
   parentId?: Prisma.SortOrderInput | Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
@@ -250,6 +260,7 @@ export type AssetFolderOrderByWithRelationInput = {
   parent?: Prisma.AssetFolderOrderByWithRelationInput
   children?: Prisma.AssetFolderOrderByRelationAggregateInput
   items?: Prisma.AssetFolderItemOrderByRelationAggregateInput
+  overlayAssets?: Prisma.OverlayAssetOrderByRelationAggregateInput
 }
 
 export type AssetFolderWhereUniqueInput = Prisma.AtLeast<{
@@ -257,21 +268,24 @@ export type AssetFolderWhereUniqueInput = Prisma.AtLeast<{
   AND?: Prisma.AssetFolderWhereInput | Prisma.AssetFolderWhereInput[]
   OR?: Prisma.AssetFolderWhereInput[]
   NOT?: Prisma.AssetFolderWhereInput | Prisma.AssetFolderWhereInput[]
-  storyId?: Prisma.StringFilter<"AssetFolder"> | string
+  storyId?: Prisma.StringNullableFilter<"AssetFolder"> | string | null
+  scope?: Prisma.StringFilter<"AssetFolder"> | string
   name?: Prisma.StringFilter<"AssetFolder"> | string
   parentId?: Prisma.StringNullableFilter<"AssetFolder"> | string | null
   sortOrder?: Prisma.IntFilter<"AssetFolder"> | number
   createdAt?: Prisma.DateTimeFilter<"AssetFolder"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"AssetFolder"> | Date | string
-  story?: Prisma.XOR<Prisma.StoryScalarRelationFilter, Prisma.StoryWhereInput>
+  story?: Prisma.XOR<Prisma.StoryNullableScalarRelationFilter, Prisma.StoryWhereInput> | null
   parent?: Prisma.XOR<Prisma.AssetFolderNullableScalarRelationFilter, Prisma.AssetFolderWhereInput> | null
   children?: Prisma.AssetFolderListRelationFilter
   items?: Prisma.AssetFolderItemListRelationFilter
+  overlayAssets?: Prisma.OverlayAssetListRelationFilter
 }, "id">
 
 export type AssetFolderOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
-  storyId?: Prisma.SortOrder
+  storyId?: Prisma.SortOrderInput | Prisma.SortOrder
+  scope?: Prisma.SortOrder
   name?: Prisma.SortOrder
   parentId?: Prisma.SortOrderInput | Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
@@ -289,7 +303,8 @@ export type AssetFolderScalarWhereWithAggregatesInput = {
   OR?: Prisma.AssetFolderScalarWhereWithAggregatesInput[]
   NOT?: Prisma.AssetFolderScalarWhereWithAggregatesInput | Prisma.AssetFolderScalarWhereWithAggregatesInput[]
   id?: Prisma.StringWithAggregatesFilter<"AssetFolder"> | string
-  storyId?: Prisma.StringWithAggregatesFilter<"AssetFolder"> | string
+  storyId?: Prisma.StringNullableWithAggregatesFilter<"AssetFolder"> | string | null
+  scope?: Prisma.StringWithAggregatesFilter<"AssetFolder"> | string
   name?: Prisma.StringWithAggregatesFilter<"AssetFolder"> | string
   parentId?: Prisma.StringNullableWithAggregatesFilter<"AssetFolder"> | string | null
   sortOrder?: Prisma.IntWithAggregatesFilter<"AssetFolder"> | number
@@ -299,19 +314,22 @@ export type AssetFolderScalarWhereWithAggregatesInput = {
 
 export type AssetFolderCreateInput = {
   id?: string
+  scope?: string
   name: string
   sortOrder?: number
   createdAt?: Date | string
   updatedAt?: Date | string
-  story: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
+  story?: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
   parent?: Prisma.AssetFolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.AssetFolderCreateNestedManyWithoutParentInput
   items?: Prisma.AssetFolderItemCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderUncheckedCreateInput = {
   id?: string
-  storyId: string
+  storyId?: string | null
+  scope?: string
   name: string
   parentId?: string | null
   sortOrder?: number
@@ -319,23 +337,27 @@ export type AssetFolderUncheckedCreateInput = {
   updatedAt?: Date | string
   children?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutParentInput
   items?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  story?: Prisma.StoryUpdateOneRequiredWithoutAssetFoldersNestedInput
+  story?: Prisma.StoryUpdateOneWithoutAssetFoldersNestedInput
   parent?: Prisma.AssetFolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.AssetFolderUpdateManyWithoutParentNestedInput
   items?: Prisma.AssetFolderItemUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
@@ -343,11 +365,13 @@ export type AssetFolderUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.AssetFolderUncheckedUpdateManyWithoutParentNestedInput
   items?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderCreateManyInput = {
   id?: string
-  storyId: string
+  storyId?: string | null
+  scope?: string
   name: string
   parentId?: string | null
   sortOrder?: number
@@ -357,6 +381,7 @@ export type AssetFolderCreateManyInput = {
 
 export type AssetFolderUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -365,7 +390,8 @@ export type AssetFolderUpdateManyMutationInput = {
 
 export type AssetFolderUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
@@ -391,6 +417,7 @@ export type AssetFolderNullableScalarRelationFilter = {
 export type AssetFolderCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   storyId?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
   name?: Prisma.SortOrder
   parentId?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
@@ -405,6 +432,7 @@ export type AssetFolderAvgOrderByAggregateInput = {
 export type AssetFolderMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   storyId?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
   name?: Prisma.SortOrder
   parentId?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
@@ -415,6 +443,7 @@ export type AssetFolderMaxOrderByAggregateInput = {
 export type AssetFolderMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   storyId?: Prisma.SortOrder
+  scope?: Prisma.SortOrder
   name?: Prisma.SortOrder
   parentId?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
@@ -531,6 +560,22 @@ export type AssetFolderUncheckedUpdateManyWithoutParentNestedInput = {
   deleteMany?: Prisma.AssetFolderScalarWhereInput | Prisma.AssetFolderScalarWhereInput[]
 }
 
+export type AssetFolderCreateNestedOneWithoutOverlayAssetsInput = {
+  create?: Prisma.XOR<Prisma.AssetFolderCreateWithoutOverlayAssetsInput, Prisma.AssetFolderUncheckedCreateWithoutOverlayAssetsInput>
+  connectOrCreate?: Prisma.AssetFolderCreateOrConnectWithoutOverlayAssetsInput
+  connect?: Prisma.AssetFolderWhereUniqueInput
+}
+
+export type AssetFolderUpdateOneWithoutOverlayAssetsNestedInput = {
+  create?: Prisma.XOR<Prisma.AssetFolderCreateWithoutOverlayAssetsInput, Prisma.AssetFolderUncheckedCreateWithoutOverlayAssetsInput>
+  connectOrCreate?: Prisma.AssetFolderCreateOrConnectWithoutOverlayAssetsInput
+  upsert?: Prisma.AssetFolderUpsertWithoutOverlayAssetsInput
+  disconnect?: Prisma.AssetFolderWhereInput | boolean
+  delete?: Prisma.AssetFolderWhereInput | boolean
+  connect?: Prisma.AssetFolderWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.AssetFolderUpdateToOneWithWhereWithoutOverlayAssetsInput, Prisma.AssetFolderUpdateWithoutOverlayAssetsInput>, Prisma.AssetFolderUncheckedUpdateWithoutOverlayAssetsInput>
+}
+
 export type AssetFolderCreateNestedOneWithoutItemsInput = {
   create?: Prisma.XOR<Prisma.AssetFolderCreateWithoutItemsInput, Prisma.AssetFolderUncheckedCreateWithoutItemsInput>
   connectOrCreate?: Prisma.AssetFolderCreateOrConnectWithoutItemsInput
@@ -547,6 +592,7 @@ export type AssetFolderUpdateOneRequiredWithoutItemsNestedInput = {
 
 export type AssetFolderCreateWithoutStoryInput = {
   id?: string
+  scope?: string
   name: string
   sortOrder?: number
   createdAt?: Date | string
@@ -554,10 +600,12 @@ export type AssetFolderCreateWithoutStoryInput = {
   parent?: Prisma.AssetFolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.AssetFolderCreateNestedManyWithoutParentInput
   items?: Prisma.AssetFolderItemCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderUncheckedCreateWithoutStoryInput = {
   id?: string
+  scope?: string
   name: string
   parentId?: string | null
   sortOrder?: number
@@ -565,6 +613,7 @@ export type AssetFolderUncheckedCreateWithoutStoryInput = {
   updatedAt?: Date | string
   children?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutParentInput
   items?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderCreateOrConnectWithoutStoryInput = {
@@ -598,7 +647,8 @@ export type AssetFolderScalarWhereInput = {
   OR?: Prisma.AssetFolderScalarWhereInput[]
   NOT?: Prisma.AssetFolderScalarWhereInput | Prisma.AssetFolderScalarWhereInput[]
   id?: Prisma.StringFilter<"AssetFolder"> | string
-  storyId?: Prisma.StringFilter<"AssetFolder"> | string
+  storyId?: Prisma.StringNullableFilter<"AssetFolder"> | string | null
+  scope?: Prisma.StringFilter<"AssetFolder"> | string
   name?: Prisma.StringFilter<"AssetFolder"> | string
   parentId?: Prisma.StringNullableFilter<"AssetFolder"> | string | null
   sortOrder?: Prisma.IntFilter<"AssetFolder"> | number
@@ -608,24 +658,28 @@ export type AssetFolderScalarWhereInput = {
 
 export type AssetFolderCreateWithoutChildrenInput = {
   id?: string
+  scope?: string
   name: string
   sortOrder?: number
   createdAt?: Date | string
   updatedAt?: Date | string
-  story: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
+  story?: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
   parent?: Prisma.AssetFolderCreateNestedOneWithoutChildrenInput
   items?: Prisma.AssetFolderItemCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderUncheckedCreateWithoutChildrenInput = {
   id?: string
-  storyId: string
+  storyId?: string | null
+  scope?: string
   name: string
   parentId?: string | null
   sortOrder?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   items?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderCreateOrConnectWithoutChildrenInput = {
@@ -635,24 +689,28 @@ export type AssetFolderCreateOrConnectWithoutChildrenInput = {
 
 export type AssetFolderCreateWithoutParentInput = {
   id?: string
+  scope?: string
   name: string
   sortOrder?: number
   createdAt?: Date | string
   updatedAt?: Date | string
-  story: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
+  story?: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
   children?: Prisma.AssetFolderCreateNestedManyWithoutParentInput
   items?: Prisma.AssetFolderItemCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderUncheckedCreateWithoutParentInput = {
   id?: string
-  storyId: string
+  storyId?: string | null
+  scope?: string
   name: string
   sortOrder?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   children?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutParentInput
   items?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutFolderInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderCreateOrConnectWithoutParentInput = {
@@ -678,24 +736,28 @@ export type AssetFolderUpdateToOneWithWhereWithoutChildrenInput = {
 
 export type AssetFolderUpdateWithoutChildrenInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  story?: Prisma.StoryUpdateOneRequiredWithoutAssetFoldersNestedInput
+  story?: Prisma.StoryUpdateOneWithoutAssetFoldersNestedInput
   parent?: Prisma.AssetFolderUpdateOneWithoutChildrenNestedInput
   items?: Prisma.AssetFolderItemUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUncheckedUpdateWithoutChildrenInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   items?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUpsertWithWhereUniqueWithoutParentInput = {
@@ -714,26 +776,98 @@ export type AssetFolderUpdateManyWithWhereWithoutParentInput = {
   data: Prisma.XOR<Prisma.AssetFolderUpdateManyMutationInput, Prisma.AssetFolderUncheckedUpdateManyWithoutParentInput>
 }
 
-export type AssetFolderCreateWithoutItemsInput = {
+export type AssetFolderCreateWithoutOverlayAssetsInput = {
   id?: string
+  scope?: string
   name: string
   sortOrder?: number
   createdAt?: Date | string
   updatedAt?: Date | string
-  story: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
+  story?: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
   parent?: Prisma.AssetFolderCreateNestedOneWithoutChildrenInput
   children?: Prisma.AssetFolderCreateNestedManyWithoutParentInput
+  items?: Prisma.AssetFolderItemCreateNestedManyWithoutFolderInput
 }
 
-export type AssetFolderUncheckedCreateWithoutItemsInput = {
+export type AssetFolderUncheckedCreateWithoutOverlayAssetsInput = {
   id?: string
-  storyId: string
+  storyId?: string | null
+  scope?: string
   name: string
   parentId?: string | null
   sortOrder?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   children?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutParentInput
+  items?: Prisma.AssetFolderItemUncheckedCreateNestedManyWithoutFolderInput
+}
+
+export type AssetFolderCreateOrConnectWithoutOverlayAssetsInput = {
+  where: Prisma.AssetFolderWhereUniqueInput
+  create: Prisma.XOR<Prisma.AssetFolderCreateWithoutOverlayAssetsInput, Prisma.AssetFolderUncheckedCreateWithoutOverlayAssetsInput>
+}
+
+export type AssetFolderUpsertWithoutOverlayAssetsInput = {
+  update: Prisma.XOR<Prisma.AssetFolderUpdateWithoutOverlayAssetsInput, Prisma.AssetFolderUncheckedUpdateWithoutOverlayAssetsInput>
+  create: Prisma.XOR<Prisma.AssetFolderCreateWithoutOverlayAssetsInput, Prisma.AssetFolderUncheckedCreateWithoutOverlayAssetsInput>
+  where?: Prisma.AssetFolderWhereInput
+}
+
+export type AssetFolderUpdateToOneWithWhereWithoutOverlayAssetsInput = {
+  where?: Prisma.AssetFolderWhereInput
+  data: Prisma.XOR<Prisma.AssetFolderUpdateWithoutOverlayAssetsInput, Prisma.AssetFolderUncheckedUpdateWithoutOverlayAssetsInput>
+}
+
+export type AssetFolderUpdateWithoutOverlayAssetsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  story?: Prisma.StoryUpdateOneWithoutAssetFoldersNestedInput
+  parent?: Prisma.AssetFolderUpdateOneWithoutChildrenNestedInput
+  children?: Prisma.AssetFolderUpdateManyWithoutParentNestedInput
+  items?: Prisma.AssetFolderItemUpdateManyWithoutFolderNestedInput
+}
+
+export type AssetFolderUncheckedUpdateWithoutOverlayAssetsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  children?: Prisma.AssetFolderUncheckedUpdateManyWithoutParentNestedInput
+  items?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutFolderNestedInput
+}
+
+export type AssetFolderCreateWithoutItemsInput = {
+  id?: string
+  scope?: string
+  name: string
+  sortOrder?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  story?: Prisma.StoryCreateNestedOneWithoutAssetFoldersInput
+  parent?: Prisma.AssetFolderCreateNestedOneWithoutChildrenInput
+  children?: Prisma.AssetFolderCreateNestedManyWithoutParentInput
+  overlayAssets?: Prisma.OverlayAssetCreateNestedManyWithoutFolderInput
+}
+
+export type AssetFolderUncheckedCreateWithoutItemsInput = {
+  id?: string
+  storyId?: string | null
+  scope?: string
+  name: string
+  parentId?: string | null
+  sortOrder?: number
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  children?: Prisma.AssetFolderUncheckedCreateNestedManyWithoutParentInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedCreateNestedManyWithoutFolderInput
 }
 
 export type AssetFolderCreateOrConnectWithoutItemsInput = {
@@ -754,28 +888,33 @@ export type AssetFolderUpdateToOneWithWhereWithoutItemsInput = {
 
 export type AssetFolderUpdateWithoutItemsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  story?: Prisma.StoryUpdateOneRequiredWithoutAssetFoldersNestedInput
+  story?: Prisma.StoryUpdateOneWithoutAssetFoldersNestedInput
   parent?: Prisma.AssetFolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.AssetFolderUpdateManyWithoutParentNestedInput
+  overlayAssets?: Prisma.OverlayAssetUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUncheckedUpdateWithoutItemsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.AssetFolderUncheckedUpdateManyWithoutParentNestedInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderCreateManyStoryInput = {
   id?: string
+  scope?: string
   name: string
   parentId?: string | null
   sortOrder?: number
@@ -785,6 +924,7 @@ export type AssetFolderCreateManyStoryInput = {
 
 export type AssetFolderUpdateWithoutStoryInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -792,10 +932,12 @@ export type AssetFolderUpdateWithoutStoryInput = {
   parent?: Prisma.AssetFolderUpdateOneWithoutChildrenNestedInput
   children?: Prisma.AssetFolderUpdateManyWithoutParentNestedInput
   items?: Prisma.AssetFolderItemUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUncheckedUpdateWithoutStoryInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
@@ -803,10 +945,12 @@ export type AssetFolderUncheckedUpdateWithoutStoryInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.AssetFolderUncheckedUpdateManyWithoutParentNestedInput
   items?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUncheckedUpdateManyWithoutStoryInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
@@ -816,7 +960,8 @@ export type AssetFolderUncheckedUpdateManyWithoutStoryInput = {
 
 export type AssetFolderCreateManyParentInput = {
   id?: string
-  storyId: string
+  storyId?: string | null
+  scope?: string
   name: string
   sortOrder?: number
   createdAt?: Date | string
@@ -825,29 +970,34 @@ export type AssetFolderCreateManyParentInput = {
 
 export type AssetFolderUpdateWithoutParentInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  story?: Prisma.StoryUpdateOneRequiredWithoutAssetFoldersNestedInput
+  story?: Prisma.StoryUpdateOneWithoutAssetFoldersNestedInput
   children?: Prisma.AssetFolderUpdateManyWithoutParentNestedInput
   items?: Prisma.AssetFolderItemUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUncheckedUpdateWithoutParentInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   children?: Prisma.AssetFolderUncheckedUpdateManyWithoutParentNestedInput
   items?: Prisma.AssetFolderItemUncheckedUpdateManyWithoutFolderNestedInput
+  overlayAssets?: Prisma.OverlayAssetUncheckedUpdateManyWithoutFolderNestedInput
 }
 
 export type AssetFolderUncheckedUpdateManyWithoutParentInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  storyId?: Prisma.StringFieldUpdateOperationsInput | string
+  storyId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  scope?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   sortOrder?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -862,11 +1012,13 @@ export type AssetFolderUncheckedUpdateManyWithoutParentInput = {
 export type AssetFolderCountOutputType = {
   children: number
   items: number
+  overlayAssets: number
 }
 
 export type AssetFolderCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   children?: boolean | AssetFolderCountOutputTypeCountChildrenArgs
   items?: boolean | AssetFolderCountOutputTypeCountItemsArgs
+  overlayAssets?: boolean | AssetFolderCountOutputTypeCountOverlayAssetsArgs
 }
 
 /**
@@ -893,49 +1045,61 @@ export type AssetFolderCountOutputTypeCountItemsArgs<ExtArgs extends runtime.Typ
   where?: Prisma.AssetFolderItemWhereInput
 }
 
+/**
+ * AssetFolderCountOutputType without action
+ */
+export type AssetFolderCountOutputTypeCountOverlayAssetsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.OverlayAssetWhereInput
+}
+
 
 export type AssetFolderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   storyId?: boolean
+  scope?: boolean
   name?: boolean
   parentId?: boolean
   sortOrder?: boolean
   createdAt?: boolean
   updatedAt?: boolean
-  story?: boolean | Prisma.StoryDefaultArgs<ExtArgs>
+  story?: boolean | Prisma.AssetFolder$storyArgs<ExtArgs>
   parent?: boolean | Prisma.AssetFolder$parentArgs<ExtArgs>
   children?: boolean | Prisma.AssetFolder$childrenArgs<ExtArgs>
   items?: boolean | Prisma.AssetFolder$itemsArgs<ExtArgs>
+  overlayAssets?: boolean | Prisma.AssetFolder$overlayAssetsArgs<ExtArgs>
   _count?: boolean | Prisma.AssetFolderCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["assetFolder"]>
 
 export type AssetFolderSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   storyId?: boolean
+  scope?: boolean
   name?: boolean
   parentId?: boolean
   sortOrder?: boolean
   createdAt?: boolean
   updatedAt?: boolean
-  story?: boolean | Prisma.StoryDefaultArgs<ExtArgs>
+  story?: boolean | Prisma.AssetFolder$storyArgs<ExtArgs>
   parent?: boolean | Prisma.AssetFolder$parentArgs<ExtArgs>
 }, ExtArgs["result"]["assetFolder"]>
 
 export type AssetFolderSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   storyId?: boolean
+  scope?: boolean
   name?: boolean
   parentId?: boolean
   sortOrder?: boolean
   createdAt?: boolean
   updatedAt?: boolean
-  story?: boolean | Prisma.StoryDefaultArgs<ExtArgs>
+  story?: boolean | Prisma.AssetFolder$storyArgs<ExtArgs>
   parent?: boolean | Prisma.AssetFolder$parentArgs<ExtArgs>
 }, ExtArgs["result"]["assetFolder"]>
 
 export type AssetFolderSelectScalar = {
   id?: boolean
   storyId?: boolean
+  scope?: boolean
   name?: boolean
   parentId?: boolean
   sortOrder?: boolean
@@ -943,34 +1107,40 @@ export type AssetFolderSelectScalar = {
   updatedAt?: boolean
 }
 
-export type AssetFolderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "storyId" | "name" | "parentId" | "sortOrder" | "createdAt" | "updatedAt", ExtArgs["result"]["assetFolder"]>
+export type AssetFolderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "storyId" | "scope" | "name" | "parentId" | "sortOrder" | "createdAt" | "updatedAt", ExtArgs["result"]["assetFolder"]>
 export type AssetFolderInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  story?: boolean | Prisma.StoryDefaultArgs<ExtArgs>
+  story?: boolean | Prisma.AssetFolder$storyArgs<ExtArgs>
   parent?: boolean | Prisma.AssetFolder$parentArgs<ExtArgs>
   children?: boolean | Prisma.AssetFolder$childrenArgs<ExtArgs>
   items?: boolean | Prisma.AssetFolder$itemsArgs<ExtArgs>
+  overlayAssets?: boolean | Prisma.AssetFolder$overlayAssetsArgs<ExtArgs>
   _count?: boolean | Prisma.AssetFolderCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type AssetFolderIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  story?: boolean | Prisma.StoryDefaultArgs<ExtArgs>
+  story?: boolean | Prisma.AssetFolder$storyArgs<ExtArgs>
   parent?: boolean | Prisma.AssetFolder$parentArgs<ExtArgs>
 }
 export type AssetFolderIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  story?: boolean | Prisma.StoryDefaultArgs<ExtArgs>
+  story?: boolean | Prisma.AssetFolder$storyArgs<ExtArgs>
   parent?: boolean | Prisma.AssetFolder$parentArgs<ExtArgs>
 }
 
 export type $AssetFolderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "AssetFolder"
   objects: {
-    story: Prisma.$StoryPayload<ExtArgs>
+    story: Prisma.$StoryPayload<ExtArgs> | null
     parent: Prisma.$AssetFolderPayload<ExtArgs> | null
     children: Prisma.$AssetFolderPayload<ExtArgs>[]
     items: Prisma.$AssetFolderItemPayload<ExtArgs>[]
+    overlayAssets: Prisma.$OverlayAssetPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
-    storyId: string
+    /**
+     * Null for folders shared by every story (scope "overlay").
+     */
+    storyId: string | null
+    scope: string
     name: string
     parentId: string | null
     sortOrder: number
@@ -1370,10 +1540,11 @@ readonly fields: AssetFolderFieldRefs;
  */
 export interface Prisma__AssetFolderClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
-  story<T extends Prisma.StoryDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.StoryDefaultArgs<ExtArgs>>): Prisma.Prisma__StoryClient<runtime.Types.Result.GetResult<Prisma.$StoryPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+  story<T extends Prisma.AssetFolder$storyArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.AssetFolder$storyArgs<ExtArgs>>): Prisma.Prisma__StoryClient<runtime.Types.Result.GetResult<Prisma.$StoryPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   parent<T extends Prisma.AssetFolder$parentArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.AssetFolder$parentArgs<ExtArgs>>): Prisma.Prisma__AssetFolderClient<runtime.Types.Result.GetResult<Prisma.$AssetFolderPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   children<T extends Prisma.AssetFolder$childrenArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.AssetFolder$childrenArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssetFolderPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   items<T extends Prisma.AssetFolder$itemsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.AssetFolder$itemsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AssetFolderItemPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  overlayAssets<T extends Prisma.AssetFolder$overlayAssetsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.AssetFolder$overlayAssetsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OverlayAssetPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1405,6 +1576,7 @@ export interface Prisma__AssetFolderClient<T, Null = never, ExtArgs extends runt
 export interface AssetFolderFieldRefs {
   readonly id: Prisma.FieldRef<"AssetFolder", 'String'>
   readonly storyId: Prisma.FieldRef<"AssetFolder", 'String'>
+  readonly scope: Prisma.FieldRef<"AssetFolder", 'String'>
   readonly name: Prisma.FieldRef<"AssetFolder", 'String'>
   readonly parentId: Prisma.FieldRef<"AssetFolder", 'String'>
   readonly sortOrder: Prisma.FieldRef<"AssetFolder", 'Int'>
@@ -1811,6 +1983,25 @@ export type AssetFolderDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.I
 }
 
 /**
+ * AssetFolder.story
+ */
+export type AssetFolder$storyArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Story
+   */
+  select?: Prisma.StorySelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Story
+   */
+  omit?: Prisma.StoryOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.StoryInclude<ExtArgs> | null
+  where?: Prisma.StoryWhereInput
+}
+
+/**
  * AssetFolder.parent
  */
 export type AssetFolder$parentArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1875,6 +2066,30 @@ export type AssetFolder$itemsArgs<ExtArgs extends runtime.Types.Extensions.Inter
   take?: number
   skip?: number
   distinct?: Prisma.AssetFolderItemScalarFieldEnum | Prisma.AssetFolderItemScalarFieldEnum[]
+}
+
+/**
+ * AssetFolder.overlayAssets
+ */
+export type AssetFolder$overlayAssetsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the OverlayAsset
+   */
+  select?: Prisma.OverlayAssetSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the OverlayAsset
+   */
+  omit?: Prisma.OverlayAssetOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.OverlayAssetInclude<ExtArgs> | null
+  where?: Prisma.OverlayAssetWhereInput
+  orderBy?: Prisma.OverlayAssetOrderByWithRelationInput | Prisma.OverlayAssetOrderByWithRelationInput[]
+  cursor?: Prisma.OverlayAssetWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.OverlayAssetScalarFieldEnum | Prisma.OverlayAssetScalarFieldEnum[]
 }
 
 /**

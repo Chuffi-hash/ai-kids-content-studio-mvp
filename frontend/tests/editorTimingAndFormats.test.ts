@@ -5,6 +5,7 @@ import {
   getDialogueTiming,
   getNarrationTiming,
   updateScheduledDialogue,
+  removeScheduledDialogue,
 } from '../src/utils/sceneSpeechTiming';
 import {
   calculateRollEdit,
@@ -34,8 +35,8 @@ test('BUG-8: without a stored schedule, dialogue is placed after narration exact
     } as any,
   });
   const schedule = resolveSceneSpeechSchedule(s);
-  // narration 250..3250, then the 350ms speech gap
-  assert.deepEqual(getDialogueTiming(schedule, { id: 'd1', startMs: 0, durationMs: 1000 }), { startMs: 3600, durationMs: 1000 });
+  // narration 250..3250, then the 600ms gap before the first character line
+  assert.deepEqual(getDialogueTiming(schedule, { id: 'd1', startMs: 0, durationMs: 1000 }), { startMs: 3850, durationMs: 1000 });
 });
 
 test('BUG-8: a stored schedule wins, and dragging or trimming a clip updates it so export follows', () => {
@@ -89,4 +90,15 @@ test('BUG-7: all four output formats round-trip between saved format and aspect 
     assert.equal(aspectRatioToOutputFormat(ratio), format);
   }
   assert.equal(outputFormatToAspectRatio(undefined), '16:9');
+});
+
+test('Deleting a line removes it from the stored schedule, so it stops holding time in the scene', () => {
+  const stored = {
+    version: 1, initialPauseMs: 250, speechGapMs: 500, narrationStartMs: 250, narrationDurationMs: 2000,
+    items: [{ id: 'narration', startMs: 250, durationMs: 2000, endMs: 2250 }, { id: 'd1', startMs: 2850, durationMs: 1000, endMs: 3850 }],
+    totalSpeechDurationMs: 3850, hasUnintendedOverlap: false, overlaps: [],
+  } as any;
+  const left = removeScheduledDialogue(stored, 'd1')!;
+  assert.deepEqual(left.items.map((i) => i.id), ['narration']);
+  assert.equal(left.totalSpeechDurationMs, 2250);
 });

@@ -256,6 +256,24 @@ export type EducationalOverlayType =
   | 'butterflies'
   | string;
 
+/** The file behind an overlay of type "asset", from the overlay library. */
+export interface AssetOverlayMedia {
+  src: string;
+  kind: 'image' | 'animated_image' | 'video' | 'lottie';
+  width: number;
+  height: number;
+  durationMs?: number;
+  hasTransparency?: boolean;
+  anchorPoint?: { x: number; y: number };
+}
+
+export interface OverlayAttachment {
+  instanceId: string;
+  anchor: 'above_head' | 'eyes' | 'face' | 'around';
+  offsetX?: number;
+  offsetY?: number;
+}
+
 export interface EducationalOverlay {
   /** Optional enter/exit slide or fade over the overlay's startMs..startMs+durationMs window. */
   motion?: ElementMotionConfig;
@@ -293,6 +311,20 @@ export interface EducationalOverlay {
   layerDepth?: 'below_characters' | 'above_characters';
   layerPosition?: 'below_characters' | 'above_characters';
   text?: string; // backwards compatibility with pilot text overlays
+
+  // Overlays of type "asset"
+  overlayAssetId?: string;
+  asset?: AssetOverlayMedia;
+  /** Follows a character instead of staying at x/y. */
+  attach?: OverlayAttachment;
+  opacity?: number;
+  flipX?: boolean;
+  zIndex?: number;
+  speed?: number;
+  loop?: boolean;
+  trimStartMs?: number;
+  /** After a clip that does not loop has played: keep its last frame (default) or disappear. */
+  endBehavior?: 'hold' | 'hide';
 }
 
 export type CameraMovementType =
@@ -775,6 +807,9 @@ export function validateManifest(value: unknown): VideoManifest {
       }
       if (overlay.durationMs !== undefined && (!Number.isFinite(overlay.durationMs) || overlay.durationMs <= 0)) {
         throw new Error('Overlay durationMs must be a positive number');
+      }
+      if (overlay.asset && !isValidMediaUrl(overlay.asset.src)) {
+        throw new Error(`Overlay media URL must be HTTP(S), storage path, file path, or data URI: "${overlay.asset.src}"`);
       }
     }
   }

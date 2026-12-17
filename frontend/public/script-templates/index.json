@@ -1,5 +1,14 @@
 [
   {
+    "id": "bada-bhai-chhota-bhai-hi",
+    "file": "bada-bhai-chhota-bhai.hi.example.json",
+    "title": "बड़ा भाई vs छोटा भाई",
+    "language": "Hindi",
+    "videoTemplateId": "moral-story",
+    "hasCharacters": true,
+    "description": "दो भाइयों की भावुक कहानी — 12 साल का वीर और 22 साल का आरव। Edge TTS + age-based voice selection का उदाहरण: बच्चे को young variant, बड़े को deep variant।"
+  },
+  {
     "id": "raat-3-baje-hi",
     "file": "raat-3-baje.hi.example.json",
     "title": "रात 3 बजे का कॉल",

@@ -109,6 +109,24 @@ const SOUND_KEYWORDS: Record<string, string[]> = {
   water_splash: ['splash', 'stream', 'छपछप'],
 };
 
+/**
+ * Checks whether `term` appears as a whole word in `text` (English/ASCII terms only use \b;
+ * Hindi and multi-word phrases fall back to substring). This prevents "grain" from matching "rain".
+ */
+function containsKeyword(text: string, term: string): boolean {
+  const lc = term.toLowerCase();
+  // Multi-word or Hindi phrases: substring match is fine (no ambiguity)
+  if (lc.includes(' ') || lc.includes('_') || /[^\x00-\x7F]/.test(lc)) {
+    return text.includes(lc);
+  }
+  // Single ASCII word: require word boundaries
+  try {
+    return new RegExp(`\\b${lc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text);
+  } catch {
+    return text.includes(lc);
+  }
+}
+
 export class ProductionBreakdownExtractor {
   /**
    * Deterministically analyzes a scene's text, visual prompt, dialogue, and action lines
@@ -174,10 +192,13 @@ export class ProductionBreakdownExtractor {
       }
     }
 
-    // B. Deterministic visual keyword scanning (strictly from visualPrompt and actionTexts)
-    for (const [overlayType, config] of Object.entries(OVERLAY_TYPE_MAPPINGS)) {
-      if (config.keywords.some((kw) => visualCorpus.includes(kw.toLowerCase()))) {
-        detectedVfx.add(overlayType);
+    // B. Deterministic visual keyword scanning (strictly from visualPrompt and actionTexts).
+    // Skip entirely when the script already listed explicit effects — those are authoritative.
+    if (explicitVfx.size === 0) {
+      for (const [overlayType, config] of Object.entries(OVERLAY_TYPE_MAPPINGS)) {
+        if (config.keywords.some((kw) => containsKeyword(visualCorpus, kw))) {
+          detectedVfx.add(overlayType);
+        }
       }
     }
 

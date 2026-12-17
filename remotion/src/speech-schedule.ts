@@ -4,11 +4,13 @@
  * Enforces unified speech timing across Simple Editor, Timeline, and Remotion.
  * Default standard values:
  * - INITIAL_PAUSE_MS = 250 (brief pause before speech starts)
- * - SPEECH_GAP_MS = 350 (gap between conversational turns)
+ * - SPEECH_GAP_MS = 500 (gap between character turns)
+ * - NARRATOR_TO_DIALOGUE_GAP_MS = 600 (gap from narration to first character line)
  */
 
 export const INITIAL_PAUSE_MS = 250;
-export const SPEECH_GAP_MS = 350;
+export const SPEECH_GAP_MS = 500;
+export const NARRATOR_TO_DIALOGUE_GAP_MS = 600;
 
 export interface ScheduledSpeechItem {
   id: string;
@@ -69,6 +71,7 @@ export interface CalculateScheduleInput {
   }>;
   initialPauseMs?: number;
   speechGapMs?: number;
+  narratorToDialogueGapMs?: number;
 }
 
 export function calculateAuthoritativeSpeechSchedule(
@@ -76,6 +79,7 @@ export function calculateAuthoritativeSpeechSchedule(
 ): SceneSpeechSchedule {
   const initialPause = typeof input.initialPauseMs === 'number' ? input.initialPauseMs : INITIAL_PAUSE_MS;
   const gap = typeof input.speechGapMs === 'number' ? input.speechGapMs : SPEECH_GAP_MS;
+  const narratorGap = typeof input.narratorToDialogueGapMs === 'number' ? input.narratorToDialogueGapMs : NARRATOR_TO_DIALOGUE_GAP_MS;
 
   const items: ScheduledSpeechItem[] = [];
 
@@ -102,7 +106,9 @@ export function calculateAuthoritativeSpeechSchedule(
     });
   }
 
-  let currentCursorMs = narrEndMs > 0 ? narrEndMs + gap : initialPause;
+  let currentCursorMs = narrEndMs > 0 ? narrEndMs + narratorGap : initialPause;
+
+  let previousEndMs = narrEndMs;
 
   for (let i = 0; i < input.dialogues.length; i++) {
     const dlg = input.dialogues[i];
@@ -113,7 +119,7 @@ export function calculateAuthoritativeSpeechSchedule(
     if (dlg.allowSimultaneous) {
       startMs = typeof dlg.startMs === 'number' ? Math.max(0, dlg.startMs) : currentCursorMs;
     } else {
-      if (typeof dlg.startMs === 'number' && dlg.startMs >= currentCursorMs) {
+      if (typeof dlg.startMs === 'number' && dlg.startMs >= previousEndMs) {
         startMs = dlg.startMs;
       } else {
         startMs = currentCursorMs;
@@ -122,6 +128,7 @@ export function calculateAuthoritativeSpeechSchedule(
     }
 
     const endMs = startMs + duration;
+    previousEndMs = Math.max(previousEndMs, endMs);
 
     items.push({
       id: dlgId,

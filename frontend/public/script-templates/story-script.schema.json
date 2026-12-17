@@ -89,7 +89,7 @@
         "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "role": { "type": "string", "enum": ["protagonist", "supporting", "antagonist", "mentor", "minor"] },
         "species": { "type": "string", "minLength": 1 },
-        "age": { "type": "string" },
+        "age": { "type": "string", "description": "For humans: a number string ('22'). For animals/mythological: descriptive ('young', 'ancient'). Optional." },
         "appearance": { "type": "string", "minLength": 10 },
         "clothing": { "type": "string" },
         "distinctiveFeatures": { "type": "string" },
@@ -206,6 +206,38 @@
         },
         "onScreenText": { "type": "array", "items": { "type": "string" } },
         "transition": { "type": "string", "enum": ["Cut", "Dissolve", "Fade in", "Fade out", "Wipe", "None"] },
+        "beats": {
+          "type": "array",
+          "description": "Optional shot breakdown within the scene. Each beat becomes one Shot in the database. Animated beats show moving cutouts; painted beats show a full illustration (picture must be provided or generated later).",
+          "items": { "$ref": "#/definitions/beat" }
+        },
+        "extensions": { "$ref": "#/definitions/extensions" }
+      }
+    },
+    "beat": {
+      "type": "object",
+      "required": ["mode", "action", "durationSeconds"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "mode": { "type": "string", "enum": ["animated", "painted"], "description": "animated = moving cutout characters; painted = one full illustration, cutouts hidden." },
+        "action": { "type": "string", "minLength": 1, "description": "What happens in this beat (used for prompt generation and display)." },
+        "durationSeconds": { "type": "number", "minimum": 0.5, "maximum": 30 },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^x-": {} },
+          "properties": {
+            "shotType": { "type": "string", "enum": ["Extreme wide shot", "Wide shot", "Medium shot", "Close-up", "Over-the-shoulder shot"] },
+            "movement": { "type": "string" },
+            "angle": { "type": "string" }
+          }
+        },
+        "characterActions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/characterAction" },
+          "description": "Character-specific actions for this beat. Overrides scene-level characterActions for characters listed here."
+        },
         "extensions": { "$ref": "#/definitions/extensions" }
       }
     }

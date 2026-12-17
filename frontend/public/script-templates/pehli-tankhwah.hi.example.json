@@ -27,7 +27,7 @@
       "species": "human",
       "age": "22",
       "description": "22 साल का लड़का, गाँव का, सीधा-सादा। आँखों में सपने, दिल में माँ।",
-      "voice": { "gender": "male", "age": "young" }
+      "voice": { "gender": "male", "age": "adult" }
     },
     {
       "characterId": "char_003",

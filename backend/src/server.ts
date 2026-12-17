@@ -12,6 +12,8 @@ import { sceneDirectorRouter } from "./routes/scene-director.js";
 import { shotRouter } from "./routes/shots.js";
 import { brandingRouter } from "./routes/branding.js";
 import { googleFlowRouter } from "./routes/google-flow.js";
+import { overlayRouter } from "./routes/overlays.js";
+import { recoverInterruptedOverlays } from "./services/overlays/overlay-asset.service.js";
 import { initializeDatabase } from "./services/database/database.service.js";
 import { GoogleFlowCredentialService } from "./services/google-flow/google-flow-credential.service.js";
 import { WhisperXForcedAlignmentProvider } from "./services/audio-generation/audio-alignment.provider.js";
@@ -50,6 +52,9 @@ for (const dir of candidateStorageDirs) {
           res.setHeader("Content-Type", "audio/mp4");
         } else if (filePath.endsWith(".mp4")) {
           res.setHeader("Content-Type", "video/mp4");
+        } else if (filePath.endsWith(".svg")) {
+          // Opened on its own, an SVG is a page that could run scripts.
+          res.setHeader("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox");
         }
       },
     })
@@ -70,9 +75,11 @@ app.use("/api/scene-director", sceneDirectorRouter);
 app.use("/api/shots", shotRouter);
 app.use("/api/branding", brandingRouter);
 app.use("/api/integrations/google-flow", googleFlowRouter);
+app.use("/api/overlays", overlayRouter);
 
 async function startServer() {
   await initializeDatabase();
+  await recoverInterruptedOverlays().catch((err) => console.warn('[Overlays] Startup check failed:', err.message));
 
   // Initialize and verify Google Flow integration credentials in PostgreSQL
   try {

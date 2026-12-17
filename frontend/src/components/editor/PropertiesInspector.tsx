@@ -12,10 +12,12 @@ import {
   formatTimeMs,
 } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
-import { CharacterInstance, VectorSceneData, EducationalOverlay, EducationalOverlayType, SpeakingEmotion, SceneDialogue, AspectRatioType } from '../../types/animation';
+import { CharacterInstance, VectorSceneData, EducationalOverlay, EducationalOverlayType, SpeakingEmotion, SceneDialogue, AspectRatioType, AssetOverlayInstance, AnyOverlay } from '../../types/animation';
 import { resolveEffectiveCharacterInstance } from '../../utils/characterPlacementEngine';
 import { CharacterAnimationInspector } from './animation/CharacterAnimationInspector';
 import { OverlayInspector } from './animation/OverlayInspector';
+import { AssetOverlayInspector } from './animation/AssetOverlayInspector';
+import { OverlaySuggestionsPanel } from '../overlay/OverlaySuggestionsPanel';
 import { DialogueInspector } from './animation/DialogueInspector';
 import {
   getTTSVoices,
@@ -178,9 +180,10 @@ interface PropertiesInspectorProps {
   onSelectOverlay?: (overlayId: string | null) => void;
   onUpdateOverlay?: (overlayId: string, updates: Partial<EducationalOverlay>) => void;
   onAddOverlay?: (sceneId: string, overlay: EducationalOverlay) => void;
+  onAddAssetOverlay?: (sceneId: string, overlayData: Omit<AssetOverlayInstance, 'id'>) => void;
   onDeleteOverlay?: (sceneId: string, overlayId: string) => void;
   onDuplicateOverlay?: (sceneId: string, overlayId: string) => void;
-  onReorderOverlays?: (sceneId: string, overlays: EducationalOverlay[]) => void;
+  onReorderOverlays?: (sceneId: string, overlays: AnyOverlay[]) => void;
 
   selectedDialogueId?: string | null;
   onSelectDialogue?: (dialogueId: string | null) => void;
@@ -281,6 +284,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   onSelectOverlay,
   onUpdateOverlay,
   onAddOverlay,
+  onAddAssetOverlay,
   onDeleteOverlay,
   onDuplicateOverlay,
   onReorderOverlays,
@@ -627,6 +631,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       } else {
         list = [
           { id: 'edge_hi_swara', name: 'Swara — Hindi Female (Microsoft)', gender: 'female', lang: 'hi' },
+          { id: 'edge_hi_emma', name: 'Emma — Hindi Female Narrator', gender: 'female', lang: 'hi' },
           { id: 'edge_hi_madhur', name: 'Madhur — Hindi Male (Microsoft)', gender: 'male', lang: 'hi' },
           { id: 'edge_hi_madhur_young', name: 'Madhur Young — Hindi Male', gender: 'male', lang: 'hi' },
           { id: 'edge_hi_madhur_deep', name: 'Madhur Deep — Hindi Male', gender: 'male', lang: 'hi' },
@@ -1673,6 +1678,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     characters: ['ch-list', 'ch-add', 'ch-story'],
     dialogue: [],
     overlays: [],
+    asset_overlays: [],
     operations: ['op-timeline', 'op-history'],
   };
 
@@ -1717,9 +1723,10 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
 
   useEffect(() => {
     if (selectedOverlayId) {
-      setInternalSection('overlays');
+      const ov = (currentAnimationData.overlays || []).find((o) => o.id === selectedOverlayId);
+      setInternalSection(ov?.type === 'asset' ? 'asset_overlays' : 'overlays');
     }
-  }, [selectedOverlayId]);
+  }, [selectedOverlayId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleUpdateDialogueLine = (dlgId: string, updates: Partial<SceneDialogue>) => {
     if (onUpdateDialogue) {
@@ -2002,7 +2009,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       onUpdateOverlay(overlayId, updates);
       return;
     }
-    const updatedOverlays = overlays.map((o) => (o.id === overlayId ? { ...o, ...updates } : o));
+    const updatedOverlays = overlays.map((o) => (o.id === overlayId ? { ...o, ...updates } : o)) as AnyOverlay[];
     const updatedAnimationData: VectorSceneData = {
       ...currentAnimationData,
       overlays: updatedOverlays,
@@ -2039,14 +2046,15 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
     }
     const target = overlays.find((o) => o.id === overlayId);
     if (!target) return;
+    const edTarget = target as EducationalOverlay;
     const duplicated: EducationalOverlay = {
-      ...target,
-      id: `overlay-${target.type}-${Date.now().toString(36)}`,
-      x: target.x + 20,
-      y: target.y + 20,
-      ...(target.targetX !== undefined ? { targetX: target.targetX + 20 } : {}),
-      ...(target.targetY !== undefined ? { targetY: target.targetY + 20 } : {}),
-      title: `${target.title || target.type} (Copy)`,
+      ...edTarget,
+      id: `overlay-${edTarget.type}-${Date.now().toString(36)}`,
+      x: edTarget.x + 20,
+      y: edTarget.y + 20,
+      ...(edTarget.targetX !== undefined ? { targetX: edTarget.targetX + 20 } : {}),
+      ...(edTarget.targetY !== undefined ? { targetY: edTarget.targetY + 20 } : {}),
+      title: `${edTarget.title || edTarget.type} (Copy)`,
     };
     const updatedOverlays = [...overlays, duplicated];
     const updatedAnimationData: VectorSceneData = {
@@ -2097,7 +2105,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
             {activeSection === 'background' && 'Stage Background'}
             {activeSection === 'characters' && (selectedCharacterInstance ? '2D Rig Editor' : 'Characters & 2D Rig')}
             {activeSection === 'dialogue' && 'Dialogue Voice & Lip-Sync'}
-            {activeSection === 'overlays' && 'Educational Overlays'}
+            {activeSection === 'overlays' && 'Effects'}
+            {activeSection === 'asset_overlays' && 'Overlay Library'}
             {activeSection === 'operations' && 'Scene Operations'}
           </h3>
           <span style={{ fontSize: '10px', color: 'var(--ed-text-muted)' }}>
@@ -4889,6 +4898,106 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
           )}
             </div>
           )}
+
+          {activeSection === 'asset_overlays' && (() => {
+            const selectedAssetOv = selectedOverlayId
+              ? (overlays.find((o) => o.id === selectedOverlayId && o.type === 'asset') as AssetOverlayInstance | undefined)
+              : undefined;
+            const sceneDuration = scene.endMs - scene.startMs;
+
+            if (!selectedAssetOv) {
+              const assetOvs = overlays.filter((o): o is AssetOverlayInstance => o.type === 'asset');
+              const existingOverlayIds = new Set(assetOvs.map((o) => o.overlayAssetId).filter(Boolean) as string[]);
+              const sceneForSuggestions = {
+                sceneId: scene.sceneId,
+                title: scene.title,
+                narration: scene.narration,
+                durationMs: scene.endMs - scene.startMs,
+                storyId: scene.storyId,
+                dialogueLines: (currentAnimationData.dialogueLines || []).map((d) => ({
+                  characterName: d.characterName,
+                  text: d.text,
+                  emotion: d.emotion,
+                })),
+              };
+              const handleSuggestionAdd = (overlayData: Omit<AssetOverlayInstance, 'id'>) => {
+                const newOverlay: AssetOverlayInstance = {
+                  ...overlayData,
+                  id: `asset-ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+                };
+                if (onAddAssetOverlay) {
+                  onAddAssetOverlay(scene.sceneId, overlayData);
+                } else {
+                  const updatedOverlays: AnyOverlay[] = [...overlays, newOverlay];
+                  const updatedAnim: VectorSceneData = { ...currentAnimationData, overlays: updatedOverlays };
+                  if (onUpdateAnimationData) onUpdateAnimationData(scene.sceneId, updatedAnim);
+                  onUpdateScene(scene.sceneId, { animationData: updatedAnim });
+                }
+                if (onSelectOverlay) onSelectOverlay(newOverlay.id);
+              };
+              const emptyCopy = assetOvs.length === 0 ? (
+                <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--ed-text-muted)', fontSize: '13px' }}>
+                  <div style={{ fontSize: '28px', marginBottom: '8px' }}>🎞</div>
+                  <div>No overlay clips in this scene.</div>
+                  <div style={{ marginTop: '6px', fontSize: '12px' }}>Add overlays from the Overlays panel in the left sidebar.</div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--ed-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                    {assetOvs.length} overlay{assetOvs.length !== 1 ? 's' : ''} in scene — click one in the timeline to edit
+                  </div>
+                  {assetOvs.map((ov) => (
+                    <div
+                      key={ov.id}
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', background: 'var(--ed-bg-card, #1e293b)', borderRadius: '6px', cursor: 'pointer', border: '1px solid var(--border, #334155)' }}
+                      onClick={() => { if (onSelectOverlay) onSelectOverlay(ov.id); }}
+                    >
+                      {ov.thumbnailUrl
+                        ? <img src={ov.thumbnailUrl} alt="" style={{ width: '24px', height: '24px', objectFit: 'cover', borderRadius: '3px' }} />
+                        : <span style={{ fontSize: '16px' }}>🎞</span>}
+                      <span style={{ fontSize: '12px', color: 'var(--ed-text)', flex: 1 }}>{ov.name || 'Overlay'}</span>
+                      <span style={{ fontSize: '11px', color: 'var(--ed-text-muted)' }}>{((ov.durationMs ?? sceneDuration) / 1000).toFixed(1)}s</span>
+                    </div>
+                  ))}
+                </div>
+              );
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {emptyCopy}
+                  <OverlaySuggestionsPanel
+                    scene={sceneForSuggestions}
+                    existingOverlayIds={existingOverlayIds}
+                    onAdd={handleSuggestionAdd}
+                    onCreatePrompt={(prompt) => { void navigator.clipboard?.writeText(prompt); }}
+                  />
+                </div>
+              );
+            }
+
+            return (
+              <AssetOverlayInspector
+                key={selectedAssetOv.id}
+                overlay={selectedAssetOv}
+                sceneDurationMs={sceneDuration}
+                onUpdate={(updates) => handleUpdateOverlayInternal(selectedAssetOv.id, updates as any)}
+                onDelete={() => handleDeleteOverlayInternal(selectedAssetOv.id)}
+                onDuplicate={() => {
+                  const dup: AssetOverlayInstance = {
+                    ...selectedAssetOv,
+                    id: `asset-ov-${Date.now().toString(36)}`,
+                    x: selectedAssetOv.x + 20,
+                    y: selectedAssetOv.y + 20,
+                    name: `${selectedAssetOv.name || 'Overlay'} (Copy)`,
+                  };
+                  const updatedOverlays = [...overlays, dup];
+                  const updatedAnim: VectorSceneData = { ...currentAnimationData, overlays: updatedOverlays };
+                  if (onUpdateAnimationData) onUpdateAnimationData(scene.sceneId, updatedAnim);
+                  onUpdateScene(scene.sceneId, { animationData: updatedAnim });
+                  if (onSelectOverlay) onSelectOverlay(dup.id);
+                }}
+              />
+            );
+          })()}
 
           {activeSection === 'operations' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

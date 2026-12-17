@@ -460,6 +460,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
           { id: 'edge_hi_swara',        name: 'Swara — Hindi Female (Microsoft)',   lang: 'hi', gender: 'female' as const },
           { id: 'edge_hi_swara_young',  name: 'Swara Young — Hindi Female',          lang: 'hi', gender: 'female' as const },
           { id: 'edge_hi_swara_mature', name: 'Swara Mature — Hindi Female',         lang: 'hi', gender: 'female' as const },
+          { id: 'edge_hi_emma',         name: 'Emma — Hindi Female Narrator',        lang: 'hi', gender: 'female' as const },
           { id: 'edge_hi_madhur',       name: 'Madhur — Hindi Male (Microsoft)',     lang: 'hi', gender: 'male' as const },
           { id: 'edge_hi_madhur_young', name: 'Madhur Young — Hindi Male',           lang: 'hi', gender: 'male' as const },
           { id: 'edge_hi_madhur_deep',  name: 'Madhur Deep — Hindi Male',            lang: 'hi', gender: 'male' as const },
@@ -1508,7 +1509,7 @@ export const DialogueInspector: React.FC<DialogueInspectorProps> = ({
               onChange={(e) => {
                 const val = parseFloat(e.target.value);
                 if (!isNaN(val)) {
-                  onUpdateDialogue(selectedDialogue.id, { startMs: Math.max(0, Math.round(val * 1000)) });
+                  onUpdateDialogue(selectedDialogue.id, { startMs: Math.max(0, Math.round(val * 1000)), startPinned: true });
                 }
               }}
               className="ed-input"

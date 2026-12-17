@@ -32,8 +32,9 @@ export interface ExportJob {
     width: number;
     height: number;
     fps: number;
-    durationSec: number;
-    parityCheck: RenderParityCheck;
+    durationSec?: number;
+    parityCheck?: RenderParityCheck;
+    warnings?: string[];
   };
   idempotencyKey?: string;
   createdAt: Date;
@@ -431,6 +432,18 @@ export class VideoAssemblyService {
     // Ensure width and height are always even integers for H.264/yuv420p encoder compatibility
     width = Math.round(width / 2) * 2;
     height = Math.round(height / 2) * 2;
+
+    const scenesWithLibraryOverlays = scenes
+      .filter((scene: any) => scene.animationData?.overlays?.some((o: any) => o?.type === 'asset' && o.visible !== false))
+      .map((scene: any) => scene.number);
+    if (scenesWithLibraryOverlays.length > 0) {
+      job.outputMetadata = {
+        width,
+        height,
+        fps,
+        warnings: [`The FFmpeg export cannot draw library overlays, so they are missing from scene ${scenesWithLibraryOverlays.join(', ')}. Export with Remotion to include them.`],
+      };
+    }
 
     const ffmpegPath = ffmpegStatic?.path || 'ffmpeg';
 
@@ -994,6 +1007,7 @@ export class VideoAssemblyService {
         fps: renderResult.fps,
         durationSec: renderResult.durationSec,
         parityCheck: renderResult.parityCheck,
+        warnings: renderResult.warnings,
       };
       if (!renderResult.parityCheck.passed) {
         if (fs.existsSync(finalOutputPath)) {

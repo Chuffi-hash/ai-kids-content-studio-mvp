@@ -398,7 +398,7 @@ export class VisualBibleService {
       narration: s.narration,
     }));
 
-    const bible = VisualBibleService.generateInitialBible({
+    const generated = VisualBibleService.generateInitialBible({
       storyId: story.storyId,
       title: story.title,
       logline: story.logline,
@@ -407,6 +407,40 @@ export class VisualBibleService {
       ageGroup: story.ageGroup,
       sceneTitlesAndLocations,
     });
+
+    // If the existing bible has fields we want to keep (scriptProduction,
+    // productionConfig, look, bibles, etc.), merge them on top of the
+    // generated defaults so artDirection is filled in without erasing them.
+    const existingObj = (existing && typeof existing === "object")
+      ? (existing as Record<string, unknown>)
+      : {};
+
+    // Preserve the aspect ratio that the script import set.
+    const savedAspectRatio =
+      (existingObj.scriptProduction as any)?.aspectRatio ||
+      (existingObj.projectVisualSettings as any)?.aspectRatio;
+    if (savedAspectRatio) {
+      if (generated.projectVisualSettings) {
+        generated.projectVisualSettings.aspectRatio = savedAspectRatio;
+      }
+      if (generated.compositionRules) {
+        generated.compositionRules.defaultAspectRatio = savedAspectRatio;
+      }
+    }
+
+    const bible: StoryVisualBible = {
+      ...generated,
+      ...existingObj,
+      // artDirection always comes from the generated default when missing.
+      artDirection: generated.artDirection,
+      // Regenerated fields that should always reflect the latest defaults.
+      worldIdentity: (existingObj.worldIdentity as any) ?? generated.worldIdentity,
+      lightingAndColor: (existingObj.lightingAndColor as any) ?? generated.lightingAndColor,
+      compositionRules: (existingObj.compositionRules as any) ?? generated.compositionRules,
+      exclusionRules: (existingObj.exclusionRules as any) ?? generated.exclusionRules,
+      projectVisualSettings: (existingObj.projectVisualSettings as any) ?? generated.projectVisualSettings,
+      updatedAt: generated.updatedAt,
+    } as StoryVisualBible;
 
     await updateStoryVisualBible(storyId, bible);
     return bible;

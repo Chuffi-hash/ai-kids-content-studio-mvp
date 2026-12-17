@@ -2,7 +2,7 @@ import { SCENE_ILLUSTRATION_TEMPLATES } from '../google-flow/generation-prompt.s
 import { parseTransitionText } from './parser/transition-text.js';
 import { walkSequencesFromReferences } from '../animation/walk-sequences.js';
 import { stageMasterImageUrl } from '../animation/stage-image.js';
-import { normalizeVoiceEngine, voiceForEngine } from '../audio-generation/character-voice.js';
+import { normalizeVoiceEngine, voiceForEngine, narratorVoiceForEngine, ageToVoiceAge } from '../audio-generation/character-voice.js';
 import { facingFromText, planGestureClips, planWalkClip, viewportForAspectRatio } from './movement-intent.js';
 import { cameraMovementFromDirection, shotTypeFromDirection } from './camera-intent.js';
 import { ENVIRONMENTAL_OVERLAY_TYPES } from '../production-config/video-production-config.service.js';
@@ -174,7 +174,7 @@ export interface ImportDraftScenesInput {
   storyId: string;
   scenes: DraftStoryboardScene[];
   /** Characters from the parse result, used for gender-aware voice assignment. */
-  characters?: Array<{ name: string; gender?: string; description?: string; role?: string; species?: string; age?: string }>;
+  characters?: Array<{ name: string; gender?: string; description?: string; role?: string; species?: string; age?: string; voiceAge?: string }>;
   importMode: 'replace' | 'append';
   updateStoryMetadata?: boolean;
   title?: string;
@@ -594,13 +594,19 @@ export class StoryImporterService {
   public static detectOverlaysForScene(
     visualPrompt: string,
     title: string,
-    durationMs: number
+    durationMs: number,
+    explicitEffects?: string[]
   ): EducationalOverlay[] {
+    // When the script explicitly lists visual effects, trust those and add nothing extra
+    if (explicitEffects && explicitEffects.length > 0) return [];
+
     const combined = `${visualPrompt} ${title}`.toLowerCase();
     const overlays: EducationalOverlay[] = [];
+    // Whole-word match for single ASCII words (prevents "grain" → rain, "fall" → "rainfall", etc.)
+    const ww = (word: string) => new RegExp(`\\b${word}\\b`).test(combined);
 
     // Summer / Sunshine / Sun rays
-    if (combined.includes('sun') || combined.includes('summer') || combined.includes('धूप') || combined.includes('ग्रीष्म')) {
+    if (ww('sun') || ww('summer') || combined.includes('धूप') || combined.includes('ग्रीष्म')) {
       overlays.push({
         id: `overlay-sun-${randomUUID().slice(0, 6)}`,
         type: 'sunshine_rays',
@@ -624,7 +630,7 @@ export class StoryImporterService {
     }
 
     // Rain / Monsoon / Clouds / Water
-    if (combined.includes('rain') || combined.includes('monsoon') || combined.includes('बारिश') || combined.includes('वर्षा') || combined.includes('cloud')) {
+    if (ww('rain') || ww('monsoon') || combined.includes('बारिश') || combined.includes('वर्षा') || ww('cloud')) {
       overlays.push({
         id: `overlay-rain-${randomUUID().slice(0, 6)}`,
         type: 'rain',
@@ -658,7 +664,7 @@ export class StoryImporterService {
     }
 
     // Winter / Snow / Cold / Fog
-    if (combined.includes('snow') || combined.includes('winter') || combined.includes('सर्दी') || combined.includes('बर्फ') || combined.includes('fog')) {
+    if (ww('snow') || ww('winter') || combined.includes('सर्दी') || combined.includes('बर्फ') || ww('fog')) {
       overlays.push({
         id: `overlay-snow-${randomUUID().slice(0, 6)}`,
         type: 'snowfall',
@@ -682,7 +688,7 @@ export class StoryImporterService {
     }
 
     // Autumn / Leaves / Wind / Birds
-    if (combined.includes('autumn') || combined.includes('fall') || combined.includes('leaves') || combined.includes('पतझड़') || combined.includes('wind')) {
+    if (ww('autumn') || ww('fall') || ww('leaves') || combined.includes('पतझड़') || ww('wind')) {
       overlays.push({
         id: `overlay-leaves-${randomUUID().slice(0, 6)}`,
         type: 'falling_leaves',
@@ -706,7 +712,7 @@ export class StoryImporterService {
     }
 
     // Butterflies / Garden / Spring
-    if (combined.includes('butterfl') || combined.includes('spring') || combined.includes('garden') || combined.includes('बसंत') || combined.includes('तितली')) {
+    if (combined.includes('butterfl') || ww('spring') || ww('garden') || combined.includes('बसंत') || combined.includes('तितली')) {
       overlays.push({
         id: `overlay-butterfly-${randomUUID().slice(0, 6)}`,
         type: 'butterflies',
@@ -787,18 +793,32 @@ export class StoryImporterService {
     const isHindi = language ? language.toLowerCase().includes('hi') : true;
     const voiceEngine = normalizeVoiceEngine(input.voiceEngine);
     const voiceLang: 'hi' | 'en' = isHindi ? 'hi' : 'en';
-    // Build a name->gender map from declared characters (with gender) or by inference
+    // Build name->gender, name->age, name->voiceAge maps from declared characters
     const charGenderMap = new Map<string, import('../audio-generation/language-resolver.service.js').CharacterGender>();
     const charAgeMap = new Map<string, string>();
+    const charVoiceAgeMap = new Map<string, string>();
+    let narratorGender: import('../audio-generation/language-resolver.service.js').CharacterGender | undefined;
     for (const ch of (input.characters || [])) {
       const cName = String(ch.name || '').trim();
       const cGender = normalizeCharacterGender(ch.gender) ?? inferCharacterGender(ch.name, ch.description);
       if (cName && cGender) charGenderMap.set(cName.toLowerCase(), cGender);
       if (cName && ch.age) charAgeMap.set(cName.toLowerCase(), String(ch.age));
+      if (cName && (ch as any).voiceAge) charVoiceAgeMap.set(cName.toLowerCase(), String((ch as any).voiceAge));
+      // Capture narrator gender so the narrator voice matches the script's intent
+      if (cGender && (cName.toLowerCase() === 'narrator' || cName === 'सूत्रधार' || cName === 'कथावाचक')) {
+        narratorGender = cGender;
+      }
     }
-    // Narrator first, so characters get the other voices of the engine when there are enough.
+    // Narrator first, using script-declared gender (female default). Children/elders get their
+    // age-matched variant before adults, so pass voiceAge to voiceForEngine when present.
     const takenVoices = new Set<string>();
-    const narratorVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter('Narrator', voiceLang), voiceLang, takenVoices);
+    const narratorKokoro = resolveCanonicalVoiceForCharacter('Narrator', voiceLang, narratorGender);
+    const narratorVoice = narratorVoiceForEngine(voiceEngine, narratorKokoro, voiceLang, takenVoices,
+      Array.from(charGenderMap, ([name, gender]) => ({
+        kokoroVoiceId: resolveCanonicalVoiceForCharacter(name, voiceLang, gender),
+        age: charAgeMap.get(name),
+        voiceAge: charVoiceAgeMap.get(name),
+      })));
 
     // 1. Resolve character names (excluding reserved metadata keys, production labels, and Narrator)
     const charNamesSet = new Set<string>();
@@ -847,6 +867,16 @@ export class StoryImporterService {
         }
       }
     }
+
+    // Priority: children/elders claim age-matched Edge variants before adults.
+    // Map voiceAge names to priority numbers (lower = earlier).
+    const VOICE_AGE_PRIORITY: Record<string, number> = { child: 0, elder: 1, teen: 2, adult: 3 };
+    const getCharPriority = (name: string): number => {
+      const va = charVoiceAgeMap.get(name.toLowerCase());
+      if (va) return VOICE_AGE_PRIORITY[va] ?? 4;
+      return VOICE_AGE_PRIORITY[ageToVoiceAge(charAgeMap.get(name.toLowerCase())) ?? ''] ?? 4;
+    };
+    const sortedCharNames = Array.from(charNamesSet).sort((a, b) => getCharPriority(a) - getCharPriority(b));
 
     const runInTransaction = async (fn: (tx: any) => Promise<any>) => {
       if (typeof (prisma as any)?.$transaction === 'function') {
@@ -930,12 +960,23 @@ export class StoryImporterService {
         }
       }
 
-      // 3. Resolve and link characters
+      // 3. Resolve and link characters (sorted: children/elders first so they claim age variants)
       const resolvedCharsMap = new Map<string, any>();
       const allLinkedChars: any[] = [];
+      // Track story-level voice assignments for plan item 3 (save to visualBible)
+      const storyCharacterVoices: Record<string, { voiceId: string; provider: string }> = {};
+      // Cast list: saved to scriptProduction so PATCH audio-prefs can re-derive voices when engine changes.
+      const characterCast: Record<string, { kokoroVoiceId: string; age?: string; voiceAge?: string }> = {};
 
-      for (const name of charNamesSet) {
+      for (const name of sortedCharNames) {
         const lower = name.toLowerCase();
+
+        // Always compute an engine voice (new and existing chars both get story-level voices).
+        const charGender = charGenderMap.get(lower) ?? inferCharacterGender(name);
+        const charVoiceAge = charVoiceAgeMap.get(lower) as 'child' | 'teen' | 'adult' | 'elder' | undefined;
+        const charKokoroId = resolveCanonicalVoiceForCharacter(name, voiceLang, charGender);
+        const engineVoice = voiceForEngine(voiceEngine, charKokoroId, voiceLang, takenVoices, charAgeMap.get(lower), charVoiceAge);
+
         let charRecord = await tx.character.findFirst({
           where: {
             name: {
@@ -951,8 +992,7 @@ export class StoryImporterService {
           const isSparky = lower === 'sparky' || lower.startsWith('sparky ');
           const isSammy = lower === 'sammy' || lower.startsWith('sammy ');
 
-          const charGender = charGenderMap.get(name.toLowerCase()) ?? inferCharacterGender(name);
-          const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(name, voiceLang, charGender), voiceLang, takenVoices, charAgeMap.get(name.toLowerCase()));
+          // charGender / engineVoice already computed above
           const voiceConfig = {
             voiceId: engineVoice.voiceId,
             provider: engineVoice.provider,
@@ -1036,6 +1076,17 @@ export class StoryImporterService {
 
         resolvedCharsMap.set(lower, charRecord);
         allLinkedChars.push(charRecord);
+        // Record this story's voice assignment (beats shared character record in audio generation)
+        if (charRecord?.id) {
+          storyCharacterVoices[charRecord.id] = { voiceId: engineVoice.voiceId, provider: engineVoice.provider };
+          // Save cast so PATCH audio-prefs can re-derive voices for a different engine.
+          const castEntry: { kokoroVoiceId: string; age?: string; voiceAge?: string } = { kokoroVoiceId: charKokoroId };
+          const charAge = charAgeMap.get(lower);
+          if (charAge) castEntry.age = charAge;
+          const charVoiceAgeStr = charVoiceAgeMap.get(lower);
+          if (charVoiceAgeStr) castEntry.voiceAge = charVoiceAgeStr;
+          characterCast[charRecord.id] = castEntry;
+        }
 
         const existingLink = await tx.storyCharacter.findFirst({
           where: { storyId, characterId: charRecord.id },
@@ -1571,6 +1622,17 @@ export class StoryImporterService {
           callToAction: input.callToAction,
           language,
           endScreen: input.endScreen,
+          // Always save voice engine and narrator voice so audio generation and the editor can read them
+          ...(voiceEngine ? {
+            voiceEngine,
+            narratorVoice: { voiceId: narratorVoice.voiceId, provider: narratorVoice.provider },
+            narratorGender: narratorGender ?? 'female',
+            narratorKokoroId: narratorKokoro,
+          } : {}),
+          // Per-story character voices: beats shared character saved voice in audio generation
+          ...(Object.keys(storyCharacterVoices).length > 0 ? { characterVoices: storyCharacterVoices } : {}),
+          // Cast list so PATCH audio-prefs can re-derive voices for a different engine without re-importing
+          ...(Object.keys(characterCast).length > 0 ? { characterCast } : {}),
         };
         for (const [key, value] of Object.entries(productionPatch)) {
           if (value !== undefined) currentProduction[key] = value;
@@ -1612,6 +1674,22 @@ export class StoryImporterService {
         if (Object.keys(updateData).length > 0) {
           await tx.story.update({ where: { storyId }, data: updateData });
         }
+      }
+
+      // Always save voiceEngine and character voice map to scriptProduction, even without full meta update.
+      if (voiceEngine && !shouldUpdateMeta) {
+        const minBible = story.visualBible && typeof story.visualBible === 'object' && !Array.isArray(story.visualBible)
+          ? { ...(story.visualBible as Record<string, any>) }
+          : {};
+        const minProd: Record<string, any> = { ...(minBible.scriptProduction || {}) };
+        minProd.voiceEngine = voiceEngine;
+        minProd.narratorVoice = { voiceId: narratorVoice.voiceId, provider: narratorVoice.provider };
+        minProd.narratorGender = narratorGender ?? 'female';
+        minProd.narratorKokoroId = narratorKokoro;
+        if (Object.keys(storyCharacterVoices).length > 0) minProd.characterVoices = storyCharacterVoices;
+        if (Object.keys(characterCast).length > 0) minProd.characterCast = characterCast;
+        minBible.scriptProduction = minProd;
+        await tx.story.update({ where: { storyId }, data: { visualBible: minBible } });
       }
 
       // 7. Fetch and return all scenes for this story with formatting matching GET /story/:storyId
@@ -1680,7 +1758,17 @@ export class StoryImporterService {
     const voiceEngine = normalizeVoiceEngine(input.voiceEngine);
     const voiceLang: 'hi' | 'en' = isHindi ? 'hi' : 'en';
     const takenVoices = new Set<string>();
-    voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter('Narrator', voiceLang), voiceLang, takenVoices);
+    // Narrator uses script-declared gender when available
+    const narratorCharFromDraft = (input.characters || []).find(
+      (c) => (c.name || '').toLowerCase() === 'narrator' || c.name === 'सूत्रधार' || c.name === 'कथावाचक'
+    );
+    const narratorGenderFromDraft = normalizeCharacterGender((narratorCharFromDraft as any)?.gender);
+    narratorVoiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter('Narrator', voiceLang, narratorGenderFromDraft), voiceLang, takenVoices,
+      (input.characters || []).filter((c) => c.name).map((c) => ({
+        kokoroVoiceId: resolveCanonicalVoiceForCharacter(c.name, voiceLang, normalizeCharacterGender((c as any).gender) ?? inferCharacterGender(c.name, (c as any).description)),
+        age: (c as any).age,
+        voiceAge: (c as any).voiceAge,
+      })));
 
     // 1. Create story record
     const storyRecord = await createStory({
@@ -1707,7 +1795,8 @@ export class StoryImporterService {
       let charId = charRec?.id;
       if (!charRec) {
         const charGender = normalizeCharacterGender((char as any).gender) ?? inferCharacterGender(cleanName, (char as any).description);
-        const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(cleanName, voiceLang, charGender), voiceLang, takenVoices, (char as any).age);
+        const charVoiceAgeDraft = (char as any).voiceAge as 'child' | 'teen' | 'adult' | 'elder' | undefined;
+        const engineVoice = voiceForEngine(voiceEngine, resolveCanonicalVoiceForCharacter(cleanName, voiceLang, charGender), voiceLang, takenVoices, (char as any).age, charVoiceAgeDraft);
         const voiceConfig = {
           voiceId: engineVoice.voiceId,
           provider: engineVoice.provider,
@@ -1754,6 +1843,7 @@ export class StoryImporterService {
     const scenes = await this.importDraftScenesToStory({
       storyId,
       scenes: input.scenes,
+      characters: input.characters,
       importMode: 'replace',
       updateStoryMetadata: true,
       title: input.title,

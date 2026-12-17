@@ -4,11 +4,13 @@
  * Enforces unified speech timing across the Simple Editor, Timeline, and Remotion.
  * Default standard values:
  * - INITIAL_PAUSE_MS = 250 (brief pause before speech starts)
- * - SPEECH_GAP_MS = 350 (gap between conversational turns)
+ * - SPEECH_GAP_MS = 500 (gap between character turns)
+ * - NARRATOR_TO_DIALOGUE_GAP_MS = 600 (gap from narration to first character line)
  */
 
 export const INITIAL_PAUSE_MS = 250;
-export const SPEECH_GAP_MS = 350;
+export const SPEECH_GAP_MS = 500;
+export const NARRATOR_TO_DIALOGUE_GAP_MS = 600;
 
 export interface ScheduledSpeechItem {
   id: string; // 'narration' or dialogue.id
@@ -122,6 +124,8 @@ export interface CalculateScheduleInput {
   }>;
   initialPauseMs?: number;
   speechGapMs?: number;
+  /** Gap between the end of narration and the first character dialogue line. Defaults to NARRATOR_TO_DIALOGUE_GAP_MS. */
+  narratorToDialogueGapMs?: number;
 }
 
 /**
@@ -221,6 +225,7 @@ export function calculateAuthoritativeSpeechSchedule(
 ): SceneSpeechSchedule {
   const initialPause = typeof input.initialPauseMs === 'number' ? input.initialPauseMs : INITIAL_PAUSE_MS;
   const gap = typeof input.speechGapMs === 'number' ? input.speechGapMs : SPEECH_GAP_MS;
+  const narratorGap = typeof input.narratorToDialogueGapMs === 'number' ? input.narratorToDialogueGapMs : NARRATOR_TO_DIALOGUE_GAP_MS;
 
   const items: ScheduledSpeechItem[] = [];
 
@@ -254,8 +259,8 @@ export function calculateAuthoritativeSpeechSchedule(
     });
   }
 
-  // Cursor for sequential dialogue turns
-  let currentCursorMs = narrEndMs > 0 ? narrEndMs + gap : initialPause;
+  // Cursor for sequential dialogue turns — use a longer gap after narration for natural breathing room
+  let currentCursorMs = narrEndMs > 0 ? narrEndMs + narratorGap : initialPause;
   let previousEndMs = narrEndMs;
 
   for (let i = 0; i < input.dialogues.length; i++) {

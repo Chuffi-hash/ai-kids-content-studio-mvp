@@ -82,7 +82,7 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
   const sceneRelativeMs = Math.max(0, currentTimeMs - sceneStartMs);
   const rawInstances = animationData.characterInstances || [];
   const clips = animationData.animationClips || [];
-  const rawOverlays = animationData.overlays || [];
+  const rawOverlays = (animationData.overlays || []).filter((o): o is EducationalOverlay => o.type !== 'asset');
 
   const formatVariant = animationData.formatVariants?.[effectiveFormat];
   const characterOverrides = formatVariant?.characterOverrides;

@@ -48,7 +48,7 @@ import {
   restoreBackgroundImageVersion,
   prisma,
 } from "../services/database/database.service.js";
-import { normalizeVoiceEngine, voiceForEngine } from "../services/audio-generation/character-voice.js";
+import { normalizeVoiceEngine, voiceForEngine, assignStoryVoices, inferVoiceProvider, castFromOriginalScript } from "../services/audio-generation/character-voice.js";
 import { resolveCanonicalVoiceForCharacter } from "../services/audio-generation/language-resolver.service.js";
 import { validateAndExtractFlowProjectId } from "../services/google-flow/google-flow.validator.js";
 import { ImageGenerationService } from "../services/image-generation/image-generation.service.js";
@@ -58,6 +58,8 @@ import { buildSceneImagePrompt } from "../services/image-generation/prompt-build
 import { PromptSynthesizer } from "../services/story-generation/parser/prompt-synthesizer.js";
 import { VisualBibleService } from "../services/story-generation/visual-bible.service.js";
 import { ScenePromptV2Service } from "../services/story-generation/scene-prompt-v2.service.js";
+import { PromptSynthesizerService } from "../services/google-flow/prompt-synthesizer.service.js";
+import { StoryContextService } from "../services/google-flow/story-context.service.js";
 import { VisualStylesService } from "../services/visual-styles/visual-styles.service.js";
 import { AudioGenerationService } from "../services/audio-generation/audio-generation.service.js";
 import { WhisperXForcedAlignmentProvider } from "../services/audio-generation/audio-alignment.provider.js";
@@ -724,6 +726,7 @@ contentRouter.get("/story/:storyId", async (req, res) => {
         description: character.visualDescription,
         referenceImageUrl: character.referenceImageUrl,
         canonicalAppearance: character.canonicalAppearance,
+        storyVoice: (story.visualBible as any)?.scriptProduction?.characterVoices?.[character.id],
       })),
       scenes: scenesWithImages,
     });
@@ -1621,6 +1624,12 @@ contentRouter.post("/stories/:storyId/speech/generate-all", async (req, res) => 
       select: { sceneId: true },
     });
 
+    // Two runs at once overwrite each other's audio and timings, so a second click joins the first.
+    const running = Array.from(speechGenJobs.values()).find((j) => j.storyId === storyId && j.status === 'running');
+    if (running) {
+      return res.json({ jobId: running.jobId, storyId, scenesTotal: running.scenesTotal, status: 'running', alreadyRunning: true });
+    }
+
     const jobId = randomUUID();
     const job: SpeechGenJob = {
       jobId,
@@ -1742,6 +1751,9 @@ contentRouter.delete("/scenes/:sceneId/dialogue/:dialogueId", async (req, res) =
         animationData: {
           ...animData,
           dialogueLines: filtered,
+          ...(Array.isArray(animData.speechSchedule?.items)
+            ? { speechSchedule: { ...animData.speechSchedule, items: animData.speechSchedule.items.filter((i: any) => i.id !== dialogueId) } }
+            : {}),
         },
       });
     }
@@ -3801,9 +3813,12 @@ contentRouter.delete(["/story/:storyId/flow-project", "/stories/:storyId/flow-pr
 contentRouter.patch("/story/:storyId/audio-prefs", async (req, res) => {
   try {
     const { storyId } = req.params;
-    const { language, voiceEngine } = req.body;
+    const { language, voiceEngine, characterVoice } = req.body;
     const story = await getStoryByStoryId(storyId);
     if (!story) return res.status(404).json({ message: "Story not found" });
+    if (characterVoice !== undefined && (typeof characterVoice?.characterId !== "string" || typeof characterVoice?.voiceId !== "string" || !characterVoice.voiceId.trim())) {
+      return res.status(400).json({ message: "characterVoice needs a characterId and a voiceId" });
+    }
 
     const normalizedEngine = voiceEngine !== undefined ? normalizeVoiceEngine(voiceEngine) : undefined;
 
@@ -3817,24 +3832,61 @@ contentRouter.patch("/story/:storyId/audio-prefs", async (req, res) => {
         : {};
       if (language !== undefined) currentProduction.language = language;
       if (voiceEngine !== undefined) currentProduction.voiceEngine = voiceEngine;
+      if (characterVoice) {
+        currentProduction.characterVoices = {
+          ...(currentProduction.characterVoices || {}),
+          [characterVoice.characterId]: {
+            voiceId: characterVoice.voiceId,
+            provider: characterVoice.provider || inferVoiceProvider(characterVoice.voiceId),
+          },
+        };
+      }
       currentBible.scriptProduction = currentProduction;
       await tx.story.update({ where: { storyId }, data: { visualBible: currentBible } });
 
-      // When the voice engine changes, remap every scene's narrationConfig to the new engine
-      // so "Generate All" uses the chosen provider, not the stale per-scene saved value.
+      // When the voice engine changes, remap narrator and all character voices to the new engine.
       if (normalizedEngine) {
         const scenes = await tx.scene.findMany({ where: { storyId, deletedAt: null } });
-        const takenVoices = new Set<string>();
+        // Determine narrator language from first scene narrationConfig
+        const firstNC = (scenes[0]?.animationData as any)?.narrationConfig || {};
+        const narratorLang: 'hi' | 'en' = (firstNC.lang === 'en' || (firstNC.lang || '').startsWith('en')) ? 'en' : 'hi';
+        // Read saved narrator gender and kokoroId; default female narrator
+        const savedNarrGender = (currentProduction.narratorGender as 'male' | 'female' | undefined) ?? 'female';
+        const narratorKokoro = (currentProduction.narratorKokoroId as string | undefined)
+          || resolveCanonicalVoiceForCharacter('Narrator', narratorLang, savedNarrGender);
+        // Build character specs from saved cast list
+        const savedCast = (currentProduction.characterCast
+          || castFromOriginalScript(story.originalScript, await getCharactersByStoryId(storyId), narratorLang)) as Record<string, { kokoroVoiceId: string; age?: string; voiceAge?: string }> | undefined;
+        const characterSpecs = savedCast
+          ? Object.entries(savedCast).map(([characterId, entry]) => ({
+              characterId,
+              kokoroVoiceId: entry.kokoroVoiceId,
+              age: entry.age,
+              voiceAge: entry.voiceAge as 'child' | 'teen' | 'adult' | 'elder' | undefined,
+            }))
+          : [];
+        // Assign narrator and all characters in one call (children/teens first)
+        const assigned = assignStoryVoices({
+          engine: normalizedEngine,
+          lang: narratorLang,
+          narratorGender: savedNarrGender,
+          narratorKokoroId: narratorKokoro,
+          characters: characterSpecs,
+        });
+        // Save narrator voice and updated character voices to scriptProduction
+        currentProduction.narratorVoice = { voiceId: assigned.narratorVoice, provider: assigned.narratorProvider };
+        if (Object.keys(assigned.characterVoices).length > 0) {
+          currentProduction.characterVoices = assigned.characterVoices;
+        }
+        currentBible.scriptProduction = currentProduction;
+        await tx.story.update({ where: { storyId }, data: { visualBible: currentBible } });
+        // Write narrator voice to every scene's narrationConfig
         for (const scene of scenes) {
           const anim = (scene.animationData as any) || {};
           const nc = anim.narrationConfig || {};
-          const lang: 'hi' | 'en' = (nc.lang === 'en' || (nc.lang || '').startsWith('en')) ? 'en' : 'hi';
-          // Keep the same gender as the existing voice (default to narrator / female)
-          const baseKokoro = resolveCanonicalVoiceForCharacter('Narrator', lang);
-          const { voiceId, provider } = voiceForEngine(normalizedEngine, baseKokoro, lang, takenVoices);
           const updatedAnim = {
             ...anim,
-            narrationConfig: { ...nc, provider, voice: voiceId, lang },
+            narrationConfig: { ...nc, provider: assigned.narratorProvider, voice: assigned.narratorVoice, lang: narratorLang },
           };
           await tx.scene.update({
             where: { id: scene.id },
@@ -3965,6 +4017,48 @@ contentRouter.post("/story/:storyId/social-metadata", async (req, res) => {
   } catch (error: any) {
     console.error("[Content] Failed to generate social metadata:", error);
     return res.status(500).json({ message: error.message || "Failed to generate social metadata" });
+  }
+});
+
+/** Preview the AI-synthesized prompt for a scene without generating an image. */
+contentRouter.post("/scenes/:sceneId/prompt/synthesize", async (req, res) => {
+  try {
+    const { sceneId } = req.params;
+    const { userInstruction } = req.body;
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) return res.status(404).json({ message: `Scene not found: ${sceneId}` });
+
+    const context = await StoryContextService.resolveStoryContext(scene.storyId, { sceneId });
+    const sceneCtx = context.scenes.find((s) => s.sceneId === sceneId || s.id === sceneId);
+    if (!sceneCtx) return res.status(404).json({ message: "Scene context not found" });
+
+    const overlayTypes = Array.isArray(sceneCtx.animationData?.overlays)
+      ? (sceneCtx.animationData!.overlays as any[]).map((o: any) => String(o?.type || '')).filter(Boolean)
+      : [];
+
+    const result = await PromptSynthesizerService.synthesizeBackground({
+      storyTitle: context.story.title,
+      visualStyle: context.story.visualStyle,
+      genre: context.story.genre,
+      logline: context.story.logline,
+      sceneNumber: sceneCtx.number,
+      sceneTitle: sceneCtx.title,
+      narration: sceneCtx.narration,
+      declaredLocation: sceneCtx.location,
+      declaredTimeOfDay: sceneCtx.timeOfDay,
+      declaredWeather: sceneCtx.weather,
+      declaredVisualEffects: overlayTypes,
+      characterNames: context.characters.map((c) => c.name),
+      userInstruction: typeof userInstruction === 'string' ? userInstruction : undefined,
+    });
+
+    if (!result) {
+      return res.status(503).json({ message: "No AI provider available to synthesize prompt" });
+    }
+    return res.json(result);
+  } catch (error: any) {
+    console.error("[Content] synthesize-prompt error:", error);
+    return res.status(500).json({ message: error.message || "Failed to synthesize prompt" });
   }
 });
 

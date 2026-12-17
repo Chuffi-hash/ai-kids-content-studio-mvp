@@ -64,6 +64,8 @@ export const ModelName = {
   FlowCharacterVersion: 'FlowCharacterVersion',
   GenerationJob: 'GenerationJob',
   AssetFolder: 'AssetFolder',
+  OverlayAsset: 'OverlayAsset',
+  StoryOverlayAsset: 'StoryOverlayAsset',
   AssetFolderItem: 'AssetFolderItem'
 } as const
 
@@ -357,6 +359,7 @@ export type GenerationJobScalarFieldEnum = (typeof GenerationJobScalarFieldEnum)
 export const AssetFolderScalarFieldEnum = {
   id: 'id',
   storyId: 'storyId',
+  scope: 'scope',
   name: 'name',
   parentId: 'parentId',
   sortOrder: 'sortOrder',
@@ -365,6 +368,50 @@ export const AssetFolderScalarFieldEnum = {
 } as const
 
 export type AssetFolderScalarFieldEnum = (typeof AssetFolderScalarFieldEnum)[keyof typeof AssetFolderScalarFieldEnum]
+
+
+export const OverlayAssetScalarFieldEnum = {
+  id: 'id',
+  name: 'name',
+  description: 'description',
+  category: 'category',
+  subcategory: 'subcategory',
+  tags: 'tags',
+  status: 'status',
+  statusReason: 'statusReason',
+  format: 'format',
+  mimeType: 'mimeType',
+  codec: 'codec',
+  files: 'files',
+  hasTransparency: 'hasTransparency',
+  width: 'width',
+  height: 'height',
+  durationMs: 'durationMs',
+  frameRate: 'frameRate',
+  loop: 'loop',
+  animationType: 'animationType',
+  anchorPoint: 'anchorPoint',
+  defaultTransform: 'defaultTransform',
+  processing: 'processing',
+  generation: 'generation',
+  folderId: 'folderId',
+  sourceAssetId: 'sourceAssetId',
+  archivedAt: 'archivedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OverlayAssetScalarFieldEnum = (typeof OverlayAssetScalarFieldEnum)[keyof typeof OverlayAssetScalarFieldEnum]
+
+
+export const StoryOverlayAssetScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  overlayAssetId: 'overlayAssetId',
+  createdAt: 'createdAt'
+} as const
+
+export type StoryOverlayAssetScalarFieldEnum = (typeof StoryOverlayAssetScalarFieldEnum)[keyof typeof StoryOverlayAssetScalarFieldEnum]
 
 
 export const AssetFolderItemScalarFieldEnum = {
@@ -393,6 +440,13 @@ export const NullableJsonNullValueInput = {
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
+
+
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
 
 
 export const QueryMode = {

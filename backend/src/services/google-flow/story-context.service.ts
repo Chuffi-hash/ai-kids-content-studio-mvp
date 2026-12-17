@@ -1053,16 +1053,18 @@ function extractLocation(text: string, title?: string, fromStory?: string): stri
   if (fromStory) return fromStory.replace(/\b\w/g, (letter) => letter.toUpperCase());
   // "depth of field" is a lens phrase, not a field.
   const lower = `${title || ''} ${text}`.toLowerCase().replace(/depth\s+of\s+field/g, '');
-  if (lower.includes('forest') || lower.includes('woods')) return 'Lush Storybook Forest';
-  if (lower.includes('village') || lower.includes('town')) return 'Quaint Village';
-  if (lower.includes('cottage') || lower.includes('bedroom') || lower.includes('kitchen') || lower.includes('house')) return 'Cozy Cottage';
-  if (lower.includes('meadow') || lower.includes('field') || lower.includes('hill')) return 'Open Meadow';
-  if (lower.includes('river') || lower.includes('lake') || lower.includes('pond')) return 'Sparkling Riverbank';
-  if (lower.includes('beach') || lower.includes('ocean') || lower.includes('sea')) return 'Sandy Ocean Beach';
-  if (lower.includes('castle') || lower.includes('palace') || lower.includes('kingdom')) return 'Fairytale Castle';
-  if (lower.includes('cave') || lower.includes('mountain')) return 'Misty Mountain';
-  if (lower.includes('space') || lower.includes('star') || lower.includes('galaxy')) return 'Whimsical Space Orbit';
-  if (lower.includes('classroom') || lower.includes('school')) return 'Colorful Classroom';
+  // Use whole-word matches to prevent "seated" → beach, "seascape" → beach, etc.
+  const w = (pattern: RegExp) => pattern.test(lower);
+  if (w(/\bforest\b|\bwoods\b/)) return 'Lush Storybook Forest';
+  if (w(/\bvillage\b|\btown\b/)) return 'Quaint Village';
+  if (w(/\bcottage\b|\bbedroom\b|\bkitchen\b|\bhouse\b|\broom\b|\bindoor\b/)) return 'Cozy Cottage';
+  if (w(/\bmeadow\b|\bfield\b|\bhill\b/)) return 'Open Meadow';
+  if (w(/\briver\b|\blake\b|\bpond\b/)) return 'Sparkling Riverbank';
+  if (w(/\bbeach\b|\bocean\b|\bsea\b/)) return 'Sandy Ocean Beach';
+  if (w(/\bcastle\b|\bpalace\b|\bkingdom\b/)) return 'Fairytale Castle';
+  if (w(/\bcave\b|\bmountain\b/)) return 'Misty Mountain';
+  if (w(/\bspace\b|\bstar\b|\bgalaxy\b/)) return 'Whimsical Space Orbit';
+  if (w(/\bclassroom\b|\bschool\b/)) return 'Colorful Classroom';
   return 'Scenic Outdoor Environment';
 }
 

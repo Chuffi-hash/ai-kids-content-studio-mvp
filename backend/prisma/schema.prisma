@@ -32,6 +32,7 @@ model Story {
   flowCharacterMappings FlowCharacterMapping[]
   assetFolders   AssetFolder[]
   assetFolderItems AssetFolderItem[]
+  overlayAssets  StoryOverlayAsset[]
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
@@ -320,18 +321,73 @@ model GenerationJob {
 // the underlying scene, image, audio, video, or character records.
 model AssetFolder {
   id        String   @id @default(cuid())
-  storyId   String
-  story     Story    @relation(fields: [storyId], references: [storyId], onDelete: Cascade)
+  /// Null for folders shared by every story (scope "overlay").
+  storyId   String?
+  scope     String   @default("story")
+  story     Story?   @relation(fields: [storyId], references: [storyId], onDelete: Cascade)
   name      String
   parentId  String?
   parent    AssetFolder?  @relation("AssetFolderTree", fields: [parentId], references: [id], onDelete: Cascade)
   children  AssetFolder[] @relation("AssetFolderTree")
   sortOrder Int      @default(0)
   items     AssetFolderItem[]
+  overlayAssets OverlayAsset[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([storyId, parentId, sortOrder])
+  @@index([scope])
+}
+
+/// A reusable overlay file. Placements live in Scene.animationData.overlays (type "asset").
+model OverlayAsset {
+  id               String   @id @default(cuid())
+  name             String
+  description      String?
+  category         String?
+  subcategory      String?
+  tags             String[] @default([])
+  status           String   @default("processing")
+  statusReason     String?
+  format           String?
+  mimeType         String?
+  codec            String?
+  files            Json     @default("{}")
+  hasTransparency  Boolean  @default(false)
+  width            Int?
+  height           Int?
+  durationMs       Int?
+  frameRate        Float?
+  loop             Boolean  @default(false)
+  animationType    String?
+  anchorPoint      Json     @default("{\"x\":0.5,\"y\":0.5}")
+  defaultTransform Json     @default("{\"scale\":1,\"rotation\":0,\"opacity\":1}")
+  processing       Json     @default("{}")
+  generation       Json     @default("{}")
+  folderId         String?
+  folder           AssetFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  sourceAssetId    String?
+  sourceAsset      OverlayAsset?  @relation("OverlayLineage", fields: [sourceAssetId], references: [id], onDelete: SetNull)
+  derivedAssets    OverlayAsset[] @relation("OverlayLineage")
+  stories          StoryOverlayAsset[]
+  archivedAt       DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([folderId])
+  @@index([archivedAt, createdAt])
+}
+
+model StoryOverlayAsset {
+  id             String       @id @default(cuid())
+  storyId        String
+  overlayAssetId String
+  story          Story        @relation(fields: [storyId], references: [storyId], onDelete: Cascade)
+  overlayAsset   OverlayAsset @relation(fields: [overlayAssetId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@unique([storyId, overlayAssetId])
+  @@index([overlayAssetId])
 }
 
 model AssetFolderItem {

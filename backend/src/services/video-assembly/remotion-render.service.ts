@@ -37,6 +37,8 @@ export interface RemotionRenderResult {
   fps: number;
   durationSec: number;
   parityCheck: RenderParityCheck;
+  /** Things the viewer will miss in the finished video. */
+  warnings: string[];
 }
 
 export class RemotionRenderService {
@@ -415,6 +417,7 @@ export class RemotionRenderService {
         fps,
         durationSec: outputDurationSec,
         parityCheck,
+        warnings: (manifest.validationWarnings || []).filter((w) => w.code === 'OVERLAY_UNAVAILABLE').map((w) => w.message),
       };
     } finally {
       this.activeProcesses.delete(jobId);

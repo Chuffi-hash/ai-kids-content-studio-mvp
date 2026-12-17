@@ -10,12 +10,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "^4.4.1",
+    "@remotion/lottie": "4.0.541",
     "@remotion/player": "4.0.541",
-    "remotion": "4.0.541",
+    "@vitejs/plugin-react": "^4.4.1",
+    "lottie-web": "^5.13.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.2",
+    "remotion": "4.0.541",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
   },

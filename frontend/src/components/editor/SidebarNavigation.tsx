@@ -32,6 +32,7 @@ export type SidebarSection =
   | 'rig'
   | 'dialogue'
   | 'overlays'
+  | 'asset_overlays'
   | 'operations'
   | 'publish';
 
@@ -50,6 +51,7 @@ interface SidebarNavigationProps {
     rig?: number;
     dialogue?: number;
     overlays?: number;
+    assetOverlays?: number;
     operations?: number;
   };
 }
@@ -150,9 +152,15 @@ export const SidebarNavigation: React.FC<SidebarNavigationProps> = ({
     },
     {
       id: 'overlays',
-      label: 'Overlays',
+      label: 'Effects',
       icon: <span style={{ fontSize: '15px', lineHeight: 1 }} aria-hidden="true">📍</span>,
       count: counts.overlays,
+    },
+    {
+      id: 'asset_overlays',
+      label: 'Overlays',
+      icon: <SparklesIcon size={16} color="currentColor" />,
+      count: counts.assetOverlays,
     },
     {
       id: 'operations',

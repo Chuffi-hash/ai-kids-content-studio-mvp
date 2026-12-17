@@ -27,7 +27,7 @@
       "species": "human",
       "age": "22",
       "description": "22 साल का लड़का — सपनों से भरा, जेब से खाली। बाद में एक बड़ी कंपनी का founder।",
-      "voice": { "gender": "male", "age": "young" }
+      "voice": { "gender": "male", "age": "adult" }
     },
     {
       "characterId": "char_003",

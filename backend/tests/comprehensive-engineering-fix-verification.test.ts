@@ -22,7 +22,7 @@ import { calculateAuthoritativeSpeechSchedule as remotionSpeechSchedule } from '
 
 test('1. Authoritative Speech Schedule parity and non-overlapping calculation', () => {
   assert.equal(INITIAL_PAUSE_MS, 250, 'Initial pause must be 250ms');
-  assert.equal(SPEECH_GAP_MS, 350, 'Speech gap must be 350ms');
+  assert.equal(SPEECH_GAP_MS, 500, 'Speech gap must be 500ms');
 
   const schedule = calculateAuthoritativeSpeechSchedule({
     narration: {
@@ -55,21 +55,21 @@ test('1. Authoritative Speech Schedule parity and non-overlapping calculation', 
   assert.equal(narrItem.startMs, 250);
   assert.equal(narrItem.endMs, 3250);
 
-  // dlg-1 starts at narrEndMs (3250) + SPEECH_GAP_MS (350) = 3600ms, ends at 3600 + 2000 = 5600ms
+  // dlg-1 starts at narrEndMs (3250) + NARRATOR_TO_DIALOGUE_GAP_MS (600) = 3850ms, ends at 3850 + 2000 = 5850ms
   const dlg1 = schedule.items.find((i) => i.id === 'dlg-1');
   assert.ok(dlg1);
-  assert.equal(dlg1.startMs, 3600);
-  assert.equal(dlg1.endMs, 5600);
+  assert.equal(dlg1.startMs, 3850);
+  assert.equal(dlg1.endMs, 5850);
 
-  // dlg-2 starts at dlg1.endMs (5600) + SPEECH_GAP_MS (350) = 5950ms, ends at 5950 + 1500 = 7450ms
+  // dlg-2 starts at dlg1.endMs (5850) + SPEECH_GAP_MS (500) = 6350ms, ends at 6350 + 1500 = 7850ms
   const dlg2 = schedule.items.find((i) => i.id === 'dlg-2');
   assert.ok(dlg2);
-  assert.equal(dlg2.startMs, 5950);
-  assert.equal(dlg2.endMs, 7450);
+  assert.equal(dlg2.startMs, 6350);
+  assert.equal(dlg2.endMs, 7850);
 
   assert.equal(schedule.hasUnintendedOverlap, false);
   assert.equal(schedule.overlaps.length, 0);
-  assert.equal(schedule.totalSpeechDurationMs, 7450);
+  assert.equal(schedule.totalSpeechDurationMs, 7850);
 
   // Verify Remotion calculation parity
   const remotionCalc = remotionSpeechSchedule({
@@ -95,7 +95,7 @@ test('2. Intentional simultaneous speech vs unintended collision detection', () 
   });
   // Without allowSimultaneous, sequential positioning prevents collision:
   assert.equal(collidingSchedule.hasUnintendedOverlap, false);
-  assert.equal(collidingSchedule.items[1].startMs, 250 + 3000 + 350);
+  assert.equal(collidingSchedule.items[1].startMs, 250 + 3000 + 500);
 
   // Intentional overlap: allowSimultaneous = true
   const simultaneousSchedule = calculateAuthoritativeSpeechSchedule({

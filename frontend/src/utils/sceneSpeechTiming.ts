@@ -117,3 +117,15 @@ export function updateScheduledDialogue(
   const totalSpeechDurationMs = items.reduce((latest, item) => Math.max(latest, item.endMs), 0);
   return { ...speechSchedule, items, totalSpeechDurationMs };
 }
+
+/** Drops a deleted line from the stored schedule, so it no longer holds time in the scene. */
+export function removeScheduledDialogue(
+  speechSchedule: SceneSpeechSchedule | undefined | null,
+  dialogueId: string
+): SceneSpeechSchedule | undefined {
+  if (!speechSchedule || !Array.isArray(speechSchedule.items)) return undefined;
+  const items = speechSchedule.items.filter((item) => item.id !== dialogueId);
+  const overlaps = (speechSchedule.overlaps || []).filter((o) => o.item1Id !== dialogueId && o.item2Id !== dialogueId);
+  const totalSpeechDurationMs = items.reduce((latest, item) => Math.max(latest, item.endMs), 0);
+  return { ...speechSchedule, items, overlaps, hasUnintendedOverlap: overlaps.some((o) => !o.isIntentional), totalSpeechDurationMs };
+}

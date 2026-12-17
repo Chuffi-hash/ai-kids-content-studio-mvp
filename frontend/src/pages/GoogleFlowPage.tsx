@@ -476,6 +476,10 @@ export default function GoogleFlowPage() {
   const [sceneCustomPrompts, setSceneCustomPrompts] = useState<
     Record<string, string>
   >({});
+  const [synthesizedPrompts, setSynthesizedPrompts] = useState<
+    Record<string, { finalPrompt: string; corrections: string[]; provider: string; model: string } | null>
+  >({});
+  const [synthesizingSceneIds, setSynthesizingSceneIds] = useState<Record<string, boolean>>({});
   const [activeDirectivesSceneId, setActiveDirectivesSceneId] = useState<
     string | null
   >(null);
@@ -980,6 +984,30 @@ export default function GoogleFlowPage() {
       if (bgFileInputRef.current) {
         bgFileInputRef.current.value = "";
       }
+    }
+  };
+
+  // -------------------------------------------------------
+  // Prompt Synthesizer
+  // -------------------------------------------------------
+  const handleSynthesizePrompt = async (sceneId: string) => {
+    if (!selectedStoryId) return;
+    setSynthesizingSceneIds((prev) => ({ ...prev, [sceneId]: true }));
+    try {
+      const res = await fetch(`/api/content/scenes/${sceneId}/prompt/synthesize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userInstruction: sceneCustomPrompts[sceneId] || '' }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setSynthesizedPrompts((prev) => ({ ...prev, [sceneId]: data }));
+      // Pre-fill the custom prompt box so the user sees it
+      setSceneCustomPrompts((prev) => ({ ...prev, [sceneId]: data.finalPrompt }));
+    } catch (e: any) {
+      console.error('[synthesize]', e);
+    } finally {
+      setSynthesizingSceneIds((prev) => ({ ...prev, [sceneId]: false }));
     }
   };
 
@@ -5747,18 +5775,26 @@ export default function GoogleFlowPage() {
                   </div>
                 </div>
 
-                {/* Custom Prompt Override */}
+                {/* AI Prompt Synthesizer */}
                 <div className="flow-directives-section">
-                  <label className="flow-toolbar-label">
-                    <span>
-                      Custom Prompt Override (Add landscape, architecture, or
-                      mood details)
-                    </span>
-                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <label className="flow-toolbar-label" style={{ margin: 0 }}>
+                      <span>Background Prompt</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="flow-btn secondary sm"
+                      disabled={synthesizingSceneIds[activeScene.sceneId]}
+                      onClick={() => handleSynthesizePrompt(activeScene.sceneId)}
+                      title="Ask AI to read the script and write a corrected prompt"
+                    >
+                      {synthesizingSceneIds[activeScene.sceneId] ? '...' : '✦ Synthesize'}
+                    </button>
+                  </div>
                   <textarea
                     className="flow-textarea"
-                    rows={3}
-                    placeholder="e.g. Glowing blue mushrooms on mossy tree trunks, fireflies hovering over quiet stream..."
+                    rows={4}
+                    placeholder="Click 'Synthesize' to have AI read the script and write the prompt, or type your own..."
                     value={sceneCustomPrompts[activeScene.sceneId] || ""}
                     onChange={(e) =>
                       setSceneCustomPrompts((prev) => ({
@@ -5772,6 +5808,24 @@ export default function GoogleFlowPage() {
                       resize: "vertical",
                     }}
                   />
+                  {synthesizedPrompts[activeScene.sceneId] && (() => {
+                    const sp = synthesizedPrompts[activeScene.sceneId]!;
+                    return (
+                      <div style={{ marginTop: '6px', padding: '8px', background: 'var(--color-surface-raised, #1e1e2e)', borderRadius: '6px', fontSize: '11px' }}>
+                        <div style={{ color: 'var(--color-text-secondary)', marginBottom: '4px' }}>
+                          Synthesized by {sp.model} ({sp.provider})
+                        </div>
+                        {sp.corrections.length > 0 && (
+                          <div>
+                            <div style={{ color: 'var(--color-warning, #f5a623)', marginBottom: '2px' }}>Corrections made:</div>
+                            {sp.corrections.map((c, i) => (
+                              <div key={i} style={{ color: 'var(--color-text-secondary)', paddingLeft: '8px' }}>• {c}</div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <small
                     style={{
                       fontSize: "10.5px",
@@ -5780,8 +5834,7 @@ export default function GoogleFlowPage() {
                       display: "block",
                     }}
                   >
-                    Characters and living figures are automatically excluded
-                    from plate generation.
+                    Characters and living figures are automatically excluded from plate generation.
                   </small>
                 </div>
 

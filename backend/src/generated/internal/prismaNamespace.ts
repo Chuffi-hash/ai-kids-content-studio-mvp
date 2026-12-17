@@ -410,6 +410,8 @@ export const ModelName = {
   FlowCharacterVersion: 'FlowCharacterVersion',
   GenerationJob: 'GenerationJob',
   AssetFolder: 'AssetFolder',
+  OverlayAsset: 'OverlayAsset',
+  StoryOverlayAsset: 'StoryOverlayAsset',
   AssetFolderItem: 'AssetFolderItem'
 } as const
 
@@ -426,7 +428,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "story" | "scene" | "sceneVersion" | "shot" | "image" | "backgroundImageVersion" | "character" | "integrationCredential" | "storyCharacter" | "flowCharacterMapping" | "flowCharacterVersion" | "generationJob" | "assetFolder" | "assetFolderItem"
+    modelProps: "story" | "scene" | "sceneVersion" | "shot" | "image" | "backgroundImageVersion" | "character" | "integrationCredential" | "storyCharacter" | "flowCharacterMapping" | "flowCharacterVersion" | "generationJob" | "assetFolder" | "overlayAsset" | "storyOverlayAsset" | "assetFolderItem"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1392,6 +1394,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    OverlayAsset: {
+      payload: Prisma.$OverlayAssetPayload<ExtArgs>
+      fields: Prisma.OverlayAssetFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.OverlayAssetFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.OverlayAssetFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>
+        }
+        findFirst: {
+          args: Prisma.OverlayAssetFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.OverlayAssetFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>
+        }
+        findMany: {
+          args: Prisma.OverlayAssetFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>[]
+        }
+        create: {
+          args: Prisma.OverlayAssetCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>
+        }
+        createMany: {
+          args: Prisma.OverlayAssetCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.OverlayAssetCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>[]
+        }
+        delete: {
+          args: Prisma.OverlayAssetDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>
+        }
+        update: {
+          args: Prisma.OverlayAssetUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>
+        }
+        deleteMany: {
+          args: Prisma.OverlayAssetDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.OverlayAssetUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.OverlayAssetUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>[]
+        }
+        upsert: {
+          args: Prisma.OverlayAssetUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$OverlayAssetPayload>
+        }
+        aggregate: {
+          args: Prisma.OverlayAssetAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateOverlayAsset>
+        }
+        groupBy: {
+          args: Prisma.OverlayAssetGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OverlayAssetGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.OverlayAssetCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.OverlayAssetCountAggregateOutputType> | number
+        }
+      }
+    }
+    StoryOverlayAsset: {
+      payload: Prisma.$StoryOverlayAssetPayload<ExtArgs>
+      fields: Prisma.StoryOverlayAssetFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.StoryOverlayAssetFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.StoryOverlayAssetFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>
+        }
+        findFirst: {
+          args: Prisma.StoryOverlayAssetFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.StoryOverlayAssetFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>
+        }
+        findMany: {
+          args: Prisma.StoryOverlayAssetFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>[]
+        }
+        create: {
+          args: Prisma.StoryOverlayAssetCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>
+        }
+        createMany: {
+          args: Prisma.StoryOverlayAssetCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.StoryOverlayAssetCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>[]
+        }
+        delete: {
+          args: Prisma.StoryOverlayAssetDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>
+        }
+        update: {
+          args: Prisma.StoryOverlayAssetUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>
+        }
+        deleteMany: {
+          args: Prisma.StoryOverlayAssetDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.StoryOverlayAssetUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.StoryOverlayAssetUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>[]
+        }
+        upsert: {
+          args: Prisma.StoryOverlayAssetUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StoryOverlayAssetPayload>
+        }
+        aggregate: {
+          args: Prisma.StoryOverlayAssetAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateStoryOverlayAsset>
+        }
+        groupBy: {
+          args: Prisma.StoryOverlayAssetGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.StoryOverlayAssetGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.StoryOverlayAssetCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.StoryOverlayAssetCountAggregateOutputType> | number
+        }
+      }
+    }
     AssetFolderItem: {
       payload: Prisma.$AssetFolderItemPayload<ExtArgs>
       fields: Prisma.AssetFolderItemFieldRefs
@@ -1779,6 +1929,7 @@ export type GenerationJobScalarFieldEnum = (typeof GenerationJobScalarFieldEnum)
 export const AssetFolderScalarFieldEnum = {
   id: 'id',
   storyId: 'storyId',
+  scope: 'scope',
   name: 'name',
   parentId: 'parentId',
   sortOrder: 'sortOrder',
@@ -1787,6 +1938,50 @@ export const AssetFolderScalarFieldEnum = {
 } as const
 
 export type AssetFolderScalarFieldEnum = (typeof AssetFolderScalarFieldEnum)[keyof typeof AssetFolderScalarFieldEnum]
+
+
+export const OverlayAssetScalarFieldEnum = {
+  id: 'id',
+  name: 'name',
+  description: 'description',
+  category: 'category',
+  subcategory: 'subcategory',
+  tags: 'tags',
+  status: 'status',
+  statusReason: 'statusReason',
+  format: 'format',
+  mimeType: 'mimeType',
+  codec: 'codec',
+  files: 'files',
+  hasTransparency: 'hasTransparency',
+  width: 'width',
+  height: 'height',
+  durationMs: 'durationMs',
+  frameRate: 'frameRate',
+  loop: 'loop',
+  animationType: 'animationType',
+  anchorPoint: 'anchorPoint',
+  defaultTransform: 'defaultTransform',
+  processing: 'processing',
+  generation: 'generation',
+  folderId: 'folderId',
+  sourceAssetId: 'sourceAssetId',
+  archivedAt: 'archivedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type OverlayAssetScalarFieldEnum = (typeof OverlayAssetScalarFieldEnum)[keyof typeof OverlayAssetScalarFieldEnum]
+
+
+export const StoryOverlayAssetScalarFieldEnum = {
+  id: 'id',
+  storyId: 'storyId',
+  overlayAssetId: 'overlayAssetId',
+  createdAt: 'createdAt'
+} as const
+
+export type StoryOverlayAssetScalarFieldEnum = (typeof StoryOverlayAssetScalarFieldEnum)[keyof typeof StoryOverlayAssetScalarFieldEnum]
 
 
 export const AssetFolderItemScalarFieldEnum = {
@@ -1815,6 +2010,13 @@ export const NullableJsonNullValueInput = {
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
+
+
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
 
 
 export const QueryMode = {
@@ -2088,6 +2290,8 @@ export type GlobalOmitConfig = {
   flowCharacterVersion?: Prisma.FlowCharacterVersionOmit
   generationJob?: Prisma.GenerationJobOmit
   assetFolder?: Prisma.AssetFolderOmit
+  overlayAsset?: Prisma.OverlayAssetOmit
+  storyOverlayAsset?: Prisma.StoryOverlayAssetOmit
   assetFolderItem?: Prisma.AssetFolderItemOmit
 }
 

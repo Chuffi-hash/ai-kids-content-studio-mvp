@@ -207,6 +207,8 @@ export interface SceneDialogue {
    * character's saved voice, so a character sounds the same in every scene.
    */
   voiceOverride?: boolean;
+  /** The user placed this line by hand; otherwise its start follows the measured audio. */
+  startPinned?: boolean;
   provider?: 'kokoro' | 'fish_audio' | 'google' | string;
   model?: string;
   speakingDirection?: SpeakingDirection;
@@ -300,6 +302,44 @@ export type EducationalOverlayType =
   | 'water_splashes'
   | 'butterflies';
 
+export interface AssetOverlayAttach {
+  characterId?: string;
+  characterName?: string;
+  anchor: 'above_head' | 'eyes' | 'face' | 'around';
+  offsetX?: number;
+  offsetY?: number;
+}
+
+export interface AssetOverlayInstance {
+  id: string;
+  type: 'asset';
+  overlayAssetId: string;
+  name?: string;
+  thumbnailUrl?: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  scale?: number;
+  rotation?: number;
+  opacity?: number;
+  flipX?: boolean;
+  zIndex?: number;
+  layerDepth?: 'below_characters' | 'above_characters';
+  startMs: number;
+  durationMs?: number;
+  speed?: number;
+  loop?: boolean;
+  trimStartMs?: number;
+  endBehavior?: 'hold' | 'hide';
+  visible?: boolean;
+  locked?: boolean;
+  motion?: ElementMotionConfig;
+  attach?: AssetOverlayAttach;
+}
+
+export type AnyOverlay = EducationalOverlay | AssetOverlayInstance;
+
 export interface EducationalOverlay {
   /** Optional enter/exit slide or fade over the overlay's visible window. Default none. */
   motion?: ElementMotionConfig;
@@ -392,7 +432,7 @@ export interface VectorSceneData {
   characterActions?: Array<{ characterName: string; action: string; pose?: string }>;
   expressionCues?: ExpressionCue[];
   dialogueLines?: SceneDialogue[];
-  overlays?: EducationalOverlay[];
+  overlays?: AnyOverlay[];
   characterPerformances?: Record<string, CharacterPerformanceOverride>;
   speechSchedule?: any;
   narrationSourceText?: string;

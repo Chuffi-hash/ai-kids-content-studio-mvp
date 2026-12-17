@@ -17,6 +17,7 @@ import {
   formatCanonicalIdentitySection,
 } from "../google-flow/generation-prompt.service.js";
 import { ensureSceneVisualDescription } from "../google-flow/scene-visual-describer.service.js";
+import { PromptSynthesizerService } from "../google-flow/prompt-synthesizer.service.js";
 import { GeminiImageProvider } from "../image-generation/providers/gemini-image.provider.js";
 import {
   GoogleFlowAssetImportService,
@@ -79,6 +80,13 @@ export interface GenerationJobRecord {
   workerJobId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+function getOverlayEffectTypes(animationData: Record<string, any> | null): string[] {
+  if (!animationData) return [];
+  const overlays = animationData.overlays;
+  if (!Array.isArray(overlays)) return [];
+  return overlays.map((o: any) => String(o?.type || '')).filter(Boolean);
 }
 
 export class GenerationOrchestratorService {
@@ -485,6 +493,28 @@ export class GenerationOrchestratorService {
 
     // 2. Compose strict environment-only prompt
     const describedScene = await ensureSceneVisualDescription(scene, { storyTitle: context.story.title, scenes: context.scenes });
+
+    // Synthesize a corrected prompt unless the user already typed one
+    if (!promptOverride) {
+      const synthesized = await PromptSynthesizerService.synthesizeBackground({
+        storyTitle: context.story.title,
+        visualStyle: context.story.visualStyle,
+        genre: context.story.genre,
+        logline: context.story.logline,
+        sceneNumber: scene.number,
+        sceneTitle: scene.title,
+        narration: scene.narration,
+        declaredLocation: scene.location,
+        declaredTimeOfDay: scene.timeOfDay,
+        declaredWeather: scene.weather,
+        declaredVisualEffects: getOverlayEffectTypes(scene.animationData),
+        characterNames: context.characters.map((c) => c.name),
+      }).catch(() => null);
+      if (synthesized) {
+        promptOverride = synthesized.finalPrompt;
+      }
+    }
+
     const promptData = GenerationPromptService.buildSceneBackgroundPrompt(
       {
         visualStyle: context.story.visualStyle,
@@ -1005,6 +1035,29 @@ export class GenerationOrchestratorService {
     }
 
     const describedScene = await ensureSceneVisualDescription(scene, { storyTitle: context.story.title, scenes: context.scenes });
+
+    // Synthesize a corrected prompt unless the user already typed one
+    let effectivePromptOverride = promptOverride;
+    if (!effectivePromptOverride) {
+      const synthesized = await PromptSynthesizerService.synthesizeBackground({
+        storyTitle: context.story.title,
+        visualStyle: context.story.visualStyle,
+        genre: context.story.genre,
+        logline: context.story.logline,
+        sceneNumber: scene.number,
+        sceneTitle: scene.title,
+        narration: scene.narration,
+        declaredLocation: scene.location,
+        declaredTimeOfDay: scene.timeOfDay,
+        declaredWeather: scene.weather,
+        declaredVisualEffects: getOverlayEffectTypes(scene.animationData),
+        characterNames: context.characters.map((c) => c.name),
+      }).catch(() => null);
+      if (synthesized) {
+        effectivePromptOverride = synthesized.finalPrompt;
+      }
+    }
+
     const promptData = GenerationPromptService.buildSceneBackgroundPrompt(
       {
         visualStyle: context.story.visualStyle,
@@ -1012,7 +1065,7 @@ export class GenerationOrchestratorService {
         productionConfig: context.story.productionConfig,
       },
       describedScene,
-      promptOverride,
+      effectivePromptOverride,
       undefined,
       {
         storyScenes: context.scenes,
@@ -1392,9 +1445,25 @@ export class GenerationOrchestratorService {
       flowCharacterName = mapping.flowCharacterName;
     }
 
-    // 3. Compose a provider-specific prompt. Google Flow's saved Character
-    // editor already has the selected character image as visual context; do
-    // not insert a plain-text @name or send Gemini's long prompt structure.
+    // 3. Compose a provider-specific prompt. Synthesize a corrected character prompt
+    // unless the user typed one. Google Flow's saved Character editor already has
+    // the selected character image as visual context; do not insert a plain-text
+    // @name or send Gemini's long prompt structure.
+    let charPromptOverride = promptOverride;
+    if (!charPromptOverride && assetType === 'master_reference') {
+      const synthesized = await PromptSynthesizerService.synthesizeCharacter({
+        storyTitle: context.story.title,
+        visualStyle: context.story.visualStyle,
+        characterName: character.name,
+        characterDescription: character.visualDescription,
+        characterRole: (character as any).role,
+        assetType,
+      }).catch(() => null);
+      if (synthesized) {
+        charPromptOverride = synthesized.finalPrompt;
+      }
+    }
+
     const promptData =
       provider === "google_flow"
         ? GenerationPromptService.buildGoogleFlowCharacterPrompt(
@@ -1406,7 +1475,7 @@ export class GenerationOrchestratorService {
             assetType,
             {
               variation: normalizedVariation,
-              promptOverride,
+              promptOverride: charPromptOverride,
               isExistingFlowCharacter: Boolean(
                 mapping?.syncStatus === "synced" && mapping.flowCharacterId,
               ),
@@ -1419,7 +1488,7 @@ export class GenerationOrchestratorService {
             },
             character,
             assetType,
-            { variation: normalizedVariation, promptOverride },
+            { variation: normalizedVariation, promptOverride: charPromptOverride },
           );
 
     const finalPrompt = promptData.prompt;

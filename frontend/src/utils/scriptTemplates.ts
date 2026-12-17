@@ -33,6 +33,7 @@ export function fillScriptTemplate(markdown: string, values: ScriptTemplateValue
     .split('{{TARGET_DURATION_SECONDS}}').join(String(duration))
     .split('{{SCENE_COUNT_HINT}}').join(String(sceneHint))
     .split('{{ASPECT_RATIO}}').join(values.aspectRatio)
+    .split('{{AUDIENCE}}').join('All ages')
     .split('{{STORY_IDEA}}').join(idea);
 }
 

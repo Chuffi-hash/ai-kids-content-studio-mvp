@@ -311,7 +311,7 @@ export function resolveCanonicalVoiceForCharacter(
     return lang === "hi" ? "hf_beta" : "af_bella";
   }
 
-  // Explicit Narrator voice
+  // Explicit Narrator voice — respects gender when given
   if (
     norm === "narrator" ||
     norm === "voiceover" ||
@@ -319,6 +319,7 @@ export function resolveCanonicalVoiceForCharacter(
     norm.includes("सूत्रधार") ||
     norm.includes("कथावाचक")
   ) {
+    if (gender === "male") return lang === "hi" ? "hm_omega" : "am_adam";
     return lang === "hi" ? "hf_alpha" : "af_heart";
   }
 

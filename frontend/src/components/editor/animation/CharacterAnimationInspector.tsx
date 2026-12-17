@@ -564,7 +564,18 @@ export const CharacterAnimationInspector: React.FC<CharacterAnimationInspectorPr
     };
 
     try {
-      await updateCharacterVoice(instance.characterId, newConfig);
+      if (onSaveCharacterDefault) {
+        await onSaveCharacterDefault(instance.characterId, {
+          provider: voiceProvider,
+          model: newConfig.model,
+          voice: voiceId,
+          lang: voiceLang,
+          emotion: voiceEmotion,
+          emotionIntensity: voiceEmotionIntensity,
+        });
+      } else {
+        await updateCharacterVoice(instance.characterId, newConfig);
+      }
 
       // Also persist to current instance appearance
       if (instance.appearance) {

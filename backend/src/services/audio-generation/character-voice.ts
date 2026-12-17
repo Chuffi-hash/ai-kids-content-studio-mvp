@@ -1,4 +1,4 @@
-import { isKokoroVoice } from './language-resolver.service.js';
+import { isKokoroVoice, normalizeCharacterGender, resolveCanonicalVoiceForCharacter } from './language-resolver.service.js';
 
 /**
  * Which voice a character's dialogue line is spoken with.
@@ -37,13 +37,23 @@ export function resolveCharacterVoiceChoice(input: {
   scene?: { voiceId?: string | null; provider?: string | null } | null;
   /** Only the character's saved voiceConfig, never a name-based guess. */
   character?: { voiceId?: string | null; provider?: string | null } | null;
+  /** Story-level voice assigned at import time — beats the shared character record. */
+  storyVoice?: { voiceId?: string | null; provider?: string | null } | null;
 }): CharacterVoiceChoice {
   const line = input.line || {};
   const scene = input.scene || {};
   const character = input.character || {};
+  const storyVoice = input.storyVoice || {};
 
   if (line.voiceOverride === true && usable(line.voice)) {
     return { voice: line.voice, provider: line.provider || inferVoiceProvider(line.voice), source: 'line-override' };
+  }
+  if (usable(storyVoice.voiceId)) {
+    return {
+      voice: storyVoice.voiceId,
+      provider: storyVoice.provider || inferVoiceProvider(storyVoice.voiceId),
+      source: 'character', // same slot — callers need not distinguish story vs saved
+    };
   }
   if (usable(character.voiceId)) {
     return {
@@ -58,7 +68,7 @@ export function resolveCharacterVoiceChoice(input: {
   if (usable(line.voice)) {
     return { voice: line.voice, provider: line.provider || inferVoiceProvider(line.voice), source: 'line' };
   }
-  return { provider: line.provider || scene.provider || character.provider || undefined, source: 'none' };
+  return { provider: line.provider || scene.provider || storyVoice.provider || character.provider || undefined, source: 'none' };
 }
 
 /** Voice engine chosen for a whole story (import page). */
@@ -106,12 +116,12 @@ function kokoroGender(voiceId: string): 'female' | 'male' {
 }
 
 /** Maps a numeric age string to a voice age category. Returns undefined for non-numeric or missing input. */
-function ageToVoiceAge(ageStr?: string | null): 'child' | 'teen' | 'adult' | 'elder' | undefined {
+export function ageToVoiceAge(ageStr?: string | null): 'child' | 'teen' | 'adult' | 'elder' | undefined {
   if (!ageStr) return undefined;
   const n = parseInt(ageStr, 10);
   if (isNaN(n)) return undefined;
   if (n <= 12) return 'child';
-  if (n <= 25) return 'teen';
+  if (n <= 17) return 'teen';
   if (n <= 55) return 'adult';
   return 'elder';
 }
@@ -136,6 +146,7 @@ export function voiceForEngine(
   lang: 'hi' | 'en',
   taken: Set<string>,
   ageStr?: string | null,
+  voiceAgeOverride?: 'child' | 'teen' | 'adult' | 'elder' | null,
 ): { voiceId: string; provider: string } {
   if (engine === 'fish_audio') {
     const options = FISH_VOICES_BY_GENDER[lang][kokoroGender(kokoroVoiceId)];
@@ -145,8 +156,17 @@ export function voiceForEngine(
   }
   if (engine === 'edge_tts') {
     const gender = kokoroGender(kokoroVoiceId);
+    // voiceAgeOverride (from voice.age in script) beats numeric age derivation
+    const voiceAge = voiceAgeOverride ?? ageToVoiceAge(ageStr);
+
+    // Madhur stays near 140 Hz even when raised, an adult's pitch; Swara is at a boy's ~225 Hz.
+    if (gender === 'male' && lang === 'hi' && voiceAge === 'child') {
+      const voiceId = taken.has('edge_hi_swara') ? 'edge_hi_swara_young' : 'edge_hi_swara';
+      taken.add(voiceId);
+      return { voiceId, provider: 'edge_tts' };
+    }
+
     const options = EDGE_VOICES_BY_GENDER[lang][gender];
-    const voiceAge = ageToVoiceAge(ageStr);
     // Try age-matched variant first, then fall back to any unused voice
     let voiceId: string | undefined;
     if (voiceAge) {
@@ -161,4 +181,105 @@ export function voiceForEngine(
   }
   taken.add(kokoroVoiceId);
   return { voiceId: kokoroVoiceId, provider: 'kokoro' };
+}
+
+/** The narrator's voice; a Hindi female narrator becomes Emma when a young boy already speaks with Swara. */
+export function narratorVoiceForEngine(
+  engine: StoryVoiceEngine | undefined,
+  narratorKokoroId: string,
+  lang: 'hi' | 'en',
+  taken: Set<string>,
+  cast: Array<{ kokoroVoiceId: string; age?: string | null; voiceAge?: string | null }>,
+): { voiceId: string; provider: string } {
+  const hasYoungBoy = cast.some((c) =>
+    kokoroGender(c.kokoroVoiceId) === 'male' && (c.voiceAge || ageToVoiceAge(c.age)) === 'child');
+  if (engine === 'edge_tts' && lang === 'hi' && hasYoungBoy && kokoroGender(narratorKokoroId) === 'female') {
+    taken.add('edge_hi_emma');
+    return { voiceId: 'edge_hi_emma', provider: 'edge_tts' };
+  }
+  return voiceForEngine(engine, narratorKokoroId, lang, taken);
+}
+
+export interface CharacterVoiceSpec {
+  characterId: string;
+  /** Kokoro voice id — prefix determines gender (hm_ = male, hf_ = female). */
+  kokoroVoiceId: string;
+  age?: string | null;
+  voiceAge?: 'child' | 'teen' | 'adult' | 'elder' | null;
+}
+
+export interface AssignedStoryVoices {
+  narratorVoice: string;
+  narratorProvider: string;
+  characterVoices: Record<string, { voiceId: string; provider: string }>;
+}
+
+/**
+ * Assigns voices for all characters in a story from a single engine call.
+ * Uses gender from the Kokoro id prefix; age-appropriate variants for Edge TTS.
+ * Children/teens are assigned first so they get their preferred pitch variant.
+ */
+export function assignStoryVoices(options: {
+  engine: StoryVoiceEngine | undefined;
+  lang: 'hi' | 'en';
+  narratorGender: 'female' | 'male';
+  narratorKokoroId: string;
+  characters: CharacterVoiceSpec[];
+}): AssignedStoryVoices {
+  const { engine, lang, narratorKokoroId, characters } = options;
+  const taken = new Set<string>();
+
+  const narratorVoice = narratorVoiceForEngine(engine, narratorKokoroId, lang, taken, characters);
+
+  // Assign young characters first so they get their age variant before adults use up slots.
+  const sorted = [...characters].sort((a, b) => {
+    const ageA = a.voiceAge ?? ageToVoiceAge(a.age) ?? 'adult';
+    const ageB = b.voiceAge ?? ageToVoiceAge(b.age) ?? 'adult';
+    const order: Record<string, number> = { child: 0, teen: 1, elder: 2, adult: 3 };
+    return (order[ageA] ?? 3) - (order[ageB] ?? 3);
+  });
+
+  const characterVoices: Record<string, { voiceId: string; provider: string }> = {};
+  for (const char of sorted) {
+    characterVoices[char.characterId] = voiceForEngine(
+      engine,
+      char.kokoroVoiceId,
+      lang,
+      taken,
+      char.age,
+      char.voiceAge,
+    );
+  }
+
+  return {
+    narratorVoice: narratorVoice.voiceId,
+    narratorProvider: narratorVoice.provider,
+    characterVoices,
+  };
+}
+
+/** Rebuilds the cast from the saved JSON script, for stories imported before the cast was stored. */
+export function castFromOriginalScript(
+  originalScript: string | null | undefined,
+  characters: Array<{ id: string; name: string }>,
+  lang: 'hi' | 'en',
+): Record<string, { kokoroVoiceId: string; age?: string; voiceAge?: string }> | undefined {
+  let declared: any[];
+  try {
+    declared = JSON.parse(originalScript || '').characters;
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(declared)) return undefined;
+  const cast: Record<string, { kokoroVoiceId: string; age?: string; voiceAge?: string }> = {};
+  for (const character of characters) {
+    const entry = declared.find((d) => String(d?.name || '').trim().toLowerCase() === character.name.trim().toLowerCase());
+    if (!entry) continue;
+    cast[character.id] = {
+      kokoroVoiceId: resolveCanonicalVoiceForCharacter(character.name, lang, normalizeCharacterGender(entry.gender)),
+      ...(entry.age ? { age: String(entry.age) } : {}),
+      ...(['child', 'teen', 'adult', 'elder'].includes(entry.voice?.age) ? { voiceAge: entry.voice.age } : {}),
+    };
+  }
+  return Object.keys(cast).length > 0 ? cast : undefined;
 }

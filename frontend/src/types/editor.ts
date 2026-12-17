@@ -140,6 +140,8 @@ export interface EditorCharacter {
   description: string;
   referenceImageUrl?: string | null;
   canonicalAppearance?: any;
+  /** Voice assigned to the character in this story; it wins over the shared character voice. */
+  storyVoice?: { voiceId: string; provider: string };
 }
 
 export interface EditorStory {

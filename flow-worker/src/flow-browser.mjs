@@ -1372,7 +1372,7 @@ export class FlowBrowserWorker {
         headless: false,
         acceptDownloads: true,
         viewport: null,
-        args: ["--start-maximized"],
+        args: ["--start-maximized", "--disable-gpu", "--disable-gpu-sandbox"],
       };
 
       if (this.browserChannel === "chrome") {

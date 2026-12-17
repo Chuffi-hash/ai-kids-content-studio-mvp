@@ -1,5 +1,6 @@
 import React from 'react';
 import { EducationalOverlay, EducationalOverlayType, VectorSceneData } from '../../../types/animation';
+// Only handle built-in overlay types; asset overlays are handled by AssetOverlayInspector
 import { TrashIcon } from '../../common/Icons';
 
 interface OverlayInspectorProps {
@@ -36,7 +37,7 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
   onReorderOverlay,
   playheadMs = 0,
 }) => {
-  const overlays = animationData.overlays || [];
+  const overlays = (animationData.overlays || []).filter((o): o is EducationalOverlay => o.type !== 'asset');
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) || null;
 
   const getOverlayIcon = (type: EducationalOverlayType) => {

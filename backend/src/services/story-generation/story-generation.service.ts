@@ -114,30 +114,31 @@ export class StoryGenerationService {
         };
       });
 
-      // Suggest overlays based on visualDescription and narration
+      // Suggest overlays based on visualDescription and narration (whole-word ASCII matches)
       const combinedText = `${sc.visualDescription || ''} ${sc.narration || ''} ${sc.title || ''}`.toLowerCase();
       const overlays: DraftOverlayItem[] = [];
+      const ww = (word: string) => new RegExp(`\\b${word}\\b`).test(combinedText);
 
-      if (combinedText.includes('sun') || combinedText.includes('summer') || combinedText.includes('धूप') || combinedText.includes('ग्रीष्म')) {
+      if (ww('sun') || ww('summer') || combinedText.includes('धूप') || combinedText.includes('ग्रीष्म')) {
         overlays.push({ id: randomUUID(), type: 'sunshine_rays', label: 'Sunshine Rays', color: '#fef08a' });
         overlays.push({ id: randomUUID(), type: 'heat_shimmer', label: 'Heat Shimmer', color: '#fde047' });
       }
-      if (combinedText.includes('rain') || combinedText.includes('monsoon') || combinedText.includes('बारिश') || combinedText.includes('वर्षा') || combinedText.includes('cloud')) {
+      if (ww('rain') || ww('monsoon') || combinedText.includes('बारिश') || combinedText.includes('वर्षा') || ww('cloud')) {
         overlays.push({ id: randomUUID(), type: 'rain', label: 'Rain', color: '#38bdf8' });
         overlays.push({ id: randomUUID(), type: 'moving_clouds', label: 'Moving Clouds', color: '#e2e8f0' });
         overlays.push({ id: randomUUID(), type: 'water_splashes', label: 'Water Splashes', color: '#7dd3fc' });
       }
-      if (combinedText.includes('snow') || combinedText.includes('winter') || combinedText.includes('सर्दी') || combinedText.includes('बर्फ') || combinedText.includes('fog')) {
+      if (ww('snow') || ww('winter') || combinedText.includes('सर्दी') || combinedText.includes('बर्फ') || ww('fog')) {
         overlays.push({ id: randomUUID(), type: 'snowfall', label: 'Snowfall', color: '#f8fafc' });
         overlays.push({ id: randomUUID(), type: 'fog_mist', label: 'Fog & Mist', color: '#f1f5f9' });
       }
-      if (combinedText.includes('leaf') || combinedText.includes('leaves') || combinedText.includes('autumn') || combinedText.includes('पतझड़') || combinedText.includes('शरद')) {
+      if (ww('leaf') || ww('leaves') || ww('autumn') || combinedText.includes('पतझड़') || combinedText.includes('शरद')) {
         overlays.push({ id: randomUUID(), type: 'falling_leaves', label: 'Falling Leaves', color: '#f97316' });
       }
-      if (combinedText.includes('bird') || combinedText.includes('पक्षी') || combinedText.includes('चिड़िया')) {
+      if (ww('bird') || combinedText.includes('पक्षी') || combinedText.includes('चिड़िया')) {
         overlays.push({ id: randomUUID(), type: 'flying_birds', label: 'Flying Birds', color: '#334155' });
       }
-      if (combinedText.includes('butterfly') || combinedText.includes('तितली')) {
+      if (ww('butterfly') || combinedText.includes('तितली')) {
         overlays.push({ id: randomUUID(), type: 'butterflies', label: 'Butterflies', color: '#f43f5e' });
       }
 

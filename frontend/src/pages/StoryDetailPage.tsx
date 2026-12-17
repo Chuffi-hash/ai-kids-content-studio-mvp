@@ -1,6 +1,6 @@
 import type { TransitionSettings } from '../types/editor';
 import { shareMouthAnchorAcrossScenes } from '../utils/mouthAnchorSync';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DEFAULT_RASTER_MOUTH_ANCHOR } from '../../../remotion/src/characters/raster-mouth';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -12,7 +12,7 @@ import {
   WordAlignmentStatusResponse,
 } from '../types/editor';
 import { summarizeStorySubtitleDiagnostics } from '../components/editor/subtitles.utils';
-import { CharacterInstance, AnimationClip, VectorSceneData, EducationalOverlay } from '../types/animation';
+import { CharacterInstance, AnimationClip, VectorSceneData, EducationalOverlay, AssetOverlayInstance, AnyOverlay } from '../types/animation';
 import * as editorService from '../services/editor.service';
 import { generateScenes } from '../services/content.service';
 import { generateCharacterReferenceImage } from '../services/character.service';
@@ -51,6 +51,8 @@ import { buildRigFromAppearance } from '../utils/customCharacterRig';
 import { applyCharacterTransform, resetCharacterToAutoLayout } from '../utils/characterPlacementEngine';
 import { createCharacter, updateCharacter, updateCharacterVoice } from '../services/character.service';
 import { SceneDialogue, EducationalOverlayType, AspectRatioType } from '../types/animation';
+import { NARRATOR_TO_DIALOGUE_GAP_MS, SPEECH_GAP_MS } from '../utils/speechScheduleEngine';
+import { removeScheduledDialogue } from '../utils/sceneSpeechTiming';
 import { AlertTriangleIcon, ArrowLeftIcon, FilmIcon, SparklesIcon, PlusIcon } from '../components/common/Icons';
 import '../components/editor/editor.css';
 
@@ -307,6 +309,7 @@ export default function StoryDetailPage() {
             narrationWordTimingIsApproximate: freshAnim.narrationWordTimingIsApproximate ?? existingAnim.narrationWordTimingIsApproximate,
             narrationWordTimingWarning: freshAnim.narrationWordTimingWarning ?? existingAnim.narrationWordTimingWarning,
             dialogueLines: freshAnim.dialogueLines ?? existingAnim.dialogueLines,
+            speechSchedule: freshAnim.speechSchedule ?? existingAnim.speechSchedule,
           },
         };
       });
@@ -1141,14 +1144,18 @@ export default function StoryDetailPage() {
     if (overlayId) {
       setSelectedInstanceId(null);
       setSelectedDialogueId(null);
-      setActiveSidebarSection('overlays');
-      setActiveInspectorTab('overlays');
+      // Determine whether this is a built-in effect or an asset overlay
+      const allOvs = latestScenesRef.current.flatMap((s) => s.animationData?.overlays || []);
+      const ov = allOvs.find((o) => o.id === overlayId);
+      const section = ov?.type === 'asset' ? 'asset_overlays' : 'overlays';
+      setActiveSidebarSection(section);
+      setActiveInspectorTab(section);
       setIsInspectorOpen(true);
       if (typeof window !== 'undefined' && shouldUseSingleDrawerMode(window.innerWidth)) {
         setIsLeftDrawerOpen(false);
       }
     }
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSelectDialogue = useCallback((dialogueId: string | null) => {
     setSelectedDialogueId(dialogueId);
@@ -1266,12 +1273,24 @@ export default function StoryDetailPage() {
       handleUpdateAnimationData(activeSceneId, {
         ...targetScene.animationData,
         dialogueLines: updatedLines,
+        speechSchedule: removeScheduledDialogue(targetScene.animationData.speechSchedule, dialogueId),
       });
       if (selectedDialogueId === dialogueId) {
         setSelectedDialogueId(null);
       }
     },
     [activeSceneId, scenes, selectedDialogueId, handleUpdateAnimationData]
+  );
+
+  // A voice assigned in this story is the one spoken, so the inspectors must show it.
+  const inspectorCharacters = useMemo(
+    () => (story?.characters || []).map((c) => {
+      if (!c.storyVoice) return c;
+      const canonical = typeof c.canonicalAppearance === 'object' && c.canonicalAppearance !== null ? c.canonicalAppearance : {};
+      const voiceConfig = { ...((canonical as any).voiceConfig || {}), ...c.storyVoice };
+      return { ...c, canonicalAppearance: { ...canonical, voiceConfig }, voiceConfig };
+    }),
+    [story?.characters],
   );
 
   const handleSaveCharacterDefault = useCallback(
@@ -1296,7 +1315,14 @@ export default function StoryDetailPage() {
           emotionIntensity: settings.emotionIntensity,
           speed: 1.0,
         };
-        await updateCharacterVoice(characterId, voiceConfig as any);
+        const hasStoryVoice = Boolean(story?.characters?.find((c) => c.id === characterId)?.storyVoice);
+        if (hasStoryVoice && storyId) {
+          await editorService.updateAudioPrefs(storyId, {
+            characterVoice: { characterId, voiceId: voiceConfig.voiceId, provider: voiceConfig.provider },
+          });
+        } else {
+          await updateCharacterVoice(characterId, voiceConfig as any);
+        }
         setStory((prev) => {
           if (!prev || !prev.characters) return prev;
           const updated = prev.characters.map((c) => {
@@ -1309,6 +1335,7 @@ export default function StoryDetailPage() {
                   voiceConfig,
                 },
                 voiceConfig,
+                storyVoice: c.storyVoice ? { voiceId: voiceConfig.voiceId, provider: voiceConfig.provider } : undefined,
               };
             }
             return c;
@@ -1320,7 +1347,7 @@ export default function StoryDetailPage() {
         throw err;
       }
     },
-    []
+    [story?.characters, storyId]
   );
 
   const handleDeleteOverlay = useCallback(
@@ -1372,14 +1399,14 @@ export default function StoryDetailPage() {
           const ov = currentOverlays.find((o) => o.id === overlayId);
           if (!ov) return s;
 
-          const duplicatedOverlay: EducationalOverlay = {
+          const duplicatedOverlay = {
             ...ov,
             id: `overlay-${ov.type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-            title: ov.title ? `${ov.title} (Copy)` : undefined,
+            ...('title' in ov ? { title: ov.title ? `${ov.title} (Copy)` : undefined } : {}),
             x: Math.min(1200, (ov.x || 0) + 30),
             y: Math.min(680, (ov.y || 0) + 30),
             startMs: (ov.startMs || 0) + 300,
-          };
+          } as AnyOverlay;
           duplicatedId = duplicatedOverlay.id;
 
           return {
@@ -1405,7 +1432,7 @@ export default function StoryDetailPage() {
   );
 
   const handleReorderOverlays = useCallback(
-    (sceneId: string, reorderedOverlays: EducationalOverlay[]) => {
+    (sceneId: string, reorderedOverlays: AnyOverlay[]) => {
       pushHistorySnapshot(latestScenesRef.current);
       setScenes((prevScenes) => {
         const nextScenes = prevScenes.map((s) => {
@@ -1447,7 +1474,7 @@ export default function StoryDetailPage() {
       const defaultCharId = (defaultChar as any).characterId || (defaultChar as any).instanceId || (defaultChar as any).id;
       const isEarth = (defaultChar.name || '').toLowerCase().includes('earth');
 
-      // Calculate non-overlapping start after narration and previous dialogues + 350ms gap
+      // Calculate non-overlapping start after narration and previous dialogues + the standard gap
       let calculatedStartMs = 250;
       if (startOffsetMs !== undefined) {
         calculatedStartMs = Math.max(0, startOffsetMs - targetScene.startMs);
@@ -1459,7 +1486,7 @@ export default function StoryDetailPage() {
           const dEnd = (d.startMs || 0) + (d.durationMs || 3000);
           if (dEnd > maxEnd) maxEnd = dEnd;
         }
-        calculatedStartMs = maxEnd > 0 ? maxEnd + 350 : 250;
+        calculatedStartMs = maxEnd > 0 ? maxEnd + (existingDlgs.length > 0 ? SPEECH_GAP_MS : NARRATOR_TO_DIALOGUE_GAP_MS) : 250;
       }
 
       const newDlg: SceneDialogue = {
@@ -1470,6 +1497,7 @@ export default function StoryDetailPage() {
         lang: 'hi',
         voice: 'hf_alpha',
         startMs: calculatedStartMs,
+        startPinned: startOffsetMs !== undefined,
         durationMs: 3000,
         emotion: 'neutral',
         emotionIntensity: 0,
@@ -1527,6 +1555,73 @@ export default function StoryDetailPage() {
     [handleUpdateAnimationData]
   );
 
+  const handleAddAssetOverlay = useCallback(
+    (sceneId: string, overlayAssetId: string, name?: string, thumbnailUrl?: string) => {
+      const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
+      if (!targetScene) return;
+
+      const sceneDuration = targetScene.endMs - targetScene.startMs;
+      const currentAnimData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+
+      const newOverlay: AssetOverlayInstance = {
+        id: `asset-ov-${Date.now().toString(36)}`,
+        type: 'asset',
+        overlayAssetId,
+        name: name || 'Overlay',
+        thumbnailUrl,
+        x: 640,
+        y: 360,
+        startMs: 0,
+        durationMs: Math.min(3000, sceneDuration),
+        layerDepth: 'above_characters',
+        visible: true,
+        loop: false,
+        endBehavior: 'hold',
+        speed: 1,
+        opacity: 1,
+      };
+
+      handleUpdateAnimationData(sceneId, {
+        ...currentAnimData,
+        overlays: [...(currentAnimData.overlays || []), newOverlay],
+      });
+      setSelectedOverlayId(newOverlay.id);
+      setActiveSidebarSection('asset_overlays');
+      setActiveInspectorTab('asset_overlays');
+      setIsInspectorOpen(true);
+    },
+    [handleUpdateAnimationData]
+  );
+
+  const handleAddAssetOverlayFull = useCallback(
+    (sceneId: string, overlayData: Omit<AssetOverlayInstance, 'id'>) => {
+      const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
+      if (!targetScene) return;
+      const currentAnimData: VectorSceneData = targetScene.animationData || {
+        version: 1,
+        viewport: { width: 1280, height: 720 },
+        characterInstances: [],
+        animationClips: [],
+      };
+      const newOverlay: AssetOverlayInstance = {
+        ...overlayData,
+        id: `asset-ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      };
+      handleUpdateAnimationData(sceneId, {
+        ...currentAnimData,
+        overlays: [...(currentAnimData.overlays || []), newOverlay],
+      });
+      setActiveSidebarSection('asset_overlays');
+      setIsInspectorOpen(true);
+    },
+    [handleUpdateAnimationData]
+  );
+
   const handlePreviewDialogue = useCallback(
     (dlg: SceneDialogue) => {
       if (dlg.audioUrl) {
@@ -1541,7 +1636,7 @@ export default function StoryDetailPage() {
 
   const handleApplyAlignedScenes = useCallback(
     (
-      serverScenes: Array<Pick<EditorScene, 'sceneId' | 'startMs' | 'endMs'> & { estimatedDurationMs?: number }>,
+      serverScenes: Array<Pick<EditorScene, 'sceneId' | 'startMs' | 'endMs'> & { estimatedDurationMs?: number; animationData?: any }>,
       sceneId: string,
       dialogueLines: SceneDialogue[],
     ) => {
@@ -1562,6 +1657,7 @@ export default function StoryDetailPage() {
           animationData: {
             ...currentScene.animationData,
             dialogueLines,
+            speechSchedule: serverScene?.animationData?.speechSchedule ?? currentScene.animationData.speechSchedule,
           },
         };
       });
@@ -1709,7 +1805,7 @@ export default function StoryDetailPage() {
   );
 
   const handleUpdateOverlay = useCallback(
-    (overlayId: string, updates: Partial<EducationalOverlay>) => {
+    (overlayId: string, updates: Partial<EducationalOverlay> | Partial<AssetOverlayInstance>) => {
       if (!activeSceneId) return;
       const targetScene = scenes.find((s) => s.sceneId === activeSceneId);
       if (!targetScene) return;
@@ -1723,7 +1819,7 @@ export default function StoryDetailPage() {
 
       const updatedOverlays = (currentAnimData.overlays || []).map((ov) =>
         ov.id === overlayId ? { ...ov, ...updates } : ov
-      );
+      ) as AnyOverlay[];
 
       handleUpdateAnimationData(activeSceneId, {
         ...currentAnimData,
@@ -2782,7 +2878,7 @@ export default function StoryDetailPage() {
           scene={activeScene}
           onPreviewTransition={handlePreviewTransition}
           onApplyTransitionToAll={handleApplyTransitionToAll}
-          characters={story.characters || []}
+          characters={inspectorCharacters}
           playheadMs={currentTimeMs}
           storyId={story.storyId}
           flowProjectId={story.flowProjectId}
@@ -2816,6 +2912,7 @@ export default function StoryDetailPage() {
           onDeleteOverlay={handleDeleteOverlay}
           onDuplicateOverlay={handleDuplicateOverlay}
           onReorderOverlays={handleReorderOverlays}
+          onAddAssetOverlay={handleAddAssetOverlayFull}
           selectedDialogueId={selectedDialogueId}
           onSelectDialogue={handleSelectDialogue}
           onUpdateAnimationData={handleUpdateAnimationData}

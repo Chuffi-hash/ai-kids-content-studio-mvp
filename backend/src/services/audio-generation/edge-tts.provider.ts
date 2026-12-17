@@ -10,12 +10,13 @@ import {
   TTSGenerationResult,
 } from './tts-provider.interface.js';
 import { AudioEffectsService } from './audio-effects.service.js';
+import { ELLIPSIS_PAUSE_SEC, SpokenWord, endsWithEllipsis, insertClausePauses, joinWithPauses, trimSilence } from './speech-pauses.js';
 // @ts-ignore
 import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
 
 const execFileAsync = promisify(execFile);
 const FFMPEG_PATH: string = (ffmpegStatic as any)?.path || 'ffmpeg';
-// Edge voices leave ~100ms at their edges; less than this extra is barely audible.
+const SAMPLE_RATE = 24000;
 const MIN_EDGE_SENTENCE_PAUSE_SEC = 0.45;
 
 export const EDGE_VOICES_CATALOGUE: SupportedVoice[] = [
@@ -23,6 +24,7 @@ export const EDGE_VOICES_CATALOGUE: SupportedVoice[] = [
   { id: 'edge_hi_swara',        name: 'Swara — Hindi Female (Microsoft Neural)',        gender: 'female', lang: 'hi', accent: 'Hindi' },
   { id: 'edge_hi_swara_young',  name: 'Swara Young — Hindi Female (higher pitch)',      gender: 'female', lang: 'hi', accent: 'Hindi' },
   { id: 'edge_hi_swara_mature', name: 'Swara Mature — Hindi Female (lower pitch)',      gender: 'female', lang: 'hi', accent: 'Hindi' },
+  { id: 'edge_hi_emma',         name: 'Emma — Hindi Female Narrator (multilingual)',    gender: 'female', lang: 'hi', accent: 'Multilingual' },
   { id: 'edge_hi_madhur',       name: 'Madhur — Hindi Male (Microsoft Neural)',         gender: 'male',   lang: 'hi', accent: 'Hindi' },
   { id: 'edge_hi_madhur_young', name: 'Madhur Young — Hindi Male (higher pitch)',       gender: 'male',   lang: 'hi', accent: 'Hindi' },
   { id: 'edge_hi_madhur_deep',  name: 'Madhur Deep — Hindi Male (lower pitch)',         gender: 'male',   lang: 'hi', accent: 'Hindi' },
@@ -39,6 +41,7 @@ const EDGE_ID_TO_SHORTNAME: Record<string, string> = {
   edge_hi_swara:        'hi-IN-SwaraNeural',
   edge_hi_swara_young:  'hi-IN-SwaraNeural',
   edge_hi_swara_mature: 'hi-IN-SwaraNeural',
+  edge_hi_emma:         'en-US-EmmaMultilingualNeural',
   edge_hi_madhur:       'hi-IN-MadhurNeural',
   edge_hi_madhur_young: 'hi-IN-MadhurNeural',
   edge_hi_madhur_deep:  'hi-IN-MadhurNeural',
@@ -210,24 +213,26 @@ export class EdgeTTSProvider implements TTSProvider {
     const effect = (options.effect as string) || 'normal';
     const sentences = splitIntoSentences(text.trim());
 
-    // Generate audio for each sentence separately; this gives natural inter-sentence gaps.
-    const segmentFiles: string[] = [];
+    // Each sentence is spoken separately so the pause between sentences can be set exactly.
     const tmpRoot = path.join(os.tmpdir(), `edge_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+    const tempFiles: string[] = [];
 
     try {
+      const parts: Int16Array[] = [];
       for (let i = 0; i < sentences.length; i++) {
         const segFile = `${tmpRoot}_seg${i}.mp3`;
-        await this._synthesizeSentence(sentences[i], shortName, rateStr, pitchStr, segFile);
-        segmentFiles.push(segFile);
+        tempFiles.push(segFile);
+        const words = await this._synthesizeSentence(sentences[i], shortName, rateStr, pitchStr, segFile);
+        const samples = await this._decodeToSamples(segFile);
+        parts.push(trimSilence(insertClausePauses(samples, SAMPLE_RATE, sentences[i], words), SAMPLE_RATE));
       }
+      const pauses = sentences.map((sentence) =>
+        endsWithEllipsis(sentence) ? Math.max(sentencePauseSec, ELLIPSIS_PAUSE_SEC) : sentencePauseSec,
+      );
 
-      let rawFile: string;
-      if (segmentFiles.length === 1) {
-        rawFile = segmentFiles[0];
-      } else {
-        rawFile = `${tmpRoot}_cat.mp3`;
-        await this._concatenateWithSilence(segmentFiles, rawFile, sentencePauseSec);
-      }
+      const rawFile = `${tmpRoot}_cat.mp3`;
+      tempFiles.push(rawFile);
+      await this._encodeSamples(joinWithPauses(parts, pauses, SAMPLE_RATE), rawFile);
 
       // Apply audio effect if requested
       let finalDurationMs = 0;
@@ -258,32 +263,39 @@ export class EdgeTTSProvider implements TTSProvider {
         effect: effect as any,
       };
     } finally {
-      for (const f of segmentFiles) {
+      for (const f of tempFiles) {
         try { fs.unlinkSync(f); } catch { /* ignore */ }
       }
-      const catFile = `${tmpRoot}_cat.mp3`;
-      try { fs.unlinkSync(catFile); } catch { /* ignore */ }
     }
   }
 
-  /** Synthesize one sentence to an mp3 file. Text is passed via a temp file to avoid injection. */
+  /** Synthesize one sentence to an mp3 file and return its word timings. Text is passed via a temp file to avoid injection. */
   private async _synthesizeSentence(
     sentence: string,
     shortName: string,
     rateStr: string,
     pitchStr: string,
     outFile: string,
-  ): Promise<void> {
+  ): Promise<SpokenWord[]> {
     // Write text to temp file so it never touches the Python source string
     const textFile = outFile.replace('.mp3', '_txt.json');
     fs.writeFileSync(textFile, JSON.stringify({ text: sentence }), 'utf-8');
+
+    const wordsFile = outFile.replace('.mp3', '_words.json');
 
     const script = [
       'import asyncio, edge_tts, json, sys',
       `cfg = json.load(open(${JSON.stringify(textFile)}, encoding='utf-8'))`,
       `async def run():`,
-      `    com = edge_tts.Communicate(text=cfg['text'], voice=${JSON.stringify(shortName)}, rate=${JSON.stringify(rateStr)}, pitch=${JSON.stringify(pitchStr)})`,
-      `    await com.save(${JSON.stringify(outFile)})`,
+      `    com = edge_tts.Communicate(text=cfg['text'], voice=${JSON.stringify(shortName)}, rate=${JSON.stringify(rateStr)}, pitch=${JSON.stringify(pitchStr)}, boundary='WordBoundary')`,
+      `    words = []`,
+      `    with open(${JSON.stringify(outFile)}, 'wb') as audio:`,
+      `        async for chunk in com.stream():`,
+      `            if chunk['type'] == 'audio':`,
+      `                audio.write(chunk['data'])`,
+      `            elif chunk['type'] == 'WordBoundary':`,
+      `                words.append({'text': chunk['text'], 'startSec': chunk['offset'] / 1e7, 'endSec': (chunk['offset'] + chunk['duration']) / 1e7})`,
+      `    json.dump(words, open(${JSON.stringify(wordsFile)}, 'w', encoding='utf-8'))`,
       `asyncio.run(run())`,
     ].join('\n');
 
@@ -325,31 +337,33 @@ export class EdgeTTSProvider implements TTSProvider {
     if (!fs.existsSync(outFile)) {
       throw new Error(`Edge TTS did not produce output for sentence: "${sentence.slice(0, 40)}..."`);
     }
+    const words = JSON.parse(fs.readFileSync(wordsFile, 'utf-8')) as SpokenWord[];
+    try { fs.unlinkSync(wordsFile); } catch { /* ignore */ }
+    return words;
   }
 
-  /** Concatenate mp3 segments with a silence after each but the last, re-encoding to one stream. */
-  private async _concatenateWithSilence(
-    files: string[],
-    outFile: string,
-    silenceSec: number,
-  ): Promise<void> {
-    // Bundled ffmpeg (2018) has no apad=pad_dur; pad by sample count at a fixed rate instead.
-    const rate = 24000;
-    const padSamples = Math.round(silenceSec * rate);
-    const inputs = files.flatMap((f) => ['-i', f]);
-    // Each Edge sentence carries its own lead/tail silence; trim it so the pause length is what we set.
-    const trim = 'silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse';
-    const norm = `aresample=${rate},aformat=sample_fmts=fltp:channel_layouts=mono,${trim}`;
-    const chains = files.map((_, i) =>
-      i < files.length - 1 ? `[${i}:a]${norm},apad=pad_len=${padSamples}[a${i}]` : `[${i}:a]${norm}[a${i}]`,
-    );
-    const labels = files.map((_, i) => `[a${i}]`).join('');
-    const filter = `${chains.join(';')};${labels}concat=n=${files.length}:v=0:a=1[out]`;
-
-    await execFileAsync(
+  private async _decodeToSamples(file: string): Promise<Int16Array> {
+    const { stdout } = await execFileAsync(
       FFMPEG_PATH,
-      ['-y', ...inputs, '-filter_complex', filter, '-map', '[out]', '-c:a', 'libmp3lame', '-q:a', '3', outFile],
-      { timeout: 60000 },
+      ['-v', 'error', '-i', file, '-f', 's16le', '-ac', '1', '-ar', String(SAMPLE_RATE), '-'],
+      { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 60000 },
     );
+    const samples = new Int16Array(Math.floor(stdout.length / 2));
+    for (let i = 0; i < samples.length; i++) samples[i] = stdout.readInt16LE(i * 2);
+    return samples;
+  }
+
+  private async _encodeSamples(samples: Int16Array, outFile: string): Promise<void> {
+    const rawFile = `${outFile}.raw`;
+    fs.writeFileSync(rawFile, Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength));
+    try {
+      await execFileAsync(
+        FFMPEG_PATH,
+        ['-y', '-v', 'error', '-f', 's16le', '-ac', '1', '-ar', String(SAMPLE_RATE), '-i', rawFile, '-c:a', 'libmp3lame', '-q:a', '3', outFile],
+        { timeout: 60000 },
+      );
+    } finally {
+      try { fs.unlinkSync(rawFile); } catch { /* ignore */ }
+    }
   }
 }

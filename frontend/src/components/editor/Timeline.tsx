@@ -2,7 +2,7 @@ import { resolveSceneSpeechSchedule, getDialogueTiming, getNarrationTiming, upda
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { EditorScene, TransitionSettings } from '../../types/editor';
 import { DEFAULT_FADE_MS, DEFAULT_SLIDE_MS } from '../../../../remotion/src/transitions';
-import { EducationalOverlayType, SceneDialogue } from '../../types/animation';
+import { EducationalOverlayType, SceneDialogue, AssetOverlayInstance } from '../../types/animation';
 import { TimelineContextMenu, TimelineContextMenuTarget } from './TimelineContextMenu';
 import { clampIntervalToScene, partitionDialogueLines } from '../../utils/timelineTrackLayout';
 import {
@@ -463,7 +463,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     const clusters: OverlayCluster[] = [];
 
     for (const scene of scenes) {
-      const ovs = scene.animationData?.overlays || [];
+      const ovs = (scene.animationData?.overlays || []).filter((o) => o.type !== 'asset');
       if (ovs.length === 0) continue;
       const sceneDuration = scene.endMs > scene.startMs ? scene.endMs - scene.startMs : scene.estimatedDurationMs || 5000;
 
@@ -563,6 +563,21 @@ export const Timeline: React.FC<TimelineProps> = ({
     }
 
     return clusters;
+  }, [scenes]);
+
+  // Asset overlay clips: one entry per asset overlay instance across all scenes
+  const assetOverlayClips = React.useMemo(() => {
+    const clips: Array<{ ov: AssetOverlayInstance; scene: EditorScene; startMs: number; durationMs: number }> = [];
+    for (const scene of scenes) {
+      const ovs = (scene.animationData?.overlays || []).filter((o): o is AssetOverlayInstance => o.type === 'asset');
+      const sceneDuration = scene.endMs > scene.startMs ? scene.endMs - scene.startMs : scene.estimatedDurationMs || 5000;
+      for (const ov of ovs) {
+        const startOffset = Math.max(0, ov.startMs || 0);
+        const dur = ov.durationMs !== undefined ? Math.max(300, ov.durationMs) : sceneDuration;
+        clips.push({ ov, scene, startMs: scene.startMs + startOffset, durationMs: dur });
+      }
+    }
+    return clips;
   }, [scenes]);
 
   // Keep the active overlay-group popover synchronized without using stale render state.
@@ -716,7 +731,7 @@ export const Timeline: React.FC<TimelineProps> = ({
       newStartMs = Math.max(0, Math.min(maxStart, newStartMs));
 
       const updatedDialogues = dialogues.map((d) =>
-        d.id === dlgId ? { ...d, startMs: newStartMs } : d
+        d.id === dlgId ? { ...d, startMs: newStartMs, startPinned: true } : d
       );
 
       const updatedScenes: EditorScene[] = scenes.map((s) => {
@@ -838,7 +853,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     const maxStart = Math.max(0, sceneDuration - Math.min(ovDuration, 500));
 
     const onMouseMove = (moveEvent: MouseEvent) => {
-      if (lockedTracks.dialogue) return;
+      if (lockedTracks.overlays) return;
       const deltaPx = moveEvent.clientX - startX;
       const deltaMs = pxToMs(deltaPx);
       let newStartMs = initialStartMs + deltaMs;
@@ -1093,7 +1108,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           const start = sc.startMs + (ov.startMs || 0);
           const dur = ov.durationMs ?? Math.max(1000, sc.endMs - sc.startMs);
           return {
-            label: `${ov.title || ov.type} · Overlay`,
+            label: `${'title' in ov ? ov.title || ov.type : ov.type} · Overlay`,
             detail: `${formatTimelineClock(start)} – ${formatTimelineClock(start + dur)} · ${(dur / 1000).toFixed(1)}s`,
           };
         }
@@ -1378,12 +1393,12 @@ export const Timeline: React.FC<TimelineProps> = ({
           >
             <b className="ed-tl-track-accent" aria-hidden="true" />
             <LayersIcon size={14} />
-            <span className="ed-tl-track-name">Overlays</span>
+            <span className="ed-tl-track-name">Effects</span>
             <span className="ed-tl-spacer" />
             <button
               type="button"
               className={`ed-tl-mini-btn ${hiddenTracks.overlays ? 'is-active' : ''}`}
-              aria-label="Hide Overlays"
+              aria-label="Hide Effects"
               onClick={(e) => {
                 e.stopPropagation();
                 toggleTrackFlag(setHiddenTracks, 'overlays');
@@ -1394,13 +1409,54 @@ export const Timeline: React.FC<TimelineProps> = ({
             <button
               type="button"
               className={`ed-tl-mini-btn ${lockedTracks.overlays ? 'is-active' : ''}`}
-              aria-label="Lock Overlays"
+              aria-label="Lock Effects"
               onClick={(e) => {
                 e.stopPropagation();
                 toggleTrackFlag(setLockedTracks, 'overlays');
               }}
             >
               <TimelineLockIcon size={13} locked={Boolean(lockedTracks.overlays)} />
+            </button>
+          </div>
+
+          {/* Asset Overlay track header */}
+          <div
+            className={`ed-track-header track-asset-overlays ${hiddenTracks.assetOverlays ? 'is-track-hidden' : ''}`}
+            style={{ height: `${TL_TRACK_H}px`, minHeight: `${TL_TRACK_H}px`, cursor: 'pointer' }}
+            onClick={() => onSelectTrack?.('asset_overlays')}
+            title="Click to open Overlay Library"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectTrack?.('asset_overlays');
+              setContextMenu({ x: e.clientX, y: e.clientY, target: { type: 'header', track: 'track-asset-overlays', sceneId: activeSceneId || undefined } });
+            }}
+          >
+            <b className="ed-tl-track-accent" aria-hidden="true" />
+            <SparklesIcon size={14} />
+            <span className="ed-tl-track-name">Overlays</span>
+            <span className="ed-tl-spacer" />
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${hiddenTracks.assetOverlays ? 'is-active' : ''}`}
+              aria-label="Hide Overlay Clips"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setHiddenTracks, 'assetOverlays');
+              }}
+            >
+              {hiddenTracks.assetOverlays ? <TimelineEyeOffIcon size={13} /> : <TimelineEyeIcon size={13} />}
+            </button>
+            <button
+              type="button"
+              className={`ed-tl-mini-btn ${lockedTracks.assetOverlays ? 'is-active' : ''}`}
+              aria-label="Lock Overlay Clips"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleTrackFlag(setLockedTracks, 'assetOverlays');
+              }}
+            >
+              <TimelineLockIcon size={13} locked={Boolean(lockedTracks.assetOverlays)} />
             </button>
           </div>
 
@@ -2289,6 +2345,86 @@ export const Timeline: React.FC<TimelineProps> = ({
                   <div
                     className="ed-overlay-handle right"
                     onMouseDown={(e) => handleOverlayResizeRightMouseDown(e, scene, ov.id)}
+                    title="Drag to trim overlay duration"
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Track 5b: Asset Overlay Clips */}
+          <div
+            className={`ed-track-row track-asset-overlays ${hiddenTracks.assetOverlays ? 'is-track-hidden' : ''}`}
+            style={{ height: `${TL_TRACK_H}px`, minHeight: `${TL_TRACK_H}px`, position: 'relative' }}
+            onClick={handleTrackRowClick}
+          >
+            {assetOverlayClips.map(({ ov, scene, startMs, durationMs }) => {
+              const leftPx = msToPx(startMs);
+              const widthPx = msToPx(durationMs);
+              const isSelected = ov.id === selectedOverlayId;
+              const isHidden = ov.visible === false;
+              return (
+                <div
+                  key={`asset-ov-${ov.id}`}
+                  className={`ed-asset-overlay-block ed-tl-clip-o ${isSelected ? 'selected sel' : ''} ${isHidden ? 'is-hidden-ov' : ''}`}
+                  style={{
+                    left: `${leftPx}px`,
+                    width: `${Math.max(26, widthPx)}px`,
+                    position: 'absolute',
+                    top: `${TL_CLIP_INSET}px`,
+                    height: `${TL_CLIP_H}px`,
+                    zIndex: isSelected ? 5 : 2,
+                    boxSizing: 'border-box',
+                    opacity: isHidden ? 0.4 : 1,
+                  }}
+                  onMouseDown={(e) => {
+                    if (lockedTracks.assetOverlays) return;
+                    handleOverlayMouseDown(e, scene, ov.id);
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectScene(scene.sceneId);
+                    if (onSelectOverlay) onSelectOverlay(ov.id);
+                    if (rulerRef.current) {
+                      const rect = rulerRef.current.getBoundingClientRect();
+                      const clickPx = e.clientX - rect.left;
+                      const targetMs = Math.max(0, Math.min(totalDurationMs, pxToMs(clickPx)));
+                      onSeek(targetMs);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectScene(scene.sceneId);
+                    if (onSelectOverlay) onSelectOverlay(ov.id);
+                    setContextMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      target: { type: 'overlay', scene, overlay: ov as any },
+                    });
+                  }}
+                  title={`${ov.name || 'Overlay'} • Start: +${((ov.startMs || 0) / 1000).toFixed(1)}s • Duration: ${(durationMs / 1000).toFixed(1)}s`}
+                >
+                  {ov.thumbnailUrl && (
+                    <img
+                      src={ov.thumbnailUrl}
+                      alt=""
+                      style={{ width: '16px', height: '16px', objectFit: 'cover', borderRadius: '2px', flexShrink: 0 }}
+                    />
+                  )}
+                  {!ov.thumbnailUrl && <span style={{ fontSize: '11px', flexShrink: 0 }}>🎞</span>}
+                  {widthPx >= 50 && (
+                    <span className="ed-tl-clip-label">{ov.name || 'Overlay'}</span>
+                  )}
+                  {widthPx >= 120 && (
+                    <em className="ed-tl-clip-dur">{(durationMs / 1000).toFixed(1)}s</em>
+                  )}
+                  <div
+                    className="ed-overlay-handle right"
+                    onMouseDown={(e) => {
+                      if (lockedTracks.assetOverlays) return;
+                      handleOverlayResizeRightMouseDown(e, scene, ov.id);
+                    }}
                     title="Drag to trim overlay duration"
                   />
                 </div>

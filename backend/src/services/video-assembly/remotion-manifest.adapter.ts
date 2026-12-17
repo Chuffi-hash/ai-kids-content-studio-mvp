@@ -14,6 +14,7 @@ import {
   rescaleVisemeCues,
 } from '../audio-generation/viseme-generator.js';
 import type { LipSyncMeta } from '../audio-generation/audio-alignment.provider.js';
+import { loadOverlayMedia, type OverlayMedia } from '../overlays/overlay-asset.service.js';
 import { calculateExportSceneDurationSeconds } from './video-export-timeline.js';
 import {
   ENVIRONMENTAL_OVERLAY_TYPES,
@@ -324,6 +325,16 @@ export interface RemotionScene {
     startMs?: number;
     durationMs?: number;
     layerDepth?: 'below_characters' | 'above_characters';
+    overlayAssetId?: string;
+    asset?: OverlayMedia;
+    attach?: { instanceId: string; anchor: string; offsetX?: number; offsetY?: number };
+    opacity?: number;
+    flipX?: boolean;
+    zIndex?: number;
+    speed?: number;
+    loop?: boolean;
+    trimStartMs?: number;
+    endBehavior?: 'hold' | 'hide';
   }>;
   formatVariants?: Record<string, any>;
   transition?: {
@@ -618,6 +629,33 @@ export class RemotionManifestAdapter {
     return this.resolveAssetUrl(`/storage/music/${musicSource}`);
   }
 
+  private adaptAssetOverlay(o: any, media: OverlayMedia, instances: any[], embedImages: boolean) {
+    const instanceId = o.attach && repairOrphanedDialogueInstanceId(
+      { characterInstanceId: o.attach.instanceId, characterId: o.attach.characterId, characterName: o.attach.characterName },
+      instances,
+    );
+    return {
+      overlayAssetId: o.overlayAssetId,
+      // Remotion's video reader needs a real address; everything else can travel inside the manifest.
+      asset: {
+        ...media,
+        src: media.kind === 'video' || !embedImages
+          ? this.resolveAssetUrl(media.src)
+          : media.kind === 'lottie'
+            ? `data:application/json;base64,${fs.readFileSync(this.resolveLocalPath(media.src)).toString('base64')}`
+            : this.convertLocalImageToDataUri(media.src),
+      },
+      ...(instanceId ? { attach: { instanceId, anchor: o.attach.anchor || 'above_head', offsetX: finite(o.attach.offsetX), offsetY: finite(o.attach.offsetY) } } : {}),
+      opacity: finite(o.opacity) ?? 1,
+      flipX: Boolean(o.flipX),
+      zIndex: finite(o.zIndex) ?? 0,
+      speed: finite(o.speed) ?? 1,
+      loop: Boolean(o.loop),
+      trimStartMs: finite(o.trimStartMs) ?? 0,
+      endBehavior: o.endBehavior === 'hide' ? 'hide' as const : 'hold' as const,
+    };
+  }
+
   /**
    * Adapts story and scene database models into a validated Remotion Manifest (ManifestV2).
    */
@@ -680,6 +718,9 @@ export class RemotionManifestAdapter {
 
     const adaptedScenes: RemotionScene[] = [];
     const validationWarnings: ManifestValidationWarning[] = [];
+    const overlayMedia = await loadOverlayMedia(
+      scenes.flatMap((scene: any) => (scene.animationData?.overlays || []).map((o: any) => o?.overlayAssetId)),
+    );
 
     for (let i = 0; i < scenes.length; i++) {
       const scene = scenes[i];
@@ -1313,7 +1354,25 @@ export class RemotionManifestAdapter {
       }));
 
       // 7. Educational Overlays
-      const adaptedOverlays = (animData.overlays || []).map((o: any) => ({
+      const unavailable = new Set<string>();
+      const usableOverlays = (animData.overlays || []).filter((o: any) => {
+        if (o.visible === false) return false;
+        if (o.type !== 'asset') return true;
+        const media = overlayMedia.get(o.overlayAssetId);
+        if (media && fs.existsSync(this.resolveLocalPath(media.src))) return true;
+        unavailable.add(o.name || o.title || 'An overlay');
+        return false;
+      });
+      if (unavailable.size > 0) {
+        validationWarnings.push({
+          code: 'OVERLAY_UNAVAILABLE',
+          severity: 'warning',
+          sceneId: scene.sceneId || scene.id || `scene-${sceneNum}`,
+          message: `Scene ${sceneNum}: ${[...unavailable].join(', ')} will not appear in the video because its file is missing or not ready. Check it in the overlay library.`,
+        });
+      }
+      const adaptedOverlays = usableOverlays.map((o: any) => ({
+        ...(o.type === 'asset' ? this.adaptAssetOverlay(o, overlayMedia.get(o.overlayAssetId)!, adaptedInstances || [], embedBase64Images) : {}),
         ...(o.motion ? { motion: o.motion } : {}),
         id: o.id,
         type: o.type,
@@ -1436,6 +1495,10 @@ export class RemotionManifestAdapter {
       scenes: adaptedScenes,
     };
   }
+}
+
+function finite(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 function sanitizeCameraZoom(raw: any): { from: number; to: number; focusX: number; focusY: number } | undefined {

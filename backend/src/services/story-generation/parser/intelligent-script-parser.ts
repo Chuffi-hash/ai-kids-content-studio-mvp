@@ -1846,6 +1846,8 @@ export class IntelligentScriptParser {
         role: ch.role || (characterIndex === 0 ? 'protagonist' : 'supporting'),
         description,
         voice: charVoice,
+        age: ageText || undefined,
+        voiceAge: (ch.voice && typeof ch.voice === 'object') ? (String((ch.voice as Record<string, unknown>).age || '')).trim() || undefined : undefined,
         species: ch.species || ch.appearance?.species || 'human',
         appearance,
         aliases: Array.isArray(ch.aliases)
