@@ -21,6 +21,7 @@ import {
   outputFormatToAspectRatio,
   resolveVideoProductionConfig,
 } from '../production-config/video-production-config.service.js';
+import type { BackgroundCompositionMode } from '../production-config/video-production-config.types.js';
 
 /**
  * A dialogue line keeps a characterInstanceId after its character was removed and added
@@ -121,6 +122,8 @@ export interface RemotionManifestAdapterOptions {
   embedBase64Audio?: boolean;
   templateId?: string;
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  backgroundMode?: BackgroundCompositionMode;
+  captionPosition?: 'top' | 'middle' | 'bottom';
   branding?: ChannelBrandingConfig;
   excludeMusicFromRemotion?: boolean;
   excludeSilentAudio?: boolean;
@@ -146,6 +149,8 @@ export interface RemotionManifest {
   silentAudioSrc?: string;
   templateId?: string;
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  backgroundMode?: BackgroundCompositionMode;
+  captionPosition?: 'top' | 'middle' | 'bottom';
   branding?: ChannelBrandingConfig;
   validationWarnings?: ManifestValidationWarning[];
   scenes: RemotionScene[];
@@ -184,6 +189,7 @@ export interface RemotionScene {
     fit?: 'cover' | 'contain' | 'fill';
     removed?: boolean;
     inheritedFromScene?: number;
+    mode?: BackgroundCompositionMode;
   };
   panels?: Array<{ imageUrl?: string; fit?: 'cover' | 'contain' | 'fill'; label?: string }>;
   cameraMovement?: string;
@@ -667,18 +673,32 @@ export class RemotionManifestAdapter {
     const productionConfig = resolveVideoProductionConfig(story);
     const caps = productionConfig.animationCapabilities;
 
+    const configMusicVolume =
+      typeof productionConfig.renderSettings.musicVolume === 'number' &&
+      Number.isFinite(productionConfig.renderSettings.musicVolume)
+        ? Math.max(0, Math.min(1, productionConfig.renderSettings.musicVolume))
+        : 0.2;
+
     const {
       resolution = productionConfig.renderSettings.quality || '720p',
       fps = productionConfig.renderSettings.fps || 30,
       format = outputFormatToAspectRatio(productionConfig.activeOutputFormat),
-      backgroundMusic,
-      musicVolume = 0.2,
+      backgroundMusic = productionConfig.renderSettings.backgroundMusic,
+      musicVolume = configMusicVolume,
       selectedSceneIds,
       embedBase64Images = true,
       embedBase64Audio = false,
       templateId = productionConfig.renderSettings.templateId || 'kids-story',
       subtitleTheme = productionConfig.renderSettings.subtitleTheme,
+      backgroundMode = productionConfig.renderSettings.backgroundMode,
+      captionPosition = productionConfig.renderSettings.captionPosition,
     } = options;
+    const resolvedCaptionPosition =
+      captionPosition || (templateId === 'poetic-painting' ? 'top' : undefined);
+    const normalizedMusicVolume =
+      typeof musicVolume === 'number' && Number.isFinite(musicVolume)
+        ? Math.max(0, Math.min(1, musicVolume))
+        : 0.2;
 
     const normalizedFormat: AspectRatio =
       format === '9:16' || format === '1:1' || format === '4:5' ? format : '16:9';
@@ -782,11 +802,18 @@ export class RemotionManifestAdapter {
             ? this.convertLocalImageToDataUri(rawBgUrl)
             : this.resolveAssetUrl(rawBgUrl);
 
+          const resolvedBgMode: BackgroundCompositionMode | undefined =
+            animData.background?.mode === 'include_characters' ||
+            animData.background?.mode === 'environment_only' ||
+            animData.background?.mode === 'auto'
+              ? animData.background.mode
+              : backgroundMode;
           backgroundConfig = {
             imageUrl: resolvedBg,
             fit: animData.background?.fit || 'cover',
             removed: false,
             inheritedFromScene: inheritedFromSceneNum,
+            ...(resolvedBgMode ? { mode: resolvedBgMode } : {}),
           };
         }
       }
@@ -1472,9 +1499,9 @@ export class RemotionManifestAdapter {
       });
     }
 
-    // Resolve background music URL if present (unless excluded for audio mastering ducking stage or disabled in config)
+    // Resolve background music URL if present (unless muted, excluded for ducking, or disabled in config)
     const resolvedBgm =
-      options.excludeMusicFromRemotion || !caps.backgroundMusic
+      options.excludeMusicFromRemotion || !caps.backgroundMusic || normalizedMusicVolume <= 0
         ? undefined
         : this.resolveMusicUrl(backgroundMusic);
 
@@ -1486,10 +1513,12 @@ export class RemotionManifestAdapter {
       resolution,
       format: normalizedFormat,
       backgroundMusic: resolvedBgm,
-      musicVolume,
+      musicVolume: normalizedMusicVolume,
       silentAudioSrc: options.excludeSilentAudio ? undefined : 'silent.wav',
       templateId,
       subtitleTheme,
+      ...(backgroundMode ? { backgroundMode } : {}),
+      ...(resolvedCaptionPosition ? { captionPosition: resolvedCaptionPosition } : {}),
       branding: resolvedBranding,
       validationWarnings: validationWarnings.length > 0 ? validationWarnings : undefined,
       scenes: adaptedScenes,

@@ -17,7 +17,7 @@ import { resolveEffectiveCharacterInstance } from '../../utils/characterPlacemen
 import { CharacterAnimationInspector } from './animation/CharacterAnimationInspector';
 import { OverlayInspector } from './animation/OverlayInspector';
 import { AssetOverlayInspector } from './animation/AssetOverlayInspector';
-import { OverlaySuggestionsPanel } from '../overlay/OverlaySuggestionsPanel';
+import { SceneOverlayLibraryPicker } from '../overlay/SceneOverlayLibraryPicker';
 import { DialogueInspector } from './animation/DialogueInspector';
 import {
   getTTSVoices,
@@ -58,6 +58,7 @@ import {
 import { EMOTION_OPTIONS } from '../../utils/emotionSuggester';
 import { FISH_VOICES_CATALOG } from '../characters/CharacterBuilderModal';
 import { generateBackgroundDirect } from '../../services/googleFlowWorker.service';
+import type { BackgroundCompositionModeId } from './productionOptions';
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -199,6 +200,8 @@ interface PropertiesInspectorProps {
   ) => void;
   activeInspectorTab?: string;
   onTabChange?: (tab: string) => void;
+  templateId?: string;
+  backgroundMode?: BackgroundCompositionModeId;
   isOpen?: boolean;
   onClose?: () => void;
 }
@@ -298,6 +301,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   onApplyAlignedScenes,
   activeInspectorTab: activeInspectorTabProp,
   onTabChange,
+  templateId,
+  backgroundMode = 'auto',
   onClose,
 }) => {
   // Local editing state for inputs (all hooks must remain unconditional)
@@ -322,6 +327,21 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   const [localVisualStyle, setLocalVisualStyle] = useState<string>('storybook_illustration');
   const initBg = (scene?.animationData as any)?.background || {};
   const initOverrides = initBg.visualOverrides || {};
+  const effectiveBackgroundMode: BackgroundCompositionModeId =
+    backgroundMode && backgroundMode !== 'auto'
+      ? backgroundMode
+      : initBg.mode === 'include_characters' || initBg.mode === 'environment_only'
+        ? initBg.mode
+        : 'auto';
+  const sceneAllowsPeopleInBackground = (() => {
+    if (effectiveBackgroundMode === 'include_characters') return true;
+    if (effectiveBackgroundMode === 'environment_only') return false;
+    if (templateId === 'nostalgia-montage' || templateId === 'devotional' || templateId === 'poetic-painting') {
+      return true;
+    }
+    const styleKey = (localVisualStyle || '').toLowerCase();
+    return styleKey.includes('oil') || styleKey.includes('easel') || styleKey.includes('impasto');
+  })();
   const [localStyleIntensity, setLocalStyleIntensity] = useState<StyleIntensity>(initOverrides.styleIntensity || 'balanced');
   const [localColorPalette, setLocalColorPalette] = useState<ColorPalettePreset>(initOverrides.colorPalette || 'vibrant');
   const [localCustomColorPalette, setLocalCustomColorPalette] = useState<string>(initOverrides.customColorPalette || '');
@@ -1030,6 +1050,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
         characterSafeArea: localCharacterSafeArea,
         customStagingArea: localCustomStagingArea,
         customInstructions: localCustomInstructions,
+        backgroundMode: effectiveBackgroundMode,
+        allowPeople: sceneAllowsPeopleInBackground,
       });
 
       if (res.success && res.prompt) {
@@ -1144,6 +1166,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
         promptOverride: localPrompt || undefined,
         aspectRatio: localAspectRatio || '16:9',
         panelIndex,
+        backgroundMode: effectiveBackgroundMode,
+        allowPeople: sceneAllowsPeopleInBackground,
       });
       if (res?.scene) {
         onUpdateScene(scene.sceneId, res.scene);
@@ -1822,18 +1846,19 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
         (!references.masterAssetId || !currentMasterAsset?.id || references.masterAssetId === currentMasterAsset.id),
       );
 
+      const stageReferences = (character as any).stageReferences || references;
       const directionalViews: Record<string, string> = {};
       // The stage shows the transparent cutout when one was made (Remove background).
       const stageMasterUrl = stageMasterImageUrl(character) || rawMasterUrl;
       if (masterIsApproved && rawMasterUrl) directionalViews.front = stageMasterUrl;
       if (masterIsApproved) {
-        for (const [direction, value] of Object.entries(references.directionalViews || {})) {
+        for (const [direction, value] of Object.entries(stageReferences.directionalViews || {})) {
           const url = typeof value === 'string' ? value : (value as any)?.url;
           if (url && direction !== 'front') directionalViews[direction] = String(url);
         }
       }
       // Every direction's walk cycle, so the character walks with the legs drawn for where it goes.
-      const animationSequences = walkSequencesFromReferences(references);
+      const animationSequences = walkSequencesFromReferences(stageReferences);
 
       // When an approved master exists, place it as a raster character. If it
       // is still under review, place a vector fallback instead of a blank layer.
@@ -4144,7 +4169,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
         <CollapsibleSection
           id="bg-flow"
           title="Google Flow Workflow"
-          subtitle="Character-Free Environment Prompts & Import"
+          subtitle={sceneAllowsPeopleInBackground ? "Scene Art Prompts & Import (Characters Allowed)" : "Character-Free Environment Prompts & Import"}
           icon={<SparklesIcon size={14} color="#059669" />}
           badge={
             <span
@@ -4166,7 +4191,9 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
           variant="workflow-a"
         >
           <p style={{ fontSize: '11px', color: '#475569', margin: 0, lineHeight: 1.4 }}>
-            Generate character-free environment prompts, copy to Google Flow, and import the generated background image back into this scene.
+            {sceneAllowsPeopleInBackground
+              ? 'Generate scene artwork prompts (subjects/figures painted inside the scene), copy to Google Flow, and import back.'
+              : 'Generate character-free environment prompts, copy to Google Flow, and import the generated background image back into this scene.'}
           </p>
 
           {/* Stepper Guide */}
@@ -4218,7 +4245,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
           <div className="ed-field-group" style={{ margin: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
               <label className="ed-field-label" style={{ margin: 0, fontWeight: 600 }}>
-                Visual Scene Prompt (Environment Plate Only)
+                {sceneAllowsPeopleInBackground ? 'Visual Scene Prompt (Characters in Scene Art)' : 'Visual Scene Prompt (Environment Plate Only)'}
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 {localPrompt && localPrompt !== synthesizedPromptBaseline && (
@@ -4240,7 +4267,11 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                   </button>
                 )}
                 <span style={{ fontSize: '10px', color: '#059669', fontWeight: 600 }}>
-                  {localPrompt && localPrompt !== synthesizedPromptBaseline ? '✏️ User Modified' : '✓ Characters Excluded'}
+                  {localPrompt && localPrompt !== synthesizedPromptBaseline
+                    ? '✏️ User Modified'
+                    : sceneAllowsPeopleInBackground
+                      ? '✓ Characters Allowed in Scene Art'
+                      : '✓ Characters Excluded'}
                 </span>
               </div>
             </div>
@@ -4258,7 +4289,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
           {/* Validation & Negative Directives Pills */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', fontSize: '10px' }}>
             <span style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#047857', padding: '2px 6px', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
-              ✓ Character-Free Plate
+              {sceneAllowsPeopleInBackground ? '✓ Characters in Scene Art' : '✓ Character-Free Plate'}
             </span>
             <span style={{ background: 'rgba(139, 92, 246, 0.1)', color: '#7c3aed', padding: '2px 6px', borderRadius: '4px', border: '1px solid rgba(139, 92, 246, 0.25)' }}>
               🎨 Style: {resolvedVisualSettings?.visualStyle?.name || localVisualStyle.replace('_', ' ')}
@@ -4337,7 +4368,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                     onClick={() => handleDirectGenerateBackground()}
                   >
                     <SparklesIcon size={14} />
-                    <span>{isDirectGenerating ? 'Generating Plate...' : (currentBgUrl ? '↻ Regenerate Background Plate' : '✨ Generate Background Plate')}</span>
+                    <span>{isDirectGenerating ? 'Generating...' : (currentBgUrl ? (sceneAllowsPeopleInBackground ? '↻ Regenerate Scene Art' : '↻ Regenerate Background Plate') : (sceneAllowsPeopleInBackground ? '✨ Generate Scene Art' : '✨ Generate Background Plate'))}</span>
                   </button>
                 )}
 
@@ -4356,7 +4387,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
               style={{ fontSize: '11px', padding: '7px 10px', background: '#059669', borderColor: '#059669' }}
               disabled={isGeneratingV2Prompt}
               onClick={handleGenerateV2Prompt}
-              title="Generate a character-free prompt aligned with Story Visual Bible"
+              title={sceneAllowsPeopleInBackground ? 'Generate a scene prompt aligned with Story Visual Bible (characters allowed)' : 'Generate a character-free prompt aligned with Story Visual Bible'}
             >
               <SparklesIcon size={13} />
               <span>{isGeneratingV2Prompt ? 'Generating...' : (localPrompt ? 'Regenerate Prompt' : 'Generate Scene Prompt')}</span>
@@ -4907,20 +4938,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
 
             if (!selectedAssetOv) {
               const assetOvs = overlays.filter((o): o is AssetOverlayInstance => o.type === 'asset');
-              const existingOverlayIds = new Set(assetOvs.map((o) => o.overlayAssetId).filter(Boolean) as string[]);
-              const sceneForSuggestions = {
-                sceneId: scene.sceneId,
-                title: scene.title,
-                narration: scene.narration,
-                durationMs: scene.endMs - scene.startMs,
-                storyId: scene.storyId,
-                dialogueLines: (currentAnimationData.dialogueLines || []).map((d) => ({
-                  characterName: d.characterName,
-                  text: d.text,
-                  emotion: d.emotion,
-                })),
-              };
-              const handleSuggestionAdd = (overlayData: Omit<AssetOverlayInstance, 'id'>) => {
+              const handleLibraryOrSuggestionAdd = (overlayData: Omit<AssetOverlayInstance, 'id'>) => {
                 const newOverlay: AssetOverlayInstance = {
                   ...overlayData,
                   id: `asset-ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
@@ -4935,42 +4953,19 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                 }
                 if (onSelectOverlay) onSelectOverlay(newOverlay.id);
               };
-              const emptyCopy = assetOvs.length === 0 ? (
-                <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--ed-text-muted)', fontSize: '13px' }}>
-                  <div style={{ fontSize: '28px', marginBottom: '8px' }}>🎞</div>
-                  <div>No overlay clips in this scene.</div>
-                  <div style={{ marginTop: '6px', fontSize: '12px' }}>Add overlays from the Overlays panel in the left sidebar.</div>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ fontSize: '11px', color: 'var(--ed-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                    {assetOvs.length} overlay{assetOvs.length !== 1 ? 's' : ''} in scene — click one in the timeline to edit
-                  </div>
-                  {assetOvs.map((ov) => (
-                    <div
-                      key={ov.id}
-                      style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 8px', background: 'var(--ed-bg-card, #1e293b)', borderRadius: '6px', cursor: 'pointer', border: '1px solid var(--border, #334155)' }}
-                      onClick={() => { if (onSelectOverlay) onSelectOverlay(ov.id); }}
-                    >
-                      {ov.thumbnailUrl
-                        ? <img src={ov.thumbnailUrl} alt="" style={{ width: '24px', height: '24px', objectFit: 'cover', borderRadius: '3px' }} />
-                        : <span style={{ fontSize: '16px' }}>🎞</span>}
-                      <span style={{ fontSize: '12px', color: 'var(--ed-text)', flex: 1 }}>{ov.name || 'Overlay'}</span>
-                      <span style={{ fontSize: '11px', color: 'var(--ed-text-muted)' }}>{((ov.durationMs ?? sceneDuration) / 1000).toFixed(1)}s</span>
-                    </div>
-                  ))}
-                </div>
-              );
               return (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {emptyCopy}
-                  <OverlaySuggestionsPanel
-                    scene={sceneForSuggestions}
-                    existingOverlayIds={existingOverlayIds}
-                    onAdd={handleSuggestionAdd}
-                    onCreatePrompt={(prompt) => { void navigator.clipboard?.writeText(prompt); }}
-                  />
-                </div>
+                <SceneOverlayLibraryPicker
+                  sceneId={scene.sceneId}
+                  sceneTitle={scene.title}
+                  sceneNarration={scene.narration}
+                  sceneDurationMs={sceneDuration}
+                  storyId={scene.storyId}
+                  dialogueLines={currentAnimationData.dialogueLines}
+                  assetOverlays={assetOvs}
+                  onAddOverlay={handleLibraryOrSuggestionAdd}
+                  onSelectOverlay={onSelectOverlay}
+                  onUpdateOverlay={(ovId, updates) => handleUpdateOverlayInternal(ovId, updates as any)}
+                />
               );
             }
 
@@ -4979,6 +4974,11 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                 key={selectedAssetOv.id}
                 overlay={selectedAssetOv}
                 sceneDurationMs={sceneDuration}
+                characters={characterInstances.map((ci) => ({
+                  instanceId: ci.instanceId,
+                  characterId: ci.characterId,
+                  name: ci.name,
+                }))}
                 onUpdate={(updates) => handleUpdateOverlayInternal(selectedAssetOv.id, updates as any)}
                 onDelete={() => handleDeleteOverlayInternal(selectedAssetOv.id)}
                 onDuplicate={() => {

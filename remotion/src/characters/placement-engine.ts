@@ -32,7 +32,7 @@ export function getCanvasDimensions(format: AspectRatioType = '16:9'): { width: 
 
 /**
  * Calculates responsive character placement across aspect ratios (16:9, 9:16, 1:1, 4:5).
- * Used inside Remotion and manifest adapters to guarantee exact preview-to-render parity.
+ * The editor canvas uses this same function, so the editor and the video always match.
  */
 export function calculateResponsiveCharacterPlacement(options: {
   instances: CharacterInstance[];
@@ -70,41 +70,10 @@ export function calculateResponsiveCharacterPlacement(options: {
     }));
   }
 
-  const placedResults: Array<ResolvedPlacedInstance | null> = new Array(instances.length).fill(null);
-  const autoIndices: number[] = [];
-
-  instances.forEach((inst, idx) => {
-    const override = overrides[inst.instanceId];
-    if (
-      override &&
-      (override.x !== undefined ||
-        override.y !== undefined ||
-        override.scale !== undefined ||
-        override.rotation !== undefined ||
-        override.flipX !== undefined ||
-        override.facingDirection !== undefined ||
-        override.zIndex !== undefined)
-    ) {
-      placedResults[idx] = {
-        ...inst,
-        x: override.x !== undefined ? Math.round(override.x * scaleRatioX) : Math.round(inst.x * scaleRatioX),
-        y: override.y !== undefined ? Math.round(override.y * scaleRatioY) : Math.round(inst.y * scaleRatioY),
-        scale: override.scale !== undefined ? Number((override.scale * scaleRatioX).toFixed(2)) : inst.scale,
-        rotation: override.rotation !== undefined ? override.rotation : (inst.rotation ?? 0),
-        flipX: override.flipX !== undefined ? override.flipX : Boolean(inst.flipX),
-        facingDirection: override.facingDirection || inst.facingDirection || 'front',
-        zIndex: override.zIndex !== undefined ? override.zIndex : (inst.zIndex ?? idx),
-        isOverridden: true,
-        isAutoPlaced: false,
-      };
-    } else {
-      autoIndices.push(idx);
-    }
-  });
-
-  if (autoIndices.length === 0) {
-    return placedResults as ResolvedPlacedInstance[];
-  }
+  // Lay out every character automatically first; manual values then replace only what the user
+  // changed. Moving one character must not resize it or rearrange the others.
+  const placedResults: ResolvedPlacedInstance[] = new Array(instances.length);
+  const autoIndices = instances.map((_, idx) => idx);
 
   const groundY = Math.round(canvasHeight * 0.78);
   const base169GroundY = Math.round(720 * 0.78); // 562
@@ -117,26 +86,30 @@ export function calculateResponsiveCharacterPlacement(options: {
 
   autoIndices.forEach((origIdx, orderRank) => {
     const inst = instances[origIdx];
-    const rig = rigsMap[inst.characterId] || inst.customRig;
-    const baseHeight = rig?.baseHeight || 220;
-    const baseWidth = rig?.baseWidth || 160;
+    const isRaster = inst.characterType === 'raster' || (inst as any).assetType === 'image'
+      || Boolean((inst as any).imageUrl) || Boolean((inst as any).directionalViews);
+    // Picture characters are drawn in a fixed box; a leftover vector rig says nothing about their size.
+    const rig = isRaster ? undefined : rigsMap[inst.characterId] || inst.customRig;
+    const baseHeight = rig?.baseHeight || (isRaster ? 360 : 220);
+    const baseWidth = rig?.baseWidth || (isRaster ? 280 : 160);
 
     const resFactor = canvasHeight / dims.height;
     let scale = (inst.scale ?? 1.0) * resFactor;
     if (format === '9:16') {
       if (autoCount === 1) {
-        const targetH = canvasHeight * 0.36;
-        scale = Number(Math.max(0.9 * resFactor, Math.min(1.5 * resFactor, targetH / baseHeight)).toFixed(2));
+        const targetH = canvasHeight * 0.48;
+        scale = Number(Math.max(1.0 * resFactor, Math.min(2.0 * resFactor, targetH / baseHeight)).toFixed(2));
       } else {
-        const maxFitScale = (safeWidth / Math.max(2, autoCount)) / (baseWidth * 0.9);
-        scale = Number(Math.max(0.7 * resFactor, Math.min((inst.scale ?? 1.0) * 1.15 * resFactor, maxFitScale)).toFixed(2));
+        const targetH = canvasHeight * 0.42;
+        const maxFitScale = (safeWidth / Math.max(2, autoCount)) / (baseWidth * 0.75);
+        scale = Number(Math.max(0.8 * resFactor, Math.min(2.0 * resFactor, targetH / baseHeight, maxFitScale)).toFixed(2));
       }
     } else if (format === '1:1') {
-      const targetH = canvasHeight * 0.44;
-      scale = Number(Math.max(0.85 * resFactor, Math.min(1.25 * resFactor, (targetH / baseHeight) * (inst.scale ?? 1.0))).toFixed(2));
+      const targetH = canvasHeight * 0.48;
+      scale = Number(Math.max(0.85 * resFactor, Math.min(1.5 * resFactor, (targetH / baseHeight) * (inst.scale ?? 1.0))).toFixed(2));
     } else if (format === '4:5') {
-      const targetH = canvasHeight * 0.40;
-      scale = Number(Math.max(0.85 * resFactor, Math.min(1.3 * resFactor, (targetH / baseHeight) * (inst.scale ?? 1.0))).toFixed(2));
+      const targetH = canvasHeight * 0.44;
+      scale = Number(Math.max(0.85 * resFactor, Math.min(1.5 * resFactor, (targetH / baseHeight) * (inst.scale ?? 1.0))).toFixed(2));
     }
 
     const charHeightPx = baseHeight * scale;
@@ -152,12 +125,8 @@ export function calculateResponsiveCharacterPlacement(options: {
       const xNorm = (inst.x - 640) / 640;
       responsiveX = Math.round(canvasWidth / 2 + xNorm * (safeWidth / 2));
     } else if (autoCount === 2) {
-      // Two characters: dynamic balanced placement based on rig width & safe margins
-      const charWidth = baseWidth * scale;
-      const spacing = Math.max(40, (safeWidth - charWidth * 2) / 3);
-      responsiveX = orderRank === 0
-        ? Math.round(safeMarginX + charWidth / 2 + spacing)
-        : Math.round(canvasWidth - safeMarginX - charWidth / 2 - spacing);
+      // Two characters: each centred in its own half of the safe area
+      responsiveX = Math.round(safeMarginX + safeWidth * (orderRank === 0 ? 0.25 : 0.75));
     } else {
       const step = safeWidth / Math.max(1, autoCount - 1);
       responsiveX = Math.round(safeMarginX + orderRank * step);
@@ -168,18 +137,21 @@ export function calculateResponsiveCharacterPlacement(options: {
       flipX = true;
     }
 
+    const override = overrides[inst.instanceId] || {};
+    const isOverridden = Object.values(override).some((value) => value !== undefined);
     placedResults[origIdx] = {
       ...inst,
-      x: responsiveX,
-      y: responsiveY,
-      scale,
-      rotation: inst.rotation ?? 0,
-      flipX,
-      facingDirection: inst.facingDirection || 'front',
-      isOverridden: false,
-      isAutoPlaced: true,
+      x: override.x !== undefined ? Math.round(override.x * scaleRatioX) : responsiveX,
+      y: override.y !== undefined ? Math.round(override.y * scaleRatioY) : responsiveY,
+      scale: override.scale !== undefined ? Number((override.scale * scaleRatioX).toFixed(2)) : scale,
+      rotation: override.rotation ?? inst.rotation ?? 0,
+      flipX: override.flipX ?? flipX,
+      facingDirection: override.facingDirection || inst.facingDirection || 'front',
+      zIndex: override.zIndex ?? inst.zIndex ?? origIdx,
+      isOverridden,
+      isAutoPlaced: !isOverridden,
     };
   });
 
-  return placedResults as ResolvedPlacedInstance[];
+  return placedResults;
 }

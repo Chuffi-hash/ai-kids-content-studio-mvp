@@ -594,6 +594,8 @@ export interface StoryFlowSceneItem {
   environmentDescription: string;
   characterIds: string[];
   charactersInScene: Array<{ id: string; name: string; species?: string }>;
+  allowPeople?: boolean;
+  animationData?: Record<string, any> | null;
 }
 
 export interface StoryFlowCharacterItem {
@@ -638,6 +640,8 @@ export interface StoryFlowContextResponse {
     targetAudience: string;
     visualStyle: string;
     aspectRatio: string;
+    backgroundMode?: string;
+    productionConfig?: any;
     flowProjectId: string | null;
   };
   scenes: StoryFlowSceneItem[];
@@ -701,6 +705,8 @@ export async function generateBackgroundDirect(payload: {
   promptOverride?: string;
   aspectRatio?: string;
   panelIndex?: number;
+  backgroundMode?: string;
+  allowPeople?: boolean;
 }): Promise<any> {
   const apiUrl = getApiUrl();
   const res = await fetch(
@@ -732,6 +738,8 @@ export async function regenerateBackgroundDirect(payload: {
   sceneId?: string;
   imageId: string;
   promptOverride?: string;
+  backgroundMode?: string;
+  allowPeople?: boolean;
 }): Promise<any> {
   const apiUrl = getApiUrl();
   const res = await fetch(

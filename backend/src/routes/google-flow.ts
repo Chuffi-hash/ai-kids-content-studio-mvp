@@ -444,7 +444,7 @@ googleFlowRouter.get('/providers/status', async (_req: Request, res: Response) =
 
 googleFlowRouter.post('/generate/background', async (req: Request, res: Response) => {
   try {
-    const { storyId, sceneId, provider, promptOverride, aspectRatio, panelIndex } = req.body;
+    const { storyId, sceneId, provider, promptOverride, aspectRatio, panelIndex, backgroundMode, allowPeople } = req.body;
     if (!storyId || !sceneId) {
       return res.status(400).json({ success: false, message: 'storyId and sceneId are required' });
     }
@@ -454,6 +454,8 @@ googleFlowRouter.post('/generate/background', async (req: Request, res: Response
       provider: provider || 'gemini_api',
       promptOverride,
       aspectRatio,
+      backgroundMode,
+      allowPeople,
       panelIndex: panelIndex != null ? Number(panelIndex) : undefined,
     });
     res.json({ success: true, asset: result });
@@ -465,7 +467,7 @@ googleFlowRouter.post('/generate/background', async (req: Request, res: Response
 
 googleFlowRouter.post('/regenerate/background', async (req: Request, res: Response) => {
   try {
-    const { storyId, sceneId, imageId, promptOverride } = req.body;
+    const { storyId, sceneId, imageId, promptOverride, backgroundMode, allowPeople } = req.body;
     if (!imageId) {
       return res.status(400).json({ success: false, message: 'imageId is required' });
     }
@@ -474,6 +476,8 @@ googleFlowRouter.post('/regenerate/background', async (req: Request, res: Respon
       sceneId,
       imageId,
       promptOverride,
+      backgroundMode,
+      allowPeople,
     });
     res.json({ success: true, asset: result });
   } catch (err: any) {

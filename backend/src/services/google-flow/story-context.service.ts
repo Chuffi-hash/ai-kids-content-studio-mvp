@@ -13,6 +13,7 @@ import {
   isGloomyAtmosphere,
 } from '../story-generation/scene-atmosphere.js';
 import { SceneVisualDescription, currentDescription } from './scene-visual-describer.service.js';
+import { allowsPeopleInScene } from './generation-prompt.service.js';
 
 const GENERIC_PLACEHOLDER_PATTERNS = [
   /^storybook\s+character$/i,
@@ -458,6 +459,8 @@ export interface SceneContextItem {
   characterIds: string[];
   charactersInScene: Array<{ id: string; name: string; species?: string }>;
   animationData: Record<string, any> | null;
+  /** Whether background image generation for this scene allows characters/people inside the artwork. */
+  allowPeople?: boolean;
   /** AI-written environment description for this scene's text, when one is cached and current. */
   aiVisualDescription?: SceneVisualDescription | null;
 }
@@ -504,6 +507,7 @@ export interface StoryFlowContext {
     targetAudience: string;
     visualStyle: string;
     aspectRatio: string;
+    backgroundMode?: string;
     flowProjectId: string | null;
     productionStage: string;
     visualBible: Record<string, any> | null;
@@ -586,6 +590,10 @@ export class StoryContextService {
       outputFormatToAspectRatio(productionConfig.activeOutputFormat) ||
       '16:9';
     const visualStyle = story.visualStyle || visualBible.artStyle || 'storybook_illustrated';
+    const backgroundMode =
+      productionConfig.renderSettings?.backgroundMode ||
+      visualBible.scriptProduction?.backgroundMode ||
+      'auto';
 
     // 3. Map Characters & Story Flow Character Mappings
     const charactersMap = new Map<string, CharacterContextItem>();
@@ -804,6 +812,13 @@ export class StoryContextService {
             if (extraChar && !isReservedMetadataKey(extraChar.name)) {
               const cleanExtraName = cleanSpeakerName(extraChar.name) || extraChar.name.replace(/^[-–—•*_#\s]+|[-–—•*_#:\s]+$/g, '').trim();
               if (cleanExtraName && !isReservedMetadataKey(cleanExtraName)) {
+                // A scene can still hold the ID of a character this story has since replaced.
+                const sameNameEntry = [...charactersMap.values()].find(
+                  (c) => c.name.toLowerCase() === cleanExtraName.toLowerCase(),
+                );
+                if (sameNameEntry) {
+                  charContext = sameNameEntry;
+                } else {
                 const resolvedIdentity = resolveCharacterIdentityForContext(
                   cleanExtraName,
                   extraChar.species,
@@ -865,6 +880,7 @@ export class StoryContextService {
                   : null,
               };
               charactersMap.set(extraChar.id, charContext);
+                }
               }
             }
           } catch {
@@ -873,11 +889,8 @@ export class StoryContextService {
         }
 
         if (charContext) {
-          charactersInScene.push({
-            id: charContext.id,
-            name: charContext.name,
-            species: charContext.species,
-          });
+          const { id, name, species } = charContext;
+          if (!charactersInScene.some((c) => c.id === id)) charactersInScene.push({ id, name, species });
 
           // Add appearance if not already present
           if (!charContext.scenesAppearedIn.some((s) => s.sceneId === scene.sceneId)) {
@@ -907,6 +920,13 @@ export class StoryContextService {
       const lighting = extractLighting(promptText, atmosphere, atmosphereText.lighting);
       const weather = atmosphereText.weather || '';
       const cachedDescription = bgData?.visualDescription;
+
+      const sceneAllowPeople = allowsPeopleInScene(
+        productionConfig.renderSettings?.templateId,
+        story.storyCharacters.length,
+        animData,
+        backgroundMode,
+      );
 
       sceneItems.push({
         sceneId: scene.sceneId,
@@ -991,11 +1011,12 @@ export class StoryContextService {
         characterIds: sceneCharIds,
         charactersInScene,
         animationData: stripProviderMetadataFromAnimationBackground(animData),
+        allowPeople: sceneAllowPeople,
         aiVisualDescription: currentDescription(cachedDescription, {
           title: scene.title,
           narration: cleanNarration,
           visualPrompt: cleanPrompt,
-        }),
+        }, { allowPeople: sceneAllowPeople, visualStyle }),
       });
     }
 
@@ -1023,6 +1044,7 @@ export class StoryContextService {
         targetAudience: story.audience || story.ageGroup || 'All ages',
         visualStyle,
         aspectRatio: defaultAspectRatio,
+        backgroundMode,
         productionConfig,
         flowProjectId: story.flowProjectId || null,
         productionStage: story.productionStage || 'script',

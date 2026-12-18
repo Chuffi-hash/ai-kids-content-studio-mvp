@@ -4,11 +4,14 @@ import { Character } from "../../services/character.service";
 import { MusicTrackInfo } from "../../services/editor.service";
 import { AIDirectorNewCharacterInput } from "../../types/editor";
 import {
+  BACKGROUND_MODE_OPTIONS,
+  BackgroundCompositionModeId,
   FPS_OPTIONS,
   getDefaultSubtitleThemeForTemplate,
   OUTPUT_FORMAT_OPTIONS,
   OutputAspectRatioId,
   RESOLUTION_OPTIONS,
+  STORY_GENRE_OPTIONS,
   SUBTITLE_THEME_OPTIONS,
   SubtitleThemeId,
   VIDEO_TEMPLATE_OPTIONS,
@@ -27,6 +30,7 @@ export interface StoryFormState {
   title?: string;
   genre: string;
   visualStyle: string;
+  backgroundMode?: BackgroundCompositionModeId;
   lesson: string;
   sceneCount?: number;
   tone?: string;
@@ -58,6 +62,8 @@ interface StoryBuilderProps {
     language?: string;
     format?: string;
     genre?: string;
+    visualStyle?: string;
+    backgroundMode?: BackgroundCompositionModeId;
     targetDurationSeconds?: number;
     /** kokoro or fish_audio: voices given to new characters and the narrator. */
     voiceEngine?: string;
@@ -74,6 +80,7 @@ const defaultState: StoryFormState = {
   title: "",
   genre: "Adventure",
   visualStyle: "Storybook",
+  backgroundMode: "auto",
   lesson: "",
   sceneCount: undefined,
   tone: "cheerful",
@@ -270,6 +277,8 @@ export default function StoryBuilder({
   const [importLanguage, setImportLanguage] = useState<string>("Hindi");
   const [importVoiceEngine, setImportVoiceEngine] = useState<"kokoro" | "fish_audio" | "edge_tts">("kokoro");
   const [importTemplateId, setImportTemplateId] = useState<string | undefined>(undefined);
+  const [importVisualStyle, setImportVisualStyle] = useState<string>("Auto");
+  const [importBackgroundMode, setImportBackgroundMode] = useState<BackgroundCompositionModeId>("auto");
   const [exampleList, setExampleList] = useState<Array<{ id: string; file: string; title: string; language: string; description: string }>>([]);
 
   useEffect(() => {
@@ -290,11 +299,26 @@ export default function StoryBuilder({
     // Auto-fill title and voice engine from the JSON if available
     try {
       const parsed = JSON.parse(text);
-      if (parsed.title) setImportTitle(parsed.title);
-      if (parsed.voiceEngine) setImportVoiceEngine(parsed.voiceEngine as "kokoro" | "fish_audio" | "edge_tts");
-      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
+      const parsedStory = (parsed.story && typeof parsed.story === 'object') ? parsed.story : {};
+      const t = parsed.title || parsedStory.title;
+      const ve = parsed.voiceEngine || parsedStory.voiceEngine;
+      const tpl = parsed.templateId || parsedStory.templateId;
+      const ar = parsed.aspectRatio || parsedStory.aspectRatio;
+      const gn = parsed.genre || parsedStory.genre;
+      const vs = parsed.visualStyle || parsedStory.visualStyle;
+      const bm = parsed.backgroundMode || parsedStory.backgroundMode;
+      if (t) setImportTitle(t);
+      if (ve) setImportVoiceEngine(ve as "kokoro" | "fish_audio" | "edge_tts");
+      if (tpl) setImportTemplateId(tpl as string);
       else setImportTemplateId(undefined);
-      if (parsed.aspectRatio && ["16:9","9:16","1:1","4:5"].includes(parsed.aspectRatio)) setImportFormat(parsed.aspectRatio as any);
+      if (ar && ["16:9","9:16","1:1","4:5"].includes(ar)) setImportFormat(ar as any);
+      if (gn && typeof gn === 'string') setImportGenre(gn);
+      if (vs && typeof vs === 'string') setImportVisualStyle(vs);
+      if (bm === 'include_characters' || bm === 'environment_only' || bm === 'auto') {
+        setImportBackgroundMode(bm);
+      } else if (tpl === 'poetic-painting' || /oil_painting|easel/i.test(String(vs || ''))) {
+        setImportBackgroundMode('include_characters');
+      }
     } catch {/* not JSON, that's fine */}
   }, []);
   // Auto-read settings from pasted JSON
@@ -302,16 +326,30 @@ export default function StoryBuilder({
     if (!importText.trim()) return;
     try {
       const parsed = JSON.parse(importText);
-      if (parsed.title) setImportTitle(parsed.title);
-      if (parsed.voiceEngine && ['kokoro','fish_audio','edge_tts','edge'].includes(parsed.voiceEngine)) {
-        setImportVoiceEngine((parsed.voiceEngine === 'edge' ? 'edge_tts' : parsed.voiceEngine) as 'kokoro' | 'fish_audio' | 'edge_tts');
+      const parsedStory = (parsed.story && typeof parsed.story === 'object') ? parsed.story : {};
+      const t = parsed.title || parsedStory.title;
+      const ve = parsed.voiceEngine || parsedStory.voiceEngine;
+      const tpl = parsed.templateId || parsedStory.templateId;
+      const ar = parsed.aspectRatio || parsedStory.aspectRatio;
+      const lang = parsed.language || parsedStory.language;
+      const gn = parsed.genre || parsedStory.genre;
+      const vs = parsed.visualStyle || parsedStory.visualStyle;
+      const bm = parsed.backgroundMode || parsedStory.backgroundMode;
+      if (t) setImportTitle(t);
+      if (ve && ['kokoro','fish_audio','edge_tts','edge'].includes(ve)) {
+        setImportVoiceEngine((ve === 'edge' ? 'edge_tts' : ve) as 'kokoro' | 'fish_audio' | 'edge_tts');
       }
-      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
-      if (parsed.aspectRatio && ['16:9','9:16','1:1','4:5'].includes(parsed.aspectRatio)) {
-        setImportFormat(parsed.aspectRatio as any);
+      if (tpl) setImportTemplateId(tpl as string);
+      if (ar && ['16:9','9:16','1:1','4:5'].includes(ar)) {
+        setImportFormat(ar as any);
       }
-      if (parsed.language === 'hi') setImportLanguage('Hindi');
-      else if (parsed.language === 'en') setImportLanguage('English');
+      if (gn && typeof gn === 'string') setImportGenre(gn);
+      if (vs && typeof vs === 'string') setImportVisualStyle(vs);
+      if (bm === 'include_characters' || bm === 'environment_only' || bm === 'auto') {
+        setImportBackgroundMode(bm);
+      }
+      if (lang === 'hi' || lang === 'Hindi') setImportLanguage('Hindi');
+      else if (lang === 'en' || lang === 'English') setImportLanguage('English');
     } catch { /* not JSON — ignore */ }
   }, [importText]);
 
@@ -366,6 +404,8 @@ export default function StoryBuilder({
         language: importLanguage,
         format: importFormat,
         genre: effectiveGenre,
+        visualStyle: importVisualStyle === "Auto" ? undefined : importVisualStyle,
+        backgroundMode: importBackgroundMode,
         targetDurationSeconds: effectiveDuration,
         voiceEngine: importVoiceEngine,
         templateId: importTemplateId,
@@ -603,19 +643,12 @@ export default function StoryBuilder({
                 }}
               >
                 <option value="Auto">✨ Auto-Detect from Script (No Limit)</option>
-                <option value="Educational">Educational & Science</option>
-                <option value="Adventure">Adventure & Quest</option>
-                <option value="Bedtime">Bedtime & Calm</option>
-                <option value="Comedy">Fun & Playful / Comedy</option>
-                <option value="Fantasy">Magic & Fantasy</option>
-                <option value="Moral">Moral & Fable</option>
-                <option value="Sci-Fi">Sci-Fi & Space</option>
-                <option value="Friendship">Friendship & Social</option>
-                <option value="Nature">Nature & Animals</option>
-                <option value="Superhero">Action & Superhero</option>
-                <option value="Mystery">Mystery & Detective</option>
-                <option value="Rhymes">Nursery Rhyme & Music</option>
-                <option value="DailyLife">Everyday Life & Family</option>
+                {STORY_GENRE_OPTIONS.map((g) => (
+                  <option key={g.id} value={g.id}>{g.label}</option>
+                ))}
+                {importGenre !== "Auto" && importGenre !== "custom" && !STORY_GENRE_OPTIONS.some((g) => g.id === importGenre) && (
+                  <option value={importGenre}>{importGenre}</option>
+                )}
                 <option value="custom">✏️ Custom Genre...</option>
               </select>
               {isCustomGenre && (
@@ -623,13 +656,76 @@ export default function StoryBuilder({
                   <input
                     type="text"
                     className="studio-input"
-                    placeholder="Type custom genre (e.g. Space Dinosaurs, Mythology)..."
+                    placeholder="Type custom genre (e.g. PoeticPainting, Mythology)..."
                     value={customGenreInput}
                     onChange={(e) => setCustomGenreInput(e.target.value)}
                     autoFocus
                   />
                 </div>
               )}
+            </div>
+
+            <div className="studio-field">
+              <label className="studio-label">Video Type / Template</label>
+              <select
+                className="studio-input"
+                value={importTemplateId || ""}
+                onChange={(e) => {
+                  const next = e.target.value || undefined;
+                  setImportTemplateId(next);
+                  if (next === "poetic-painting") {
+                    setImportBackgroundMode("include_characters");
+                    if (importVisualStyle === "Auto") setImportVisualStyle("oil_painting_easel");
+                    setImportFormat("9:16");
+                  }
+                }}
+              >
+                <option value="">Auto (Default Story)</option>
+                {VIDEO_TEMPLATE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="studio-field">
+              <label className="studio-label">Background Composition Mode</label>
+              <select
+                className="studio-input"
+                value={importBackgroundMode}
+                onChange={(e) => setImportBackgroundMode(e.target.value as BackgroundCompositionModeId)}
+                title="Choose whether background images stay character-free for 2D rigs or depict characters directly in painted/illustrated art"
+              >
+                {BACKGROUND_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="studio-field">
+              <label className="studio-label">Visual Art Style</label>
+              <select
+                className="studio-input"
+                value={importVisualStyle}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setImportVisualStyle(next);
+                  if (next === "oil_painting_easel" || next === "oil_painting") {
+                    setImportBackgroundMode("include_characters");
+                  }
+                }}
+              >
+                <option value="Auto">Auto (Use Script Style)</option>
+                <option value="storybook_illustration">Storybook Illustration</option>
+                <option value="anime">Anime / Studio Ghibli</option>
+                <option value="oil_painting_easel">Oil Painting on Easel (Poetic Impasto)</option>
+                <option value="oil_painting">Oil Painting (Impasto Canvas)</option>
+                <option value="watercolor">Soft Watercolor</option>
+                <option value="3d_animation">3D Animation</option>
+                <option value="cinematic">Cinematic Realism</option>
+                {!["Auto", "storybook_illustration", "anime", "oil_painting_easel", "oil_painting", "watercolor", "3d_animation", "cinematic"].includes(importVisualStyle) && (
+                  <option value={importVisualStyle}>{importVisualStyle}</option>
+                )}
+              </select>
             </div>
           </div>
 
@@ -1258,17 +1354,28 @@ export default function StoryBuilder({
                       { id: "Friendship", label: "Friendship", icon: "🤝" },
                       { id: "Moral", label: "Moral & Fable", icon: "📖" },
                       { id: "Sci-Fi", label: "Sci-Fi & Space", icon: "🚀" },
+                      { id: "PoeticPainting", label: "Poetic Oil Paint", icon: "🎨" },
+                      { id: "Poetry", label: "Poetry / Shayari", icon: "🪶" },
                       { id: "Custom", label: "Custom...", icon: "✏️" },
                     ].map((g) => (
                       <button
                         key={g.id}
                         type="button"
                         role="radio"
-                        aria-checked={form.genre === g.id || (g.id === "Custom" && !["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi"].includes(form.genre))}
-                        className={`genre-badge-pill ${form.genre === g.id || (g.id === "Custom" && !["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi"].includes(form.genre)) ? "active" : ""}`}
+                        aria-checked={form.genre === g.id || (g.id === "Custom" && !["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi", "PoeticPainting", "Poetry"].includes(form.genre))}
+                        className={`genre-badge-pill ${form.genre === g.id || (g.id === "Custom" && !["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi", "PoeticPainting", "Poetry"].includes(form.genre)) ? "active" : ""}`}
                         onClick={() => {
                           if (g.id === "Custom") {
                             setForm((prev) => ({ ...prev, genre: customAiGenreInput || "Custom" }));
+                          } else if (g.id === "PoeticPainting") {
+                            setForm((prev) => ({
+                              ...prev,
+                              genre: g.id,
+                              visualStyle: "oil_painting_easel",
+                              templateId: "poetic-painting",
+                              backgroundMode: "include_characters",
+                              format: "9:16",
+                            }));
                           } else {
                             setForm((prev) => ({ ...prev, genre: g.id }));
                           }
@@ -1279,7 +1386,7 @@ export default function StoryBuilder({
                       </button>
                     ))}
                   </div>
-                  {(!["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi"].includes(form.genre) || form.genre === "Custom") && (
+                  {(!["Adventure", "Bedtime", "Comedy", "Educational", "Fantasy", "Friendship", "Moral", "Sci-Fi", "PoeticPainting", "Poetry"].includes(form.genre) || form.genre === "Custom") && (
                     <div style={{ marginTop: "10px" }}>
                       <input
                         type="text"
@@ -1336,20 +1443,51 @@ export default function StoryBuilder({
                         id="studio-visual-style-select"
                         className="studio-input"
                         value={form.visualStyle}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextStyle = e.target.value;
                           setForm((prev) => ({
                             ...prev,
-                            visualStyle: e.target.value,
-                          }))
-                        }
+                            visualStyle: nextStyle,
+                            ...(nextStyle === "oil_painting_easel" || nextStyle === "oil_painting"
+                              ? { backgroundMode: "include_characters" as const }
+                              : {}),
+                          }));
+                        }}
                       >
                         <option value="Storybook">Storybook Vector</option>
                         <option value="Cartoon">Vibrant Cartoon</option>
                         <option value="Watercolor">Soft Watercolor</option>
                         <option value="3D Cute">3D Playful</option>
+                        <option value="oil_painting_easel">Oil Painting on Easel (Poetic Impasto)</option>
+                        <option value="oil_painting">Oil Painting (Impasto Canvas)</option>
+                        <option value="anime">Anime / Studio Ghibli</option>
                       </select>
                     </div>
                   </div>
+                </div>
+
+                {/* Background Composition Mode */}
+                <div className="studio-control-block">
+                  <label htmlFor="studio-bg-mode-select" className="studio-label">
+                    Background Character Mode
+                  </label>
+                  <select
+                    id="studio-bg-mode-select"
+                    className="studio-input"
+                    value={form.backgroundMode || "auto"}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        backgroundMode: e.target.value as BackgroundCompositionModeId,
+                      }))
+                    }
+                  >
+                    {BACKGROUND_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Output & Production Controls (Used by AI Director Complete Video) */}

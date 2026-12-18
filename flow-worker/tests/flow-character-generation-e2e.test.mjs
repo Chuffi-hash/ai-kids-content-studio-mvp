@@ -743,6 +743,7 @@ test("Google Flow Character Generation E2E Suite (17 Conditions)", async (t) => 
 
   await t.test("Condition 17: All 21 character lifecycle events are supported and emitted with required metadata", async () => {
     const worker = new FlowBrowserWorker();
+    worker.waitForFlowPageReady = async () => ({ ready: true });
     const eventsLogged = [];
     worker.emitLifecycleLog = (event, job, extra = {}) => {
       eventsLogged.push({ event, extra, job });

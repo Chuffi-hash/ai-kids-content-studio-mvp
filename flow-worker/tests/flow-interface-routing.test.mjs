@@ -174,7 +174,7 @@ describe("Google Flow Interface Routing, Route Detection, Done Workflow & Sessio
         count: 1,
         visible: true,
         enabled: true,
-        text: "Enchanted castle in the clouds",
+        text: "",
       });
       promptLoc.fill = async (val) => {
         filledValue = val;
@@ -340,7 +340,7 @@ describe("Google Flow Interface Routing, Route Detection, Done Workflow & Sessio
         count: 1,
         visible: true,
         enabled: true,
-        text: "Make it rainy and darker",
+        text: "",
       });
       editPromptLoc.fill = async (val) => {
         filledText = val;

@@ -26,6 +26,39 @@ import { randomUUID } from 'crypto';
 import { FountainParser } from './fountain-parser.js';
 import { ProductionBreakdownExtractor } from './production-breakdown.js';
 import { PromptSynthesizer, DEFAULT_PROJECT_LOOK } from './prompt-synthesizer.js';
+import { allowsPeopleInScene } from '../../google-flow/generation-prompt.service.js';
+import {
+  composePainterlyEaselPrompt,
+  extractPainterlySpecFromText,
+  isOilPaintingEaselStyle,
+  normalizePainterlySpec,
+  type PainterlyEaselSpec,
+} from '../../google-flow/painterly-prompt.js';
+
+function normalizeParsedBackgroundMode(
+  raw: unknown,
+  explicitBool?: unknown,
+): 'auto' | 'environment_only' | 'include_characters' | undefined {
+  if (explicitBool === true) return 'include_characters';
+  if (explicitBool === false) return 'environment_only';
+  if (typeof raw !== 'string') return undefined;
+  const clean = raw.trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (
+    clean === 'include_characters' ||
+    clean === 'with_characters' ||
+    clean === 'characters_in_background' ||
+    clean === 'painted' ||
+    clean === 'allow_people' ||
+    clean === 'true'
+  ) {
+    return 'include_characters';
+  }
+  if (clean === 'environment_only' || clean === 'empty_plate' || clean === 'no_characters' || clean === 'false') {
+    return 'environment_only';
+  }
+  if (clean === 'auto') return 'auto';
+  return undefined;
+}
 import {
   resolveEffectiveLanguage,
   resolveCanonicalVoiceForCharacter,
@@ -201,6 +234,11 @@ export function parseCharacterActionSequence(
       continue;
     }
     if (item.action === 'turn' && /^\s*(?:on|off|up|down)\b/i.test(clean.slice(item.end))) {
+      matches.splice(index, 1);
+      continue;
+    }
+    // "turns the page/leaf/book" is an object interaction, not a body-turn animation.
+    if (item.action === 'turn' && /^\s*(?:the\s+)?(?:page|pages|leaf|leaves|book|card|corner|knob|handle|key|dial|wheel)\b/i.test(clean.slice(item.end))) {
       matches.splice(index, 1);
     }
   }
@@ -630,10 +668,15 @@ export function normalizeAnimationAction(
     return { action: 'idle' };
   }
 
-  // 1. Directional turns (supported by the vector preview and export engines)
+  // 1. Directional turns (supported by the vector preview and export engines).
+  // Exclude "turns the page/leaf/book" — that is an object interaction, not a body turn.
+  const isTurningObject = /\bturn(?:s|ed|ing)?\s+(?:the\s+)?(?:page|pages|leaf|leaves|book|card|corner|knob|handle|key|dial|wheel)\b/i.test(clean)
+    || /पन्ना\s+(?:पलट|घुमा)|पेज\s+(?:पलट|घुमा)/iu.test(clean);
   if (
-    matchesEnglish(/\b(turn|turns|turning|turnaround|spin|spins|spinning|rotate|rotates|rotating)\b/i) || matchesEnglish(/\bface(?:s|d|ing)?\s+(?:left|right|front|back|away|toward|towards|the camera|camera)\b/i) ||
-    matchesHindi(['मुड़ता', 'मुड़ती', 'मुड़ते', 'घूमता', 'घूमती', 'घूमते', 'पीछे मुड़', 'सामने मुड़'])
+    !isTurningObject && (
+      matchesEnglish(/\b(turn|turns|turning|turnaround|spin|spins|spinning|rotate|rotates|rotating)\b/i) || matchesEnglish(/\bface(?:s|d|ing)?\s+(?:left|right|front|back|away|toward|towards|the camera|camera)\b/i) ||
+      matchesHindi(['मुड़ता', 'मुड़ती', 'मुड़ते', 'घूमता', 'घूमती', 'घूमते', 'पीछे मुड़', 'सामने मुड़'])
+    )
   ) {
     return { action: 'turn' };
   }
@@ -796,6 +839,8 @@ export interface ParseScriptOptions {
   desiredDurationSeconds?: number;
   visualStyle?: string;
   genre?: string;
+  templateId?: string;
+  backgroundMode?: string;
   look?: Partial<ProjectLookDNA>;
   existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
   platform?: string;
@@ -811,6 +856,7 @@ function normalizePanels(
   declaredCharacters: Array<{ name: string }>,
   warnAt: (path: string, code: string, severity: 'info' | 'warning' | 'error', message: string, sceneNumber?: number, suggestion?: string) => void,
   nameAppearsIn: (name: string, text: string) => boolean,
+  allowPeople = false,
 ): Array<{ label?: string; backgroundPrompt: string }> | undefined {
   const raw = sc as Record<string, unknown>;
 
@@ -824,14 +870,16 @@ function normalizePanels(
       .filter((p) => p.backgroundPrompt.length > 0)
       .slice(0, 4);
     if (normalised.length >= 2) {
-      normalised.forEach((p, i) => {
-        const mentioned = declaredCharacters.filter((c) => nameAppearsIn(c.name, p.backgroundPrompt));
-        if (mentioned.length > 0) {
-          warnAt(`${scenePath}.panels[${i}].backgroundPrompt`, 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
-            `Scene ${sceneNumber}: panels[${i}].backgroundPrompt mentions ${mentioned.map((c) => c.name).join(', ')}. Backgrounds are rendered as empty plates.`,
-            sceneNumber, 'Describe only the environment and put characters in characterActions.');
-        }
-      });
+      if (!allowPeople) {
+        normalised.forEach((p, i) => {
+          const mentioned = declaredCharacters.filter((c) => nameAppearsIn(c.name, p.backgroundPrompt));
+          if (mentioned.length > 0) {
+            warnAt(`${scenePath}.panels[${i}].backgroundPrompt`, 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
+              `Scene ${sceneNumber}: panels[${i}].backgroundPrompt mentions ${mentioned.map((c) => c.name).join(', ')}. Backgrounds are rendered as empty plates.`,
+              sceneNumber, 'Describe only the environment and put characters in characterActions.');
+          }
+        });
+      }
       return normalised;
     }
   }
@@ -846,14 +894,16 @@ function normalizePanels(
         { label: String(tvn.pastLabel || tvn.past_label || 'Then').trim() || undefined, backgroundPrompt: pastP },
         { label: String(tvn.presentLabel || tvn.present_label || 'Now').trim() || undefined, backgroundPrompt: presentP },
       ];
-      panels.forEach((p, i) => {
-        const mentioned = declaredCharacters.filter((c) => nameAppearsIn(c.name, p.backgroundPrompt));
-        if (mentioned.length > 0) {
-          warnAt(`${scenePath}.thenVsNow[${i}]`, 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
-            `Scene ${sceneNumber}: thenVsNow panel ${i} mentions ${mentioned.map((c) => c.name).join(', ')}. Backgrounds are rendered as empty plates.`,
-            sceneNumber, 'Describe only the environment and put characters in characterActions.');
-        }
-      });
+      if (!allowPeople) {
+        panels.forEach((p, i) => {
+          const mentioned = declaredCharacters.filter((c) => nameAppearsIn(c.name, p.backgroundPrompt));
+          if (mentioned.length > 0) {
+            warnAt(`${scenePath}.thenVsNow[${i}]`, 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
+              `Scene ${sceneNumber}: thenVsNow panel ${i} mentions ${mentioned.map((c) => c.name).join(', ')}. Backgrounds are rendered as empty plates.`,
+              sceneNumber, 'Describe only the environment and put characters in characterActions.');
+          }
+        });
+      }
       return panels;
     }
   }
@@ -934,7 +984,8 @@ export class IntelligentScriptParser {
       'title', 'language', 'platform', 'target platform', 'aspect ratio', 'video ratio',
       'target audience', 'audience', 'target duration', 'duration', 'hook', 'opening hook',
       'opening line', 'call to action', 'cta', 'outro', 'logline', 'synopsis', 'lesson',
-      'moral', 'genre',
+      'moral', 'genre', 'visual style', 'art style', 'template', 'template id', 'video template',
+      'background mode', 'background characters', 'background composition',
     ]);
     for (const headerLine of scopedHeaderLines) {
       const match = headerLine.trim().match(/^(?:\*{1,2})?([\p{L}\p{N} _-]+?)(?:\*{1,2})?\s*:\s*(.+)$/u);
@@ -959,12 +1010,28 @@ export class IntelligentScriptParser {
     const subtitleStyle = titlePage['subtitle style'] || titlePage['caption style'] || '';
     let logline = globalValue('logline') || globalValue('synopsis') || '';
     let lesson = globalValue('lesson') || globalValue('moral') || '';
+    const storyVisualStyle = options.visualStyle || globalValue('visual style') || globalValue('art style') || undefined;
+    const storyTemplateId = options.templateId || globalValue('template id') || globalValue('template') || globalValue('video template') || undefined;
+    const storyBackgroundMode =
+      normalizeParsedBackgroundMode(
+        options.backgroundMode ?? globalValue('background mode') ?? globalValue('background composition'),
+        globalValue('background characters') === 'true'
+          ? true
+          : globalValue('background characters') === 'false'
+            ? false
+            : undefined,
+      ) ||
+      (storyTemplateId === 'poetic-painting' || isOilPaintingEaselStyle({ visualStyle: storyVisualStyle, templateId: storyTemplateId, genre: options.genre || titlePage['genre'] })
+        ? 'include_characters'
+        : undefined);
     
     // Auto-detect genre if not explicitly provided
     let genre = options.genre || titlePage['genre'];
     if (!genre || genre === 'Auto') {
       const lower = text.toLowerCase();
-      if (lower.includes('lullaby') || lower.includes('sleep') || lower.includes('bedtime') || lower.includes('night')) {
+      if (lower.includes('oil painting') || lower.includes("artist's easel") || lower.includes('impasto')) {
+        genre = 'PoeticPainting';
+      } else if (lower.includes('lullaby') || lower.includes('sleep') || lower.includes('bedtime') || lower.includes('night')) {
         genre = 'Bedtime';
       } else if (lower.includes('space') || lower.includes('planet') || lower.includes('rocket') || lower.includes('galaxy') || lower.includes('alien')) {
         genre = 'Sci-Fi';
@@ -1156,6 +1223,8 @@ export class IntelligentScriptParser {
       // Pip's first line): resolved again once the whole scene has been read.
       const deferredActions: Array<{ actionText: string; value: string; raw: string; line: number }> = [];
       const explicitEffects: string[] = [];
+      let sceneBackgroundMode: string | undefined;
+      const scenePaintingSlots: PainterlyEaselSpec = {};
 
       let pendingEmotion: string | undefined;
       let pendingExpression: string | undefined;
@@ -1258,9 +1327,29 @@ export class IntelligentScriptParser {
             }
           } else if (pi.key === 'end_screen_text' || pi.key === 'end_screen') {
             endScreenText = endScreenText ? `${endScreenText} ${pi.value}` : pi.value;
+          } else if (pi.key === 'background_mode') {
+            sceneBackgroundMode = normalizeParsedBackgroundMode(pi.value) || sceneBackgroundMode;
+          } else if (pi.key === 'painting_slot') {
+            const rawLabel = String(pi.metadata?.originalKey || '').trim().toLowerCase();
+            if (rawLabel.includes('symbolic') || rawLabel === 'object') scenePaintingSlots.symbolicObject = pi.value.trim();
+            else if (rawLabel.includes('foreground')) scenePaintingSlots.foreground = pi.value.trim();
+            else if (rawLabel.includes('background color')) scenePaintingSlots.backgroundColor = pi.value.trim();
+            else if (rawLabel.includes('subject color')) scenePaintingSlots.subjectColor = pi.value.trim();
+            else if (rawLabel.includes('accent')) scenePaintingSlots.accentColor = pi.value.trim();
+            else scenePaintingSlots.subject = pi.value.trim();
           } else if (pi.key === 'character_consistency' || pi.key === 'visual_style') {
             globalContinuity[pi.key] = pi.value;
           } else if (pi.key === 'character_action') {
+            const rawLabel = String(pi.metadata?.originalKey || '').trim().toLowerCase();
+            const hasPainterlySignals =
+              Object.keys(scenePaintingSlots).length > 0 ||
+              sceneBackgroundMode === 'include_characters' ||
+              storyBackgroundMode === 'include_characters' ||
+              isOilPaintingEaselStyle({ visualStyle: storyVisualStyle, templateId: storyTemplateId, genre });
+            if (rawLabel === 'pose' && hasPainterlySignals && !pi.actor) {
+              scenePaintingSlots.pose = pi.value.trim();
+              continue;
+            }
             let actor = (pi.actor || pi.metadata?.characterName || pi.metadata?.actor || '').trim();
             if (/^(?:character|पात्र|char|action|क्रिया|अभिनय)$/i.test(actor)) actor = '';
             let actionText = pi.value.trim();
@@ -1546,9 +1635,27 @@ export class IntelligentScriptParser {
 
       // 6. Synthesize background prompt with Look DNA
       const effectiveSceneTime = sceneTimeOfDay || breakdown.lighting.timeOfDay || 'DAY';
-      const effectiveVisualStyle = titlePage['visual style'] || titlePage['art style'] || options.look?.format;
+      const effectiveVisualStyle = storyVisualStyle || titlePage['visual style'] || titlePage['art style'] || options.look?.format;
+      const effectiveSceneBgMode = sceneBackgroundMode || storyBackgroundMode;
+      const paintingSpec =
+        Object.keys(scenePaintingSlots).length > 0
+          ? {
+              ...scenePaintingSlots,
+              ...(globalContinuity.mood ? { mood: String(globalContinuity.mood) } : {}),
+            }
+          : extractPainterlySpecFromText(visualPrompt);
+      const effectiveAllowPeople =
+        allowsPeopleInScene(storyTemplateId, declaredCharacters.length, undefined, effectiveSceneBgMode) ||
+        Boolean(paintingSpec) ||
+        isOilPaintingEaselStyle({ visualStyle: effectiveVisualStyle, templateId: storyTemplateId, genre, promptText: visualPrompt });
+
+      const effectiveExplicitPrompt =
+        !visualPrompt && paintingSpec
+          ? composePainterlyEaselPrompt(paintingSpec, { aspectRatio })
+          : visualPrompt;
+
       const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
-        explicitPrompt: visualPrompt,
+        explicitPrompt: effectiveExplicitPrompt,
         sceneTitle: titleClean,
         locationName: canonicalLocName,
         timeOfDay: effectiveSceneTime,
@@ -1557,6 +1664,8 @@ export class IntelligentScriptParser {
         aspectRatio,
         visualStyle: effectiveVisualStyle,
         look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
+        allowPeople: effectiveAllowPeople,
+        paintingSpec,
       });
 
       parsedScenes.push({
@@ -1572,6 +1681,8 @@ export class IntelligentScriptParser {
         durationSeconds: sceneDuration,
         durationConfidence,
         visualPrompt: finalPrompt,
+        ...(effectiveSceneBgMode ? { backgroundMode: effectiveSceneBgMode } : {}),
+        ...(paintingSpec ? { paintingSpec } : {}),
         narration,
         dialogue: dialogueLines,
         characterActions,
@@ -1668,6 +1779,9 @@ export class IntelligentScriptParser {
       logline,
       lesson,
       genre,
+      visualStyle: storyVisualStyle,
+      templateId: storyTemplateId,
+      backgroundMode: storyBackgroundMode || (parsedScenes.some((s) => s.backgroundMode === 'include_characters') ? 'include_characters' : undefined),
       look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       bibles,
       characters: declaredCharacters,
@@ -1711,6 +1825,18 @@ export class IntelligentScriptParser {
     let hook = storyObj.hook || storyObj.openingHook || json.hook || '';
     let callToAction = storyObj.callToAction || storyObj.cta || json.callToAction || json.cta || '';
     const genre = options.genre || storyObj.genre || json.genre || 'Educational';
+    const storyVisualStyle = options.visualStyle || storyObj.visualStyle || json.visualStyle || undefined;
+    const storyTemplateId = options.templateId || storyObj.templateId || json.templateId || undefined;
+    const explicitStoryBgMode = normalizeParsedBackgroundMode(
+      options.backgroundMode ?? storyObj.backgroundMode ?? json.backgroundMode,
+      storyObj.backgroundWithCharacters ?? json.backgroundWithCharacters ?? storyObj.includeCharactersInBackground ?? json.includeCharactersInBackground,
+    );
+    const storyBackgroundMode =
+      explicitStoryBgMode ||
+      (storyTemplateId === 'poetic-painting' ||
+      isOilPaintingEaselStyle({ visualStyle: storyVisualStyle, templateId: storyTemplateId, genre })
+        ? 'include_characters'
+        : undefined);
     const logline = storyObj.logline || storyObj.synopsis || storyObj.summary || json.logline || '';
     const lesson = storyObj.lesson || storyObj.moral || json.lesson || '';
     const warnings: ScriptWarning[] = [];
@@ -2349,23 +2475,46 @@ export class IntelligentScriptParser {
         });
       }
 
+      const sceneBgMode =
+        normalizeParsedBackgroundMode(
+          sc.backgroundMode ?? sc.background?.mode,
+          sc.background?.includeCharacters ?? sc.backgroundWithCharacters,
+        ) || storyBackgroundMode;
+      const paintingSpec = normalizePainterlySpec(
+        sc.paintingSpec ?? sc.oilPainting ?? sc.painterly ?? sc.background?.paintingSpec,
+      );
+      const sceneAllowPeople =
+        allowsPeopleInScene(storyTemplateId, declaredCharacters.length, undefined, sceneBgMode) ||
+        Boolean(paintingSpec) ||
+        isOilPaintingEaselStyle({
+          visualStyle: storyVisualStyle,
+          templateId: storyTemplateId,
+          genre,
+          promptText: typeof sc.background === 'object' ? sc.background?.prompt : sc.backgroundPrompt,
+        });
+
       // Background prompt
       // Parse optional comparison panels block (accepts: panels, thenVsNow, comparison, splitScreen, beforeAfter, left/right)
-      const parsedPanels = normalizePanels(sc, sceneNumber, scenePath, declaredCharacters, warnAt, nameAppearsIn);
+      const parsedPanels = normalizePanels(sc, sceneNumber, scenePath, declaredCharacters, warnAt, nameAppearsIn, sceneAllowPeople);
 
       // backgroundPrompt — falls back to panels[0].backgroundPrompt for single-image compatibility
-      const explicitPrompt =
+      const rawExplicitPrompt =
         typeof sc.background === 'object' && sc.background !== null
           ? sc.background.prompt || ''
           : typeof sc.background === 'string'
             ? sc.background
             : sc.backgroundPrompt || sc.environmentPrompt || sc.imagePrompt || sc.visualPrompt || sc.visualDescription
               || (parsedPanels && parsedPanels.length > 0 ? parsedPanels[0].backgroundPrompt : '') || '';
+      const resolvedPaintingSpec = paintingSpec || extractPainterlySpecFromText(rawExplicitPrompt);
+      const explicitPrompt =
+        !rawExplicitPrompt && resolvedPaintingSpec
+          ? composePainterlyEaselPrompt(resolvedPaintingSpec, { aspectRatio })
+          : rawExplicitPrompt;
 
       if (!explicitPrompt) {
         warnAt(scenePath + '.backgroundPrompt', 'MISSING_BACKGROUND_PROMPT', 'info',
           'Scene ' + sceneNumber + ' has no backgroundPrompt; one was composed from the title and location.', sceneNumber);
-      } else {
+      } else if (!sceneAllowPeople) {
         const mentioned = declaredCharacters.filter((character) => nameAppearsIn(character.name, String(explicitPrompt)));
         if (mentioned.length > 0) {
           warnAt(scenePath + '.backgroundPrompt', 'BACKGROUND_MENTIONS_CHARACTER', 'warning',
@@ -2381,8 +2530,10 @@ export class IntelligentScriptParser {
         sceneText: narration,
         cameraDirection: cameraDirection || undefined,
         aspectRatio,
-        visualStyle: storyObj.visualStyle || json.visualStyle || options.look?.format,
+        visualStyle: storyVisualStyle || options.look?.format,
         look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
+        allowPeople: sceneAllowPeople,
+        paintingSpec: resolvedPaintingSpec,
       });
 
       // Breakdown
@@ -2456,6 +2607,8 @@ export class IntelligentScriptParser {
         durationSeconds,
         durationConfidence,
         visualPrompt: finalPrompt,
+        ...(sceneBgMode ? { backgroundMode: sceneBgMode } : {}),
+        ...(resolvedPaintingSpec ? { paintingSpec: resolvedPaintingSpec } : {}),
         narration,
         dialogue: dialogueLines,
         characterActions,
@@ -2538,6 +2691,9 @@ export class IntelligentScriptParser {
       logline,
       lesson,
       genre,
+      visualStyle: storyVisualStyle,
+      templateId: storyTemplateId,
+      backgroundMode: storyBackgroundMode || (parsedScenes.some((s) => s.backgroundMode === 'include_characters') ? 'include_characters' : undefined),
       look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
       bibles,
       characters: declaredCharacters,
@@ -2584,6 +2740,8 @@ export class IntelligentScriptParser {
         summary: s.summary || s.title,
         durationSeconds: s.durationSeconds,
         visualPrompt: s.visualPrompt,
+        ...(s.backgroundMode ? { backgroundMode: s.backgroundMode } : {}),
+        ...(s.paintingSpec ? { paintingSpec: s.paintingSpec } : {}),
         narration: s.narration,
         dialogue: s.dialogue.map((d) => ({
           id: d.id,
@@ -2622,6 +2780,9 @@ export class IntelligentScriptParser {
       hook: ir.hook,
       callToAction: ir.callToAction,
       genre: ir.genre,
+      visualStyle: ir.visualStyle,
+      templateId: ir.templateId,
+      backgroundMode: ir.backgroundMode,
       originalScript: ir.originalText,
       bibles: ir.bibles,
       globalContinuity: ir.globalContinuity,

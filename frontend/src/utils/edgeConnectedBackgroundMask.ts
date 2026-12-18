@@ -79,6 +79,11 @@ export function createEdgeConnectedBackgroundMask(
     throw new Error('The image pixel buffer does not match its dimensions.');
   }
 
+  const corners = [0, width - 1, (height - 1) * width, totalPixels - 1];
+  if (corners.every((pixel) => pixels[pixel * 4 + 3] < 12)) {
+    throw new Error('This picture is already transparent, so there is no background to remove.');
+  }
+
   const background = estimateBackgroundColor(pixels, width, height);
   const visited = new Uint8Array(totalPixels);
   const backgroundMask = new Uint8Array(totalPixels);

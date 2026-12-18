@@ -12,6 +12,7 @@ import {
 } from "./prompts.mjs";
 import {
   detectImageType,
+  detectMediaType,
   parseImageDimensions,
   safeFilename,
 } from "./image-validation.mjs";
@@ -44,6 +45,7 @@ export {
 export const FLOW_TAB_ROLES = Object.freeze({
   BACKGROUND: "background",
   CHARACTER: "character",
+  OVERLAY: "overlay",
 });
 
 export const FLOW_TAB_METADATA_KEY = "ai-kids-content-studio.flow-tab-metadata";
@@ -53,6 +55,7 @@ export function getJobPageRole(job) {
 
   const targetType = job.targetType ? String(job.targetType).toLowerCase() : null;
   const pageRole = job.pageRole ? String(job.pageRole).toLowerCase() : null;
+  const assetType = job.assetType ? String(job.assetType).toLowerCase() : null;
 
   // Strict check against contradiction
   if (targetType === "character" && pageRole && pageRole !== FLOW_TAB_ROLES.CHARACTER) {
@@ -71,8 +74,20 @@ export function getJobPageRole(job) {
     throw err;
   }
 
+  if (targetType === "overlay" && pageRole && pageRole !== FLOW_TAB_ROLES.OVERLAY) {
+    const err = new Error(
+      `FLOW_JOB_ROLE_MISMATCH: Job specifies targetType "${job.targetType}" but conflicting pageRole "${job.pageRole}".`
+    );
+    err.code = "FLOW_JOB_ROLE_MISMATCH";
+    throw err;
+  }
+
   if (pageRole === FLOW_TAB_ROLES.CHARACTER || targetType === "character") {
     return FLOW_TAB_ROLES.CHARACTER;
+  }
+
+  if (pageRole === FLOW_TAB_ROLES.OVERLAY || targetType === "overlay" || (!targetType && assetType === "overlay")) {
+    return FLOW_TAB_ROLES.OVERLAY;
   }
 
   if (pageRole === FLOW_TAB_ROLES.BACKGROUND || targetType === "background") {
@@ -175,6 +190,51 @@ const VALID_ASSET_TYPES = new Set([
   "custom",
 ]);
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_OVERLAY_MEDIA_BYTES = 50 * 1024 * 1024;
+
+// Flow sets the address first and renders later. On a saved character it even shows a
+// temporary "Describe your character" box before the real editor, so each page is
+// recognised by its own component and prompt label, never by its address alone.
+const FLOW_PAGE_READY_RULES = Object.freeze({
+  "character-editor": {
+    root: "flow-character-edit-page",
+    promptLabel: "what do you want to change",
+    requiredImage: "flow-character-edit-page img.preview-image",
+    imagesRequired: true,
+  },
+  "character-create": {
+    root: "flow-character-page",
+    promptLabel: "describe your character",
+  },
+  project: {
+    root: "flow-project-page",
+    promptLabel: "what do you want to create",
+  },
+  "image-editor": {
+    root: null,
+    promptLabel: "what do you want to change",
+  },
+});
+
+/** page.goto, retried when a second navigation in the same tab cancels this one. */
+export async function gotoFlowPage(page, url, options, retryDelayMs = 1000) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await page.goto(url, options);
+    } catch (error) {
+      if (!/ERR_ABORTED|interrupted by another navigation/i.test(error?.message || "") || attempt >= 3) throw error;
+      console.warn(`[FlowBrowser] Another navigation interrupted ${url}; trying again (${attempt}/2).`);
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
+  }
+}
+
+function normalizePromptText(value) {
+  return String(value ?? "")
+    .replace(/[\u200B\u2060\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export function getFirstLocator(loc) {
   if (!loc) return null;
@@ -263,6 +323,11 @@ export function isFlowUrl(value) {
   } catch {
     return false;
   }
+}
+
+// Flow sends a tab here when it does not (or does not yet) see a signed-in account.
+export function isFlowSignedOutUrl(value) {
+  return isFlowUrl(value) && /^(\/flow)?\/about(\/|$)/.test(new URL(value).pathname);
 }
 
 export function isValidFlowDownloadSource(page, activePageOrWorker, context) {
@@ -355,7 +420,14 @@ export class FlowBrowserWorker {
   }
 
   setActiveJob(job, role = null) {
-    const assignedRole = role || job?.pageRole || (job?.targetType === "character" ? FLOW_TAB_ROLES.CHARACTER : FLOW_TAB_ROLES.BACKGROUND);
+    const assignedRole =
+      role ||
+      job?.pageRole ||
+      (job?.targetType === "character"
+        ? FLOW_TAB_ROLES.CHARACTER
+        : job?.targetType === "overlay"
+          ? FLOW_TAB_ROLES.OVERLAY
+          : FLOW_TAB_ROLES.BACKGROUND);
     if (job) {
       this.activeJobsByRole.set(assignedRole, job.id);
       if (assignedRole === FLOW_TAB_ROLES.BACKGROUND) {
@@ -374,8 +446,12 @@ export class FlowBrowserWorker {
 
     const existing = this.pageMetadata.get(page);
     const requestedRole = metadata.role || existing?.role || FLOW_TAB_ROLES.BACKGROUND;
-    if (requestedRole !== FLOW_TAB_ROLES.BACKGROUND && requestedRole !== FLOW_TAB_ROLES.CHARACTER) {
-      throw new Error(`Invalid Flow page role: ${requestedRole}. Expected "background" or "character".`);
+    if (
+      requestedRole !== FLOW_TAB_ROLES.BACKGROUND &&
+      requestedRole !== FLOW_TAB_ROLES.CHARACTER &&
+      requestedRole !== FLOW_TAB_ROLES.OVERLAY
+    ) {
+      throw new Error(`Invalid Flow page role: ${requestedRole}. Expected "background", "character", or "overlay".`);
     }
 
     const currentUrl = typeof page.url === "function" ? page.url() : String(page.url || "");
@@ -398,7 +474,11 @@ export class FlowBrowserWorker {
     const purpose =
       metadata.purpose ||
       existing?.purpose ||
-      (role === FLOW_TAB_ROLES.CHARACTER ? "character-generation" : "scene-background");
+      (role === FLOW_TAB_ROLES.CHARACTER
+        ? "character-generation"
+        : role === FLOW_TAB_ROLES.OVERLAY
+          ? "overlay-generation"
+          : "scene-background");
 
     // A page can own one role only, and a role can point to one page only.
     // Clear all previous mappings before publishing the new assignment.
@@ -449,7 +529,8 @@ export class FlowBrowserWorker {
     const previousWrite = this.tabMetadataWriteChains.get(page) || Promise.resolve();
     const roleIsValid =
       meta?.role === FLOW_TAB_ROLES.BACKGROUND ||
-      meta?.role === FLOW_TAB_ROLES.CHARACTER;
+      meta?.role === FLOW_TAB_ROLES.CHARACTER ||
+      meta?.role === FLOW_TAB_ROLES.OVERLAY;
     const payload = roleIsValid
       ? JSON.stringify({
           tabId: meta.tabId,
@@ -510,7 +591,8 @@ export class FlowBrowserWorker {
       if (
         !marker ||
         (marker.role !== FLOW_TAB_ROLES.BACKGROUND &&
-          marker.role !== FLOW_TAB_ROLES.CHARACTER)
+          marker.role !== FLOW_TAB_ROLES.CHARACTER &&
+          marker.role !== FLOW_TAB_ROLES.OVERLAY)
       ) {
         return null;
       }
@@ -554,7 +636,11 @@ export class FlowBrowserWorker {
     if (!page || (typeof page.isClosed === "function" && page.isClosed())) {
       return false;
     }
-    if (role !== FLOW_TAB_ROLES.BACKGROUND && role !== FLOW_TAB_ROLES.CHARACTER) {
+    if (
+      role !== FLOW_TAB_ROLES.BACKGROUND &&
+      role !== FLOW_TAB_ROLES.CHARACTER &&
+      role !== FLOW_TAB_ROLES.OVERLAY
+    ) {
       return false;
     }
     const routeRole = this.getFlowRouteRole(page);
@@ -644,8 +730,12 @@ export class FlowBrowserWorker {
 
   setFlowPageRole(page, role, projectId = null, purpose = null) {
     if (!page) throw new Error("A valid page is required to assign role.");
-    if (role !== FLOW_TAB_ROLES.BACKGROUND && role !== FLOW_TAB_ROLES.CHARACTER) {
-      throw new Error(`Invalid Flow page role: ${role}. Expected "background" or "character".`);
+    if (
+      role !== FLOW_TAB_ROLES.BACKGROUND &&
+      role !== FLOW_TAB_ROLES.CHARACTER &&
+      role !== FLOW_TAB_ROLES.OVERLAY
+    ) {
+      throw new Error(`Invalid Flow page role: ${role}. Expected "background", "character", or "overlay".`);
     }
     return this.registerFlowPage(page, { role, projectId, purpose });
   }
@@ -685,7 +775,13 @@ export class FlowBrowserWorker {
 
   getPageForJob(job) {
     if (!job) return this.getFlowPage(FLOW_TAB_ROLES.BACKGROUND);
-    const role = job.pageRole || (job.targetType === "character" ? FLOW_TAB_ROLES.CHARACTER : FLOW_TAB_ROLES.BACKGROUND);
+    const role =
+      job.pageRole ||
+      (job.targetType === "character"
+        ? FLOW_TAB_ROLES.CHARACTER
+        : job.targetType === "overlay"
+          ? FLOW_TAB_ROLES.OVERLAY
+          : FLOW_TAB_ROLES.BACKGROUND);
     return this.getFlowPage(role);
   }
 
@@ -700,7 +796,13 @@ export class FlowBrowserWorker {
 
     this.emitLifecycleLog("FLOW_JOB_ROLE_VALIDATED", job, {
       workerJobId: job.id,
-      targetType: job.targetType || (targetRole === FLOW_TAB_ROLES.CHARACTER ? "character" : "background"),
+      targetType:
+        job.targetType ||
+        (targetRole === FLOW_TAB_ROLES.CHARACTER
+          ? "character"
+          : targetRole === FLOW_TAB_ROLES.OVERLAY
+            ? "overlay"
+            : "background"),
       pageRole: targetRole,
       timestamp: new Date().toISOString(),
     });
@@ -792,7 +894,7 @@ export class FlowBrowserWorker {
           ? job.googleFlowEditUrl
           : `https://flow.google.com/project/${encodeURIComponent(targetProjectId)}`);
       if (typeof page.goto === "function") {
-        await page.goto(targetUrl, {
+        await gotoFlowPage(page, targetUrl, {
           waitUntil: "domcontentloaded",
           timeout: 60000,
         });
@@ -809,7 +911,13 @@ export class FlowBrowserWorker {
 
     this.emitLifecycleLog("FLOW_JOB_PAGE_RESOLVED", job, {
       workerJobId: job.id,
-      targetType: job.targetType || (targetRole === FLOW_TAB_ROLES.CHARACTER ? "character" : "background"),
+      targetType:
+        job.targetType ||
+        (targetRole === FLOW_TAB_ROLES.CHARACTER
+          ? "character"
+          : targetRole === FLOW_TAB_ROLES.OVERLAY
+            ? "overlay"
+            : "background"),
       pageRole: targetRole,
       tabId: metadata?.tabId || null,
       projectId: targetProjectId || metadata?.projectId || null,
@@ -821,7 +929,11 @@ export class FlowBrowserWorker {
   }
 
   async ensureFlowPage(role = FLOW_TAB_ROLES.BACKGROUND, projectId = null, projectUrl = null) {
-    if (role !== FLOW_TAB_ROLES.BACKGROUND && role !== FLOW_TAB_ROLES.CHARACTER) {
+    if (
+      role !== FLOW_TAB_ROLES.BACKGROUND &&
+      role !== FLOW_TAB_ROLES.CHARACTER &&
+      role !== FLOW_TAB_ROLES.OVERLAY
+    ) {
       throw new Error(`Invalid tab role "${role}".`);
     }
 
@@ -830,7 +942,7 @@ export class FlowBrowserWorker {
       if (projectUrl) {
         const cur = typeof page.url === "function" ? page.url() : "";
         if (cur !== projectUrl && isFlowUrl(cur)) {
-          await page.goto(projectUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
+          await gotoFlowPage(page, projectUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
         }
       }
       this.updateFlowPageRouteMetadata(page);
@@ -878,14 +990,19 @@ export class FlowBrowserWorker {
       this.registerFlowPage(page, {
         role,
         projectId,
-        purpose: role === FLOW_TAB_ROLES.CHARACTER ? "character-generation" : "scene-background",
+        purpose:
+          role === FLOW_TAB_ROLES.CHARACTER
+            ? "character-generation"
+            : role === FLOW_TAB_ROLES.OVERLAY
+              ? "overlay-generation"
+              : "scene-background",
       });
     }
 
     const targetUrl = projectUrl || (projectId ? (role === FLOW_TAB_ROLES.CHARACTER ? `https://flow.google.com/project/${projectId}/character` : `https://flow.google.com/project/${projectId}`) : FLOW_HOME_URL);
     const currentUrl = typeof page.url === "function" ? page.url() : "";
     if (!isFlowUrl(currentUrl) || (targetUrl && currentUrl !== targetUrl && targetUrl !== FLOW_HOME_URL)) {
-      await page.goto(targetUrl, {
+      await gotoFlowPage(page, targetUrl, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
@@ -931,7 +1048,7 @@ export class FlowBrowserWorker {
     if (currentProjectId && currentProjectId !== expectedProjectId) {
       const projectUrl =
         `https://flow.google.com/project/${encodeURIComponent(expectedProjectId)}`;
-      await charPage.goto(projectUrl, {
+      await gotoFlowPage(charPage, projectUrl, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
@@ -966,14 +1083,52 @@ export class FlowBrowserWorker {
       navigationElementFound: false,
       charactersButtonFound: false,
       clickAttempted: false,
+      clickSource: null,
       clickError: null,
       directNavigationFallback: false,
     };
 
-    // Use the exact navigation structure supplied from the live Google Flow DOM.
+    // Try the top media filter bar first — Google Flow moved Characters here.
+    // DOM: flow-media-filter-bar > div[role="group"][aria-label="Media filters"] > button[aria-label="Characters"]
+    try {
+      if (typeof charPage.locator === "function") {
+        const filterBtn = charPage.locator(
+          'flow-media-filter-bar button[aria-label="Characters"]',
+        );
+        const count = await filterBtn.count().catch(() => 0);
+        if (count > 0) {
+          const firstBtn = filterBtn.first();
+          const isVisible =
+            typeof firstBtn.isVisible === "function"
+              ? await firstBtn.isVisible().catch(() => false)
+              : false;
+          const isPressed = await firstBtn
+            .getAttribute("aria-pressed")
+            .catch(() => null);
+          navigationDiagnostics.navigationElementFound = true;
+          navigationDiagnostics.charactersButtonFound = true;
+          if (isVisible && isPressed !== "true") {
+            navigationDiagnostics.clickAttempted = true;
+            navigationDiagnostics.clickSource = "media-filter-bar";
+            await firstBtn.click({ timeout: 10000 });
+          } else if (isVisible) {
+            // Already active — no click needed; note the source for diagnostics.
+            navigationDiagnostics.clickSource = "media-filter-bar-already-active";
+          }
+        }
+      }
+    } catch (error) {
+      navigationDiagnostics.clickError = error?.message || String(error);
+    }
+
+    // Fall back to the old left sidebar (Project navigation) if the filter bar
+    // did not click anything yet.
     // Accessible-role lookup is primary; the DOM-structure selector is a fallback.
     try {
-      if (typeof charPage.getByRole === "function") {
+      if (
+        !navigationDiagnostics.clickAttempted &&
+        typeof charPage.getByRole === "function"
+      ) {
         const nav = charPage.getByRole("navigation", {
           name: "Project navigation",
           exact: true,
@@ -1013,6 +1168,7 @@ export class FlowBrowserWorker {
               if (visibleButton && enabledButton) {
                 navigationDiagnostics.charactersButtonFound = true;
                 navigationDiagnostics.clickAttempted = true;
+                navigationDiagnostics.clickSource = "project-sidebar-role";
                 await buttonFirst.click({ timeout: 15000 });
               }
             }
@@ -1040,7 +1196,7 @@ export class FlowBrowserWorker {
         const nav = charPage.locator(
           'mat-nav-list[role="navigation"][aria-label="Project navigation"]',
         );
-        await nav.waitFor({ state: "visible", timeout: 20000 });
+        await nav.waitFor({ state: "visible", timeout: 3000 });
         navigationDiagnostics.navigationElementFound = true;
 
         const items = nav.locator("button[mat-list-item]");
@@ -1078,6 +1234,7 @@ export class FlowBrowserWorker {
         if (matchingIndexes.length === 1) {
           navigationDiagnostics.charactersButtonFound = true;
           navigationDiagnostics.clickAttempted = true;
+          navigationDiagnostics.clickSource = "project-sidebar-css";
           await items.nth(matchingIndexes[0]).click({ timeout: 15000 });
         } else if (matchingIndexes.length > 1) {
           throw new Error(
@@ -1100,11 +1257,13 @@ export class FlowBrowserWorker {
     };
 
     // Wait for the SPA navigation to complete. A click resolving is not success.
+    // 5 s is enough for a real nav; the filter-bar button may only filter
+    // the library without changing the URL, so we fall through quickly.
     try {
       if (typeof charPage.waitForURL === "function") {
         await charPage.waitForURL(
           (url) => isExpectedCharacterRoute(url.toString()),
-          { timeout: 20000 },
+          { timeout: 5000, waitUntil: "commit" },
         );
       }
     } catch {
@@ -1123,7 +1282,7 @@ export class FlowBrowserWorker {
       characterRef.projectId !== expectedProjectId
     ) {
       navigationDiagnostics.directNavigationFallback = true;
-      await charPage.goto(expectedCharacterUrl, {
+      await gotoFlowPage(charPage, expectedCharacterUrl, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
@@ -1131,7 +1290,7 @@ export class FlowBrowserWorker {
       if (typeof charPage.waitForURL === "function") {
         await charPage.waitForURL(
           (url) => isExpectedCharacterRoute(url.toString()),
-          { timeout: 30000 },
+          { timeout: 30000, waitUntil: "commit" },
         );
       }
     }
@@ -1173,7 +1332,9 @@ export class FlowBrowserWorker {
       routeType: characterRef.routeType,
       navigationMethod: navigationDiagnostics.directNavigationFallback
         ? "direct-route-fallback"
-        : "project-sidebar",
+        : (navigationDiagnostics.clickSource?.startsWith("media-filter-bar")
+            ? "media-filter-bar"
+            : "project-sidebar"),
       navigationDiagnostics,
       diagnostics,
     };
@@ -1206,7 +1367,7 @@ export class FlowBrowserWorker {
 
     const cur = typeof charPage.url === "function" ? charPage.url() : "";
     if (cur !== targetUrl) {
-      await charPage.goto(targetUrl, {
+      await gotoFlowPage(charPage, targetUrl, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
@@ -1296,6 +1457,16 @@ export class FlowBrowserWorker {
         const navCharBtn = nav.getByRole("button", { name: "Characters", exact: true });
         const count = await navCharBtn.count().catch(() => 0);
         diagnostics.navigation.charactersButtonFound = count > 0;
+      }
+
+      // Also check the top media filter bar (new Google Flow layout).
+      if (!diagnostics.navigation.charactersButtonFound && typeof page.locator === "function") {
+        const filterBtn = page.locator('flow-media-filter-bar button[aria-label="Characters"]');
+        const count = await filterBtn.count().catch(() => 0);
+        if (count > 0) {
+          diagnostics.navigation.charactersButtonFound = true;
+          diagnostics.navigation.charactersButtonSource = "media-filter-bar";
+        }
       }
     } catch (err) {
       diagnostics.error = err.message;
@@ -1407,6 +1578,18 @@ export class FlowBrowserWorker {
         throw launchErr;
       }
       this.context.on("page", (page) => this.attachPage(page));
+
+      // When Chrome is closed by the user (not via the API), reset worker state
+      // so the next "Open Flow Browser" succeeds instead of hitting a lock error.
+      this.context.on("close", () => {
+        if (this.context) {
+          console.log("[FlowWorker] Browser closed externally — resetting session state.");
+          this.context = null;
+          this.pagesByRole.clear();
+          this.activeJobsByRole.clear();
+          this._page = null;
+        }
+      });
     }
 
     const projectId = extractProjectIdFromFlowUrl(projectUrl) || null;
@@ -1472,12 +1655,22 @@ export class FlowBrowserWorker {
       !isFlowUrl(bgPage.url()) ||
       (projectUrl && bgPage.url() !== target)
     ) {
-      await bgPage.goto(target, {
+      await gotoFlowPage(bgPage, target, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
     }
     this.updateFlowPageRouteMetadata(bgPage);
+
+    // Let the first tab finish before opening the second. A slow or signed-out page
+    // must not block the launch, because the user may still need to sign in.
+    if (projectId && !isGoogleLoginUrl(bgPage.url())) {
+      await this.ensureFlowPageReady(
+        bgPage,
+        "project",
+        `https://flow.google.com/project/${projectId}`,
+      ).catch((error) => console.warn("[FlowBrowser] Project tab:", error.message));
+    }
 
     // 3. Ensure Character tab exists and is navigated
     let charPage = this.getFlowPage(FLOW_TAB_ROLES.CHARACTER);
@@ -1513,7 +1706,7 @@ export class FlowBrowserWorker {
       !isFlowUrl(charUrl) ||
       (projectId && charProjectId !== projectId)
     ) {
-      await charPage.goto(charTarget, {
+      await gotoFlowPage(charPage, charTarget, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
@@ -1615,11 +1808,14 @@ export class FlowBrowserWorker {
 
     const bgPage = this.getFlowPage(FLOW_TAB_ROLES.BACKGROUND);
     const charPage = this.getFlowPage(FLOW_TAB_ROLES.CHARACTER);
+    const overlayPage = this.getFlowPage(FLOW_TAB_ROLES.OVERLAY);
 
     const bgMeta = bgPage ? this.getFlowPageMetadata(bgPage) : null;
     const charMeta = charPage ? this.getFlowPageMetadata(charPage) : null;
+    const overlayMeta = overlayPage ? this.getFlowPageMetadata(overlayPage) : null;
     const bgUrl = bgPage && typeof bgPage.url === "function" ? bgPage.url() : null;
     const charUrl = charPage && typeof charPage.url === "function" ? charPage.url() : null;
+    const overlayUrl = overlayPage && typeof overlayPage.url === "function" ? overlayPage.url() : null;
 
     const tabs = {
       background: {
@@ -1643,6 +1839,17 @@ export class FlowBrowserWorker {
         routeType: charUrl ? detectFlowRouteType(charUrl) : null,
         activeJobId: this.activeJobsByRole.get(FLOW_TAB_ROLES.CHARACTER) || null,
         metadata: charMeta,
+      },
+      overlay: {
+        open: Boolean(overlayPage && (typeof overlayPage.isClosed !== "function" || !overlayPage.isClosed())),
+        tabId: overlayMeta?.tabId || null,
+        role: FLOW_TAB_ROLES.OVERLAY,
+        purpose: overlayMeta?.purpose || "overlay-generation",
+        projectId: overlayMeta?.projectId || (overlayUrl ? extractProjectIdFromFlowUrl(overlayUrl) : null),
+        url: overlayUrl,
+        routeType: overlayUrl ? detectFlowRouteType(overlayUrl) : null,
+        activeJobId: this.activeJobsByRole.get(FLOW_TAB_ROLES.OVERLAY) || null,
+        metadata: overlayMeta,
       },
     };
 
@@ -1878,14 +2085,37 @@ export class FlowBrowserWorker {
 
   async close() {
     if (this.context) {
+      const profileDir = this.profileDir;
       await this.context.close().catch(() => {});
       this.context = null;
       this.pagesByRole.clear();
       this.activeJobsByRole.clear();
       this._page = null;
+
+      // On Windows, context.close() may not terminate all Chrome sub-processes
+      // when using the system Chrome channel. Kill any remaining chrome.exe
+      // processes that are still holding the profile directory open.
+      if (process.platform === "win32" && profileDir) {
+        await this._killChromeByProfileDir(profileDir);
+      }
     }
 
     return this.getSessionStatus();
+  }
+
+  async _killChromeByProfileDir(profileDir) {
+    try {
+      const { execSync } = await import("child_process");
+      // WMIC finds chrome.exe processes whose command line references our profile.
+      // The double-escaped backslashes are required by WMIC's WHERE clause syntax.
+      const wmicDir = profileDir.replace(/\\/g, "\\\\\\\\");
+      execSync(
+        `wmic process where "name='chrome.exe' and commandline like '%${wmicDir}%'" delete`,
+        { timeout: 6000, stdio: "ignore" },
+      );
+    } catch {
+      // Ignore — WMIC may return a non-zero exit code when no matching process exists.
+    }
   }
 
   async resetProfile() {
@@ -1919,16 +2149,20 @@ export class FlowBrowserWorker {
       input.targetType ||
       (input.pageRole === FLOW_TAB_ROLES.CHARACTER || input.characterId
         ? "character"
-        : input.pageRole === FLOW_TAB_ROLES.BACKGROUND || input.sceneId
-          ? "background"
-          : "character");
+        : input.pageRole === FLOW_TAB_ROLES.OVERLAY || input.overlayJobId || input.overlayName
+          ? "overlay"
+          : input.pageRole === FLOW_TAB_ROLES.BACKGROUND || input.sceneId
+            ? "background"
+            : "character");
 
     const expectedRole =
       targetType === "character"
         ? FLOW_TAB_ROLES.CHARACTER
-        : targetType === "background"
-          ? FLOW_TAB_ROLES.BACKGROUND
-          : null;
+        : targetType === "overlay"
+          ? FLOW_TAB_ROLES.OVERLAY
+          : targetType === "background"
+            ? FLOW_TAB_ROLES.BACKGROUND
+            : null;
     if (!expectedRole) {
       const error = new Error(`FLOW_JOB_TARGET_UNSUPPORTED: Unsupported targetType "${targetType}".`);
       error.code = "FLOW_JOB_TARGET_UNSUPPORTED";
@@ -1940,6 +2174,46 @@ export class FlowBrowserWorker {
       );
       err.code = "FLOW_JOB_ROLE_MISMATCH";
       throw err;
+    }
+
+    if (targetType === "overlay") {
+      const prompt = String(input.prompt || "").trim();
+      if (!prompt) {
+        throw new Error("A non-empty prompt is required for overlay jobs.");
+      }
+      const projectUrl = input.projectUrl
+        ? assertAllowedFlowUrl(input.projectUrl)
+        : undefined;
+      const projectIdFromUrl = projectUrl ? extractProjectIdFromFlowUrl(projectUrl) : null;
+      const job = {
+        id: randomUUID(),
+        overlayJobId: input.overlayJobId || input.backendJobId || undefined,
+        targetType: "overlay",
+        pageRole: input.pageRole || FLOW_TAB_ROLES.OVERLAY,
+        mediaType: input.mediaType === "video" || input.kind === "animated" ? "video" : "still",
+        overlayName: String(input.overlayName || input.name || "Generated overlay").trim(),
+        description: input.description ? String(input.description) : undefined,
+        category: input.category ? String(input.category) : undefined,
+        subcategory: input.subcategory ? String(input.subcategory) : undefined,
+        tags: Array.isArray(input.tags) ? input.tags.map(String) : undefined,
+        folderId: input.folderId ? String(input.folderId) : undefined,
+        storyId: input.storyId ? String(input.storyId).trim() : undefined,
+        aspectRatio: input.aspectRatio || "1:1",
+        loop: Boolean(input.loop),
+        durationSeconds: typeof input.durationSeconds === "number" ? input.durationSeconds : undefined,
+        processing: input.processing && typeof input.processing === "object" ? input.processing : undefined,
+        userPrompt: input.userPrompt ? String(input.userPrompt) : undefined,
+        projectUrl,
+        googleFlowProjectId: projectIdFromUrl || input.googleFlowProjectId || undefined,
+        prompt,
+        status: "created",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        message: "Overlay job created. Preparing prompt in Google Flow overlay workspace.",
+      };
+      this.jobs.set(job.id, job);
+      this.emitLifecycleLog("JOB_CREATED", job);
+      return job;
     }
 
     if (targetType === "background") {
@@ -2516,6 +2790,21 @@ export class FlowBrowserWorker {
             }
           }
         }
+        const video = option.locator("video, video source");
+        const vidCount = await video.count().catch(() => 0);
+        if (vidCount >= 1) {
+          const vSrc =
+            typeof video.first().getAttribute === "function"
+              ? await video.first().getAttribute("src").catch(() => null)
+              : null;
+          if (vSrc) {
+            try {
+              identifiers.add(new URL(vSrc, page.url()).href);
+            } catch {
+              identifiers.add(vSrc);
+            }
+          }
+        }
       }
 
       // Legacy fallback
@@ -2588,6 +2877,38 @@ export class FlowBrowserWorker {
 
       for (let i = 0; i < count; i++) {
         const option = options.nth(i);
+        if (job?.mediaType === "video") {
+          const videoEl = option.locator("video, video source");
+          const vidCount = await videoEl.count().catch(() => 0);
+          if (vidCount >= 1) {
+            const firstVid = videoEl.first();
+            const vSrc =
+              typeof firstVid.getAttribute === "function"
+                ? await firstVid.getAttribute("src").catch(() => null)
+                : null;
+            const resolvedVidSrc = vSrc
+              ? (() => { try { return new URL(vSrc, page.url()).href; } catch { return vSrc; } })()
+              : "";
+            if (
+              resolvedVidSrc &&
+              !baseline.identifiers.has(resolvedVidSrc) &&
+              !baseline.identifiers.has(vSrc)
+            ) {
+              results.push({
+                mediaType: "video",
+                sourceUrl: resolvedVidSrc,
+                rawSrc: vSrc,
+                naturalWidth: 0,
+                naturalHeight: 0,
+                alt: "Generated video overlay",
+                optionLocator: option,
+                videoLocator: firstVid,
+              });
+              continue;
+            }
+          }
+        }
+
         const image = option.locator("img.image-thumbnail, img");
         const imgCount = await image.count().catch(() => 0);
         if (imgCount >= 1) {
@@ -2743,7 +3064,10 @@ export class FlowBrowserWorker {
             typeof response.request === "function" ? response.request() : null;
           if (request && typeof request.resourceType === "function") {
             const rType = request.resourceType();
-            if (!["image", "fetch", "xhr"].includes(rType)) return;
+            const allowedTypes = job?.targetType === "overlay"
+              ? ["image", "media", "video", "fetch", "xhr"]
+              : ["image", "fetch", "xhr"];
+            if (!allowedTypes.includes(rType)) return;
           }
 
           const headers =
@@ -2752,7 +3076,11 @@ export class FlowBrowserWorker {
             .split(";")[0]
             .trim()
             .toLowerCase();
-          if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType)) {
+          const allowedMimes =
+            job?.targetType === "overlay"
+              ? ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]
+              : ["image/png", "image/jpeg", "image/webp"];
+          if (!allowedMimes.includes(mimeType)) {
             return;
           }
 
@@ -2763,7 +3091,8 @@ export class FlowBrowserWorker {
           if (!Buffer.isBuffer(body) || body.length <= 500) {
             return;
           }
-          if (body.length > MAX_IMAGE_BYTES) {
+          const maxBytes = job?.targetType === "overlay" ? MAX_OVERLAY_MEDIA_BYTES : MAX_IMAGE_BYTES;
+          if (body.length > maxBytes) {
             return;
           }
 
@@ -2917,6 +3246,13 @@ export class FlowBrowserWorker {
 
       let characterNavigation;
       try {
+        if (requestedProjectId && isFlowSignedOutUrl(page.url())) {
+          await this.ensureFlowPageReady(
+            page,
+            "character-create",
+            `https://flow.google.com/project/${encodeURIComponent(requestedProjectId)}/character`,
+          );
+        }
         characterNavigation = await this.navigateToCharacterTab(requestedProjectId);
       } catch (navErr) {
         this.emitLifecycleLog("CHARACTER_GENERATION_FAILED", job, {
@@ -2993,8 +3329,17 @@ export class FlowBrowserWorker {
           error.code = "FLOW_CHARACTER_EDITOR_MISMATCH";
           throw error;
         }
+        await this.ensureFlowPageReady(page, "character-editor", characterRoute.url);
         job.characterPromptMode = "edit";
       } else {
+        // The tab may still show another character's editor from the previous job.
+        if (characterRoute.routeType === "character-editor" && typeof page.goto === "function") {
+          await gotoFlowPage(page, `https://flow.google.com/project/${encodeURIComponent(characterRoute.projectId)}/character`,
+            { waitUntil: "domcontentloaded", timeout: 60000 },
+          );
+          characterRoute = extractGoogleFlowCharacterReference(page.url()) || characterRoute;
+        }
+        await this.waitForFlowPageReady(page, "character-create");
         await this.openCharacterCreationInterface(page, characterRoute.projectId, job);
         job.characterPromptMode = "create";
       }
@@ -3137,7 +3482,7 @@ export class FlowBrowserWorker {
 
       const currentUrl = typeof page.url === "function" ? page.url() : "";
       if (currentUrl !== job.googleFlowEditUrl) {
-        await page.goto(job.googleFlowEditUrl, {
+        await gotoFlowPage(page, job.googleFlowEditUrl, {
           waitUntil: "domcontentloaded",
           timeout: 60000,
         });
@@ -3175,6 +3520,7 @@ export class FlowBrowserWorker {
       this.emitLifecycleLog("ACTIVE_LOCK_ACQUIRED", job, { role: targetRole });
 
       try {
+        await this.ensureFlowPageReady(page, "image-editor", job.googleFlowEditUrl);
         const promptEditor = await this.findImageEditPromptEditor(page);
         await this.fillFlowPrompt(page, promptEditor.locator, job.prompt);
 
@@ -3221,12 +3567,12 @@ export class FlowBrowserWorker {
     if (targetProjectId && currentProjectId === targetProjectId) {
       // Already on the requested Flow project page! Avoid reloading the SPA.
     } else if (job.projectUrl && currentUrl !== job.projectUrl) {
-      await page.goto(job.projectUrl, {
+      await gotoFlowPage(page, job.projectUrl, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
     } else if (!isFlowUrl(currentUrl) && !isGoogleLoginUrl(currentUrl)) {
-      await page.goto(FLOW_HOME_URL, {
+      await gotoFlowPage(page, FLOW_HOME_URL, {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
@@ -3252,10 +3598,14 @@ export class FlowBrowserWorker {
     this.emitLifecycleLog("ACTIVE_LOCK_ACQUIRED", job, { role: targetRole });
 
     try {
+      if (job.projectUrl && isFlowSignedOutUrl(page.url())) {
+        await this.ensureFlowPageReady(page, "project", job.projectUrl);
+      }
       const mode = await this.detectInterfaceMode(page, { timeoutMs: 15000 });
 
       let promptEditor;
       if (mode === "agent") {
+        await this.waitForFlowPageReady(page, "project");
         promptEditor = await this.findAgentPromptEditor(page, { timeoutMs: 15000 });
       } else if (mode === "standard") {
         promptEditor = await this.findPromptEditor(page);
@@ -3833,62 +4183,227 @@ export class FlowBrowserWorker {
       throw new Error("FLOW_PROMPT_NOT_ENABLED");
     }
 
-    if (typeof locator.click === "function") {
-      await locator.click().catch(() => {});
+    const wanted = normalizePromptText(prompt);
+    const canRead =
+      typeof locator.innerText === "function" ||
+      typeof locator.textContent === "function";
+    if (!canRead) {
+      await locator.fill(prompt);
+      return String(prompt).trim();
     }
 
-    let filled = false;
-    try {
-      if (typeof locator.fill === "function") {
-        await locator.fill(prompt);
-        filled = true;
-      }
-    } catch (fillError) {
-      // ProseMirror contenteditable fallback.
-    }
+    // A prepared prompt is submitted later. Retyping it risks mixing old and new text.
+    if ((await this.readPromptText(locator)) === wanted) return wanted;
 
-    if (!filled) {
-      if (typeof locator.click === "function") {
-        await locator.click().catch(() => {});
-      }
-      if (page?.keyboard) {
-        await page.keyboard.press("ControlOrMeta+A").catch(() => {});
-        await page.keyboard.press("Backspace").catch(() => {});
-        if (typeof page.keyboard.insertText === "function") {
-          await page.keyboard.insertText(prompt).catch(() => {});
+    const maxAttempts = 3;
+    let actual = "";
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      await this.clearPromptEditor(page, locator);
+      try {
+        if (attempt === 2 && typeof page?.keyboard?.insertText === "function") {
+          await page.keyboard.insertText(prompt);
+        } else {
+          await locator.fill(prompt);
         }
+      } catch (error) {
+        console.warn(`[FlowBrowser] Prompt entry attempt ${attempt} failed:`, error.message);
       }
-      if (typeof locator.evaluate === "function") {
-        await locator
-          .evaluate((node, text) => {
-            if (node.innerText.trim() !== text.trim()) {
-              node.innerText = text;
-              node.dispatchEvent(new Event("input", { bubbles: true }));
-              node.dispatchEvent(new Event("change", { bubbles: true }));
-            }
-          }, prompt)
-          .catch(() => {});
-      }
-    }
 
-    const actualText = (
-      typeof locator.innerText === "function"
-        ? await locator.innerText().catch(() => "")
-        : typeof locator.textContent === "function"
-          ? await locator.textContent().catch(() => "")
-          : String(prompt)
-    ).trim();
-
-    if (
-      actualText.replace(/\s+/g, " ") !==
-      String(prompt).trim().replace(/\s+/g, " ")
-    ) {
-      throw new Error(
-        `FLOW_PROMPT_VERIFICATION_FAILED: Expected prompt was not entered correctly.`
+      // The editor renders asynchronously, so one immediate read can see half-updated text.
+      actual = await this.waitForPromptText(locator, wanted, 2000);
+      if (actual === wanted) return wanted;
+      console.warn(
+        `[FlowBrowser] Prompt attempt ${attempt}/${maxAttempts} did not match (expected ${wanted.length} characters, found ${actual.length}).`,
       );
     }
 
-    return actualText;
+    let diffAt = 0;
+    while (diffAt < wanted.length && wanted[diffAt] === actual[diffAt]) diffAt += 1;
+    const error = new Error(
+      `FLOW_PROMPT_VERIFICATION_FAILED: Expected prompt was not entered correctly after ${maxAttempts} attempts (expected ${wanted.length} characters, found ${actual.length}, first difference at ${diffAt}: "${actual.slice(diffAt, diffAt + 60)}").`,
+    );
+    error.code = "FLOW_PROMPT_VERIFICATION_FAILED";
+    throw error;
+  }
+
+  /**
+   * Waits until the expected Flow page is rendered, its own prompt box is the only one
+   * visible, and its pictures have stopped changing. Nothing may be typed before this.
+   */
+  async waitForFlowPageReady(
+    page,
+    kind,
+    { expectedUrl = null, timeoutMs = 45000, stableMs = 1000, pollIntervalMs = 200, imageGraceMs = 15000 } = {},
+  ) {
+    const rule = FLOW_PAGE_READY_RULES[kind];
+    if (!rule) throw new Error(`Unknown Flow page kind "${kind}".`);
+    if (typeof page?.evaluate !== "function") return { ready: true, skipped: true };
+
+    const expectedPath = expectedUrl
+      ? new URL(expectedUrl).pathname.replace(/\/+$/, "")
+      : null;
+    const startedAt = Date.now();
+    let stableSince = 0;
+    let lastSignature = null;
+    let waitingFor = "the page to respond";
+
+    while (Date.now() - startedAt <= timeoutMs) {
+      if (typeof page.isClosed === "function" && page.isClosed()) {
+        const error = new Error("FLOW_PAGE_CLOSED: The Flow tab was closed while it was loading.");
+        error.code = "FLOW_PAGE_CLOSED";
+        throw error;
+      }
+
+      if (typeof page.url === "function" && isFlowSignedOutUrl(page.url())) {
+        const error = new Error(
+          "FLOW_SIGNED_OUT: Google Flow is showing its public page instead of your project. Sign in to Google in the Flow browser window, then try again. Nothing was typed or sent.",
+        );
+        error.code = "FLOW_SIGNED_OUT";
+        throw error;
+      }
+
+      // evaluate() rejects while the page is navigating; that only means "not ready yet".
+      const state = await page
+        .evaluate(({ root, requiredImage }) => {
+          const visible = (element) => {
+            const rect = element.getBoundingClientRect();
+            const style = window.getComputedStyle(element);
+            return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+          };
+          const onScreen = (element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+          };
+          const images = Array.from(document.images).filter((image) =>
+            (image.currentSrc || image.src).includes("/asb/"),
+          );
+          const main = requiredImage ? document.querySelector(requiredImage) : null;
+          return {
+            flowPageState: true,
+            path: window.location.pathname.replace(/\/+$/, ""),
+            documentReady: document.readyState === "complete",
+            loadingPage: Array.from(document.querySelectorAll("flow-loading-page")).some(visible),
+            rootPresent: !root || Boolean(document.querySelector(root)),
+            labels: Array.from(document.querySelectorAll('[role="textbox"]'))
+              .filter(visible)
+              .map((element) => (element.getAttribute("aria-label") || "").toLowerCase()),
+            mainImageReady: !requiredImage || Boolean(main && main.complete && main.naturalWidth > 0),
+            pendingImages: images.filter((image) => visible(image) && onScreen(image) && !image.complete).length,
+            imageSources: images.map((image) => image.currentSrc || image.src).join("|"),
+          };
+        }, { root: rule.root, requiredImage: rule.requiredImage || null })
+        .catch(() => null);
+
+      if (state !== null && !state?.flowPageState) return { ready: true, skipped: true };
+
+      const elapsed = Date.now() - startedAt;
+      const imagesMayBeSkipped = !rule.imagesRequired && elapsed >= imageGraceMs;
+      waitingFor = !state
+        ? "the page to finish navigating"
+        : expectedPath && state.path !== expectedPath
+          ? `the address ${expectedPath} (now at ${state.path})`
+          : !state.documentReady || state.loadingPage
+            ? "the page to finish loading"
+            : !state.rootPresent
+              ? `<${rule.root}> to appear`
+              : !state.labels.some((label) => label.includes(rule.promptLabel))
+                ? `the "${rule.promptLabel}" box (visible boxes: ${state.labels.join(", ") || "none"})`
+                : !state.mainImageReady
+                  ? "the character picture to load"
+                  : state.pendingImages > 0 && !imagesMayBeSkipped
+                    ? `${state.pendingImages} picture(s) to load`
+                    : null;
+
+      if (waitingFor) {
+        stableSince = 0;
+      } else {
+        const signature = JSON.stringify([
+          state.path,
+          state.labels,
+          imagesMayBeSkipped ? "" : state.imageSources,
+        ]);
+        if (!stableSince || signature !== lastSignature) {
+          stableSince = Date.now();
+          lastSignature = signature;
+        }
+        if (Date.now() - stableSince >= stableMs) {
+          const waitedMs = Date.now() - startedAt;
+          console.log(`[FlowBrowser] ${kind} page ready after ${waitedMs}ms.`);
+          return { ready: true, waitedMs };
+        }
+        waitingFor = "the page content to stop changing";
+      }
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+    }
+
+    const error = new Error(
+      `FLOW_PAGE_NOT_READY: The Google Flow ${kind} page was not ready after ${Math.round(timeoutMs / 1000)} seconds. Still waiting for ${waitingFor}. Nothing was typed or sent.`,
+    );
+    error.code = "FLOW_PAGE_NOT_READY";
+    throw error;
+  }
+
+  /**
+   * Like waitForFlowPageReady, but reopens the page when it is signed out or not ready.
+   * "Create body" shares the saved editor's address, so only a reload leaves it.
+   */
+  async ensureFlowPageReady(page, kind, url, options = {}) {
+    const maxAttempts = 3;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.waitForFlowPageReady(page, kind, { timeoutMs: 25000, ...options, expectedUrl: url });
+      } catch (error) {
+        const canRetry = ["FLOW_SIGNED_OUT", "FLOW_PAGE_NOT_READY"].includes(error.code);
+        if (!canRetry || attempt >= maxAttempts || typeof page.goto !== "function") throw error;
+        console.warn(`[FlowBrowser] Reopening the ${kind} page (${attempt}/${maxAttempts - 1}): ${error.message}`);
+        await new Promise((resolve) => setTimeout(resolve, options.retryDelayMs ?? 2000));
+        await gotoFlowPage(page, url, { waitUntil: "domcontentloaded", timeout: 60000 });
+      }
+    }
+  }
+
+  async readPromptText(locator) {
+    const text =
+      typeof locator.innerText === "function"
+        ? await locator.innerText().catch(() => "")
+        : await locator.textContent().catch(() => "");
+    if (!text && typeof locator.inputValue === "function") {
+      return normalizePromptText(
+        await locator.inputValue({ timeout: 1000 }).catch(() => ""),
+      );
+    }
+    return normalizePromptText(text);
+  }
+
+  async waitForPromptText(locator, wanted, timeoutMs) {
+    const startedAt = Date.now();
+    let actual = await this.readPromptText(locator);
+    while (actual !== wanted && Date.now() - startedAt < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      actual = await this.readPromptText(locator);
+    }
+    return actual;
+  }
+
+  async clearPromptEditor(page, locator) {
+    // Focus without clicking: a click leaves a caret mid-text that can override select-all.
+    if (typeof locator.focus === "function") {
+      await locator.focus().catch(() => {});
+    } else if (typeof locator.click === "function") {
+      await locator.click().catch(() => {});
+    }
+    if (!(await this.readPromptText(locator))) return;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      if (typeof page?.keyboard?.press === "function") {
+        await page.keyboard.press("ControlOrMeta+A").catch(() => {});
+        await page.keyboard.press("Backspace").catch(() => {});
+      } else if (typeof locator.fill === "function") {
+        await locator.fill("").catch(() => {});
+      }
+      if (!(await this.waitForPromptText(locator, "", 500))) return;
+    }
   }
 
   async findPromptEditor(targetPage = null) {
@@ -4041,6 +4556,27 @@ export class FlowBrowserWorker {
     });
 
     await this.fillFlowPrompt(page, promptEditor.locator, job.prompt);
+
+    if (job.targetType === "overlay" && job.mediaType === "video") {
+      try {
+        const videoModeBtn = getFirstLocator(
+          page.locator(
+            'flow-creative-agent-prompt-box [role="tab"]:has-text("Videos"), ' +
+            'flow-creative-agent-prompt-box button:has-text("Videos"), ' +
+            'flow-creative-agent-prompt-box button:has-text("Create Video"), ' +
+            'flow-creative-agent-prompt-box button[aria-label*="video" i]'
+          ),
+        );
+        if (
+          videoModeBtn &&
+          (await videoModeBtn.count().catch(() => 0)) > 0 &&
+          (await videoModeBtn.isVisible().catch(() => false))
+        ) {
+          await videoModeBtn.click({ timeout: 3000 }).catch(() => {});
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      } catch {}
+    }
 
     job.status = "prompt_filled";
     job.message = "Prompt populated into Google Flow Agent box.";
@@ -4917,9 +5453,15 @@ export class FlowBrowserWorker {
     const page = targetPage || this.getFlowPage(FLOW_TAB_ROLES.CHARACTER);
     if (!page || typeof page.locator !== "function") return [];
 
+    // In an editor, results appear in its history. Character tiles there belong to the gallery.
+    const route = extractGoogleFlowCharacterReference(
+      typeof page.url === "function" ? page.url() : "",
+    );
     const selector =
-      "flow-grid-tile-container[aria-label] flow-character-tile img.character-tile-thumbnail, " +
-      "flow-character-tile img.character-tile-thumbnail, img.character-tile-thumbnail";
+      route?.routeType === "character-editor"
+        ? "flow-editor-history-panel flow-image-tile img"
+        : "flow-grid-tile-container[aria-label] flow-character-tile img.character-tile-thumbnail, " +
+          "flow-character-tile img.character-tile-thumbnail, img.character-tile-thumbnail";
     const images = page.locator(selector);
     const count = await images.count().catch(() => 0);
     const results = [];
@@ -5320,9 +5862,10 @@ export class FlowBrowserWorker {
             selector.includes(".agent-panel-prompt-box") ||
             selector.includes("flow-base-prompt-box") ||
             selector.startsWith("flow-edit-image-prompt-box");
+          // A label that names another box (e.g. "Describe your character") is never ours.
           if (
             !/what do you want to change/i.test(description) &&
-            !isKnownCharacterEditPrompt
+            (description || !isKnownCharacterEditPrompt)
           ) {
             continue;
           }
@@ -6414,6 +6957,16 @@ export class FlowBrowserWorker {
       error.code = "FLOW_CHARACTER_WRONG_TAB";
       throw error;
     }
+    if (
+      job.characterPromptMode === "edit" &&
+      characterRoute.characterId !== job.googleFlowCharacterId
+    ) {
+      const error = new Error(
+        `FLOW_CHARACTER_WRONG_CHARACTER: Expected character ${job.googleFlowCharacterId}, but the tab shows ${characterRoute.characterId || "the new-character page"}. Nothing was sent.`,
+      );
+      error.code = "FLOW_CHARACTER_WRONG_CHARACTER";
+      throw error;
+    }
 
     const promptControl =
       job.characterPromptMode === "edit"
@@ -6898,6 +7451,28 @@ export class FlowBrowserWorker {
     }
   }
 
+  // A job that could not be sent must end, otherwise it keeps its tab locked.
+  async failJobOnError(job, submit) {
+    try {
+      return await submit();
+    } catch (error) {
+      if (!["completed", "cancelled", "failed"].includes(job.status)) {
+        this.emitLifecycleLog("FLOW_PROMPT_SUBMIT_FAILED", job, {
+          errorCode: error.code || "FLOW_PROMPT_SUBMIT_FAILED",
+          error: error.message,
+          success: false,
+        });
+        this.setJobTerminal(
+          job,
+          "failed",
+          error.message,
+          "The prompt could not be sent to Google Flow.",
+        );
+      }
+      throw error;
+    }
+  }
+
   async requestGeneration(jobId, confirmation) {
     const job = this.requireJob(jobId);
 
@@ -6931,11 +7506,15 @@ export class FlowBrowserWorker {
     }
 
     if (pageRole === FLOW_TAB_ROLES.CHARACTER) {
-      return await this.submitCharacterPrompt(job, confirmation, page);
+      return await this.failJobOnError(job, () =>
+        this.submitCharacterPrompt(job, confirmation, page),
+      );
     }
 
     if (job.isRegeneration) {
-      return await this.submitRegenerationPrompt(job, confirmation, page);
+      return await this.failJobOnError(job, () =>
+        this.submitRegenerationPrompt(job, confirmation, page),
+      );
     }
 
     const mode = await this.detectInterfaceMode(page, { timeoutMs: 15000 });
@@ -6957,7 +7536,9 @@ export class FlowBrowserWorker {
     }
 
     if (mode === "agent") {
-      return await this.submitAgentPrompt(job, confirmation, page);
+      return await this.failJobOnError(job, () =>
+        this.submitAgentPrompt(job, confirmation, page),
+      );
     }
 
     // Standard mode:
@@ -7059,7 +7640,7 @@ export class FlowBrowserWorker {
         "Generation in progress in Google Flow. Waiting for rendered output...";
       this.touch(job);
 
-      const maxWaitMs = 90000;
+      const maxWaitMs = job.targetType === "overlay" && job.mediaType === "video" ? 150000 : 90000;
       const startTime = Date.now();
       const pollIntervalMs = 1500;
       let targetOutput = null;
@@ -7101,6 +7682,32 @@ export class FlowBrowserWorker {
         this.emitLifecycleLog("DOWNLOAD_STARTED", job);
         job.message = "Downloading new asset from Google Flow...";
         this.touch(job);
+
+        if (job.targetType === "overlay" && targetOutput.mediaType === "video" && targetOutput.sourceUrl) {
+          try {
+            const capturedVideo = this.findCapturedOutput(targetOutput, job.capturedImageResponses);
+            let videoBuf = capturedVideo?.buffer || null;
+            if (!videoBuf) {
+              const ctx = typeof page.context === "function" ? page.context() : null;
+              const reqCtx = ctx?.request || page.request || null;
+              if (reqCtx && typeof reqCtx.get === "function") {
+                const resp = await reqCtx.get(targetOutput.sourceUrl, { timeout: 45000 });
+                if (resp?.ok?.()) {
+                  videoBuf = Buffer.from(await resp.body());
+                }
+              }
+            }
+            const detected = videoBuf ? detectMediaType(videoBuf) : null;
+            if (videoBuf && detected) {
+              job.downloadMethod = "overlay_video_fetch";
+              job.downloadStatus = "completed";
+              await this.importDownloadedAsset(job, videoBuf, detected);
+              return;
+            }
+          } catch (vidErr) {
+            console.warn("[FlowBrowser] Overlay video fetch notice:", vidErr.message);
+          }
+        }
 
         let dlResult = null;
         try {
@@ -7162,9 +7769,11 @@ export class FlowBrowserWorker {
             job.capturedImageResponses,
           );
           if (match && match.buffer && match.buffer.length > 500) {
-            const detected = detectImageType(match.buffer);
+            const isOverlay = job.targetType === "overlay" || job.pageRole === FLOW_TAB_ROLES.OVERLAY;
+            const detected = isOverlay ? detectMediaType(match.buffer) : detectImageType(match.buffer);
             const dims = parseImageDimensions(match.buffer);
-            if (detected && dims.width >= 32 && dims.height >= 32) {
+            const dimsValid = detected?.kind === "video" || (dims.width >= 32 && dims.height >= 32);
+            if (detected && dimsValid) {
               // A captured network response is a supported recovery path when
               // native Save As fails. It must also close the Flow image editor;
               // otherwise the next scene starts on /edit/{assetId}.
@@ -7766,18 +8375,21 @@ export class FlowBrowserWorker {
       await download.saveAs(temporaryPath);
 
       const buffer = await fs.readFile(temporaryPath);
-      if (buffer.length > MAX_IMAGE_BYTES) {
+      const isOverlayJob = job.targetType === "overlay" || role === FLOW_TAB_ROLES.OVERLAY;
+      const byteLimit = isOverlayJob ? MAX_OVERLAY_MEDIA_BYTES : MAX_IMAGE_BYTES;
+      if (buffer.length > byteLimit) {
         await fs.rm(temporaryPath, { force: true });
         throw new Error(
-          "Downloaded image exceeds the 25 MB worker safety limit.",
+          `Downloaded media exceeds the ${Math.round(byteLimit / (1024 * 1024))} MB worker safety limit.`,
         );
       }
 
-      const imageType = detectImageType(buffer);
+      const imageType = isOverlayJob ? detectMediaType(buffer) : detectImageType(buffer);
       if (!imageType) {
         await fs.rm(temporaryPath, { force: true });
-        job.message =
-          "A download was detected, but it was not a supported PNG, JPEG, or WebP image. Download the generated image asset from Flow, not a project archive.";
+        job.message = isOverlayJob
+          ? "A download was detected, but it was not a supported PNG, JPEG, WebP, GIF, MP4, or WebM overlay file."
+          : "A download was detected, but it was not a supported PNG, JPEG, or WebP image. Download the generated image asset from Flow, not a project archive.";
         this.touch(job);
         return;
       }
@@ -7849,6 +8461,66 @@ export class FlowBrowserWorker {
         throw new Error(
           `Invalid image dimensions: ${dims.width}x${dims.height}`,
         );
+      }
+
+      const isOverlayJob =
+        job.targetType === "overlay" ||
+        job.pageRole === FLOW_TAB_ROLES.OVERLAY;
+
+      if (isOverlayJob) {
+        let ovResponse;
+        try {
+          ovResponse = await fetch(this.backendUrl + "/api/overlays/flow-import", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              workerJobId: job.id,
+              overlayJobId: job.overlayJobId,
+              mediaData: dataUri,
+              filename: "flow-overlay-" + job.id + "." + imageType.extension,
+              mimeType: imageType.mimeType,
+              name: job.overlayName || "Google Flow overlay",
+              description: job.description || job.userPrompt,
+              category: job.category,
+              subcategory: job.subcategory,
+              tags: job.tags,
+              folderId: job.folderId,
+              storyId: job.storyId,
+              flowPrompt: job.prompt,
+              userPrompt: job.userPrompt,
+              aspectRatio: job.aspectRatio,
+              loop: job.loop,
+              durationSeconds: job.durationSeconds,
+              processing: job.processing,
+              googleFlowProjectId: job.googleFlowProjectId,
+              provider: "google_flow",
+            }),
+          });
+        } catch (uploadErr) {
+          throw new Error(
+            "Backend overlay upload network error: " +
+              (uploadErr instanceof Error ? uploadErr.message : String(uploadErr)),
+          );
+        }
+
+        const ovPayload = await ovResponse.json().catch(() => ({}));
+        if (!ovResponse.ok || ovPayload.success !== true || !ovPayload.asset) {
+          throw new Error(
+            ovPayload.message ||
+              "Backend overlay import failed with HTTP " + ovResponse.status + ".",
+          );
+        }
+
+        job.importResult = ovPayload.asset;
+        job.asset = ovPayload.asset;
+        job.detectedMimeType = imageType.mimeType;
+        this.setJobTerminal(
+          job,
+          "completed",
+          undefined,
+          "Overlay media downloaded from Google Flow and imported into library.",
+        );
+        return;
       }
 
       const isBackgroundJob =
@@ -8024,6 +8696,16 @@ export class FlowBrowserWorker {
   }
 
   async persistAssetMetadata(job) {
+    if (job.targetType === "overlay" || job.pageRole === FLOW_TAB_ROLES.OVERLAY) {
+      this.setJobTerminal(
+        job,
+        "completed",
+        undefined,
+        "Overlay asset imported and saved to library.",
+      );
+      return;
+    }
+
     const isBackgroundJob =
       job.targetType === "background" ||
       (!job.targetType && !job.characterId && Boolean(job.sceneId));

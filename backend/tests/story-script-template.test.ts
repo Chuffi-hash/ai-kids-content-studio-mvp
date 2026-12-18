@@ -188,3 +188,51 @@ test('Export repairs a dialogue line whose character instance was replaced, with
   ]), 'char-1-old');
   assert.equal(repairOrphanedDialogueInstanceId({ ...line, characterInstanceId: 'a' }, [{ instanceId: 'a', characterId: 'char-1' }]), 'a');
 });
+
+test('Poetic oil-painting Reel Schema 2.0 template parses with characters included in scene art and zero character-exclusion false warnings', () => {
+  const poeticExamplePath = path.join(templateDir, 'poetic-oil-painting-reel.example.json');
+  assert.ok(fs.existsSync(poeticExamplePath), 'poetic-oil-painting-reel.example.json must exist');
+  const script = JSON.parse(fs.readFileSync(poeticExamplePath, 'utf8'));
+  const ir = IntelligentScriptParser.parseCanonicalJson(script);
+
+  assert.equal(ir.visualStyle, 'oil_painting_easel');
+  assert.equal(ir.templateId, 'poetic-painting');
+  assert.equal(ir.backgroundMode, 'include_characters');
+  assert.ok(ir.scenes.length >= 2);
+  assert.equal(ir.scenes[0].backgroundMode, 'include_characters');
+  assert.ok(ir.scenes[0].paintingSpec?.subject, 'paintingSpec.subject must be preserved');
+  assert.doesNotMatch(ir.scenes[0].visualPrompt, /NO characters|Environment only/i);
+  assert.equal(
+    codes(ir.warnings).includes('BACKGROUND_MENTIONS_CHARACTER'),
+    false,
+    'must not warn when backgroundMode is include_characters',
+  );
+});
+
+test('Fountain / text script supports Background Mode: include_characters and oil-painting easel metadata slots', () => {
+  const textScript = `# Title: Autumn Easel Study
+Genre: PoeticPainting
+Background Mode: include_characters
+Aspect Ratio: 9:16
+Visual Style: oil_painting_easel
+
+## Scene 1: The Lantern (5s)
+SUBJECT: a samurai
+POSE: standing with back turned
+SYMBOLIC OBJECT: a glowing paper lantern
+FOREGROUND: fallen autumn leaves
+BACKGROUND COLOR: dusty blue
+SUBJECT COLOR: obsidian
+ACCENT: marigold
+Visual: A quiet autumn painting on an easel.
+Narration: Even the wind paused to listen.
+`;
+  const ir = IntelligentScriptParser.parse(textScript, { language: 'English' });
+  assert.equal(ir.backgroundMode, 'include_characters');
+  assert.equal(ir.scenes.length, 1);
+  assert.equal(ir.scenes[0].paintingSpec?.subject, 'a samurai');
+  assert.equal(ir.scenes[0].paintingSpec?.pose, 'standing with back turned');
+  assert.equal(ir.scenes[0].paintingSpec?.symbolicObject, 'a glowing paper lantern');
+  assert.equal(ir.scenes[0].paintingSpec?.foreground, 'fallen autumn leaves');
+  assert.equal(ir.scenes[0].paintingSpec?.accentColor, 'marigold');
+});

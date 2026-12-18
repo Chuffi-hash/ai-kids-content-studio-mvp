@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import { spawnSync } from 'child_process';
+import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import { Resvg } from '@resvg/resvg-js';
 export type {
   VectorRigDefinition,
@@ -417,6 +419,7 @@ export interface EvaluatedPose {
   rightLegAngle: number;
   chestScaleY: number;
   activeAction: string;
+  activeGait?: 'walk' | 'run' | 'tiptoe' | 'march';
   facingDirection: CharacterFacingDirection;
   actionElapsedMs: number;
   expression?: FacialExpression;
@@ -445,6 +448,80 @@ export function interpolateFacingDirection(
   return FACING_DIRECTION_RING[index];
 }
 
+const LOCOMOTION_GAITS = ['walk', 'run', 'tiptoe', 'march'] as const;
+
+function mirrorFacingDirection(facing: CharacterFacingDirection): CharacterFacingDirection | null {
+  const map: Partial<Record<CharacterFacingDirection, CharacterFacingDirection>> = {
+    left: 'right', right: 'left',
+    'front-left': 'front-right', 'front-right': 'front-left',
+    'back-left': 'back-right', 'back-right': 'back-left',
+  };
+  return map[facing] || null;
+}
+
+function isUsableRasterSequence(seq: RasterAnimationSequence | null | undefined): boolean {
+  return Boolean(
+    seq && seq.validationStatus === 'validated' &&
+    Array.isArray(seq.frames) && seq.frames.filter(Boolean).length >= 4
+  );
+}
+
+function hasAnyUsableRasterCycle(
+  sequences: CharacterInstance['animationSequences'] | null | undefined,
+): boolean {
+  if (!sequences) return false;
+  for (const gait of LOCOMOTION_GAITS) {
+    const byDirection = sequences[gait];
+    if (!byDirection) continue;
+    for (const seq of Object.values(byDirection)) {
+      if (isUsableRasterSequence(seq)) return true;
+    }
+  }
+  return false;
+}
+
+function pickRasterWalkSequence(
+  sequences: CharacterInstance['animationSequences'] | null | undefined,
+  gait: string | undefined,
+  facing: CharacterFacingDirection,
+): { direction: CharacterFacingDirection; sequence: RasterAnimationSequence; mirrored?: boolean } | null {
+  if (!sequences) return null;
+  const gaitOrder = gait && gait !== 'walk' ? [gait as 'walk', 'walk' as const] : ['walk' as const];
+  const n = FACING_DIRECTION_RING.length;
+
+  for (const g of gaitOrder) {
+    const byDirection = sequences[g];
+    if (!byDirection) continue;
+
+    const wanted = FACING_DIRECTION_RING.includes(facing) ? facing : 'front';
+    const idx = FACING_DIRECTION_RING.indexOf(wanted);
+    const neighbours = [
+      FACING_DIRECTION_RING[(idx + n - 1) % n],
+      FACING_DIRECTION_RING[(idx + 1) % n],
+    ].sort((a, b) => Number(b.startsWith('front')) - Number(a.startsWith('front')));
+
+    for (const dir of [wanted, ...neighbours]) {
+      const seq = byDirection[dir];
+      if (isUsableRasterSequence(seq)) return { direction: dir, sequence: seq! };
+    }
+
+    const opposite = mirrorFacingDirection(wanted);
+    if (opposite) {
+      const mirrorIdx = FACING_DIRECTION_RING.indexOf(opposite);
+      const mirrorNeighbours = [
+        FACING_DIRECTION_RING[(mirrorIdx + n - 1) % n],
+        FACING_DIRECTION_RING[(mirrorIdx + 1) % n],
+      ].sort((a, b) => Number(b.startsWith('front')) - Number(a.startsWith('front')));
+      for (const dir of [opposite, ...mirrorNeighbours]) {
+        const seq = byDirection[dir];
+        if (isUsableRasterSequence(seq)) return { direction: dir, sequence: seq!, mirrored: true };
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Deterministically evaluates character poses at any timestamp.
  */
@@ -456,6 +533,8 @@ export function evaluatePose(
   dialogueLines: SceneDialogue[] = []
 ): EvaluatedPose {
   const instanceClips = clips.filter((c) => c.instanceId === instance.instanceId);
+  const isRasterCharacter = instance.characterType === 'raster' || Boolean(instance.imageUrl) || Boolean(instance.directionalViews);
+  const hasApprovedWalkCycle = !isRasterCharacter || hasAnyUsableRasterCycle(instance.animationSequences);
 
   // Keep the character at the end of its most recently completed non-looping motion path.
   // This also provides the starting transform for later clips (for example, wave after walk).
@@ -463,6 +542,7 @@ export function evaluatePose(
     .filter(
       (c) =>
         c.action === 'walk' &&
+        hasApprovedWalkCycle &&
         c.motionMode === 'motion_path' &&
         !!c.motionPath &&
         !c.loop &&
@@ -474,6 +554,7 @@ export function evaluatePose(
   for (const clip of instanceClips) {
     const endMs = clip.startMs + clip.durationMs;
     if (sceneRelativeMs >= clip.startMs && sceneRelativeMs <= endMs) {
+      if (clip.action === 'walk' && !hasApprovedWalkCycle) continue;
       activeClip = clip;
       break;
     }
@@ -773,6 +854,7 @@ export function evaluatePose(
     rightLegAngle: Math.round(rightLegAngle * 10) / 10,
     chestScaleY: Math.round(chestScaleY * 1000) / 1000,
     activeAction,
+    activeGait: activeAction === 'walk' ? (activeClip?.gait || 'walk') : undefined,
     facingDirection: currentFacingDirection,
     actionElapsedMs: Math.max(0, sceneRelativeMs - (activeClip?.startMs ?? 0)),
     expression: (() => {
@@ -872,8 +954,146 @@ function renderPartXml(part: VectorRigPart, transform: string): string {
   return `<g id="${part.id}" transform="${transform}">${shapesXml}</g>`;
 }
 
+/** resvg cannot draw WebP and silently leaves it out, so WebP is converted to PNG. */
+function imageFileToDataUri(file: string): string {
+  const buffer = fs.readFileSync(file);
+  if (buffer.toString('latin1', 8, 12) === 'WEBP') {
+    const png = spawnSync(
+      ffmpegInstaller.path,
+      ['-v', 'error', '-i', file, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'],
+      { maxBuffer: 256 * 1024 * 1024, windowsHide: true },
+    );
+    if (png.status !== 0 || !png.stdout?.length) throw new Error(`Could not convert ${file} to PNG`);
+    return `data:image/png;base64,${png.stdout.toString('base64')}`;
+  }
+  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8;
+  return `data:${isJpeg ? 'image/jpeg' : 'image/png'};base64,${buffer.toString('base64')}`;
+}
+
 export class VectorAnimationEngine {
   private base64ImageCache = new Map<string, string>();
+
+  private loadImageAsBase64(src: string, resolveLocalPath?: (url: string) => string): string {
+    if (!src) return '';
+    if (src.startsWith('data:')) return src;
+    if (resolveLocalPath) {
+      try {
+        const localPath = resolveLocalPath(src);
+        if (fs.existsSync(localPath)) {
+          let base64 = this.base64ImageCache.get(localPath);
+          if (!base64) {
+            base64 = imageFileToDataUri(localPath);
+            this.base64ImageCache.set(localPath, base64);
+          }
+          return base64;
+        }
+      } catch (err) {
+        console.warn(`[VectorAnimationEngine] Failed to load image: ${src}`, err);
+      }
+    }
+    return src;
+  }
+
+  private renderRasterCharacterFrame(
+    instance: CharacterInstance,
+    clips: AnimationClip[],
+    sceneRelativeMs: number,
+    animationData: VectorSceneData,
+    resolveLocalPath?: (url: string) => string,
+  ): string {
+    const pose = evaluatePose(
+      instance, clips, sceneRelativeMs,
+      animationData.expressionCues, animationData.dialogueLines,
+    );
+
+    const facing = pose.facingDirection || 'front';
+    const views = instance.directionalViews || {};
+    const charWidth = 280;
+    const charHeight = 360;
+
+    let activeSrc: string | undefined = views[facing];
+    let shownView: string = facing;
+    let walkMirrored = false;
+    let viewMirrored = false;
+
+    const actionElapsedMs = Math.max(0, pose.actionElapsedMs || 0);
+
+    if (pose.activeAction === 'walk' && instance.animationSequences) {
+      const walkPick = pickRasterWalkSequence(instance.animationSequences, pose.activeGait, facing);
+      if (walkPick) {
+        const frames = walkPick.sequence.frames.filter(Boolean);
+        if (frames.length >= 4) {
+          shownView = walkPick.direction;
+          walkMirrored = Boolean(walkPick.mirrored);
+          const frameDurationMs = Math.max(60, Math.min(500, walkPick.sequence.frameDurationMs || 125));
+          const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
+          const frameIndex = walkPick.sequence.loop === false
+            ? Math.min(rawFrame, frames.length - 1)
+            : rawFrame % frames.length;
+          activeSrc = frames[frameIndex] || activeSrc;
+        }
+      }
+    } else if (pose.activeAction === 'turn') {
+      const turnaroundOrder: CharacterFacingDirection[] = [
+        'front', 'front-right', 'right', 'back-right',
+        'back', 'back-left', 'left', 'front-left', 'front',
+      ];
+      const completeTurn = turnaroundOrder
+        .map((direction) => views[direction])
+        .filter((source): source is string => Boolean(source));
+      if (completeTurn.length === turnaroundOrder.length) {
+        const frameDurationMs = 180;
+        const frameIndex = Math.min(
+          Math.floor(actionElapsedMs / frameDurationMs),
+          completeTurn.length - 1,
+        );
+        activeSrc = completeTurn[frameIndex] || activeSrc;
+      }
+    }
+
+    if (!activeSrc) {
+      if (facing.includes('left') && views['left']) {
+        activeSrc = views['left'];
+      } else if (facing.includes('right') && views['right']) {
+        activeSrc = views['right'];
+      } else if (facing.includes('back') && views['back']) {
+        activeSrc = views['back'];
+      } else {
+        const opposite = mirrorFacingDirection(facing);
+        if (opposite && views[opposite]) {
+          activeSrc = views[opposite];
+          viewMirrored = true;
+        } else {
+          activeSrc = views['front'] || instance.imageUrl;
+        }
+      }
+    }
+
+    if (!activeSrc) return '';
+
+    const imageHref = this.loadImageAsBase64(activeSrc, resolveLocalPath);
+    if (!imageHref) return '';
+
+    const needsMirror = walkMirrored || viewMirrored;
+    const isSided = shownView.includes('left') || shownView.includes('right');
+    const flipX = needsMirror || (pose.flipX && !isSided);
+    const scale = pose.scale || 1.0;
+
+    const hScale = scale * (flipX ? -1 : 1);
+
+    const shadowY = pose.y + (charHeight / 2) * scale - 8;
+    const shadowRx = 40 * scale;
+    const shadowRy = 12 * scale;
+    const shadowXml = `<ellipse cx="${pose.x}" cy="${shadowY}" rx="${shadowRx}" ry="${shadowRy}" fill="rgba(0,0,0,0.3)"/>`;
+
+    const characterXml = `
+      <g id="char-${instance.instanceId}" data-character="${instance.characterId}" transform="translate(${pose.x}, ${pose.y}) scale(${hScale}, ${scale}) rotate(${pose.rotation})">
+        <image href="${imageHref}" x="${-charWidth / 2}" y="${-charHeight / 2}" width="${charWidth}" height="${charHeight}" preserveAspectRatio="xMidYMid meet"/>
+      </g>
+    `;
+
+    return `${shadowXml}\n${characterXml}`;
+  }
 
   /**
    * Direct helper to render an SVG frame string at a given millisecond timestamp.
@@ -922,10 +1142,7 @@ export class VectorAnimationEngine {
           if (fs.existsSync(localImagePath)) {
             let base64 = this.base64ImageCache.get(localImagePath);
             if (!base64) {
-              const buffer = fs.readFileSync(localImagePath);
-              const ext = path.extname(localImagePath).toLowerCase();
-              const mime = ext === '.png' ? 'image/png' : (ext === '.jpg' || ext === '.jpeg') ? 'image/jpeg' : 'image/png';
-              base64 = `data:${mime};base64,${buffer.toString('base64')}`;
+              base64 = imageFileToDataUri(localImagePath);
               this.base64ImageCache.set(localImagePath, base64);
             }
             imageHref = base64;
@@ -953,7 +1170,6 @@ export class VectorAnimationEngine {
     }
 
     const instances = animationData.characterInstances || [];
-    const clips = animationData.animationClips || [];
     const characterOverrides = formatVariant?.characterOverrides;
 
     const isSingleChar = instances.length === 1;
@@ -1029,10 +1245,33 @@ export class VectorAnimationEngine {
       return inst;
     });
 
+    // Walk paths are authored on the 1280x720 stage; move them along with each repositioned character.
+    const clips = (animationData.animationClips || []).map((clip) => {
+      const index = instances.findIndex((inst) => inst.instanceId === clip.instanceId);
+      if (!clip.motionPath || index < 0 || (width === 1280 && height === 720)) return clip;
+      const base = instances[index];
+      const placed = adjustedInstances[index];
+      const toX = (x: number) => Math.round(placed.x + (x - base.x) * (width / 1280));
+      const toY = (y: number) => Math.round(placed.y + (y - base.y) * (height / 720));
+      const { startX, startY, endX, endY } = clip.motionPath;
+      return {
+        ...clip,
+        motionPath: { ...clip.motionPath, startX: toX(startX), startY: toY(startY), endX: toX(endX), endY: toY(endY) },
+      };
+    });
+
     const sortedInstances = [...adjustedInstances].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
 
     const charactersXml = sortedInstances
       .map((instance) => {
+        const isRaster = instance.characterType === 'raster' ||
+          Boolean(instance.imageUrl) ||
+          Boolean(instance.directionalViews && Object.keys(instance.directionalViews).length > 0);
+
+        if (isRaster) {
+          return this.renderRasterCharacterFrame(instance, clips, sceneRelativeMs, animationData, resolveLocalPath);
+        }
+
         const hasHeadTags = instance.customRig?.parts?.head?.shapes?.some(
           (s) => s.tag === 'eyes' || s.tag === 'mouth'
         );

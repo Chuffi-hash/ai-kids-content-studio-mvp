@@ -744,3 +744,243 @@ test('Asset Library fills the available app viewport and isolates project-tree a
   assert.match(assetStyles, /\.asset-project-list \{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/);
   assert.match(assetStyles, /\.asset-folder-navigation \{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;/);
 });
+
+test('GoogleFlowPage prompt synthesis callout uses dual-theme CSS instead of hardcoded dark inline surface', () => {
+  const flowPageSource = fs.readFileSync(path.resolve('src/pages/GoogleFlowPage.tsx'), 'utf8');
+  const flowCss = fs.readFileSync(path.resolve('src/pages/GoogleFlowPage.css'), 'utf8');
+
+  assert.doesNotMatch(flowPageSource, /var\(--color-surface-raised,\s*#1e1e2e\)/);
+  assert.match(flowPageSource, /className="flow-synthesized-meta-box"/);
+  assert.match(flowCss, /\.flow-synthesized-meta-box\s*\{/);
+  assert.match(flowCss, /\[data-theme="light"\]\s+\.flow-synthesized-meta-box/);
+});
+
+
+test('Soundtrack mute state and music selection synchronize across LeftAssetPanel, Timeline, ExportModal, and StoryDetailPage persistence', async () => {
+  const { Timeline } = await import('../src/components/editor/Timeline.js');
+
+  const mutedLeftPanelHtml = renderToStaticMarkup(
+    React.createElement(LeftAssetPanel, {
+      story: mockStory,
+      scenes: [mockScene1],
+      activeSceneId: 'scene-1',
+      onSelectScene: () => {},
+      onAddScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onToggleCharacterForScene: () => {},
+      onSelectMediaForScene: () => {},
+      selectedMusic: 'playful-adventure',
+      onSelectMusic: () => {},
+      musicVolume: 0,
+      onMusicVolumeChange: () => {},
+      generatingImageForScene: null,
+      generatingVoiceForScene: null,
+      generatingVideoForScene: null,
+      onGenerateCharacterReference: async () => {},
+      activeTab: 'music',
+      isOpen: true,
+    })
+  );
+  assert.match(mutedLeftPanelHtml, /Soundtrack Volume \(0%\)/);
+  assert.match(mutedLeftPanelHtml, /aria-label="Unmute soundtrack"/);
+  assert.match(mutedLeftPanelHtml, />Muted</);
+
+  const activeLeftPanelHtml = renderToStaticMarkup(
+    React.createElement(LeftAssetPanel, {
+      story: mockStory,
+      scenes: [mockScene1],
+      activeSceneId: 'scene-1',
+      onSelectScene: () => {},
+      onAddScene: () => {},
+      onDuplicateScene: () => {},
+      onDeleteScene: () => {},
+      onGenerateImage: async () => {},
+      onGenerateVoice: async () => {},
+      onGenerateVideo: async () => {},
+      onToggleCharacterForScene: () => {},
+      onSelectMediaForScene: () => {},
+      selectedMusic: 'playful-adventure',
+      onSelectMusic: () => {},
+      musicVolume: 0.25,
+      onMusicVolumeChange: () => {},
+      generatingImageForScene: null,
+      generatingVoiceForScene: null,
+      generatingVideoForScene: null,
+      onGenerateCharacterReference: async () => {},
+      activeTab: 'music',
+      isOpen: true,
+    })
+  );
+  assert.match(activeLeftPanelHtml, /Soundtrack Volume \(25%\)/);
+  assert.match(activeLeftPanelHtml, /aria-label="Mute soundtrack"/);
+
+  const mutedTimelineHtml = renderToStaticMarkup(
+    React.createElement(Timeline, {
+      scenes: [mockScene1],
+      activeSceneId: 'scene-1',
+      selectedDialogueId: null,
+      selectedMusic: 'playful-adventure',
+      musicVolume: 0,
+      onToggleMusicMute: () => undefined,
+      onSelectScene: () => undefined,
+      playheadMs: 0,
+      onSeek: () => undefined,
+      totalDurationMs: 5000,
+      onUpdateScenes: () => undefined,
+      onAddScene: () => undefined,
+      onSplitScene: () => undefined,
+      onMergeScenes: () => undefined,
+    })
+  );
+  assert.match(mutedTimelineHtml, /title="Unmute Soundtrack"/);
+  assert.match(mutedTimelineHtml, /<em class="ed-tl-clip-dur">muted<\/em>/);
+
+  const activeTimelineHtml = renderToStaticMarkup(
+    React.createElement(Timeline, {
+      scenes: [mockScene1],
+      activeSceneId: 'scene-1',
+      selectedDialogueId: null,
+      selectedMusic: 'playful-adventure',
+      musicVolume: 0.2,
+      onToggleMusicMute: () => undefined,
+      onSelectScene: () => undefined,
+      playheadMs: 0,
+      onSeek: () => undefined,
+      totalDurationMs: 5000,
+      onUpdateScenes: () => undefined,
+      onAddScene: () => undefined,
+      onSplitScene: () => undefined,
+      onMergeScenes: () => undefined,
+    })
+  );
+  assert.match(activeTimelineHtml, /title="Mute Soundtrack"/);
+  assert.match(activeTimelineHtml, /<em class="ed-tl-clip-dur">auto-duck<\/em>/);
+
+  const mutedExportHtml = renderToStaticMarkup(
+    React.createElement(ExportModal, {
+      isOpen: true,
+      onClose: () => {},
+      story: mockStory,
+      totalDurationMs: 5000,
+      selectedMusic: 'playful-adventure',
+      musicVolume: 0,
+      onExportSuccess: () => {},
+    })
+  );
+  assert.match(mutedExportHtml, /playful-adventure \(Muted\)/);
+
+  const storyDetailSource = fs.readFileSync(path.resolve('src/pages/StoryDetailPage.tsx'), 'utf8');
+  assert.match(storyDetailSource, /typeof\s+savedRender\??\.musicVolume\s*===\s*'number'/);
+  assert.match(storyDetailSource, /savedRender\s*&&\s*'backgroundMusic'\s+in\s+savedRender/);
+  assert.match(storyDetailSource, /updateStoryProductionConfig\(storyId,\s*\{[\s\S]*?renderSettings:\s*\{/);
+  assert.match(storyDetailSource, /onToggleMusicMute=\{handleToggleMusicMute\}/);
+});
+
+test('multi-background mode (environment_only vs include_characters), PoeticPainting genre, and oil painting easel UI are wired across production options and studio views', async () => {
+  const {
+    BACKGROUND_MODE_OPTIONS,
+    VIDEO_TEMPLATE_OPTIONS,
+    STORY_GENRE_OPTIONS,
+  } = await import('../src/components/editor/productionOptions.js');
+
+  assert.deepEqual(
+    BACKGROUND_MODE_OPTIONS.map((o) => o.id),
+    ['auto', 'environment_only', 'include_characters'],
+  );
+  assert.ok(VIDEO_TEMPLATE_OPTIONS.some((t) => t.id === 'poetic-painting'));
+  assert.ok(STORY_GENRE_OPTIONS.some((g) => g.id === 'PoeticPainting'));
+
+  const googleFlowSource = fs.readFileSync(path.resolve('src/pages/GoogleFlowPage.tsx'), 'utf8');
+  assert.match(googleFlowSource, /Scene Art Mode/);
+  assert.match(googleFlowSource, /Poetic Oil Painting Prompt Builder/);
+  assert.match(googleFlowSource, /wooden artist's easel/);
+
+  const propertiesSource = fs.readFileSync(path.resolve('src/components/editor/PropertiesInspector.tsx'), 'utf8');
+  assert.match(propertiesSource, /sceneAllowsPeopleInBackground/);
+  assert.match(propertiesSource, /Characters in Scene Art/);
+  assert.match(propertiesSource, /Character-Free Plate/);
+
+  const storyBuilderSource = fs.readFileSync(path.resolve('src/components/story/StoryBuilder.tsx'), 'utf8');
+  assert.match(storyBuilderSource, /backgroundMode/);
+  assert.match(storyBuilderSource, /BACKGROUND_MODE_OPTIONS/);
+});
+
+test('Overlay UI supports Google Flow generation, light/dark theme tokens, and editor asset_overlays routing', async () => {
+  const { mapSidebarToInspectorTab, mapInspectorTabToSidebarSection } = await import('../src/components/editor/editorLayout.utils.js');
+  assert.equal(mapSidebarToInspectorTab('asset_overlays'), 'asset_overlays');
+  assert.equal(mapInspectorTabToSidebarSection('asset_overlays'), 'asset_overlays');
+
+  const { CreateOverlayPanel } = await import('../src/components/overlay/CreateOverlayPanel.js');
+  const { OverlaySuggestionsPanel } = await import('../src/components/overlay/OverlaySuggestionsPanel.js');
+  const { AssetOverlayInspector } = await import('../src/components/editor/animation/AssetOverlayInspector.js');
+  const { OverlayLibraryWorkspace } = await import('../src/components/overlay/OverlayLibraryWorkspace.js');
+
+  const createHtml = renderToStaticMarkup(
+    React.createElement(CreateOverlayPanel, { storyId: 'story-1' }),
+  );
+  assert.match(createHtml, /data-testid="engine-google-flow"/);
+  assert.match(createHtml, /data-testid="engine-gemini"/);
+  assert.match(createHtml, /data-testid="engine-import"/);
+  assert.match(createHtml, /Generate in Google Flow/);
+  assert.match(createHtml, /Prepare in Flow Tab/);
+  assert.match(createHtml, /Write AI Prompt/);
+  assert.doesNotMatch(createHtml, /#1e2130|#161829|#2d3148|#e2e8f0/);
+
+  const suggestHtml = renderToStaticMarkup(
+    React.createElement(OverlaySuggestionsPanel, {
+      scene: { sceneId: 'scene-1', title: 'Test', narration: 'Stars' },
+      existingOverlayIds: new Set(),
+      onAdd: () => {},
+      onCreatePrompt: () => {},
+    }),
+  );
+  assert.match(suggestHtml, /Suggest overlays/);
+  assert.doesNotMatch(suggestHtml, /#1e2130|#161829|#2d3148|#e2e8f0/);
+
+  const inspectorHtml = renderToStaticMarkup(
+    React.createElement(AssetOverlayInspector, {
+      overlay: {
+        id: 'ov-1',
+        type: 'asset',
+        overlayAssetId: 'asset-1',
+        name: 'Stars',
+        x: 960,
+        y: 540,
+        startMs: 0,
+      },
+      sceneDurationMs: 5000,
+      characters: [{ instanceId: 'ci-1', characterId: 'c1', name: 'Chutki' }],
+      onUpdate: () => {},
+      onDelete: () => {},
+    }),
+  );
+  assert.match(inspectorHtml, /Chutki/);
+  assert.doesNotMatch(inspectorHtml, /#1e293b|#334155|#e2e8f0/);
+
+  const workspaceHtml = renderToStaticMarkup(
+    React.createElement(OverlayLibraryWorkspace, { storyId: 'story-1' }),
+  );
+  assert.match(workspaceHtml, /Init Standard Folders/);
+  assert.match(workspaceHtml, /\+ Create with Flow \/ AI/);
+
+  const overlayFiles = [
+    'src/components/overlay/CreateOverlayPanel.tsx',
+    'src/components/overlay/OverlaySuggestionsPanel.tsx',
+    'src/components/overlay/SceneOverlayLibraryPicker.tsx',
+    'src/components/overlay/OverlayLibraryWorkspace.tsx',
+    'src/components/editor/animation/AssetOverlayInspector.tsx',
+    'src/pages/AssetLibraryPage.tsx',
+  ];
+  for (const rel of overlayFiles) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.doesNotMatch(
+      src,
+      /var\(--(?:surface-elevated|surface|input-bg|border|text|text-muted|accent)\s*,/,
+      `${rel} must use theme-aware --color-* design tokens instead of dark-only fallback variables`,
+    );
+  }
+});

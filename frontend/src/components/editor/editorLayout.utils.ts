@@ -26,6 +26,7 @@ export function mapSidebarToInspectorTab(section: SidebarSection): InspectorSect
   if (section === 'characters' || section === 'rig') return 'characters';
   if (section === 'dialogue') return 'dialogue';
   if (section === 'overlays') return 'overlays';
+  if (section === 'asset_overlays') return 'asset_overlays';
   if (section === 'operations') return 'operations';
   return 'overview';
 }
@@ -44,6 +45,7 @@ export function mapInspectorTabToSidebarSection(tab?: string): SidebarSection {
   if (normalized === 'background') return 'background';
   if (normalized === 'dialogue') return 'dialogue';
   if (normalized === 'overlays') return 'overlays';
+  if (normalized === 'asset_overlays') return 'asset_overlays';
   if (normalized === 'operations') return 'operations';
   return 'overview';
 }

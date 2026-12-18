@@ -357,6 +357,22 @@ export interface WhisperXHealth {
 }
 
 const WHISPERX_NEGATIVE_PROBE_TTL_MS = 60_000;
+/** An idle worker holds a loaded model (hundreds of MB); stop it and reload on the next request. */
+const WHISPERX_IDLE_SHUTDOWN_MS = Number(process.env.WHISPERX_IDLE_SHUTDOWN_MS) || 5 * 60_000;
+
+/** Kill a child and everything under it. Plain child.kill() leaves the Windows venv launcher's Python behind. */
+function killProcessTree(child: ChildProcessWithoutNullStreams | undefined): void {
+  if (!child || child.pid === undefined || child.exitCode !== null) return;
+  try {
+    if (process.platform === 'win32') {
+      execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+    } else {
+      child.kill('SIGKILL');
+    }
+  } catch {
+    // Already gone.
+  }
+}
 
 function backendRootDir(): string {
   const cwd = process.cwd();
@@ -385,6 +401,37 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
   private availableCheckedAt = 0;
   private requestQueue: Promise<void> = Promise.resolve();
   private pending = new Map<string, WhisperXPendingRequest>();
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private static exitHooked = false;
+
+  /** Stop the worker now (it restarts on demand). */
+  public shutdown(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+    const child = this.worker;
+    this.worker = undefined;
+    this.startup = undefined;
+    killProcessTree(child);
+  }
+
+  private touchIdleTimer(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      if (this.pending.size > 0) return this.touchIdleTimer();
+      this.shutdown();
+    }, WHISPERX_IDLE_SHUTDOWN_MS);
+    this.idleTimer.unref?.();
+  }
+
+  private static hookProcessExit(): void {
+    if (this.exitHooked) return;
+    this.exitHooked = true;
+    const stop = () => this.singleton?.shutdown();
+    process.once('exit', stop);
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
+      process.once(signal, () => { stop(); process.exit(0); });
+    }
+  }
 
   public static getInstance(): WhisperXForcedAlignmentProvider {
     if (!this.singleton) this.singleton = new WhisperXForcedAlignmentProvider();
@@ -420,6 +467,7 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
       [pathKey]: ffmpegDir ? `${ffmpegDir}${path.delimiter}${currentPath}` : currentPath,
       PYTHONIOENCODING: 'utf-8',
       PYTHONUTF8: '1',
+      WHISPERX_PARENT_PID: String(process.pid),
     };
   }
 
@@ -490,6 +538,8 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
         windowsHide: true,
       }) as ChildProcessWithoutNullStreams;
       this.worker = child;
+      WhisperXForcedAlignmentProvider.hookProcessExit();
+      this.touchIdleTimer();
 
       const output = readline.createInterface({ input: child.stdout });
       output.on('line', (line) => {
@@ -559,6 +609,7 @@ export class WhisperXForcedAlignmentProvider implements AudioAlignmentProvider {
       const child = this.worker;
       if (!child || !child.stdin.writable) throw new Error('WhisperX worker is not accepting requests.');
 
+      this.touchIdleTimer();
       const id = randomUUID();
       const timeoutMs = Number(process.env.WHISPERX_ALIGN_TIMEOUT_MS) || 180000;
       const words = await new Promise<Array<{ text: string; startMs: number; endMs: number }>>((resolve, reject) => {

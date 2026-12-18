@@ -303,6 +303,7 @@ export type EducationalOverlayType =
   | 'butterflies';
 
 export interface AssetOverlayAttach {
+  instanceId?: string;
   characterId?: string;
   characterName?: string;
   anchor: 'above_head' | 'eyes' | 'face' | 'around';
@@ -421,6 +422,8 @@ export interface VectorSceneData {
     filename?: string;
     sizeBytes?: number;
   };
+  /** Framing of the scene (closeup, medium, wide_establishing...); sets how tight the camera is. */
+  shotType?: string;
   cameraMovement?: string;
   cameraRotation?: string;
   cameraRotationDegrees?: number;

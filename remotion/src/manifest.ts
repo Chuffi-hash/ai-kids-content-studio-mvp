@@ -431,6 +431,7 @@ export interface BackgroundConfig {
   fit?: 'cover' | 'contain' | 'fill';
   focalPoint?: { x: number; y: number };
   removed?: boolean;
+  mode?: 'auto' | 'environment_only' | 'include_characters';
 }
 
 export interface NarrationConfig {
@@ -681,6 +682,8 @@ export interface VideoManifest {
   silentAudioSrc?: string;
   templateId?: string;
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  backgroundMode?: 'auto' | 'environment_only' | 'include_characters';
+  captionPosition?: 'top' | 'middle' | 'bottom';
   branding?: ChannelBrandingConfig;
   validationWarnings?: ManifestValidationWarning[];
   scenes: Scene[];

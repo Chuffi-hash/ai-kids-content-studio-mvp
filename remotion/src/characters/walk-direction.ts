@@ -74,7 +74,7 @@ export function isUsableWalkSequence(sequence?: WalkSequenceLike | null): boolea
 export function pickWalkSequence<T extends WalkSequenceLike>(
   sequences: Partial<Record<string, T>> | null | undefined,
   facing?: string | null,
-): { direction: WalkFacing; sequence: T } | null {
+): { direction: WalkFacing; sequence: T; mirrored?: boolean } | null {
   if (!sequences) return null;
   const wanted = (WALK_FACING_RING as string[]).includes(facing || '') ? (facing as WalkFacing) : 'front';
   const index = WALK_FACING_RING.indexOf(wanted);
@@ -85,6 +85,16 @@ export function pickWalkSequence<T extends WalkSequenceLike>(
   for (const direction of [wanted, ...neighbours]) {
     const sequence = sequences[direction];
     if (sequence && isUsableWalkSequence(sequence)) return { direction, sequence };
+  }
+  const opposite = mirrorFacing(wanted);
+  if (opposite) {
+    const mirroredIdx = WALK_FACING_RING.indexOf(opposite);
+    const mirroredNeighbours = [WALK_FACING_RING[(mirroredIdx + n - 1) % n], WALK_FACING_RING[(mirroredIdx + 1) % n]]
+      .sort((a, b) => Number(b.startsWith('front')) - Number(a.startsWith('front')));
+    for (const direction of [opposite, ...mirroredNeighbours]) {
+      const sequence = sequences[direction];
+      if (sequence && isUsableWalkSequence(sequence)) return { direction, sequence, mirrored: true };
+    }
   }
   return null;
 }
@@ -101,7 +111,7 @@ export function pickLocomotionSequence<T extends WalkSequenceLike>(
   sequences: Partial<Record<string, Partial<Record<string, T>>>> | null | undefined,
   gait: string | null | undefined,
   facing?: string | null,
-): { gait: string; direction: WalkFacing; sequence: T } | null {
+): { gait: string; direction: WalkFacing; sequence: T; mirrored?: boolean } | null {
   if (!sequences) return null;
   const order = gait && gait !== 'walk' ? [gait, 'walk'] : ['walk'];
   for (const key of order) {
@@ -121,6 +131,19 @@ export function hasAnyUsableLocomotionCycle(
 /** True when the character has at least one approved walk cycle (any direction). */
 export function hasAnyUsableWalkSequence(sequences: Partial<Record<string, WalkSequenceLike>> | null | undefined): boolean {
   return Boolean(sequences && Object.values(sequences).some((sequence) => isUsableWalkSequence(sequence)));
+}
+
+/** The opposite side for mirroring: left↔right, front-left↔front-right, etc. */
+export function mirrorFacing(facing: WalkFacing): WalkFacing | null {
+  const map: Partial<Record<WalkFacing, WalkFacing>> = {
+    left: 'right',
+    right: 'left',
+    'front-left': 'front-right',
+    'front-right': 'front-left',
+    'back-left': 'back-right',
+    'back-right': 'back-left',
+  };
+  return map[facing] || null;
 }
 
 /** A view drawn for one side (left, right or a diagonal) already faces the right way: never mirror it. */

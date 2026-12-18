@@ -26,6 +26,7 @@ export interface StoryGenerationInput {
   visualStyle?: string;
   audience?: string;
   templateId?: string;
+  backgroundMode?: 'auto' | 'environment_only' | 'include_characters';
 }
 
 export interface StructuredDialogue {

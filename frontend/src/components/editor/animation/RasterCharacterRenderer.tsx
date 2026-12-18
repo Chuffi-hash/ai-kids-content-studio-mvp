@@ -7,7 +7,7 @@ import {
   withPlacedRasterMouth,
 } from '../../../../../remotion/src/characters/raster-mouth';
 import { RasterMouthOverlay } from '../../../../../remotion/src/characters/RasterMouthOverlay';
-import { isSidedView, pickLocomotionSequence } from '../../../../../remotion/src/characters/walk-direction';
+import { isSidedView, mirrorFacing, pickLocomotionSequence, type WalkFacing } from '../../../../../remotion/src/characters/walk-direction';
 
 interface RasterCharacterRendererProps {
   instance: CharacterInstance;
@@ -49,14 +49,14 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
   // Real raster walk cycle: switch complete, reference-conditioned pose frames.
   // A turn-around uses the saved eight approved directional views in sequence.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
+  let walkMirrored = false;
   if ((pose as any).activeAction === 'walk') {
-    // The clip's gait (run, tiptoe…) drawn for the travel direction, or one 45° away, else the
-    // walk cycle for it; never another side's legs.
     const walkPick = pickLocomotionSequence((instance as any).animationSequences, (pose as any).activeGait, facing);
     const walkSequence = walkPick?.sequence as any;
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
     if (walkPick && frames.length >= 4) {
       shownView = walkPick.direction;
+      walkMirrored = Boolean(walkPick.mirrored);
       const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
       const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
       const frameIndex = walkSequence.loop === false
@@ -79,6 +79,7 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
     }
   }
 
+  let viewMirrored = false;
   if (!activeSrc) {
     if (facing.includes('left') && views['left']) {
       activeSrc = views['left'];
@@ -87,7 +88,13 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
     } else if (facing.includes('back') && views['back']) {
       activeSrc = views['back'];
     } else {
-      activeSrc = views['front'] || (instance as any).imageUrl;
+      const opposite = mirrorFacing(facing as WalkFacing);
+      if (opposite && views[opposite]) {
+        activeSrc = views[opposite];
+        viewMirrored = true;
+      } else {
+        activeSrc = views['front'] || (instance as any).imageUrl;
+      }
     }
   }
 
@@ -95,15 +102,14 @@ export const RasterCharacterRenderer: React.FC<RasterCharacterRendererProps> = (
     return null;
   }
 
-  const isFallback = !isDirectMatch && facing !== 'front';
+  const needsMirror = walkMirrored || viewMirrored;
+  const isFallback = !isDirectMatch && facing !== 'front' && !needsMirror;
 
   // Base character bounding box (default ~280x360 px at scale 1.0)
   const charWidth = 280;
   const charHeight = 360;
 
-  // Mirroring is only a fallback for a front/back image. A view drawn for one side already
-  // faces the way the character moves; flipping it would turn it around.
-  const flipX = Boolean(pose.flipX) && !isSidedView(shownView);
+  const flipX = needsMirror || (Boolean(pose.flipX) && !isSidedView(shownView));
   const scale = pose.scale ?? 1.0;
   const rotation = pose.rotation ?? 0;
   const opacity = (instance as any).opacity ?? 1.0;

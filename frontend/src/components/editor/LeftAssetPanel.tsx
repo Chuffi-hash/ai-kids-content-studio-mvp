@@ -108,6 +108,10 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
 }) => {
   const [internalTab, setInternalTab] = useState<AssetTab>(activeTabProp || 'scenes');
   const activeTab = activeTabProp || internalTab;
+  const lastNonZeroMusicVolumeRef = useRef<number>(musicVolume > 0 ? musicVolume : 0.2);
+  if (musicVolume > 0) {
+    lastNonZeroMusicVolumeRef.current = musicVolume;
+  }
 
   useEffect(() => {
     if (activeTabProp) {
@@ -645,7 +649,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                       const isLegacyAttached = Boolean(activeScene?.characterIds?.includes(char.id));
                       const isPlacedOnStage = Boolean(existingInstance);
                       const isAttached = Boolean(isPlacedOnStage || (isLegacyAttached && !masterUrl));
-                      const rawViews = references.directionalViews || {};
+                      const stageReferences = (char as any).stageReferences || references;
+                      const rawViews = stageReferences.directionalViews || {};
                       const directionalViews: Record<string, string> = {};
                       const rawFront = rawViews.front;
                       const rawFrontUrl = typeof rawFront === 'string' ? rawFront : (rawFront as any)?.url;
@@ -669,7 +674,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                       }
                       const viewCount = Object.keys(directionalViews).length;
                       // Every direction's walk cycle, so the character walks with the legs drawn for where it goes.
-                      const animationSequences = walkSequencesFromReferences(references);
+                      const animationSequences = walkSequencesFromReferences(stageReferences);
 
                       const handleToggleStoryCharacter = () => {
                         if (!activeScene) return;
@@ -1193,15 +1198,36 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
             <div style={{ marginTop: '16px' }}>
               <div className="ed-field-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>Soundtrack Volume ({Math.round(musicVolume * 100)}%)</span>
-                {musicVolume === 0 ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#94a3b8' }}>
-                    <VolumeMuteIcon size={13} /> Muted
-                  </span>
-                ) : (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', color: '#94a3b8' }}>
-                    <VolumeHighIcon size={13} />
-                  </span>
-                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onMusicVolumeChange(musicVolume === 0 ? lastNonZeroMusicVolumeRef.current : 0)
+                  }
+                  aria-label={musicVolume === 0 ? 'Unmute soundtrack' : 'Mute soundtrack'}
+                  title={musicVolume === 0 ? 'Unmute soundtrack' : 'Mute soundtrack'}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '11px',
+                    color: musicVolume === 0 ? '#ef4444' : 'var(--ed-text-muted, #94a3b8)',
+                    background: 'transparent',
+                    border: 'none',
+                    padding: '2px 4px',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {musicVolume === 0 ? (
+                    <>
+                      <VolumeMuteIcon size={13} /> <span>Muted</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeHighIcon size={13} /> <span>Mute</span>
+                    </>
+                  )}
+                </button>
               </div>
               <input
                 type="range"

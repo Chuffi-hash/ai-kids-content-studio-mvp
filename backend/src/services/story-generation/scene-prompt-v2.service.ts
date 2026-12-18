@@ -22,6 +22,15 @@ import {
   stripAutoPromptBoilerplate,
   stripConflictingAtmosphere,
 } from './scene-atmosphere.js';
+import { resolveVideoProductionConfig } from '../production-config/video-production-config.service.js';
+import { allowsPeopleInScene } from '../google-flow/generation-prompt.service.js';
+import {
+  composePainterlyEaselPrompt,
+  extractPainterlySpecFromText,
+  isAlreadyEaselOilPrompt,
+  isOilPaintingEaselStyle,
+  OIL_PAINTING_EASEL_NEGATIVES,
+} from '../google-flow/painterly-prompt.js';
 
 /** The scene's own text (title and narration) outranks an older generated visual prompt. */
 function continuityTimeOfDay(atmosphere: SceneAtmosphere): string | undefined {
@@ -239,12 +248,32 @@ export class ScenePromptV2Service {
       `Color harmony: ${VisualStylesService.getColorPaletteInstruction(resolvedVisualSettings.colorPalette, resolvedVisualSettings.customColorPalette)}`,
     ];
 
-    // 8. Clean visual description (without characters)
+    const prodConfig = resolveVideoProductionConfig({
+      visualStyle: story.visualStyle,
+      visualBible: visualBible as any,
+    });
+    const effectiveAllowPeople =
+      allowsPeopleInScene(
+        prodConfig.renderSettings?.templateId,
+        Array.isArray((story as any).storyCharacters) ? (story as any).storyCharacters.length : 0,
+        scene.animationData,
+        prodConfig.renderSettings?.backgroundMode,
+      ) ||
+      isOilPaintingEaselStyle({
+        visualStyle: resolvedVisualSettings.visualStyle.id,
+        templateId: prodConfig.renderSettings?.templateId,
+        genre: story.genre,
+        promptText: scene.visualPrompt,
+      });
+
+    // 8. Clean visual description (strip characters only for character-free plates)
     let cleanVisualDesc = stripConflictingAtmosphere(stripAutoPromptBoilerplate(scene.visualPrompt || ''), storyAtmosphere);
-    cleanVisualDesc = cleanVisualDesc
-      .replace(/\b(pip|maya|aarav|bear|robot|earth|terra|children|child|boy|girl)\b[^,.;:]*/gi, '')
-      .replace(/\s+/g, ' ')
-      .trim();
+    if (!effectiveAllowPeople) {
+      cleanVisualDesc = cleanVisualDesc
+        .replace(/\b(pip|maya|aarav|bear|robot|earth|terra|children|child|boy|girl)\b[^,.;:]*/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
 
     if (!cleanVisualDesc || cleanVisualDesc.length < 5) {
       cleanVisualDesc = `${locationName} under ${timeOfDay.toLowerCase()} light with ${weather.toLowerCase()} skies`;
@@ -270,9 +299,12 @@ export class ScenePromptV2Service {
       composition,
       environmentalObjects: locationAnchors.keyLandmarks,
       environmentalChanges,
-      exclusionRules: DEFAULT_EXCLUSION_RULES.prohibitedElements,
+      exclusionRules: effectiveAllowPeople
+        ? ['text or captions', 'watermarks or logos']
+        : DEFAULT_EXCLUSION_RULES.prohibitedElements,
       aspectRatio,
       continuityInstructions,
+      allowPeople: effectiveAllowPeople,
       resolvedVisualSettings,
       visualOverrides: sceneOverrides,
       ...(overrides || {}),
@@ -330,6 +362,29 @@ export class ScenePromptV2Service {
         })
       : baseResolved;
 
+    const useOilEasel = isOilPaintingEaselStyle({
+      visualStyle: resolved.visualStyle.id,
+      promptText: spec.visualDescription,
+    });
+    const allowPeople = Boolean(spec.allowPeople || useOilEasel);
+
+    if (useOilEasel && allowPeople) {
+      if (isAlreadyEaselOilPrompt(spec.visualDescription)) {
+        const extra = resolved.customInstructions ? ` ${resolved.customInstructions}.` : '';
+        return `${spec.visualDescription}${extra} Vertical/framing ${aspect}. NO text, NO captions, NO watermarks, NO logos. Avoid: ${OIL_PAINTING_EASEL_NEGATIVES}.`
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+      const parsedSlots = extractPainterlySpecFromText(spec.visualDescription);
+      return `${composePainterlyEaselPrompt(parsedSlots, {
+        fallbackSubject: spec.visualDescription || spec.sceneTitle,
+        aspectRatio: aspect,
+        extraDirection: resolved.customInstructions,
+      })} Avoid: ${OIL_PAINTING_EASEL_NEGATIVES}.`
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     const parts: string[] = [];
     // A rainy, foggy or night scene drops the art style's stock "warm golden sunlight" wording.
     const sceneAtmosphere: SceneAtmosphere = {
@@ -346,7 +401,11 @@ export class ScenePromptV2Service {
     parts.push(fitAtmosphere(`${VisualStylesService.getIntensityInstruction(resolved.visualStyle, resolved.styleIntensity)}.`));
 
     // SECTION 3: Scene Context
-    parts.push(`Storybook environment setting for "${spec.sceneTitle}".`);
+    parts.push(
+      allowPeople
+        ? `Illustrated scene for "${spec.sceneTitle}".`
+        : `Storybook environment setting for "${spec.sceneTitle}".`,
+    );
     if (spec.visualDescription && spec.visualDescription.length > 5) {
       parts.push(`${spec.visualDescription}.`);
     }
@@ -389,13 +448,15 @@ export class ScenePromptV2Service {
     parts.push(`Foreground: ${spec.composition.foreground}.`);
     parts.push(`Background horizon: ${spec.composition.background}.`);
 
-    // SECTION 11: Character-Safe Staging
-    const stagingInstruction = VisualStylesService.getCharacterSafeAreaInstruction(
-      resolved.characterSafeArea,
-      resolved.customStagingArea
-    );
-    parts.push(`${stagingInstruction}`);
-    parts.push(`Open foreground and middleground space strictly reserved for separately animated 2D vector characters.`);
+    // SECTION 11: Character-Safe Staging (character-free plates only)
+    if (!allowPeople) {
+      const stagingInstruction = VisualStylesService.getCharacterSafeAreaInstruction(
+        resolved.characterSafeArea,
+        resolved.customStagingArea
+      );
+      parts.push(`${stagingInstruction}`);
+      parts.push(`Open foreground and middleground space strictly reserved for separately animated 2D vector characters.`);
+    }
 
     // SECTION 12: Environment Details & Complexity
     parts.push(`${VisualStylesService.getComplexityInstruction(resolved.backgroundComplexity)}`);
@@ -415,12 +476,20 @@ export class ScenePromptV2Service {
     }
 
     // SECTION 14: Output Format & Aspect Ratio
-    parts.push(`Format: Single environment-only background plate in ${aspect} aspect ratio.`);
+    parts.push(
+      allowPeople
+        ? `Format: Complete illustrated scene in ${aspect} aspect ratio.`
+        : `Format: Single environment-only background plate in ${aspect} aspect ratio.`,
+    );
     parts.push(`--ar ${aspect}`);
 
-    // SECTION 15: Strict Environment-Only Negative Constraints
-    parts.push(`Environment plate only! Empty scenic background plate.`);
-    parts.push(visualBible.exclusionRules?.negativePrompt || DEFAULT_EXCLUSION_RULES.negativePrompt);
+    // SECTION 15: Negative Constraints
+    if (allowPeople) {
+      parts.push(`Complete illustrated scene including the scene's subjects and figures in matching style. NO text, NO captions, NO watermarks, NO logos.`);
+    } else {
+      parts.push(`Environment plate only! Empty scenic background plate.`);
+      parts.push(visualBible.exclusionRules?.negativePrompt || DEFAULT_EXCLUSION_RULES.negativePrompt);
+    }
 
     // Join and format clean sentence casing
     let prompt = parts.join(' ').replace(/\s+/g, ' ').replace(/\.{2,}/g, '.').trim();
@@ -429,9 +498,12 @@ export class ScenePromptV2Service {
   }
 
   /**
-   * Validates a composed or user-edited prompt to ensure environment-only compliance.
+   * Validates a composed or user-edited prompt (checks environment-only rules unless `allowPeople` is true).
    */
-  public static validatePrompt(prompt: string): PromptValidationResult {
+  public static validatePrompt(
+    prompt: string,
+    options: { allowPeople?: boolean } = {},
+  ): PromptValidationResult {
     const warnings: string[] = [];
     if (!prompt || prompt.trim().length === 0) {
       return {
@@ -444,20 +516,22 @@ export class ScenePromptV2Service {
     let clean = prompt.trim();
     const lower = clean.toLowerCase();
 
-    // Isolate the positive scenic description from negative exclusions and clearance directives
-    const positivePart = clean
-      .replace(/Environment plate only[\s\S]*/i, '')
-      .replace(/Open [\s\S]*?strictly reserved[\s\S]*/i, '')
-      .replace(/(?:Character-safe staging|Composition staging):[\s\S]*?(?=\.|$)/gi, '')
-      .replace(/\b(?:children's|child's)\b/gi, '')
-      .toLowerCase();
+    if (!options.allowPeople) {
+      // Isolate the positive scenic description from negative exclusions and clearance directives
+      const positivePart = clean
+        .replace(/Environment plate only[\s\S]*/i, '')
+        .replace(/Open [\s\S]*?strictly reserved[\s\S]*/i, '')
+        .replace(/(?:Character-safe staging|Composition staging):[\s\S]*?(?=\.|$)/gi, '')
+        .replace(/\b(?:children's|child's)\b/gi, '')
+        .toLowerCase();
 
-    // Check for character presence in the scenic description
-    const characterWords = ['boy', 'boys', 'girl', 'girls', 'child', 'children', 'person', 'people', 'human', 'humans', 'character', 'characters', 'robot', 'robots', 'bear', 'bears', 'animal', 'animals', 'crowd'];
-    for (const w of characterWords) {
-      const regex = new RegExp(`\\b${w}\\b`, 'i');
-      if (regex.test(positivePart)) {
-        warnings.push(`Detected potential character keyword "${w}". Background must be environment-only.`);
+      // Check for character presence in the scenic description
+      const characterWords = ['boy', 'boys', 'girl', 'girls', 'child', 'children', 'person', 'people', 'human', 'humans', 'character', 'characters', 'robot', 'robots', 'bear', 'bears', 'animal', 'animals', 'crowd'];
+      for (const w of characterWords) {
+        const regex = new RegExp(`\\b${w}\\b`, 'i');
+        if (regex.test(positivePart)) {
+          warnings.push(`Detected potential character keyword "${w}". Background must be environment-only.`);
+        }
       }
     }
 
@@ -466,14 +540,18 @@ export class ScenePromptV2Service {
       warnings.push('Detected video motion keyword (e.g. pan/zoom). Video movement belongs to video assembly, not still image generation.');
     }
 
-    // Ensure environment-only negative instruction exists
-    if (!lower.includes('environment only') && !lower.includes('backdrop only')) {
-      clean += ' Environment only. No characters, people, text or logos.';
-    }
+    if (!options.allowPeople) {
+      // Ensure environment-only negative instruction exists
+      if (!lower.includes('environment only') && !lower.includes('backdrop only')) {
+        clean += ' Environment only. No characters, people, text or logos.';
+      }
 
-    // Ensure open foreground note exists
-    if (!lower.includes('open') && !lower.includes('foreground')) {
-      clean += ' Keep the central middleground clear for characters.';
+      // Ensure open foreground note exists
+      if (!lower.includes('open') && !lower.includes('foreground')) {
+        clean += ' Keep the central middleground clear for characters.';
+      }
+    } else if (!lower.includes('no text') && !lower.includes('watermark')) {
+      clean += ' No text, captions, logos or watermarks.';
     }
 
     return {

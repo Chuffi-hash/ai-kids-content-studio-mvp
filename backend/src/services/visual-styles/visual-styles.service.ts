@@ -284,6 +284,42 @@ export const VISUAL_STYLE_PRESETS: Record<string, VisualStylePreset> = {
     composition: 'Diorama miniature stage, macro camera perspective, shallow depth of field, handcrafted charm',
     tags: ['Claymation', 'Stop-Motion', 'Tactile', 'Plasticine', 'Handcrafted'],
   },
+  oil_painting_easel: {
+    id: 'oil_painting_easel',
+    name: 'Oil Painting on Easel (Poetic Impasto)',
+    description: "A close-up studio photograph of a large textured impasto oil painting on a wooden artist's easel in a dim room, leaving empty cloudy space above a soulful painted figure and vivid saturated foreground accents.",
+    rendering: "A photograph of a large textured oil painting on a wooden artist's easel in a dim studio, close-up, shallow depth of field",
+    lighting: 'Soft directional studio light grazing thick impasto paint ridges over a dim room background',
+    colorPalette: 'Soft cloudy warm ochre-gold, dusty blue, or sage green canvas sky contrasted with a dark figure and one saturated accent color (crimson, teal, or marigold)',
+    texture: 'Thick impasto oil paint, visible palette-knife strokes, raw canvas grain, cracked paint texture',
+    environmentDetail: "Wooden artist's easel edges barely visible, rich canvas weave, bottom-edge symbolic foreground elements (flowers, autumn leaves, or waves)",
+    shapes: 'Expressive silhouetted or profiled painted figure with bold palette-knife planes and sculptural ridges',
+    depth: 'Shallow studio depth of field around the easel frame with an atmospheric cloudy painted expanse above the figure',
+    atmosphere: 'Melancholic, poetic, cinematic, introspective',
+    visualTreatment: 'Tactile museum-grade oil on canvas photographed on an easel, rich chiaroscuro contrast',
+    backgroundAesthetics: 'Large open negative space in the upper canvas for poetic framing, dark expressive figure below',
+    negativePrompt: 'flat vector, clean plastic 3D CGI, glossy anime cel, neon gradients, clutter in upper canvas, text, watermark, signature, borders',
+    composition: 'Close-up of wooden easel canvas, figure positioned in the lower half looking or holding a symbolic object toward the empty space above, foreground filling the bottom edge',
+    tags: ['Oil Painting', 'Easel', 'Impasto', 'Poetic', 'Painterly', 'Reels'],
+  },
+  oil_painting: {
+    id: 'oil_painting',
+    name: 'Oil Painting (Impasto & Palette Knife)',
+    description: 'Rich impasto oil painting with expressive palette-knife strokes, visible canvas weave, dark evocative shading, and selective saturated color accents.',
+    rendering: 'Full-frame thick impasto oil painting on stretched canvas with heavy palette-knife brushwork',
+    lighting: 'Dramatic chiaroscuro studio illumination with warm glowing impasto edges',
+    colorPalette: 'Soft cloudy ochre-gold, dusty slate, or sage tones paired with deep shadow figures and rich chromatic accents',
+    texture: 'Thick impasto oil paint, visible palette-knife strokes, canvas grain, subtle cracked pigment patina',
+    environmentDetail: 'Expressive painted foreground flora or textures blending softly into atmospheric misty canvas depth',
+    shapes: 'Painterly sculptural forms, evocative silhouetted shapes, organic brush geometry',
+    depth: 'Atmospheric aerial haze within heavy oil brushwork',
+    atmosphere: 'Poetic, emotional, cinematic fine-art oil canvas mood',
+    visualTreatment: 'Museum oil painting aesthetics, layered impasto highlights, soulful shading',
+    backgroundAesthetics: 'Rich textured canvas grain with harmonious negative space and moody depth',
+    negativePrompt: 'clean digital vector, plastic 3D render, flat clip art, blurry airbrush, text, watermark, signature',
+    composition: 'Fine-art canvas composition with balanced negative space and painterly focal contrast',
+    tags: ['Oil Painting', 'Impasto', 'Fine Art', 'Palette Knife', 'Poetic'],
+  },
   custom: {
     id: 'custom',
     name: 'Custom',
@@ -313,6 +349,8 @@ export const CANONICAL_STYLE_KEYS: VisualStyleId[] = [
   'cinematic',
   'anime',
   'watercolor',
+  'oil_painting_easel',
+  'oil_painting',
   'claymation',
   'fantasy_illustration',
   'custom',
@@ -346,6 +384,12 @@ export class VisualStylesService {
     }
 
     // Friendly alias matching
+    if (clean.includes('easel') || clean === 'poetic_painting' || clean === 'oil_painting_easel') return VISUAL_STYLE_PRESETS.oil_painting_easel;
+    if (clean.includes('impasto') || clean.includes('oil_paint') || clean.includes('oilpaint') || clean === 'paint' || clean === 'painterly') {
+      return clean.includes('canvas') || clean === 'oil_painting'
+        ? VISUAL_STYLE_PRESETS.oil_painting
+        : VISUAL_STYLE_PRESETS.oil_painting_easel;
+    }
     if (clean.includes('cinema') || clean.includes('film')) return VISUAL_STYLE_PRESETS.cinematic;
     if (clean.includes('pixel')) return VISUAL_STYLE_PRESETS.pixel_art;
     if (clean.includes('water')) return VISUAL_STYLE_PRESETS.watercolor;

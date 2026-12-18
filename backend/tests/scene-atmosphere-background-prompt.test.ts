@@ -9,6 +9,7 @@ import {
 import { GenerationPromptService } from '../src/services/google-flow/generation-prompt.service.js';
 import { PromptSynthesizer } from '../src/services/story-generation/parser/prompt-synthesizer.js';
 import {
+  callChat,
   currentDescription,
   describerProviders,
   normalizeDescription,
@@ -203,4 +204,51 @@ test('the editor prompt generator lights rain at dusk as a storm, not golden sun
 test('"depth of field" in an old prompt is not a place', () => {
   assert.equal(deriveSceneAtmosphere({ primaryText: 'बातचीत', secondaryText: '35mm lens, soft depth of field.' }).location, undefined);
   assert.equal(deriveSceneAtmosphere({ primaryText: 'खेत में' }).location, 'farm field');
+});
+
+test('describerProviders accepts GEMINI_API_KEY directly and callChat avoids retired 404 Gemini models and Pollinations temperature rejection', async () => {
+  assert.deepEqual(
+    describerProviders({ GEMINI_API_KEY: 'AIzaTestKey' } as any),
+    ['openai', 'pollinations', 'ollama'],
+  );
+
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; body: any }> = [];
+  try {
+    globalThis.fetch = (async (url: any, init: any) => {
+      const body = JSON.parse(String(init?.body || '{}'));
+      calls.push({ url: String(url), body });
+      if (body.model === 'gemini-flash-lite-latest') {
+        return new Response(JSON.stringify({ error: { code: 503 } }), { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          model: body.model,
+          choices: [{ message: { content: '{"finalPrompt":"Sunny clearing with mossy oaks and wildflowers.","setting":"clearing","timeOfDay":"morning","weather":"clear","lighting":"soft morning rays","corrections":[]}' } }],
+        }),
+        { status: 200 },
+      );
+    }) as any;
+
+    // Even when VISUAL_DESCRIBER_MODEL is set to retired gemini-1.5-flash, active Gemini models run first.
+    const geminiResult = await callChat('openai', 'sys', 'usr', {
+      VISUAL_DESCRIBER_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      VISUAL_DESCRIBER_API_KEY: 'test-gemini-key',
+      VISUAL_DESCRIBER_MODEL: 'gemini-1.5-flash',
+    } as any);
+    assert.equal(geminiResult.model, 'gemini-3.5-flash-lite');
+    assert.deepEqual(
+      calls.map((c) => c.body.model),
+      ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'],
+    );
+    assert.equal(calls[0].body.temperature, 0.4);
+
+    // Pollinations must omit temperature so text.pollinations.ai does not return HTTP 400.
+    calls.length = 0;
+    const polliResult = await callChat('pollinations', 'sys', 'usr', {} as any);
+    assert.equal(polliResult.model, 'openai');
+    assert.equal('temperature' in calls[0].body, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

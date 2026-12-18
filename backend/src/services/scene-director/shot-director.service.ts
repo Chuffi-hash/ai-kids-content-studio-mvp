@@ -1,5 +1,5 @@
-import { randomUUID } from 'crypto';
-import { z } from 'zod';
+import { randomUUID } from "crypto";
+import { z } from "zod";
 import {
   ShotType,
   CameraAngleType,
@@ -9,9 +9,9 @@ import {
   ShotComposition,
   PromptVersionRecord,
   normalizeCameraMovement,
-} from './scene-director.types.js';
-import { PromptSynthesizer } from '../story-generation/parser/prompt-synthesizer.js';
-import { planShotTransition } from './transition-planner.js';
+} from "./scene-director.types.js";
+import { PromptSynthesizer } from "../story-generation/parser/prompt-synthesizer.js";
+import { planShotTransition } from "./transition-planner.js";
 import {
   prisma,
   getShotsByStoryId,
@@ -21,7 +21,7 @@ import {
   reconcileAndUpsertSceneShots,
   replaceSceneShots,
   CreateShotInput,
-} from '../database/database.service.js';
+} from "../database/database.service.js";
 
 export interface PlanSceneShotsParams {
   storyId: string;
@@ -31,7 +31,12 @@ export interface PlanSceneShotsParams {
   narration?: string;
   visualPrompt?: string;
   durationMs?: number;
-  dialogueLines?: Array<{ id?: string; characterName: string; text: string; emotion?: string }>;
+  dialogueLines?: Array<{
+    id?: string;
+    characterName: string;
+    text: string;
+    emotion?: string;
+  }>;
   characterInstances?: Array<{
     instanceId: string;
     characterId: string;
@@ -47,33 +52,37 @@ export interface PlanSceneShotsParams {
 }
 
 const ShotAiOutputSchema = z.object({
-  shots: z.array(
-    z.object({
-      number: z.number().optional(),
-      title: z.string().optional(),
-      description: z.string().optional(),
-      durationMs: z.number().optional(),
-      shotType: z.string().optional(),
-      cameraAngle: z.string().optional(),
-      cameraMovement: z.string().optional(),
-      lighting: z.string().optional(),
-      backgroundPrompt: z.string(),
-      videoPrompt: z.string().optional(),
-      characterPlacements: z.array(
-        z.object({
-          characterId: z.string().optional(),
-          instanceId: z.string().optional(),
-          name: z.string().optional(),
-          x: z.number().optional(),
-          y: z.number().optional(),
-          scale: z.number().optional(),
-          flipX: z.boolean().optional(),
-          action: z.string().optional(),
-          expression: z.string().optional(),
-        })
-      ).optional(),
-    })
-  ).min(1),
+  shots: z
+    .array(
+      z.object({
+        number: z.number().optional(),
+        title: z.string().optional(),
+        description: z.string().optional(),
+        durationMs: z.number().optional(),
+        shotType: z.string().optional(),
+        cameraAngle: z.string().optional(),
+        cameraMovement: z.string().optional(),
+        lighting: z.string().optional(),
+        backgroundPrompt: z.string(),
+        videoPrompt: z.string().optional(),
+        characterPlacements: z
+          .array(
+            z.object({
+              characterId: z.string().optional(),
+              instanceId: z.string().optional(),
+              name: z.string().optional(),
+              x: z.number().optional(),
+              y: z.number().optional(),
+              scale: z.number().optional(),
+              flipX: z.boolean().optional(),
+              action: z.string().optional(),
+              expression: z.string().optional(),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .min(1),
 });
 
 export class ShotDirectorService {
@@ -82,20 +91,22 @@ export class ShotDirectorService {
    * Ensures non-destructive character vector staging, separate environment-only background prompts,
    * and dedicated video prompts for optional manual Flow/Veo workflows.
    */
-  public static planShotsRuleEngine(params: PlanSceneShotsParams): CinematicShotData[] {
+  public static planShotsRuleEngine(
+    params: PlanSceneShotsParams,
+  ): CinematicShotData[] {
     const {
       storyId,
       sceneId,
       sceneNumber,
       sceneTitle,
-      narration = '',
-      visualPrompt = '',
+      narration = "",
+      visualPrompt = "",
       durationMs = 15000,
       dialogueLines = [],
       characterInstances = [],
       visualBible,
-      aspectRatio = '16:9',
-      visualStyle = 'Cinematic 3D storybook animation, Pixar / Disney aesthetic',
+      aspectRatio = "16:9",
+      visualStyle = "Cinematic 3D storybook animation, Pixar / Disney aesthetic",
     } = params;
 
     const totalDuration = Math.max(3000, durationMs);
@@ -104,7 +115,10 @@ export class ShotDirectorService {
 
     // Decide shot count based on scene length and narrative weight
     let shotCount = 2;
-    if (totalDuration >= 20000 || (hasDialogue && dialogueLines.length >= 2 && totalDuration >= 14000)) {
+    if (
+      totalDuration >= 20000 ||
+      (hasDialogue && dialogueLines.length >= 2 && totalDuration >= 14000)
+    ) {
       shotCount = 3;
     }
     if (totalDuration >= 35000) {
@@ -116,7 +130,7 @@ export class ShotDirectorService {
     if (shotCount === 2) {
       durationRatios = [0.45, 0.55];
     } else if (shotCount === 3) {
-      durationRatios = [0.35, 0.40, 0.25];
+      durationRatios = [0.35, 0.4, 0.25];
     } else {
       durationRatios = [0.25, 0.35, 0.25, 0.15];
     }
@@ -126,155 +140,172 @@ export class ShotDirectorService {
     let currentStartMs = 0;
 
     // Extract location from visual prompt or title
-    const cleanLocation = PromptSynthesizer.normalizeLocationName(visualPrompt) ||
+    const cleanLocation =
+      PromptSynthesizer.normalizeLocationName(visualPrompt) ||
       PromptSynthesizer.normalizeLocationName(sceneTitle) ||
       sceneTitle;
 
     for (let i = 0; i < shotCount; i++) {
       const shotNum = i + 1;
       const shotDuration = Math.round(totalDuration * durationRatios[i]);
-      const shotEndMs = i === shotCount - 1 ? totalDuration : currentStartMs + shotDuration;
+      const shotEndMs =
+        i === shotCount - 1 ? totalDuration : currentStartMs + shotDuration;
       const shotId = `shot-${sceneId}-${shotNum}-${randomUUID().slice(0, 6)}`;
 
-      let shotType: ShotType = 'wide_establishing';
-      let cameraAngle: CameraAngleType = 'eye_level';
-      let cameraMovement: CameraMovementType = 'static';
-      let shotTitle = '';
-      let shotDescription = '';
+      let shotType: ShotType = "wide_establishing";
+      let cameraAngle: CameraAngleType = "eye_level";
+      let cameraMovement: CameraMovementType = "static";
+      let shotTitle = "";
+      let shotDescription = "";
       let composition: ShotComposition = {};
       let requiredProps: string[] = [];
       let requiredEffects: string[] = [];
 
       // Shot 1: Establishing environment & character entrance
       if (shotNum === 1) {
-        shotType = 'wide_establishing';
-        cameraAngle = 'eye_level';
-        cameraMovement = 'slow_zoom_in';
+        shotType = "wide_establishing";
+        cameraAngle = "eye_level";
+        cameraMovement = "slow_zoom_in";
         shotTitle = `Shot 1: ${cleanLocation} - Wide Establishing`;
         shotDescription = `Wide scenic opening establishing the atmosphere of ${cleanLocation}.`;
         composition = {
-          foreground: 'Open central clearing framed by soft foliage and ambient light',
-          middleground: 'Ground stage where characters enter the scene',
+          foreground:
+            "Open central clearing framed by soft foliage and ambient light",
+          middleground: "Ground stage where characters enter the scene",
           background: `Scenic panorama of ${cleanLocation} with distant landscape`,
-          depthOfField: 'deep',
-          characterPlacementZone: charCount <= 1 ? 'center' : 'two_shot_split',
+          depthOfField: "deep",
+          characterPlacementZone: charCount <= 1 ? "center" : "two_shot_split",
         };
       } else if (shotNum === 2) {
         // Shot 2: Dialogue exchange / Action focus
         if (hasDialogue) {
-          shotType = charCount === 2 ? 'medium_twoshot' : 'closeup_speaker';
-          cameraAngle = 'eye_level';
-          cameraMovement = 'static';
-          shotTitle = `Shot 2: ${dialogueLines[0]?.characterName || 'Hero'} Dialogue Delivery`;
+          shotType = charCount === 2 ? "medium_twoshot" : "closeup_speaker";
+          cameraAngle = "eye_level";
+          cameraMovement = "static";
+          shotTitle = `Shot 2: ${dialogueLines[0]?.characterName || "Hero"} Dialogue Delivery`;
           shotDescription = `Medium framing capturing character expressions and spoken dialogue line.`;
         } else {
-          shotType = 'medium';
-          cameraAngle = 'low_angle';
-          cameraMovement = 'pan_right';
+          shotType = "medium";
+          cameraAngle = "low_angle";
+          cameraMovement = "pan_right";
           shotTitle = `Shot 2: Mid-Scene Motion & Discovery`;
           shotDescription = `Medium framing following character exploration through the stage.`;
         }
         composition = {
-          foreground: 'Clear foreground unobstructed for character upper body gestures',
-          middleground: 'Primary speaking character and listener interaction space',
+          foreground:
+            "Clear foreground unobstructed for character upper body gestures",
+          middleground:
+            "Primary speaking character and listener interaction space",
           background: `Softly blurred storybook backdrop of ${cleanLocation}`,
-          depthOfField: 'medium',
-          characterPlacementZone: 'center',
+          depthOfField: "medium",
+          characterPlacementZone: "center",
         };
       } else if (shotNum === 3) {
         // Shot 3: Reaction or climactic character gesture
-        shotType = hasDialogue && dialogueLines.length >= 2 ? 'closeup_speaker' : 'character_focus';
-        cameraAngle = 'high_angle';
-        cameraMovement = 'push_in';
+        shotType =
+          hasDialogue && dialogueLines.length >= 2
+            ? "closeup_speaker"
+            : "character_focus";
+        cameraAngle = "high_angle";
+        cameraMovement = "push_in";
         shotTitle = `Shot 3: Emotional Reaction & Discovery`;
         shotDescription = `Closer cinematic shot emphasizing expressive character reaction and environmental shift.`;
         composition = {
-          foreground: 'Dynamic shallow depth of field focusing on character face and eyes',
-          middleground: 'Character gesturing or reacting with expressive emotion',
-          background: 'Artistic blurred backdrop with atmospheric bokeh',
-          depthOfField: 'shallow',
-          characterPlacementZone: 'center',
+          foreground:
+            "Dynamic shallow depth of field focusing on character face and eyes",
+          middleground:
+            "Character gesturing or reacting with expressive emotion",
+          background: "Artistic blurred backdrop with atmospheric bokeh",
+          depthOfField: "shallow",
+          characterPlacementZone: "center",
         };
       } else {
         // Shot 4: Resolving wider shot or transition out
-        shotType = 'wide_establishing';
-        cameraAngle = 'eye_level';
-        cameraMovement = 'zoom_out';
+        shotType = "wide_establishing";
+        cameraAngle = "eye_level";
+        cameraMovement = "zoom_out";
         shotTitle = `Shot 4: Scene Conclusion & Transition`;
         shotDescription = `Scenic pullback concluding the scene actions and leading into the next narrative beat.`;
         composition = {
-          foreground: 'Open stage with characters resolving their action',
-          middleground: 'Balanced two-shot or group pose',
+          foreground: "Open stage with characters resolving their action",
+          middleground: "Balanced two-shot or group pose",
           background: `Full environmental vista of ${cleanLocation}`,
-          depthOfField: 'deep',
-          characterPlacementZone: 'two_shot_split',
+          depthOfField: "deep",
+          characterPlacementZone: "two_shot_split",
         };
       }
 
       // Staging character instances for this shot
-      const placements: DirectedCharacterPlacement[] = characterInstances.map((ci, cIdx) => {
-        let x = ci.x ?? 640;
-        let y = ci.y ?? 470;
-        let scale = ci.scale ?? 1.0;
-        let flipX = false;
-        let action: DirectedCharacterPlacement['action'] = 'idle';
-        let expression: DirectedCharacterPlacement['expression'] = 'happy';
+      const placements: DirectedCharacterPlacement[] = characterInstances.map(
+        (ci, cIdx) => {
+          let x = ci.x ?? 640;
+          let y = ci.y ?? 470;
+          let scale = ci.scale ?? 1.0;
+          let flipX = false;
+          let action: DirectedCharacterPlacement["action"] = "idle";
+          let expression: DirectedCharacterPlacement["expression"] = "happy";
 
-        if (shotType === 'wide_establishing') {
-          if (charCount === 1) {
+          if (shotType === "wide_establishing") {
+            if (charCount === 1) {
+              x = 640;
+            } else if (charCount === 2) {
+              x = cIdx === 0 ? 460 : 820;
+              flipX = cIdx === 1;
+            }
+            action = shotNum === 1 && cIdx === 0 ? "walk" : "idle";
+            scale = 1.0;
+          } else if (shotType === "closeup_speaker") {
             x = 640;
-          } else if (charCount === 2) {
-            x = cIdx === 0 ? 460 : 820;
-            flipX = cIdx === 1;
+            scale = 1.35;
+            action = "idle";
+            expression = "excited";
+          } else {
+            // medium / two-shot / character_focus
+            if (charCount === 2) {
+              x = cIdx === 0 ? 500 : 780;
+              flipX = cIdx === 1;
+            }
+            action = cIdx === 0 ? "wave" : "idle";
+            scale = 1.15;
           }
-          action = shotNum === 1 && cIdx === 0 ? 'walk' : 'idle';
-          scale = 1.0;
-        } else if (shotType === 'closeup_speaker') {
-          x = 640;
-          scale = 1.35;
-          action = 'idle';
-          expression = 'excited';
-        } else {
-          // medium / two-shot / character_focus
-          if (charCount === 2) {
-            x = cIdx === 0 ? 500 : 780;
-            flipX = cIdx === 1;
+
+          // Align with dialogue emotion if available
+          if (dialogueLines[0]?.emotion) {
+            const em = dialogueLines[0].emotion.toLowerCase();
+            if (em.includes("happy") || em.includes("cheerful"))
+              expression = "happy";
+            else if (em.includes("excited")) expression = "excited";
+            else if (em.includes("surprised")) expression = "surprised";
+            else if (em.includes("curious") || em.includes("thinking"))
+              expression = "curious";
           }
-          action = cIdx === 0 ? 'wave' : 'idle';
-          scale = 1.15;
-        }
 
-        // Align with dialogue emotion if available
-        if (dialogueLines[0]?.emotion) {
-          const em = dialogueLines[0].emotion.toLowerCase();
-          if (em.includes('happy') || em.includes('cheerful')) expression = 'happy';
-          else if (em.includes('excited')) expression = 'excited';
-          else if (em.includes('surprised')) expression = 'surprised';
-          else if (em.includes('curious') || em.includes('thinking')) expression = 'curious';
-        }
-
-        return {
-          instanceId: ci.instanceId,
-          characterId: ci.characterId,
-          name: ci.name || `Character ${cIdx + 1}`,
-          x: Math.round(x),
-          y: Math.round(y),
-          scale: Number(scale.toFixed(2)),
-          flipX,
-          zIndex: cIdx + 1,
-          action,
-          expression,
-          isSpeaker: cIdx === 0 && hasDialogue,
-        };
-      });
+          return {
+            instanceId: ci.instanceId,
+            characterId: ci.characterId,
+            name: ci.name || `Character ${cIdx + 1}`,
+            x: Math.round(x),
+            y: Math.round(y),
+            scale: Number(scale.toFixed(2)),
+            flipX,
+            zIndex: cIdx + 1,
+            action,
+            expression,
+            isSpeaker: cIdx === 0 && hasDialogue,
+          };
+        },
+      );
 
       // Per-shot background image prompt: strictly environment only, NO characters, NO text
       const backgroundPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt: visualPrompt,
         sceneTitle,
         locationName: cleanLocation,
-        timeOfDay: 'DAY',
-        cameraDirection: shotType === 'wide_establishing' ? 'Eye-level wide shot' : `${shotType.replace(/_/g, ' ')} view`,
+        timeOfDay: "DAY",
+        cameraDirection:
+          shotType === "wide_establishing"
+            ? "Eye-level wide shot"
+            : `${shotType.replace(/_/g, " ")} view`,
         aspectRatio,
         visualStyle,
       });
@@ -287,7 +318,7 @@ export class ShotDirectorService {
         shotType,
         visualStyle,
         atmosphereEffects: requiredEffects,
-        motionIntensity: shotType === 'closeup_speaker' ? 2 : 4,
+        motionIntensity: shotType === "closeup_speaker" ? 2 : 4,
       });
 
       const initialHistory: PromptVersionRecord[] = [
@@ -297,7 +328,7 @@ export class ShotDirectorService {
           videoPrompt,
           createdAt: new Date().toISOString(),
           approved: false,
-          notes: 'Initial AI production breakdown',
+          notes: "Initial AI production breakdown",
         },
       ];
 
@@ -313,7 +344,7 @@ export class ShotDirectorService {
         shotType,
         cameraAngle,
         cameraMovement,
-        lighting: 'Soft warm storybook illumination with gentle fill lighting',
+        lighting: "Soft warm storybook illumination with gentle fill lighting",
         composition,
         characterPlacements: placements,
         requiredProps,
@@ -330,9 +361,9 @@ export class ShotDirectorService {
         promptHistory: initialHistory,
         backgroundUrl: null,
         videoUrl: null,
-        assetStatus: 'pending',
-        approvalStatus: 'pending',
-        productionStatus: 'draft',
+        assetStatus: "pending",
+        approvalStatus: "pending",
+        productionStatus: "draft",
       });
 
       currentStartMs = shotEndMs;
@@ -346,69 +377,107 @@ export class ShotDirectorService {
    */
   private static mapAiShotsToCinematicData(
     rawShots: Array<any>,
-    params: PlanSceneShotsParams
+    params: PlanSceneShotsParams,
   ): CinematicShotData[] {
-    const { storyId, sceneId, sceneTitle, visualPrompt = '', durationMs = 15000, characterInstances = [] } = params;
-    const cleanLocation = PromptSynthesizer.normalizeLocationName(visualPrompt) ||
+    const {
+      storyId,
+      sceneId,
+      sceneTitle,
+      visualPrompt = "",
+      durationMs = 15000,
+      characterInstances = [],
+    } = params;
+    const cleanLocation =
+      PromptSynthesizer.normalizeLocationName(visualPrompt) ||
       PromptSynthesizer.normalizeLocationName(sceneTitle) ||
       sceneTitle;
 
     let cursorMs = 0;
     const totalDuration = Math.max(3000, durationMs);
     const rawSum = rawShots.reduce(
-      (acc, s) => acc + (typeof s.durationMs === 'number' && s.durationMs > 0 ? s.durationMs : 0),
-      0
+      (acc, s) =>
+        acc +
+        (typeof s.durationMs === "number" && s.durationMs > 0
+          ? s.durationMs
+          : 0),
+      0,
     );
     const durationScale = rawSum > 0 ? totalDuration / rawSum : 1;
 
     let aiSlideRun = 0;
     return rawShots.map((st, idx) => {
       const shotNum = st.number || idx + 1;
-      const rawDur = typeof st.durationMs === 'number' && st.durationMs > 0
-        ? st.durationMs
-        : Math.round(totalDuration / rawShots.length);
+      const rawDur =
+        typeof st.durationMs === "number" && st.durationMs > 0
+          ? st.durationMs
+          : Math.round(totalDuration / rawShots.length);
       const sStart = cursorMs;
       const isLast = idx === rawShots.length - 1;
-      const sDur = isLast ? Math.max(1000, totalDuration - sStart) : Math.round(rawDur * durationScale);
+      const sDur = isLast
+        ? Math.max(1000, totalDuration - sStart)
+        : Math.round(rawDur * durationScale);
       const sEnd = isLast ? totalDuration : sStart + sDur;
       cursorMs = sEnd;
 
-      const normalizedMove = normalizeCameraMovement(st.cameraMovement || 'slow_zoom_in');
-      const shotType = (st.shotType as ShotType) || (shotNum === 1 ? 'wide_establishing' : 'medium_twoshot');
-      const cameraAngle = (st.cameraAngle as CameraAngleType) || 'eye_level';
+      const normalizedMove = normalizeCameraMovement(
+        st.cameraMovement || "slow_zoom_in",
+      );
+      const shotType =
+        (st.shotType as ShotType) ||
+        (shotNum === 1 ? "wide_establishing" : "medium_twoshot");
+      const cameraAngle = (st.cameraAngle as CameraAngleType) || "eye_level";
 
       // Reconcile character placements
-      const placements: DirectedCharacterPlacement[] = characterInstances.map((ci, cIdx) => {
-        const found = (st.characterPlacements || []).find((p: any) =>
-          p.characterId === ci.characterId || p.instanceId === ci.instanceId || p.name === ci.name
-        );
-        return {
-          instanceId: ci.instanceId,
-          characterId: ci.characterId,
-          name: ci.name || `Character ${cIdx + 1}`,
-          x: found?.x ?? (characterInstances.length === 2 ? (cIdx === 0 ? 460 : 820) : (ci.x ?? 640)),
-          y: found?.y ?? (ci.y ?? 470),
-          scale: found?.scale ?? (ci.scale ?? 1.0),
-          flipX: found?.flipX ?? (characterInstances.length === 2 && cIdx === 1),
-          zIndex: cIdx + 1,
-          action: (found?.action as any) || (shotNum === 1 && cIdx === 0 ? 'walk' : 'idle'),
-          expression: (found?.expression as any) || 'happy',
-        };
-      });
+      const placements: DirectedCharacterPlacement[] = characterInstances.map(
+        (ci, cIdx) => {
+          const found = (st.characterPlacements || []).find(
+            (p: any) =>
+              p.characterId === ci.characterId ||
+              p.instanceId === ci.instanceId ||
+              p.name === ci.name,
+          );
+          return {
+            instanceId: ci.instanceId,
+            characterId: ci.characterId,
+            name: ci.name || `Character ${cIdx + 1}`,
+            x:
+              found?.x ??
+              (characterInstances.length === 2
+                ? cIdx === 0
+                  ? 460
+                  : 820
+                : (ci.x ?? 640)),
+            y: found?.y ?? ci.y ?? 470,
+            scale: found?.scale ?? ci.scale ?? 1.0,
+            flipX:
+              found?.flipX ?? (characterInstances.length === 2 && cIdx === 1),
+            zIndex: cIdx + 1,
+            action:
+              (found?.action as any) ||
+              (shotNum === 1 && cIdx === 0 ? "walk" : "idle"),
+            expression: (found?.expression as any) || "happy",
+          };
+        },
+      );
 
       const bgPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
         explicitPrompt: st.backgroundPrompt || visualPrompt,
         sceneTitle,
         locationName: cleanLocation,
-        cameraDirection: shotType === 'wide_establishing' ? 'Eye-level wide shot' : `${shotType.replace(/_/g, ' ')} view`,
+        cameraDirection:
+          shotType === "wide_establishing"
+            ? "Eye-level wide shot"
+            : `${shotType.replace(/_/g, " ")} view`,
       });
 
-      const vidPrompt = st.videoPrompt || PromptSynthesizer.synthesizeVideoPrompt({
-        locationName: cleanLocation,
-        cameraMovement: normalizedMove,
-        cameraAngle,
-        shotType,
-      });
+      const vidPrompt =
+        st.videoPrompt ||
+        PromptSynthesizer.synthesizeVideoPrompt({
+          locationName: cleanLocation,
+          cameraMovement: normalizedMove,
+          cameraAngle,
+          shotType,
+        });
 
       const initialHistory: PromptVersionRecord[] = [
         {
@@ -417,7 +486,7 @@ export class ShotDirectorService {
           videoPrompt: vidPrompt,
           createdAt: new Date().toISOString(),
           approved: false,
-          notes: 'AI Production Planning',
+          notes: "AI Production Planning",
         },
       ];
 
@@ -433,12 +502,14 @@ export class ShotDirectorService {
         shotType,
         cameraAngle,
         cameraMovement: normalizedMove,
-        lighting: st.lighting || 'Soft warm storybook illumination with gentle fill lighting',
+        lighting:
+          st.lighting ||
+          "Soft warm storybook illumination with gentle fill lighting",
         composition: {
-          foreground: 'Open ground framed by natural atmosphere',
-          middleground: 'Character staging area',
+          foreground: "Open ground framed by natural atmosphere",
+          middleground: "Character staging area",
           background: `Scenic panorama of ${cleanLocation}`,
-          depthOfField: 'deep',
+          depthOfField: "deep",
         },
         characterPlacements: placements,
         requiredProps: [],
@@ -446,7 +517,11 @@ export class ShotDirectorService {
         startMs: sStart,
         endMs: sEnd,
         transition: (() => {
-          const planned = planShotTransition(shotNum, normalizedMove, aiSlideRun);
+          const planned = planShotTransition(
+            shotNum,
+            normalizedMove,
+            aiSlideRun,
+          );
           aiSlideRun = planned.isSlide ? aiSlideRun + 1 : 0;
           return planned.transition;
         })(),
@@ -455,9 +530,9 @@ export class ShotDirectorService {
         promptHistory: initialHistory,
         backgroundUrl: null,
         videoUrl: null,
-        assetStatus: 'pending',
-        approvalStatus: 'pending',
-        productionStatus: 'draft',
+        assetStatus: "pending",
+        approvalStatus: "pending",
+        productionStatus: "draft",
       };
     });
   }
@@ -465,18 +540,30 @@ export class ShotDirectorService {
   /**
    * Plans cinematic shots using active AI model (Gemini or OpenAI) with bounded repair & fallback.
    */
-  public static async planShotsWithAI(params: PlanSceneShotsParams): Promise<{ shots: CinematicShotData[]; provider: string }> {
-    const geminiKey = process.env.GOOGLE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  public static async planShotsWithAI(
+    params: PlanSceneShotsParams,
+  ): Promise<{ shots: CinematicShotData[]; provider: string }> {
+    const geminiKey =
+      process.env.GOOGLE_GEMINI_API_KEY ||
+      process.env.GEMINI_API_KEY ||
+      (String(process.env.VISUAL_DESCRIBER_BASE_URL || "").includes(
+        "generativelanguage.googleapis.com",
+      )
+        ? process.env.VISUAL_DESCRIBER_API_KEY
+        : undefined);
     const openaiKey = process.env.OPENAI_API_KEY;
 
     if (!geminiKey && !openaiKey) {
-      return { shots: this.planShotsRuleEngine(params), provider: 'fallback_rule_engine' };
+      return {
+        shots: this.planShotsRuleEngine(params),
+        provider: "fallback_rule_engine",
+      };
     }
 
     const {
       sceneTitle,
-      narration = '',
-      visualPrompt = '',
+      narration = "",
+      visualPrompt = "",
       durationMs = 15000,
       dialogueLines = [],
       characterInstances = [],
@@ -486,9 +573,9 @@ export class ShotDirectorService {
 Scene Duration: ${durationMs}ms
 Narration: "${narration}"
 Visual Prompt: "${visualPrompt}"
-Characters Present: ${characterInstances.map(c => `${c.name || 'Character'} (id: ${c.characterId})`).join(', ') || 'None'}
+Characters Present: ${characterInstances.map((c) => `${c.name || "Character"} (id: ${c.characterId})`).join(", ") || "None"}
 Dialogue Lines:
-${dialogueLines.map(d => `- ${d.characterName}: "${d.text}" (${d.emotion || 'neutral'})`).join('\n') || 'None'}
+${dialogueLines.map((d) => `- ${d.characterName}: "${d.text}" (${d.emotion || "neutral"})`).join("\n") || "None"}
 
 Direct this scene into 2 to 4 distinct cinematic shots.
 CRITICAL RULES:
@@ -520,68 +607,102 @@ Return ONLY a valid JSON object matching this structure:
 }`;
 
     try {
-      let rawJson = '';
-      let usedProvider = 'gemini';
+      let rawJson = "";
+      let usedProvider = "gemini";
 
       if (geminiKey) {
-        const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.0-flash';
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: promptText }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.4,
-            },
-          }),
-        });
-        if (res.ok) {
-          const data: any = await res.json();
-          rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          usedProvider = `gemini:${model}`;
+        const configuredModel = String(
+          process.env.GEMINI_TEXT_MODEL || "",
+        ).trim();
+        const candidateModels = [
+          ...(configuredModel &&
+          configuredModel !== "gemini-2.0-flash" &&
+          configuredModel !== "gemini-1.5-flash"
+            ? [configuredModel]
+            : []),
+          "gemini-flash-lite-latest",
+          "gemini-3.5-flash-lite",
+          "gemini-3-flash-preview",
+        ].filter((m, i, a) => a.indexOf(m) === i);
+
+        for (const model of candidateModels) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: promptText }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                temperature: 0.4,
+              },
+            }),
+          });
+          if (res.ok) {
+            const data: any = await res.json();
+            rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+            usedProvider = `gemini:${model}`;
+            if (rawJson) break;
+          } else if (res.status === 401 || res.status === 403) {
+            break;
+          }
         }
       }
 
       if (!rawJson && openaiKey) {
-        const res = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
+        const res = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
           headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${openaiKey}`,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openaiKey}`,
           },
           body: JSON.stringify({
-            model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+            model: process.env.OPENAI_MODEL || "gpt-4o-mini",
             messages: [
-              { role: 'system', content: 'You are an expert cinematic animation director. Output only valid JSON.' },
-              { role: 'user', content: promptText },
+              {
+                role: "system",
+                content:
+                  "You are an expert cinematic animation director. Output only valid JSON.",
+              },
+              { role: "user", content: promptText },
             ],
-            response_format: { type: 'json_object' },
+            response_format: { type: "json_object" },
             temperature: 0.4,
           }),
         });
         if (res.ok) {
           const data: any = await res.json();
-          rawJson = data.choices?.[0]?.message?.content || '';
-          usedProvider = 'openai:gpt-4o-mini';
+          rawJson = data.choices?.[0]?.message?.content || "";
+          usedProvider = "openai:gpt-4o-mini";
         }
       }
 
       if (rawJson) {
-        const cleaned = rawJson.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+        const cleaned = rawJson
+          .replace(/```(?:json)?/gi, "")
+          .replace(/```/g, "")
+          .trim();
         const parsed = JSON.parse(cleaned);
         const validated = ShotAiOutputSchema.safeParse(parsed);
         if (validated.success && validated.data.shots.length > 0) {
-          const mapped = this.mapAiShotsToCinematicData(validated.data.shots, params);
+          const mapped = this.mapAiShotsToCinematicData(
+            validated.data.shots,
+            params,
+          );
           return { shots: mapped, provider: usedProvider };
         }
       }
     } catch (err: any) {
-      console.warn('[ShotDirectorService] AI planning failed, utilizing fallback rule engine:', err.message);
+      console.warn(
+        "[ShotDirectorService] AI planning failed, utilizing fallback rule engine:",
+        err.message,
+      );
     }
 
-    return { shots: this.planShotsRuleEngine(params), provider: 'fallback_rule_engine' };
+    return {
+      shots: this.planShotsRuleEngine(params),
+      provider: "fallback_rule_engine",
+    };
   }
 
   /**
@@ -593,7 +714,7 @@ Return ONLY a valid JSON object matching this structure:
    */
   public static reconcileShots(
     newShots: CinematicShotData[],
-    existingShots: CinematicShotData[]
+    existingShots: CinematicShotData[],
   ): CinematicShotData[] {
     if (!existingShots || existingShots.length === 0) {
       return newShots;
@@ -602,8 +723,10 @@ Return ONLY a valid JSON object matching this structure:
     let cursorMs = 0;
     return newShots.map((ns, idx) => {
       // Find matching existing shot by order/number or shotId
-      const existing = existingShots.find((es) => es.number === ns.number || es.shotId === ns.shotId) ||
-        existingShots[idx];
+      const existing =
+        existingShots.find(
+          (es) => es.number === ns.number || es.shotId === ns.shotId,
+        ) || existingShots[idx];
 
       if (!existing) {
         const sEnd = cursorMs + ns.durationMs;
@@ -612,25 +735,29 @@ Return ONLY a valid JSON object matching this structure:
         return res;
       }
 
-      const isApproved = existing.approvalStatus === 'approved';
-      const hasCustomPrompt = existing.promptHistory && existing.promptHistory.length > 1;
+      const isApproved = existing.approvalStatus === "approved";
+      const hasCustomPrompt =
+        existing.promptHistory && existing.promptHistory.length > 1;
       const hasAsset = Boolean(existing.backgroundUrl || existing.videoUrl);
 
       // Preserve stable shot ID
       const preservedId = existing.shotId || ns.shotId;
 
       // Preserve background and video prompt if user approved or regenerated
-      const backgroundPrompt = (isApproved || hasCustomPrompt) && existing.backgroundPrompt
-        ? existing.backgroundPrompt
-        : ns.backgroundPrompt;
+      const backgroundPrompt =
+        (isApproved || hasCustomPrompt) && existing.backgroundPrompt
+          ? existing.backgroundPrompt
+          : ns.backgroundPrompt;
 
-      const videoPrompt = (isApproved || hasCustomPrompt) && existing.videoPrompt
-        ? existing.videoPrompt
-        : ns.videoPrompt;
+      const videoPrompt =
+        (isApproved || hasCustomPrompt) && existing.videoPrompt
+          ? existing.videoPrompt
+          : ns.videoPrompt;
 
-      const promptHistory = existing.promptHistory && existing.promptHistory.length > 0
-        ? existing.promptHistory
-        : ns.promptHistory;
+      const promptHistory =
+        existing.promptHistory && existing.promptHistory.length > 0
+          ? existing.promptHistory
+          : ns.promptHistory;
 
       // Retain asset references
       const backgroundUrl = existing.backgroundUrl || ns.backgroundUrl;
@@ -663,10 +790,13 @@ Return ONLY a valid JSON object matching this structure:
         videoUrl,
         assetStatus,
         approvalStatus,
-        productionStatus: hasAsset || isApproved ? 'ready' : ns.productionStatus,
-        characterPlacements: existing.characterPlacements && existing.characterPlacements.length > 0
-          ? existing.characterPlacements
-          : ns.characterPlacements,
+        productionStatus:
+          hasAsset || isApproved ? "ready" : ns.productionStatus,
+        characterPlacements:
+          existing.characterPlacements &&
+          existing.characterPlacements.length > 0
+            ? existing.characterPlacements
+            : ns.characterPlacements,
       };
     });
   }
@@ -674,7 +804,9 @@ Return ONLY a valid JSON object matching this structure:
   /**
    * Plans cinematic shot breakdown for a single scene with reconciliation.
    */
-  public static planShotsForScene(params: PlanSceneShotsParams): CinematicShotData[] {
+  public static planShotsForScene(
+    params: PlanSceneShotsParams,
+  ): CinematicShotData[] {
     const planned = this.planShotsRuleEngine(params);
     if (params.existingShots && params.existingShots.length > 0) {
       return this.reconcileShots(planned, params.existingShots);
@@ -687,14 +819,14 @@ Return ONLY a valid JSON object matching this structure:
    */
   public static async planShotsForStory(
     storyId: string,
-    options?: { forceRegenerate?: boolean; useAI?: boolean }
+    options?: { forceRegenerate?: boolean; useAI?: boolean },
   ): Promise<{ shots: CinematicShotData[]; provider: string }> {
     const story = await prisma.story.findUnique({
       where: { storyId },
       include: {
         scenes: {
           where: { deletedAt: null },
-          orderBy: { order: 'asc' },
+          orderBy: { order: "asc" },
         },
       },
     });
@@ -704,14 +836,14 @@ Return ONLY a valid JSON object matching this structure:
     }
 
     const shouldRunAi = options?.useAI ?? true;
-    let dominantProvider = shouldRunAi ? 'ai' : 'deterministic_rule_engine';
+    let dominantProvider = shouldRunAi ? "ai" : "deterministic_rule_engine";
 
     // Check if shots already exist
     const existingStoryShots = await getShotsByStoryId(storyId);
     if (existingStoryShots.length > 0 && !options?.forceRegenerate) {
       return {
         shots: existingStoryShots.map(this.mapPrismaRecordToShotData),
-        provider: 'persisted_database',
+        provider: "persisted_database",
       };
     }
 
@@ -731,12 +863,15 @@ Return ONLY a valid JSON object matching this structure:
         sceneNumber: sc.number,
         sceneTitle: sc.title,
         narration: sc.narration,
-        visualPrompt: sc.visualPrompt || animData.background?.prompt || '',
-        durationMs: sc.endMs > sc.startMs ? sc.endMs - sc.startMs : sc.estimatedDurationMs || 15000,
+        visualPrompt: sc.visualPrompt || animData.background?.prompt || "",
+        durationMs:
+          sc.endMs > sc.startMs
+            ? sc.endMs - sc.startMs
+            : sc.estimatedDurationMs || 15000,
         dialogueLines,
         characterInstances: charInstances,
         visualBible: story.visualBible,
-        aspectRatio: (animData.background?.aspectRatio) || '16:9',
+        aspectRatio: animData.background?.aspectRatio || "16:9",
         visualStyle: story.visualStyle || undefined,
         existingShots: existingSceneShots,
       };
@@ -745,12 +880,13 @@ Return ONLY a valid JSON object matching this structure:
       if (shouldRunAi) {
         const aiResult = await this.planShotsWithAI(params);
         dominantProvider = aiResult.provider;
-        sceneShots = existingSceneShots.length > 0
-          ? this.reconcileShots(aiResult.shots, existingSceneShots)
-          : aiResult.shots;
+        sceneShots =
+          existingSceneShots.length > 0
+            ? this.reconcileShots(aiResult.shots, existingSceneShots)
+            : aiResult.shots;
       } else {
         sceneShots = this.planShotsForScene(params);
-        dominantProvider = 'deterministic_rule_engine';
+        dominantProvider = "deterministic_rule_engine";
       }
 
       // Persist to database atomically per scene non-destructively
@@ -767,7 +903,11 @@ Return ONLY a valid JSON object matching this structure:
         cameraAngle: s.cameraAngle,
         cameraMovement: s.cameraMovement,
         lighting: s.lighting,
-        shotDirection: { composition: s.composition, requiredProps: s.requiredProps, requiredEffects: s.requiredEffects },
+        shotDirection: {
+          composition: s.composition,
+          requiredProps: s.requiredProps,
+          requiredEffects: s.requiredEffects,
+        },
         characterInstructions: { placements: s.characterPlacements },
         backgroundPrompt: s.backgroundPrompt,
         videoPrompt: s.videoPrompt,
@@ -786,7 +926,7 @@ Return ONLY a valid JSON object matching this structure:
     // Update story production stage to 'shot_planning'
     await prisma.story.update({
       where: { storyId },
-      data: { productionStage: 'shot_planning' },
+      data: { productionStage: "shot_planning" },
     });
 
     return { shots: allPlannedShots, provider: dominantProvider };
@@ -797,37 +937,41 @@ Return ONLY a valid JSON object matching this structure:
    */
   public static async regenerateShotPrompt(
     shotId: string,
-    type: 'background' | 'video' | 'both',
-    instructions?: string
+    type: "background" | "video" | "both",
+    instructions?: string,
   ): Promise<CinematicShotData> {
     const shot = await getShotById(shotId);
     if (!shot) {
       throw new Error(`Shot ${shotId} not found`);
     }
 
-    const currentHistory: PromptVersionRecord[] = Array.isArray(shot.promptHistory)
+    const currentHistory: PromptVersionRecord[] = Array.isArray(
+      shot.promptHistory,
+    )
       ? (shot.promptHistory as any)
       : [];
 
     const newVersionNum = currentHistory.length + 1;
-    let newBgPrompt = shot.backgroundPrompt || '';
-    let newVidPrompt = shot.videoPrompt || '';
+    let newBgPrompt = shot.backgroundPrompt || "";
+    let newVidPrompt = shot.videoPrompt || "";
 
-    if (type === 'background' || type === 'both') {
+    if (type === "background" || type === "both") {
       newBgPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
-        explicitPrompt: instructions ? `${instructions}. ${shot.backgroundPrompt}` : shot.backgroundPrompt || '',
+        explicitPrompt: instructions
+          ? `${instructions}. ${shot.backgroundPrompt}`
+          : shot.backgroundPrompt || "",
         sceneTitle: shot.title || `Shot ${shot.number}`,
-        locationName: shot.title || '',
-        cameraDirection: shot.shotType || 'wide_establishing',
+        locationName: shot.title || "",
+        cameraDirection: shot.shotType || "wide_establishing",
       });
     }
 
-    if (type === 'video' || type === 'both') {
+    if (type === "video" || type === "both") {
       newVidPrompt = PromptSynthesizer.synthesizeVideoPrompt({
-        locationName: shot.title || '',
-        cameraMovement: shot.cameraMovement || 'slow_zoom_in',
-        cameraAngle: shot.cameraAngle || 'eye_level',
-        shotType: shot.shotType || 'wide_establishing',
+        locationName: shot.title || "",
+        cameraMovement: shot.cameraMovement || "slow_zoom_in",
+        cameraAngle: shot.cameraAngle || "eye_level",
+        shotType: shot.shotType || "wide_establishing",
       });
     }
 
@@ -837,14 +981,16 @@ Return ONLY a valid JSON object matching this structure:
       videoPrompt: newVidPrompt,
       createdAt: new Date().toISOString(),
       approved: false,
-      notes: instructions ? `Regenerated with notes: ${instructions}` : 'Regenerated prompt variant',
+      notes: instructions
+        ? `Regenerated with notes: ${instructions}`
+        : "Regenerated prompt variant",
     };
 
     const updated = await updateShot(shotId, {
       backgroundPrompt: newBgPrompt,
       videoPrompt: newVidPrompt,
       promptHistory: [...currentHistory, newVersion],
-      approvalStatus: 'pending',
+      approvalStatus: "pending",
     });
 
     return this.mapPrismaRecordToShotData(updated);
@@ -855,14 +1001,16 @@ Return ONLY a valid JSON object matching this structure:
    */
   public static async restorePromptVersion(
     shotId: string,
-    version: number
+    version: number,
   ): Promise<CinematicShotData> {
     const shot = await getShotById(shotId);
     if (!shot) {
       throw new Error(`Shot ${shotId} not found`);
     }
 
-    const currentHistory: PromptVersionRecord[] = Array.isArray(shot.promptHistory)
+    const currentHistory: PromptVersionRecord[] = Array.isArray(
+      shot.promptHistory,
+    )
       ? (shot.promptHistory as any)
       : [];
 
@@ -895,8 +1043,8 @@ Return ONLY a valid JSON object matching this structure:
    */
   public static async approveShot(shotId: string): Promise<CinematicShotData> {
     const updated = await updateShot(shotId, {
-      approvalStatus: 'approved',
-      productionStatus: 'ready',
+      approvalStatus: "approved",
+      productionStatus: "ready",
     });
     return this.mapPrismaRecordToShotData(updated);
   }
@@ -906,14 +1054,14 @@ Return ONLY a valid JSON object matching this structure:
    */
   public static async associateAsset(
     shotId: string,
-    asset: { type: 'image' | 'video'; url: string }
+    asset: { type: "image" | "video"; url: string },
   ): Promise<CinematicShotData> {
     const updates: any = {
-      assetStatus: 'imported',
-      productionStatus: 'ready',
+      assetStatus: "imported",
+      productionStatus: "ready",
     };
 
-    if (asset.type === 'image') {
+    if (asset.type === "image") {
       updates.backgroundUrl = asset.url;
     } else {
       updates.videoUrl = asset.url;
@@ -937,12 +1085,12 @@ Return ONLY a valid JSON object matching this structure:
       number: rec.number,
       order: rec.order,
       title: rec.title || `Shot ${rec.number}`,
-      description: rec.description || '',
+      description: rec.description || "",
       durationMs: rec.durationMs,
-      shotType: (rec.shotType as ShotType) || 'wide_establishing',
-      cameraAngle: (rec.cameraAngle as CameraAngleType) || 'eye_level',
-      cameraMovement: (rec.cameraMovement as CameraMovementType) || 'static',
-      lighting: rec.lighting || 'Natural ambient lighting',
+      shotType: (rec.shotType as ShotType) || "wide_establishing",
+      cameraAngle: (rec.cameraAngle as CameraAngleType) || "eye_level",
+      cameraMovement: (rec.cameraMovement as CameraMovementType) || "static",
+      lighting: rec.lighting || "Natural ambient lighting",
       composition: shotDir.composition || {},
       characterPlacements: charInst.placements || [],
       requiredProps: shotDir.requiredProps || [],
@@ -950,17 +1098,17 @@ Return ONLY a valid JSON object matching this structure:
       startMs: 0,
       endMs: rec.durationMs,
       transition: {
-        type: rec.number === 1 ? 'fade' : 'cut',
+        type: rec.number === 1 ? "fade" : "cut",
         durationMs: 300,
       },
-      backgroundPrompt: rec.backgroundPrompt || '',
-      videoPrompt: rec.videoPrompt || '',
+      backgroundPrompt: rec.backgroundPrompt || "",
+      videoPrompt: rec.videoPrompt || "",
       promptHistory: Array.isArray(rec.promptHistory) ? rec.promptHistory : [],
       backgroundUrl: rec.backgroundUrl,
       videoUrl: rec.videoUrl,
-      assetStatus: (rec.assetStatus as any) || 'pending',
-      approvalStatus: (rec.approvalStatus as any) || 'pending',
-      productionStatus: (rec.productionStatus as any) || 'draft',
+      assetStatus: (rec.assetStatus as any) || "pending",
+      approvalStatus: (rec.approvalStatus as any) || "pending",
+      productionStatus: (rec.productionStatus as any) || "draft",
     };
   }
 }

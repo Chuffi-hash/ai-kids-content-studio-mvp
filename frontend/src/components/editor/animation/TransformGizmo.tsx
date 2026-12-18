@@ -13,8 +13,8 @@ interface TransformGizmoProps {
 }
 
 /**
- * Converts screen pointer event coordinates into composition SVG space using the SVG matrix.
- * Provides zoom-independent, viewport-independent 1:1 precision.
+ * Converts the pointer position into scene coordinates. Measured on the gizmo layer, which sits
+ * inside the camera, so a dragged character stays under the pointer when the camera is zoomed.
  */
 function getSvgPoint(
   e: React.PointerEvent,
@@ -23,7 +23,8 @@ function getSvgPoint(
   vh: number
 ): { x: number; y: number } {
   if (svg) {
-    const ctm = svg.getScreenCTM();
+    const layer = svg.querySelector<SVGGElement>('.transform-gizmo-layer');
+    const ctm = (layer || svg).getScreenCTM();
     if (ctm) {
       const pt = svg.createSVGPoint();
       pt.x = e.clientX;
@@ -70,6 +71,8 @@ export const TransformGizmo: React.FC<TransformGizmoProps> = ({
   } | null>(null);
 
   const scale = instance.scale || 1.0;
+  // The gizmo follows the animated pose, but edits apply to the resting placement.
+  const resting = baseInstance || instance;
   const isRaster = (instance as any).characterType === 'raster' || Boolean((instance as any).imageUrl) || Boolean((instance as any).directionalViews);
 
   // Determine accurate rig bounds
@@ -93,10 +96,10 @@ export const TransformGizmo: React.FC<TransformGizmoProps> = ({
     dragStartRef.current = {
       pointerSvgX: pt.x,
       pointerSvgY: pt.y,
-      startInstX: instance.x,
-      startInstY: instance.y,
-      startScale: scale,
-      startRotation: instance.rotation || 0,
+      startInstX: resting.x,
+      startInstY: resting.y,
+      startScale: resting.scale || 1.0,
+      startRotation: resting.rotation || 0,
       startDistFromCenter: 0,
       startAngleFromCenter: 0,
     };
@@ -115,9 +118,9 @@ export const TransformGizmo: React.FC<TransformGizmoProps> = ({
     dragStartRef.current = {
       pointerSvgX: pt.x,
       pointerSvgY: pt.y,
-      startInstX: instance.x,
-      startInstY: instance.y,
-      startScale: scale,
+      startInstX: resting.x,
+      startInstY: resting.y,
+      startScale: resting.scale || 1.0,
       startRotation: 0,
       startDistFromCenter: 0,
       startAngleFromCenter: 0,
@@ -139,9 +142,9 @@ export const TransformGizmo: React.FC<TransformGizmoProps> = ({
     dragStartRef.current = {
       pointerSvgX: pt.x,
       pointerSvgY: pt.y,
-      startInstX: instance.x,
-      startInstY: instance.y,
-      startScale: scale,
+      startInstX: resting.x,
+      startInstY: resting.y,
+      startScale: resting.scale || 1.0,
       startRotation: 0,
       startDistFromCenter: 0,
       startAngleFromCenter: 0,
@@ -163,10 +166,10 @@ export const TransformGizmo: React.FC<TransformGizmoProps> = ({
     dragStartRef.current = {
       pointerSvgX: pt.x,
       pointerSvgY: pt.y,
-      startInstX: instance.x,
-      startInstY: instance.y,
-      startScale: scale,
-      startRotation: instance.rotation || 0,
+      startInstX: resting.x,
+      startInstY: resting.y,
+      startScale: resting.scale || 1.0,
+      startRotation: resting.rotation || 0,
       startDistFromCenter: Math.max(20, dist),
       startAngleFromCenter: 0,
       corner,
@@ -186,10 +189,10 @@ export const TransformGizmo: React.FC<TransformGizmoProps> = ({
     dragStartRef.current = {
       pointerSvgX: pt.x,
       pointerSvgY: pt.y,
-      startInstX: instance.x,
-      startInstY: instance.y,
-      startScale: scale,
-      startRotation: instance.rotation || 0,
+      startInstX: resting.x,
+      startInstY: resting.y,
+      startScale: resting.scale || 1.0,
+      startRotation: resting.rotation || 0,
       startDistFromCenter: 0,
       startAngleFromCenter: angle,
     };

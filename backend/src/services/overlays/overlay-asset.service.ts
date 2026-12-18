@@ -124,7 +124,16 @@ async function usageByAsset(): Promise<Map<string, { scenes: number; storyIds: s
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-export async function listOverlayAssets(filter: { q?: string; folderId?: string; storyId?: string; status?: string; archived?: boolean } = {}) {
+export async function listOverlayAssets(filter: {
+  q?: string;
+  folderId?: string;
+  storyId?: string;
+  status?: string;
+  format?: string;
+  category?: string;
+  hasTransparency?: boolean;
+  archived?: boolean;
+} = {}) {
   const usage = await usageByAsset();
   const and: Prisma.OverlayAssetWhereInput[] = [];
   if (filter.q) {
@@ -143,6 +152,9 @@ export async function listOverlayAssets(filter: { q?: string; folderId?: string;
       archivedAt: filter.archived ? { not: null } : null,
       ...(filter.folderId ? { folderId: filter.folderId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.format ? { format: filter.format } : {}),
+      ...(filter.category ? { category: filter.category } : {}),
+      ...(filter.hasTransparency !== undefined ? { hasTransparency: filter.hasTransparency } : {}),
     },
     orderBy: { createdAt: 'desc' },
   });
@@ -346,6 +358,56 @@ const folderFields = { id: true, name: true, parentId: true, sortOrder: true } a
 
 export async function listOverlayFolders() {
   return prisma.assetFolder.findMany({ where: { scope: SCOPE }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: folderFields });
+}
+
+const DEFAULT_OVERLAY_TAXONOMY: Array<{
+  name: string;
+  children?: string[];
+}> = [
+  { name: 'Emotions', children: ['Heartbreak', 'Love', 'Sadness', 'Anger'] },
+  { name: 'Cartoon Effects', children: ['Tears', 'Sweat', 'Shock', 'Stars'] },
+  { name: 'Particles', children: ['Sparks', 'Smoke', 'Snow', 'Glitter'] },
+  { name: 'Cinematic VFX', children: ['Fire', 'Lightning', 'Explosions'] },
+  { name: 'Symbols' },
+  { name: 'Transitions' },
+  { name: 'Decorative' },
+  { name: 'Custom' },
+];
+
+/** Idempotently creates the default Overlay Library taxonomy folders if not yet present. */
+export async function seedDefaultOverlayFolders() {
+  const existing = await listOverlayFolders();
+  const findByNameParent = (name: string, parentId: string | null) =>
+    existing.find(
+      (f) => f.name.toLowerCase() === name.toLowerCase() && (f.parentId || null) === parentId,
+    );
+
+  let order = 0;
+  for (const rootSpec of DEFAULT_OVERLAY_TAXONOMY) {
+    let root = findByNameParent(rootSpec.name, null);
+    if (!root) {
+      root = await prisma.assetFolder.create({
+        data: { scope: SCOPE, name: rootSpec.name, parentId: null, sortOrder: order },
+        select: folderFields,
+      });
+      existing.push(root);
+    }
+    order += 1;
+
+    let childOrder = 0;
+    for (const childName of rootSpec.children || []) {
+      const existingChild = findByNameParent(childName, root.id);
+      if (!existingChild) {
+        const created = await prisma.assetFolder.create({
+          data: { scope: SCOPE, name: childName, parentId: root.id, sortOrder: childOrder },
+          select: folderFields,
+        });
+        existing.push(created);
+      }
+      childOrder += 1;
+    }
+  }
+  return listOverlayFolders();
 }
 
 export async function createOverlayFolder(name: string, parentId: string | null = null) {

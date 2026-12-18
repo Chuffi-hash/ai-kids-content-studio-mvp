@@ -5,10 +5,18 @@ import { TrashIcon, CopyIcon } from '../../common/Icons';
 interface AssetOverlayInspectorProps {
   overlay: AssetOverlayInstance;
   sceneDurationMs: number;
+  characters?: Array<{ instanceId?: string; characterId: string; name?: string }>;
   onUpdate: (updates: Partial<AssetOverlayInstance>) => void;
   onDelete: () => void;
   onDuplicate?: () => void;
 }
+
+const inspectorInputStyle: React.CSSProperties = {
+  background: 'var(--color-surface)',
+  border: '1px solid var(--color-border-strong, var(--color-border))',
+  borderRadius: '4px',
+  color: 'var(--color-text)',
+};
 
 function clamp(val: number, min: number, max: number) {
   return Math.max(min, Math.min(max, val));
@@ -32,7 +40,7 @@ function NumberInput({
   unit?: string;
 }) {
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted, #9ca3af)' }}>
+    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--color-text-muted)' }}>
       <span style={{ minWidth: 60, textAlign: 'right' }}>{label}</span>
       <input
         type="number"
@@ -44,9 +52,9 @@ function NumberInput({
           const v = parseFloat(e.target.value);
           if (!isNaN(v)) onChange(v);
         }}
-        style={{ width: '72px', padding: '3px 6px', fontSize: '12px', background: 'var(--input-bg, #1e293b)', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text, #e2e8f0)' }}
+        style={{ width: '72px', padding: '3px 6px', fontSize: '12px', ...inspectorInputStyle }}
       />
-      {unit && <span style={{ fontSize: '11px', opacity: 0.6 }}>{unit}</span>}
+      {unit && <span style={{ fontSize: '11px', opacity: 0.7 }}>{unit}</span>}
     </label>
   );
 }
@@ -54,6 +62,7 @@ function NumberInput({
 export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
   overlay,
   sceneDurationMs,
+  characters = [],
   onUpdate,
   onDelete,
   onDuplicate,
@@ -72,19 +81,19 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px 0' }}>
       {/* Name */}
       <div>
-        <label style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '4px' }}>Name</label>
+        <label style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '4px' }}>Name</label>
         <input
           type="text"
           value={overlay.name || ''}
           onChange={(e) => onUpdate({ name: e.target.value })}
           placeholder="Overlay name…"
-          style={{ width: '100%', padding: '5px 8px', fontSize: '12px', background: 'var(--input-bg, #1e293b)', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text, #e2e8f0)', boxSizing: 'border-box' }}
+          style={{ width: '100%', padding: '5px 8px', fontSize: '12px', boxSizing: 'border-box', ...inspectorInputStyle }}
         />
       </div>
 
       {/* Position */}
       <div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Position</div>
+        <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Position</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
           <NumberInput label="X" value={Math.round(overlay.x)} onChange={(v) => onUpdate({ x: v })} unit="px" />
           <NumberInput label="Y" value={Math.round(overlay.y)} onChange={(v) => onUpdate({ y: v })} unit="px" />
@@ -93,7 +102,7 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
 
       {/* Size */}
       <div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Size</div>
+        <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Size</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
           <NumberInput label="Width" value={Math.round(overlay.width ?? 200)} min={10} onChange={(v) => onUpdate({ width: v })} unit="px" />
           <NumberInput label="Height" value={Math.round(overlay.height ?? 200)} min={10} onChange={(v) => onUpdate({ height: v })} unit="px" />
@@ -103,7 +112,7 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
 
       {/* Transform */}
       <div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Transform</div>
+        <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Transform</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
           <NumberInput label="Rotation" value={Math.round(rotation)} min={-360} max={360} onChange={(v) => onUpdate({ rotation: v })} unit="°" />
           <NumberInput label="Opacity" value={Math.round(opacity * 100)} min={0} max={100} onChange={(v) => onUpdate({ opacity: clamp(v / 100, 0, 1) })} unit="%" />
@@ -115,13 +124,13 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
             checked={!!overlay.flipX}
             onChange={(e) => onUpdate({ flipX: e.target.checked })}
           />
-          <span style={{ color: 'var(--text, #e2e8f0)' }}>Flip horizontal</span>
+          <span style={{ color: 'var(--color-text)' }}>Flip horizontal</span>
         </label>
       </div>
 
       {/* Timing */}
       <div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Timing</div>
+        <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Timing</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
           <NumberInput label="Start" value={Math.round(startMs)} min={0} max={sceneDurationMs} step={50} onChange={(v) => onUpdate({ startMs: clamp(Math.round(v), 0, sceneDurationMs) })} unit="ms" />
           <NumberInput label="Duration" value={Math.round(durationMs)} min={100} step={50} onChange={(v) => onUpdate({ durationMs: Math.max(100, Math.round(v)) })} unit="ms" />
@@ -131,7 +140,7 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
 
       {/* Playback */}
       <div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Playback</div>
+        <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Playback</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
           <NumberInput label="Speed" value={speed} min={0.25} max={4} step={0.25} onChange={(v) => onUpdate({ speed: clamp(v, 0.25, 4) })} unit="×" />
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: 'pointer' }}>
@@ -140,14 +149,14 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
               checked={!!overlay.loop}
               onChange={(e) => onUpdate({ loop: e.target.checked })}
             />
-            <span style={{ color: 'var(--text, #e2e8f0)' }}>Loop</span>
+            <span style={{ color: 'var(--color-text)' }}>Loop</span>
           </label>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-            <span style={{ color: 'var(--text-muted, #9ca3af)', minWidth: 60, textAlign: 'right' }}>At end</span>
+            <span style={{ color: 'var(--color-text-muted)', minWidth: 60, textAlign: 'right' }}>At end</span>
             <select
               value={overlay.endBehavior ?? 'hold'}
               onChange={(e) => onUpdate({ endBehavior: e.target.value as 'hold' | 'hide' })}
-              style={{ flex: 1, padding: '3px 6px', fontSize: '12px', background: 'var(--input-bg, #1e293b)', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text, #e2e8f0)' }}
+              style={{ flex: 1, padding: '3px 6px', fontSize: '12px', ...inspectorInputStyle }}
             >
               <option value="hold">Hold last frame</option>
               <option value="hide">Hide</option>
@@ -158,11 +167,11 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
 
       {/* Layer */}
       <div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Layer</div>
+        <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Layer</div>
         <select
           value={overlay.layerDepth ?? 'above_characters'}
           onChange={(e) => onUpdate({ layerDepth: e.target.value as 'below_characters' | 'above_characters' })}
-          style={{ width: '100%', padding: '5px 8px', fontSize: '12px', background: 'var(--input-bg, #1e293b)', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text, #e2e8f0)' }}
+          style={{ width: '100%', padding: '5px 8px', fontSize: '12px', ...inspectorInputStyle }}
         >
           <option value="above_characters">Above characters</option>
           <option value="below_characters">Below characters</option>
@@ -177,7 +186,7 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
             checked={overlay.visible !== false}
             onChange={(e) => onUpdate({ visible: e.target.checked })}
           />
-          <span style={{ color: 'var(--text, #e2e8f0)' }}>Visible</span>
+          <span style={{ color: 'var(--color-text)' }}>Visible</span>
         </label>
         <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
           <input
@@ -185,21 +194,60 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
             checked={!!overlay.locked}
             onChange={(e) => onUpdate({ locked: e.target.checked })}
           />
-          <span style={{ color: 'var(--text, #e2e8f0)' }}>Lock</span>
+          <span style={{ color: 'var(--color-text)' }}>Lock</span>
         </label>
       </div>
 
       {/* Character attachment */}
       <div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Character Attach</div>
+        <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>Character Attach</div>
+        {characters.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', marginBottom: overlay.attach ? '6px' : 0 }}>
+            <span style={{ color: 'var(--color-text-muted)', minWidth: 60, textAlign: 'right' }}>Target</span>
+            <select
+              value={overlay.attach?.instanceId || overlay.attach?.characterId || ''}
+              onChange={(e) => {
+                const chosenKey = e.target.value;
+                if (!chosenKey) {
+                  onUpdate({ attach: undefined });
+                  return;
+                }
+                const match = characters.find(
+                  (c) => c.instanceId === chosenKey || c.characterId === chosenKey,
+                );
+                onUpdate({
+                  attach: {
+                    instanceId: match?.instanceId,
+                    characterId: match?.characterId || chosenKey,
+                    characterName: match?.name,
+                    anchor: overlay.attach?.anchor ?? 'above_head',
+                    offsetX: overlay.attach?.offsetX ?? 0,
+                    offsetY: overlay.attach?.offsetY ?? 0,
+                  },
+                });
+              }}
+              style={{ flex: 1, padding: '3px 6px', fontSize: '12px', ...inspectorInputStyle }}
+            >
+              <option value="">Free position (not attached)</option>
+              {characters.map((ch, idx) => {
+                const optVal = ch.instanceId || ch.characterId;
+                return (
+                  <option key={optVal || idx} value={optVal}>
+                    {ch.name || ch.characterId}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        )}
         {overlay.attach ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-              <span style={{ color: 'var(--text-muted, #9ca3af)', minWidth: 60, textAlign: 'right' }}>Anchor</span>
+              <span style={{ color: 'var(--color-text-muted)', minWidth: 60, textAlign: 'right' }}>Anchor</span>
               <select
                 value={overlay.attach.anchor}
                 onChange={(e) => onUpdate({ attach: { ...overlay.attach!, anchor: e.target.value as any } })}
-                style={{ flex: 1, padding: '3px 6px', fontSize: '12px', background: 'var(--input-bg, #1e293b)', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text, #e2e8f0)' }}
+                style={{ flex: 1, padding: '3px 6px', fontSize: '12px', ...inspectorInputStyle }}
               >
                 <option value="above_head">Above head</option>
                 <option value="eyes">At eyes</option>
@@ -212,23 +260,23 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
             <button
               type="button"
               onClick={() => onUpdate({ attach: undefined })}
-              style={{ alignSelf: 'flex-start', padding: '3px 10px', fontSize: '11px', background: 'transparent', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text-muted, #9ca3af)', cursor: 'pointer' }}
+              style={{ alignSelf: 'flex-start', padding: '3px 10px', fontSize: '11px', background: 'transparent', border: '1px solid var(--color-border)', borderRadius: '4px', color: 'var(--color-text-muted)', cursor: 'pointer' }}
             >
               Detach
             </button>
           </div>
-        ) : (
-          <span style={{ fontSize: '12px', color: 'var(--text-muted, #9ca3af)' }}>Not attached — position is free</span>
-        )}
+        ) : characters.length === 0 ? (
+          <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Not attached — position is free</span>
+        ) : null}
       </div>
 
       {/* Actions */}
-      <div style={{ display: 'flex', gap: '8px', marginTop: '4px', paddingTop: '12px', borderTop: '1px solid var(--border, #334155)' }}>
+      <div style={{ display: 'flex', gap: '8px', marginTop: '4px', paddingTop: '12px', borderTop: '1px solid var(--color-border)' }}>
         {onDuplicate && (
           <button
             type="button"
             onClick={onDuplicate}
-            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 10px', fontSize: '12px', background: 'transparent', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text, #e2e8f0)', cursor: 'pointer' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 10px', fontSize: '12px', background: 'transparent', border: '1px solid var(--color-border)', borderRadius: '4px', color: 'var(--color-text)', cursor: 'pointer' }}
           >
             <CopyIcon size={12} />
             Duplicate
@@ -236,18 +284,18 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
         )}
         {confirmDelete ? (
           <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-            <span style={{ fontSize: '11px', color: '#ef4444' }}>Remove?</span>
+            <span style={{ fontSize: '11px', color: 'var(--color-danger-text, #ef4444)' }}>Remove?</span>
             <button
               type="button"
               onClick={() => { setConfirmDelete(false); onDelete(); }}
-              style={{ padding: '4px 10px', fontSize: '11px', background: '#ef4444', border: 'none', borderRadius: '4px', color: '#fff', cursor: 'pointer' }}
+              style={{ padding: '4px 10px', fontSize: '11px', background: 'var(--color-danger, #ef4444)', border: 'none', borderRadius: '4px', color: '#fff', cursor: 'pointer' }}
             >
               Yes
             </button>
             <button
               type="button"
               onClick={() => setConfirmDelete(false)}
-              style={{ padding: '4px 10px', fontSize: '11px', background: 'transparent', border: '1px solid var(--border, #334155)', borderRadius: '4px', color: 'var(--text, #e2e8f0)', cursor: 'pointer' }}
+              style={{ padding: '4px 10px', fontSize: '11px', background: 'transparent', border: '1px solid var(--color-border)', borderRadius: '4px', color: 'var(--color-text)', cursor: 'pointer' }}
             >
               No
             </button>
@@ -256,7 +304,7 @@ export const AssetOverlayInspector: React.FC<AssetOverlayInspectorProps> = ({
           <button
             type="button"
             onClick={() => setConfirmDelete(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 10px', fontSize: '12px', background: 'transparent', border: '1px solid #ef4444', borderRadius: '4px', color: '#ef4444', cursor: 'pointer' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 10px', fontSize: '12px', background: 'transparent', border: '1px solid var(--color-danger, #ef4444)', borderRadius: '4px', color: 'var(--color-danger-text, #ef4444)', cursor: 'pointer' }}
           >
             <TrashIcon size={12} />
             Remove from scene

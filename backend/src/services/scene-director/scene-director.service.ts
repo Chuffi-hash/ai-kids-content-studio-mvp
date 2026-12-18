@@ -153,18 +153,30 @@ export class SceneDirectorService {
     direction: StructuredSceneDirection,
     existingAnimationData: any = {}
   ): any {
-    const instances = direction.characterPlacements.map((p) => ({
-      instanceId: p.instanceId,
-      characterId: p.characterId,
-      name: p.name,
-      x: p.x,
-      y: p.y,
-      scale: p.scale,
-      flipX: p.flipX,
-      rotation: 0,
-      zIndex: p.zIndex,
-      expression: p.expression,
-    }));
+    // Existing instances are indexed by characterId so we can carry over images, mouth anchors, etc.
+    const existingByCharId = new Map<string, any>(
+      (Array.isArray(existingAnimationData.characterInstances) ? existingAnimationData.characterInstances : [])
+        .map((ci: any) => [ci.characterId, ci])
+    );
+
+    const instances = direction.characterPlacements.map((p) => {
+      const existing = existingByCharId.get(p.characterId);
+      return {
+        // Carry over everything the existing instance had (image, animationSequences, mouthAnchor, appearance…)
+        ...(existing || {}),
+        // Then apply the new directional placement on top.
+        instanceId: p.instanceId,
+        characterId: p.characterId,
+        name: p.name,
+        x: p.x,
+        y: p.y,
+        scale: p.scale,
+        flipX: p.flipX,
+        rotation: 0,
+        zIndex: p.zIndex,
+        expression: p.expression,
+      };
+    });
 
     const clips = direction.characterPlacements.map((p) => ({
       clipId: `clip-${p.action}-${p.instanceId}`,

@@ -69,6 +69,11 @@ export interface AnimationCapabilitiesConfig {
   backgroundMusic: boolean;
 }
 
+export type BackgroundCompositionMode =
+  | "auto"
+  | "environment_only"
+  | "include_characters";
+
 export interface RenderSettingsConfig {
   fps: number;
   width: number;
@@ -79,6 +84,10 @@ export interface RenderSettingsConfig {
   renderer: "remotion" | "ffmpeg";
   templateId: VideoTemplateId;
   subtitleTheme: SubtitleThemeId;
+  backgroundMode?: BackgroundCompositionMode;
+  captionPosition?: "top" | "middle" | "bottom";
+  backgroundMusic?: string | null;
+  musicVolume?: number;
 }
 
 export interface VideoProductionConfig {

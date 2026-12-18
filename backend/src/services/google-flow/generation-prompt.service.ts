@@ -1,4 +1,5 @@
-import { SceneContextItem, CharacterContextItem } from './story-context.service.js';
+import type { SceneContextItem, CharacterContextItem } from './story-context.service.js';
+import type { SynthesizedBackgroundPrompt } from './prompt-synthesizer.service.js';
 import { VisualStylesService } from '../visual-styles/visual-styles.service.js';
 import { CharacterFacingDirection } from '../character-studio/character-studio.types.js';
 import { VideoProductionConfig } from '../production-config/video-production-config.types.js';
@@ -23,8 +24,18 @@ import {
   tidyPromptText,
 } from '../story-generation/scene-atmosphere.js';
 
+import {
+  composePainterlyEaselPrompt,
+  extractPainterlySpecFromText,
+  isAlreadyEaselOilPrompt,
+  isOilPaintingEaselStyle,
+  normalizePainterlySpec,
+  OIL_PAINTING_EASEL_NEGATIVES,
+  type PainterlyEaselSpec,
+} from './painterly-prompt.js';
+
 /** Prompts this app wrote itself (not typed by a person): they never outrank the story text. */
-const AUTO_PROMPT_START = /^(?:Create (?:a|one) (?:premium )?cinematic (?:3D )?storybook (?:environment )?illustration of|STRICT INSTRUCTION)/i;
+const AUTO_PROMPT_START = /^(?:Create (?:a|one) (?:premium )?cinematic (?:3D )?storybook (?:environment )?illustration of|Create one (?:scene|environment) illustration of|A photograph of a (?:large )?textured oil painting on a wooden artist'?s easel|STRICT INSTRUCTION)/i;
 const squashText = (text?: string | null) => String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Fields of the first atmosphere win; the second fills what it leaves open. */
@@ -557,6 +568,7 @@ export class GenerationPromptService {
     story: {
       visualStyle?: string;
       aspectRatio?: string;
+      genre?: string;
       productionConfig?: VideoProductionConfig;
     },
     scene: SceneContextItem,
@@ -569,19 +581,49 @@ export class GenerationPromptService {
       extraDirectives?: string[];
       /** Character-free formats: ask for a complete illustrated moment where people may appear. */
       allowPeople?: boolean;
+      /** Explicit templateId / backgroundMode override when caller provides them. */
+      templateId?: string;
+      backgroundMode?: string;
+      genre?: string;
+      paintingSpec?: PainterlyEaselSpec;
+      /** When present, the promptOverride came from the AI synthesizer — use it without imposing the default storybook style. */
+      synthesizedResult?: SynthesizedBackgroundPrompt;
     } = {},
   ): BackgroundPromptResult {
-    const allowPeople = Boolean(options.allowPeople);
-    const configuredAspectRatio = story.productionConfig?.activeOutputFormat
-      ? outputFormatToAspectRatio(story.productionConfig.activeOutputFormat)
+    const prodConfig = story.productionConfig;
+    const effectiveTemplateId = options.templateId || prodConfig?.renderSettings?.templateId;
+    const effectiveBackgroundMode = options.backgroundMode || prodConfig?.renderSettings?.backgroundMode;
+    const effectiveGenre = options.genre || story.genre;
+    const rawOverride = typeof promptOverride === 'string' ? promptOverride.trim() : '';
+
+    const scenePaintingSpec =
+      options.paintingSpec ||
+      normalizePainterlySpec((scene.animationData as any)?.background?.paintingSpec) ||
+      extractPainterlySpecFromText(rawOverride) ||
+      extractPainterlySpecFromText(scene.visualPrompt);
+
+    const useOilEasel = isOilPaintingEaselStyle({
+      visualStyle: story.visualStyle,
+      templateId: effectiveTemplateId,
+      genre: effectiveGenre,
+      promptText: options.synthesizedResult?.finalPrompt || rawOverride || scene.visualPrompt,
+    }) || Boolean(scenePaintingSpec);
+
+    const allowPeople =
+      options.allowPeople !== undefined
+        ? Boolean(options.allowPeople)
+        : effectiveBackgroundMode === 'include_characters' || useOilEasel;
+
+    const configuredAspectRatio = prodConfig?.activeOutputFormat
+      ? outputFormatToAspectRatio(prodConfig.activeOutputFormat)
       : undefined;
     const aspectRatio = story.aspectRatio || configuredAspectRatio || scene.aspectRatio || '16:9';
     const dims = getDimensionsForRatio(aspectRatio);
 
-    const rawOverride = typeof promptOverride === 'string' ? promptOverride.trim() : '';
     const isAlreadyRenderedProviderPrompt =
-      /^Create one premium cinematic storybook (environment|scene) illustration/i.test(rawOverride) ||
-      /STRICT INSTRUCTION:\s*Environment only!/i.test(rawOverride);
+      /^Create one (?:premium cinematic storybook )?(environment|scene) illustration/i.test(rawOverride) ||
+      /STRICT INSTRUCTION:\s*(?:Environment only!|A complete, lived-in moment)/i.test(rawOverride) ||
+      isAlreadyEaselOilPrompt(rawOverride);
 
     // A prompt typed by a person leads; the scene's own stored (auto-written) prompt sent back
     // by the editor does not — it may carry stale "bright cheerful daylight" boilerplate.
@@ -630,7 +672,6 @@ export class GenerationPromptService {
       stripConflictingAtmosphere(normalizeBackgroundDescription(rawEnvironmentSource), atmosphere),
     );
 
-    const prodConfig = story.productionConfig;
     const prodProfile = prodConfig?.visualStyle
       ? VISUAL_STYLE_PROFILES[prodConfig.visualStyle]
       : null;
@@ -639,9 +680,12 @@ export class GenerationPromptService {
         ? prodConfig.referenceStyleProfile
         : null;
 
-    const preset = VisualStylesService.getPreset(
-      prodProfile?.mappedPresetKey || story.visualStyle || stylePreset,
-    );
+    const rawStoryStyle = String(story.visualStyle || '').trim();
+    const stylePresetKey = isOilPaintingEaselStyle({ visualStyle: rawStoryStyle })
+      ? rawStoryStyle
+      : (prodProfile?.mappedPresetKey || rawStoryStyle || stylePreset);
+
+    const preset = VisualStylesService.getPreset(stylePresetKey);
     const style = refProfile
       ? `Reference Match Style: ${refProfile.environmentStyle}. Rendering: ${refProfile.renderingStyle}. Lighting: ${refProfile.lightingStyle}. Palette: ${refProfile.colorPalette}. Texture: ${refProfile.textureCharacteristics}. Depth: ${refProfile.depthCharacteristics}.`
       : prodProfile
@@ -690,30 +734,99 @@ export class GenerationPromptService {
     // Leave the ground, horizon and space the scene's animated characters actually need.
     const staging = analyzeSceneStaging(scene.animationData);
     const stagingDirectives = allowPeople ? [] : buildBackgroundStagingDirectives(staging, { isPortrait });
-    const sameLocation = normalizeLocationKey(scene.location);
+    // For continuity: use synthesized setting if the scene's stored location is generic
+    const effectiveLocation = options.synthesizedResult?.setting || scene.location;
+    const sameLocation = normalizeLocationKey(effectiveLocation);
     const otherScenesHere = sameLocation
       ? (options.storyScenes || [])
         .filter((other) => other.sceneId !== scene.sceneId && normalizeLocationKey(other.location) === sameLocation)
         .map((other) => `scene ${other.number}${other.title ? ` "${other.title}"` : ''}`)
       : [];
-    const continuity = buildLocationContinuityDirective(scene.location, otherScenesHere);
+    const continuity = buildLocationContinuityDirective(effectiveLocation, otherScenesHere);
 
-    const prompt = tidyPromptText([
-      `Create one premium cinematic storybook ${allowPeople ? 'scene' : 'environment'} illustration of ${settingName || scene.title || 'the scene'}.`,
-      `Style: ${stripConflictingAtmosphere(style, atmosphere)}`,
-      sceneDescription ? `Environment & Setting: ${sceneDescription}.` : '',
-      sceneCues ? `Atmosphere & Conditions: ${sceneCues}.` : '',
-      atmosphereLock,
-      formatInstruction,
-      compositionInstruction,
-      ...stagingDirectives,
-      continuity,
-      formatExtraDirectives(options.extraDirectives),
-      allowPeople
-        ? `STRICT INSTRUCTION: A complete, lived-in moment, not an empty backdrop. People (and animals where natural) may appear as part of the scene, drawn naturally in the same illustrated style, with natural hands and faces. No recognizable real or famous people. NO text, NO captions, NO logos, NO watermarks.`
-        : `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
-      allowPeople ? '' : `Keep foreground and central areas uncluttered and suitable for independently animated characters.`
-    ].filter(Boolean).join(' '));
+    // When the AI synthesizer ran, use its finalPrompt as the core content without
+    // imposing the default "Hand-painted 2D storybook" style on top of it.
+    // The synthesizer was given the script's art style and honour that.
+    const synth = options.synthesizedResult;
+    const synthSettingName = synth?.setting || settingName;
+    const synthContent = synth?.finalPrompt || '';
+
+    // Special handling for Oil-Painting-on-Easel / Poetic Impasto genre & style:
+    // keep the easel studio framing + painterly character + upper negative space intact
+    // rather than wrapping inside "storybook illustration".
+    if (useOilEasel && effectiveBackgroundMode !== 'environment_only') {
+      const candidateEaselPrompt = synthContent || userOverride || (isAlreadyEaselOilPrompt(rawOverride) ? rawOverride : '');
+      const extraText = formatExtraDirectives(options.extraDirectives);
+      let easelPrompt: string;
+      if (isAlreadyEaselOilPrompt(candidateEaselPrompt)) {
+        const parts = [candidateEaselPrompt];
+        if (!new RegExp(aspectRatio.replace(':', '\\:'), 'i').test(candidateEaselPrompt)) {
+          parts.push(
+            isPortrait
+              ? `Vertical ${aspectRatio} framing (${dims.width}x${dims.height}) with open empty canvas in the upper third.`
+              : `Format: ${aspectRatio} framing (${dims.width}x${dims.height}).`,
+          );
+        }
+        if (extraText) parts.push(extraText);
+        if (!/NO text,\s*NO/i.test(candidateEaselPrompt)) {
+          parts.push('NO text, NO letters, NO captions, NO logos, NO watermarks.');
+        }
+        easelPrompt = tidyPromptText(parts.join(' '));
+      } else {
+        easelPrompt = tidyPromptText(
+          composePainterlyEaselPrompt(scenePaintingSpec, {
+            fallbackSubject: userOverride || sceneDescription || scene.title || 'a solitary cloaked figure',
+            aspectRatio: `${aspectRatio} (${dims.width}x${dims.height})`,
+            extraDirection: extraText,
+          }),
+        );
+      }
+
+      const easelNegatives = [
+        OIL_PAINTING_EASEL_NEGATIVES,
+        ...atmosphereDirectives.avoid,
+      ].join(', ');
+
+      return {
+        prompt: easelPrompt,
+        negativePrompt: easelNegatives,
+        aspectRatio,
+        width: dims.width,
+        height: dims.height,
+      };
+    }
+
+    const prompt = synth
+      ? tidyPromptText([
+          `Create one ${allowPeople ? 'scene' : 'environment'} illustration of ${synthSettingName || scene.title || 'the scene'}.`,
+          synthContent,
+          atmosphereLock,
+          formatInstruction,
+          compositionInstruction,
+          ...stagingDirectives,
+          continuity,
+          formatExtraDirectives(options.extraDirectives),
+          allowPeople
+            ? `STRICT INSTRUCTION: A complete, lived-in moment, not an empty backdrop. People (and animals where natural) may appear as part of the scene, drawn naturally in the same illustrated style, with natural hands and faces. No recognizable real or famous people. NO text, NO captions, NO logos, NO watermarks.`
+            : `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
+          allowPeople ? '' : `Keep foreground and central areas uncluttered and suitable for independently animated characters.`,
+        ].filter(Boolean).join(' '))
+      : tidyPromptText([
+          `Create one premium cinematic storybook ${allowPeople ? 'scene' : 'environment'} illustration of ${settingName || scene.title || 'the scene'}.`,
+          `Style: ${stripConflictingAtmosphere(style, atmosphere)}`,
+          sceneDescription ? `Environment & Setting: ${sceneDescription}.` : '',
+          sceneCues ? `Atmosphere & Conditions: ${sceneCues}.` : '',
+          atmosphereLock,
+          formatInstruction,
+          compositionInstruction,
+          ...stagingDirectives,
+          continuity,
+          formatExtraDirectives(options.extraDirectives),
+          allowPeople
+            ? `STRICT INSTRUCTION: A complete, lived-in moment, not an empty backdrop. People (and animals where natural) may appear as part of the scene, drawn naturally in the same illustrated style, with natural hands and faces. No recognizable real or famous people. NO text, NO captions, NO logos, NO watermarks.`
+            : `STRICT INSTRUCTION: Environment only! Empty scenic background plate. Absolutely NO characters, NO humans, NO animals, NO figures, NO silhouettes, NO character shadows, NO reflections, NO body parts, NO faces, NO hands, NO limbs, NO text, NO captions, NO logos, NO watermarks.`,
+          allowPeople ? '' : `Keep foreground and central areas uncluttered and suitable for independently animated characters.`,
+        ].filter(Boolean).join(' '));
 
     const negativePrompt = [
       allowPeople
@@ -984,7 +1097,7 @@ export class GenerationPromptService {
 
     const identityInstruction = options?.isExistingFlowCharacter
       ? 'IDENTITY LOCK: Use the existing saved Google Flow Character, which has been verified against the currently approved canonical master reference, as the identity source. The saved character establishes appearance only; it does NOT lock the camera angle. Rotate the complete character to the exact requested view without changing identity, age, species, face, clothing or proportions.'
-      : identity.canonicalReferenceUrl
+      : identity.canonicalReferenceUrl && assetType !== 'master_reference'
         ? 'IDENTITY LOCK: The approved canonical master is the identity source for this request. Use the approved saved Flow character/reference as the visual input; do not invent a new subject or reinterpret the identity.'
         : 'IDENTITY LOCK: Create the character described here:';
 
@@ -1082,6 +1195,7 @@ function getDimensionsForRatio(ratio: string): { width: number; height: number }
 /** Formats that show narrated still images rather than animated characters on top of a backdrop. */
 export const SCENE_ILLUSTRATION_TEMPLATES: ReadonlySet<string> = new Set([
   'nostalgia-montage',
+  'poetic-painting',
   'moral-story',
   'motivation',
   'did-you-know',
@@ -1092,8 +1206,24 @@ export const SCENE_ILLUSTRATION_TEMPLATES: ReadonlySet<string> = new Set([
   'top-list',
 ]);
 
-/** People may be painted into the image only when nothing will be composited over it. */
-export function allowsPeopleInScene(templateId: string | undefined, storyCharacterCount: number, animationData?: any): boolean {
+/**
+ * Determines whether background image generation may depict characters/people directly in the plate.
+ * Explicit scene-level or story-level `backgroundMode` takes precedence; `'auto'` preserves legacy behavior
+ * (only character-free illustration templates with zero rigged characters/instances allow people).
+ */
+export function allowsPeopleInScene(
+  templateId: string | undefined,
+  storyCharacterCount: number,
+  animationData?: any,
+  backgroundMode?: string | null,
+): boolean {
+  const sceneBg = animationData?.background;
+  if (sceneBg && typeof sceneBg === 'object') {
+    if (sceneBg.mode === 'include_characters' || sceneBg.includeCharacters === true) return true;
+    if (sceneBg.mode === 'environment_only' || sceneBg.includeCharacters === false) return false;
+  }
+  if (backgroundMode === 'include_characters') return true;
+  if (backgroundMode === 'environment_only') return false;
   if (!templateId || !SCENE_ILLUSTRATION_TEMPLATES.has(templateId)) return false;
   if (storyCharacterCount > 0) return false;
   return !(Array.isArray(animationData?.characterInstances) && animationData.characterInstances.length > 0);

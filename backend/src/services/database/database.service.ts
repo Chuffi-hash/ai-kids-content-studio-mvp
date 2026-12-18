@@ -21,8 +21,12 @@ if (connUrl && (connUrl.match(/@/g) || []).length > 1) {
   }
 }
 
+// Each pooled connection is a separate Postgres backend process with its own memory; the default of 10
+// is far more than a single-user studio needs and made "out of memory" errors worse on a busy machine.
 const adapter = new PrismaPg({
   connectionString: connUrl,
+  max: Number(process.env.DB_POOL_MAX) || 4,
+  idleTimeoutMillis: 30_000,
 });
 
 const prisma = new PrismaClient({ adapter });
@@ -701,6 +705,22 @@ export async function getImagesBySceneId(sceneId: string) {
   });
 }
 
+/** One query for many scenes (the story page used to issue one per scene, all at once). */
+export async function getImagesBySceneIds(sceneIds: string[]) {
+  const grouped = new Map<string, Awaited<ReturnType<typeof getImagesBySceneId>>>();
+  if (sceneIds.length === 0) return grouped;
+  const rows = await prisma.image.findMany({
+    where: { sceneId: { in: sceneIds } },
+    orderBy: { createdAt: "desc" },
+  });
+  for (const row of rows) {
+    const list = grouped.get(row.sceneId);
+    if (list) list.push(row);
+    else grouped.set(row.sceneId, [row]);
+  }
+  return grouped;
+}
+
 export async function getImageById(id: string) {
   return await prisma.image.findUnique({
     where: { id },
@@ -956,11 +976,11 @@ export async function createCharacter(data: {
   canonicalAppearance?: any;
   referenceImageUrl?: string;
   referenceImagePrompt?: string;
-}) {
+}, options: { allowDuplicateName?: boolean } = {}) {
   const trimmedName = data.name.trim();
 
   // Check if character already exists by name (case-insensitive)
-  const existing = await prisma.character.findFirst({
+  const existing = options.allowDuplicateName ? null : await prisma.character.findFirst({
     where: {
       name: {
         equals: trimmedName,
@@ -1003,6 +1023,13 @@ export async function getCharacterByName(name: string) {
         mode: "insensitive",
       },
     },
+  });
+}
+
+export async function getCharactersByName(name: string) {
+  return await prisma.character.findMany({
+    where: { name: { equals: name.trim(), mode: "insensitive" } },
+    orderBy: { createdAt: "asc" },
   });
 }
 
@@ -1055,9 +1082,12 @@ export async function updateCharacter(
       },
     });
     if (existing && existing.id !== id) {
-      throw new CharacterConflictError(
-        `Character with name "${trimmed}" already exists`,
-      );
+      const current = await getCharacterById(id);
+      if (current?.name.trim().toLowerCase() !== trimmed.toLowerCase()) {
+        throw new CharacterConflictError(
+          `Character with name "${trimmed}" already exists`,
+        );
+      }
     }
     updateData.name = trimmed;
   }

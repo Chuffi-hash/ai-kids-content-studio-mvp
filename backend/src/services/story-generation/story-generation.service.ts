@@ -408,10 +408,15 @@ Return ONLY valid JSON.
     templateHints['moral-story'] = `FORMAT — Moral / Folk Tale (Panchatantra, Jataka, Akbar-Birbal style): Tell one complete tale with a clear beginning, a turning point and an ending. Use 2–3 memorable characters with distinct voices in dialogue. Keep it easy to follow for all ages. The final scene states the moral in one short line (e.g. "सीख: ..."). The hook is a one-line question or situation that makes viewers want the ending.`;
     templateHints['devotional'] = `FORMAT — Devotional / Mythology: Retell a well-known story from Indian mythology, a festival legend or a saint's life, following the widely accepted traditional version — never invent new events for deities or change established details. Tone is respectful, warm and awe-filled; no jokes about deities. Each scene has one clear moment. Background prompts describe grand, luminous temple, sky, river or palace settings in a reverent painterly style (golden light, saffron and deep blue). Narration may open with a short invocation. End with the meaning of the story or a blessing line. Avoid sectarian or political claims.`;
     templateHints['educational'] = `FORMAT — Explainer: Answer one clear question. Scene 1 asks it in under 12 words. Each following scene explains one step or idea with a concrete example or comparison a child could picture. Use simple words; no jargon without explaining it. The last scene sums up the answer in one sentence. Only state facts you are confident are true.`;
+    templateHints['poetic-painting'] = `FORMAT — Poetic Oil Painting (Easel Reels): Each scene is a textured oil painting on a wooden artist's easel in a dim studio, preserving empty cloudy canvas space above for captions while portraying a soulful figure, pose, symbolic object, and bottom-edge foreground element directly inside the painting. Rules: (1) NO animated characterInstances or characters array — omit characters entirely so figures remain baked inside the oil painting. (2) Each scene MUST set "backgroundMode": "include_characters" and write "backgroundPrompt" in this exact format: "A photograph of a large textured oil painting on a wooden artist's easel in a dim studio, close-up, shallow depth of field. The painting shows [SUBJECT] [POSE], holding [SYMBOLIC OBJECT] toward the empty space above. [FOREGROUND] fills the bottom edge. Thick impasto oil paint, visible palette-knife strokes, canvas grain, cracked paint texture. Soft cloudy [BACKGROUND COLOR] background, dark [SUBJECT COLOR] figure, one saturated accent color [ACCENT]. Melancholic, poetic, cinematic." (3) Narration should be brief, lyrical lines (1-2 poignant sentences per scene).`;
+    const isPainterlyGenre = input.templateId === 'poetic-painting' || input.backgroundMode === 'include_characters' || /poetic\s*paint|oil\s*paint/i.test(genre) || /oil_painting|easel/i.test(input.visualStyle || '');
+    const bgModeHint = !input.templateId && input.backgroundMode === 'include_characters'
+      ? `BACKGROUND COMPOSITION — INCLUDE CHARACTERS: Write each scene's "backgroundPrompt" as a complete illustrated scene depicting the characters, poses, props, foreground, and setting directly in the artwork (set characters to [] unless dialogue rigs are required).`
+      : '';
     const shortFormRules = `SHORT-FORM RULES (apply to every scene): The first sentence of scene 1 is the hook — under 12 words, surprising or emotional, no greetings like "Namaste dosto". One idea per scene. Narration per scene is 1–3 short sentences so each image stays on screen about 4–7 seconds. No filler phrases ("so friends", "as you know"). Facts must be accurate; if unsure, leave it out.`;
     const formatHint = input.templateId ? (templateHints[input.templateId] ?? '') : '';
     const templateHint = formatHint && input.templateId !== 'kids-story' ? `${formatHint}
-${shortFormRules}` : formatHint;
+${shortFormRules}` : (formatHint || bgModeHint);
 
     return `
 You are an expert storyteller and screenwriter for AI Media Studio — a studio that creates animated stories and documentary-style videos for all ages.
@@ -498,10 +503,10 @@ You MUST output ONLY a valid JSON object conforming to this exact schema (NO Mar
         }
       ],
       "durationSeconds": ${Math.round(duration / sceneCount)},
-      "backgroundPrompt": "OPTIONAL: single background image prompt (environment only, no characters)",
+      "backgroundPrompt": "${isPainterlyGenre ? 'OPTIONAL: complete scene prompt including subjects, poses, props, and impasto painterly style' : 'OPTIONAL: single background image prompt (environment only, no characters)'}",
       "panels": [
-        { "label": "Before", "backgroundPrompt": "environment for panel 1, no characters" },
-        { "label": "After", "backgroundPrompt": "environment for panel 2, no characters" }
+        { "label": "Before", "backgroundPrompt": "${isPainterlyGenre ? 'panel 1 scene prompt' : 'environment for panel 1, no characters'}" },
+        { "label": "After", "backgroundPrompt": "${isPainterlyGenre ? 'panel 2 scene prompt' : 'environment for panel 2, no characters'}" }
       ]
     }
   ]

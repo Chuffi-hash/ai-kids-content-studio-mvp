@@ -8,7 +8,10 @@ import { randomUUID } from 'crypto';
 import ffmpegStatic from '@ffmpeg-installer/ffmpeg';
 // @ts-ignore
 import ffprobeStatic from '@ffprobe-installer/ffprobe';
-import { getStoryByStoryId, getScenesByStoryId, getImagesBySceneId } from '../database/database.service.js';
+import { getStoryByStoryId, getScenesByStoryId, getImagesBySceneId, getCharactersByStoryId } from '../database/database.service.js';
+import { bindCharacterAssets } from '../animation/character-binding.js';
+import { withWalkCutouts } from '../animation/walk-cutouts.js';
+import { applyScriptStaging } from '../story-generation/script-staging.js';
 import { VectorAnimationEngine } from '../animation/vector-animation.engine.js';
 import { AudioGenerationService } from '../audio-generation/audio-generation.service.js';
 import { RemotionRenderService } from './remotion-render.service.js';
@@ -403,10 +406,7 @@ export class VideoAssemblyService {
       throw new Error(`Story not found: ${storyId}`);
     }
 
-    const allScenes = await getScenesByStoryId(storyId, false);
-    if (!allScenes || allScenes.length === 0) {
-      throw new Error('This story has no scenes to export. Generate scenes first.');
-    }
+    const allScenes = await this.loadStagedScenes(story);
 
     const scenes = selectExportScenes(allScenes, selectedSceneIds);
 
@@ -714,9 +714,13 @@ export class VideoAssemblyService {
       const finalFilename = `${cleanTitle}-${formatTag}-${timestamp}.mp4`;
       const finalOutputPath = path.join(this.exportsDir, finalFilename);
 
-      // Check if background soundtrack should be mixed in
+      // Check if background soundtrack should be mixed in (skip cleanly if muted to 0)
+      const normalizedMusicVolume =
+        typeof musicVolume === 'number' && Number.isFinite(musicVolume)
+          ? Math.max(0, Math.min(1, musicVolume))
+          : 0.2;
       let musicPath: string | null = null;
-      if (backgroundMusic && backgroundMusic !== 'none') {
+      if (normalizedMusicVolume > 0 && backgroundMusic && backgroundMusic !== 'none') {
         if (backgroundMusic.startsWith('/storage/')) {
           musicPath = this.resolveLocalPath(backgroundMusic);
         } else if (fs.existsSync(backgroundMusic)) {
@@ -729,9 +733,9 @@ export class VideoAssemblyService {
         }
       }
 
-      if (musicPath && fs.existsSync(musicPath)) {
+      if (musicPath && fs.existsSync(musicPath) && normalizedMusicVolume > 0) {
         job.stage = 'Mixing soundtrack with audio ducking and mastering output audio...';
-        const effectiveMusicVol = Math.max(0.01, Math.min(1.0, musicVolume));
+        const effectiveMusicVol = normalizedMusicVolume;
         const duckingFilter = [
           `[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.0,asplit=2[speech_main][speech_sc_raw]`,
           `[speech_sc_raw]aformat=channel_layouts=stereo[speech_sc]`,
@@ -897,10 +901,7 @@ export class VideoAssemblyService {
         throw new Error(`Story not found: ${storyId}`);
       }
 
-      const allScenes = await getScenesByStoryId(storyId, false);
-      if (!allScenes || allScenes.length === 0) {
-        throw new Error('This story has no scenes to export. Generate scenes first.');
-      }
+      const allScenes = await this.loadStagedScenes(story);
 
       const scenes = selectExportScenes(allScenes, selectedSceneIds);
 
@@ -1039,6 +1040,25 @@ export class VideoAssemblyService {
       job.completedAt = new Date();
       this.persistJobs();
     }
+  }
+
+  /** Scenes with the characters' current pictures and script staging, exactly as the editor shows them. */
+  private async loadStagedScenes(story: any): Promise<any[]> {
+    const { storyId } = story;
+    const scenes = await getScenesByStoryId(storyId, false);
+    if (!scenes || scenes.length === 0) {
+      throw new Error('This story has no scenes to export. Generate scenes first.');
+    }
+    const characters = await withWalkCutouts(await getCharactersByStoryId(storyId));
+    return scenes.map((s: any) => ({
+      ...s,
+      animationData: s.animationData
+        ? applyScriptStaging(
+            bindCharacterAssets(JSON.parse(JSON.stringify(s.animationData)), characters),
+            { storyId, originalScript: story.originalScript, sceneNumber: s.number, characters },
+          )
+        : s.animationData,
+    }));
   }
 
   /**

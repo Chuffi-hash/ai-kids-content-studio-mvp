@@ -18,6 +18,8 @@ import contextlib
 import json
 import os
 import sys
+import threading
+import time
 import traceback
 from typing import Any
 
@@ -154,7 +156,47 @@ def align_request(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _parent_alive(pid: int) -> bool:
+    if os.name == "nt":
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == STILL_ACTIVE
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _start_parent_watchdog() -> None:
+    """Exit when the Node server that spawned us is gone, so restarts never leave a loaded model behind."""
+    raw = os.environ.get("WHISPERX_PARENT_PID", "").strip()
+    if not raw.isdigit():
+        return
+    parent_pid = int(raw)
+
+    def watch() -> None:
+        while True:
+            time.sleep(3)
+            if not _parent_alive(parent_pid):
+                os._exit(0)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def main() -> None:
+    _start_parent_watchdog()
     # Hindi transcripts must survive the pipe: never fall back to the Windows ANSI code page.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         try:

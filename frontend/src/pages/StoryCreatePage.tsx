@@ -56,6 +56,8 @@ export default function StoryCreatePage() {
   const [reviewMode, setReviewMode] = useState<"ai" | "import">("ai");
   const [importVoiceEngine, setImportVoiceEngine] = useState<string | undefined>(undefined);
   const [importTemplateId, setImportTemplateId] = useState<string | undefined>(undefined);
+  const [importBackgroundMode, setImportBackgroundMode] = useState<string | undefined>(undefined);
+  const [importVisualStyle, setImportVisualStyle] = useState<string | undefined>(undefined);
   const [draftResult, setDraftResult] = useState<DraftStoryboardResult | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
@@ -216,6 +218,7 @@ export default function StoryCreatePage() {
       contentRestrictions: data.contentRestrictions?.trim() || undefined,
       visualStyle: data.visualStyle || "Storybook",
       templateId: data.templateId || "kids-story",
+      backgroundMode: data.backgroundMode || "auto",
       subtitleTheme: data.subtitleTheme || "speech-bubble",
       backgroundMusic:
         data.backgroundMusic && data.backgroundMusic !== "none"
@@ -270,6 +273,7 @@ export default function StoryCreatePage() {
             contentRestrictions: lastAiInput.contentRestrictions,
             visualStyle: lastAiInput.visualStyle,
             templateId: lastAiInput.templateId,
+            backgroundMode: lastAiInput.backgroundMode,
             subtitleTheme: lastAiInput.subtitleTheme,
             backgroundMusic: lastAiInput.backgroundMusic,
             musicVolume: lastAiInput.musicVolume,
@@ -303,6 +307,7 @@ export default function StoryCreatePage() {
         contentRestrictions: r.contentRestrictions || "",
         visualStyle: r.visualStyle || "Storybook",
         templateId: (r.templateId as any) || "kids-story",
+        backgroundMode: (r.backgroundMode as any) || "auto",
         subtitleTheme: (r.subtitleTheme as any) || "speech-bubble",
         backgroundMusic: r.backgroundMusic || "gentle-storybook",
         musicVolume: typeof r.musicVolume === "number" ? r.musicVolume : 0.2,
@@ -338,6 +343,8 @@ export default function StoryCreatePage() {
         tone: data.tone || undefined,
         contentRestrictions: data.contentRestrictions || undefined,
         characterIds: data.characterIds,
+        templateId: data.templateId,
+        backgroundMode: data.backgroundMode,
       });
 
       setDraftResult(draft);
@@ -360,12 +367,16 @@ export default function StoryCreatePage() {
     language?: string;
     format?: string;
     genre?: string;
+    visualStyle?: string;
+    backgroundMode?: string;
     targetDurationSeconds?: number;
     voiceEngine?: string;
     templateId?: string;
   }) {
     setImportVoiceEngine(data.voiceEngine);
     setImportTemplateId(data.templateId);
+    setImportBackgroundMode(data.backgroundMode);
+    setImportVisualStyle(data.visualStyle);
     setLoading(true);
     setLoadingMessage("Parsing script and detecting storyboard scenes...");
     setApiError(null);
@@ -381,13 +392,21 @@ export default function StoryCreatePage() {
         title: data.title,
         language: data.language || "Hindi",
         genre: data.genre,
+        visualStyle: data.visualStyle,
+        templateId: data.templateId,
+        backgroundMode: data.backgroundMode,
+        aspectRatio: data.format,
         targetDuration: targetSec,
         targetDurationSeconds: targetSec,
         existingCharacters: characters.map((c) => ({ id: c.id, name: c.name, species: c.species })),
       });
 
-      if (data.genre) {
-        draft.metadata = { ...(draft.metadata || {}), genre: data.genre };
+      if (data.genre || data.visualStyle) {
+        draft.metadata = {
+          ...(draft.metadata || {}),
+          ...(data.genre ? { genre: data.genre } : {}),
+          ...(data.visualStyle ? { visualStyle: data.visualStyle } : {}),
+        };
       }
 
       setDraftResult(draft);
@@ -449,14 +468,15 @@ export default function StoryCreatePage() {
         language: draftResult.language || "Hindi",
         topic: draftResult.metadata?.topic || lastAiInput?.topic,
         audience: draftResult.metadata?.audience || draftResult.metadata?.ageGroup || lastAiInput?.ageGroup,
-        genre: draftResult.metadata?.genre || lastAiInput?.genre,
-        visualStyle: draftResult.metadata?.visualStyle || lastAiInput?.visualStyle,
+        genre: draftResult.metadata?.genre || draftResult.genre || lastAiInput?.genre,
+        visualStyle: draftResult.metadata?.visualStyle || draftResult.visualStyle || (reviewMode === "import" ? importVisualStyle : undefined) || lastAiInput?.visualStyle,
         lesson: draftResult.lesson || draftResult.metadata?.lesson || lastAiInput?.lesson,
         logline: draftResult.logline,
         characters: draftResult.characters,
         scenes: draftResult.scenes,
         voiceEngine: reviewMode === "import" ? importVoiceEngine : undefined,
-        templateId: reviewMode === "import" ? importTemplateId : undefined,
+        templateId: reviewMode === "import" ? (importTemplateId || draftResult.templateId) : lastAiInput?.templateId,
+        backgroundMode: reviewMode === "import" ? (importBackgroundMode || draftResult.backgroundMode) : lastAiInput?.backgroundMode,
         platform: draftResult.platform,
         aspectRatio: draftResult.aspectRatio,
         targetAudience: draftResult.targetAudience,

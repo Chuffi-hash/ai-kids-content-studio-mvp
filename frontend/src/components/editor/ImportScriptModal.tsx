@@ -11,6 +11,12 @@ import {
 } from '../../types/editor';
 import { parseScriptForDraft, importDraftScenes } from '../../services/editor.service';
 import {
+  BACKGROUND_MODE_OPTIONS,
+  BackgroundCompositionModeId,
+  STORY_GENRE_OPTIONS,
+  VIDEO_TEMPLATE_OPTIONS,
+} from './productionOptions';
+import {
   SparklesIcon,
   TrashIcon,
   BookOpenIcon,
@@ -75,22 +81,38 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
   }, []);
 
   const [importTemplateId, setImportTemplateId] = useState<string | undefined>(undefined);
+  const [importBackgroundMode, setImportBackgroundMode] = useState<BackgroundCompositionModeId>('auto');
+  const [importVisualStyle, setImportVisualStyle] = useState<string>('Auto');
+  const [importGenre, setImportGenre] = useState<string>('Auto');
 
   // Auto-read settings from pasted JSON
   useEffect(() => {
     if (!rawText.trim()) return;
     try {
       const parsed = JSON.parse(rawText);
-      if (parsed.voiceEngine && ['kokoro','fish_audio','edge_tts','edge'].includes(parsed.voiceEngine)) {
+      const parsedStory = (parsed.story && typeof parsed.story === 'object') ? parsed.story : {};
+      const ve = parsed.voiceEngine || parsedStory.voiceEngine;
+      const tpl = parsed.templateId || parsedStory.templateId;
+      const ar = parsed.aspectRatio || parsedStory.aspectRatio;
+      const lang = parsed.language || parsedStory.language;
+      const gn = parsed.genre || parsedStory.genre;
+      const vs = parsed.visualStyle || parsedStory.visualStyle;
+      const bm = parsed.backgroundMode || parsedStory.backgroundMode;
+      if (ve && ['kokoro','fish_audio','edge_tts','edge'].includes(ve)) {
         // normalise 'edge' → 'edge_tts' to match the dropdown values
-        setSelectedVoiceEngine((parsed.voiceEngine === 'edge' ? 'edge_tts' : parsed.voiceEngine) as 'kokoro' | 'fish_audio' | 'edge_tts');
+        setSelectedVoiceEngine((ve === 'edge' ? 'edge_tts' : ve) as 'kokoro' | 'fish_audio' | 'edge_tts');
       }
-      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
-      if (parsed.aspectRatio && ['16:9','9:16','1:1','4:5'].includes(parsed.aspectRatio)) {
-        setTemplateAspectRatio(parsed.aspectRatio as typeof templateAspectRatio);
+      if (tpl) setImportTemplateId(tpl as string);
+      if (ar && ['16:9','9:16','1:1','4:5'].includes(ar)) {
+        setTemplateAspectRatio(ar as typeof templateAspectRatio);
       }
-      if (parsed.language === 'hi') setSelectedLanguage('Hindi');
-      else if (parsed.language === 'en') setSelectedLanguage('English');
+      if (gn && typeof gn === 'string') setImportGenre(gn);
+      if (vs && typeof vs === 'string') setImportVisualStyle(vs);
+      if (bm === 'include_characters' || bm === 'environment_only' || bm === 'auto') {
+        setImportBackgroundMode(bm);
+      }
+      if (lang === 'hi' || lang === 'Hindi') setSelectedLanguage('Hindi');
+      else if (lang === 'en' || lang === 'English') setSelectedLanguage('English');
     } catch { /* not JSON — ignore */ }
   }, [rawText]);
 
@@ -101,10 +123,24 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
     setSelectedLanguage(language === 'Hindi' ? 'Hindi' : language === 'English' ? 'English' : 'auto');
     try {
       const parsed = JSON.parse(text);
-      if (parsed.voiceEngine) setSelectedVoiceEngine(parsed.voiceEngine as 'kokoro' | 'fish_audio' | 'edge_tts');
-      if (parsed.templateId) setImportTemplateId(parsed.templateId as string);
+      const parsedStory = (parsed.story && typeof parsed.story === 'object') ? parsed.story : {};
+      const ve = parsed.voiceEngine || parsedStory.voiceEngine;
+      const tpl = parsed.templateId || parsedStory.templateId;
+      const ar = parsed.aspectRatio || parsedStory.aspectRatio;
+      const gn = parsed.genre || parsedStory.genre;
+      const vs = parsed.visualStyle || parsedStory.visualStyle;
+      const bm = parsed.backgroundMode || parsedStory.backgroundMode;
+      if (ve) setSelectedVoiceEngine(ve as 'kokoro' | 'fish_audio' | 'edge_tts');
+      if (tpl) setImportTemplateId(tpl as string);
       else setImportTemplateId(undefined);
-      if (parsed.aspectRatio && ['16:9','9:16','1:1','4:5'].includes(parsed.aspectRatio)) setTemplateAspectRatio(parsed.aspectRatio as typeof templateAspectRatio);
+      if (ar && ['16:9','9:16','1:1','4:5'].includes(ar)) setTemplateAspectRatio(ar as typeof templateAspectRatio);
+      if (gn && typeof gn === 'string') setImportGenre(gn);
+      if (vs && typeof vs === 'string') setImportVisualStyle(vs);
+      if (bm === 'include_characters' || bm === 'environment_only' || bm === 'auto') {
+        setImportBackgroundMode(bm);
+      } else if (tpl === 'poetic-painting' || /oil_painting|easel/i.test(String(vs || ''))) {
+        setImportBackgroundMode('include_characters');
+      }
     } catch { /* not JSON */ }
   }, []);
   const [updateTitleOnImport, setUpdateTitleOnImport] = useState<boolean>(true);
@@ -213,6 +249,11 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
         rawText: rawText.trim(),
         language: selectedLanguage !== 'auto' ? selectedLanguage : undefined,
         title: storyTitle,
+        genre: importGenre !== 'Auto' ? importGenre : undefined,
+        visualStyle: importVisualStyle !== 'Auto' ? importVisualStyle : undefined,
+        templateId: importTemplateId,
+        backgroundMode: importBackgroundMode,
+        aspectRatio: templateAspectRatio,
         targetDuration: targetDurationSeconds > 0 ? targetDurationSeconds : undefined,
         targetDurationSeconds: targetDurationSeconds > 0 ? targetDurationSeconds : undefined,
         storyId,
@@ -252,7 +293,14 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
         targetDurationSeconds: draftResult.targetDurationSeconds,
         language: selectedLanguage !== 'auto' ? selectedLanguage : undefined,
         voiceEngine: selectedVoiceEngine || undefined,
-        templateId: importTemplateId,
+        templateId: importTemplateId || draftResult.templateId,
+        backgroundMode: importBackgroundMode !== 'auto' ? importBackgroundMode : draftResult.backgroundMode,
+        genre: importGenre !== 'Auto' ? importGenre : draftResult.genre,
+        visualStyle: importVisualStyle !== 'Auto' ? importVisualStyle : draftResult.visualStyle,
+        aspectRatio: draftResult.aspectRatio || templateAspectRatio,
+        logline: draftResult.logline,
+        lesson: draftResult.lesson,
+        originalScript: draftResult.originalScript,
       });
 
       onImportSuccess(res.scenes, updateTitleOnImport ? reviewTitle : undefined);
@@ -521,6 +569,58 @@ export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({
                       <option value="9:16">9:16</option>
                       <option value="1:1">1:1</option>
                       <option value="4:5">4:5</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    Video Type:
+                    <select
+                      className="ed-select"
+                      value={importTemplateId || ''}
+                      onChange={(e) => {
+                        const next = e.target.value || undefined;
+                        setImportTemplateId(next);
+                        if (next === 'poetic-painting') {
+                          setImportBackgroundMode('include_characters');
+                          if (importVisualStyle === 'Auto') setImportVisualStyle('oil_painting_easel');
+                        }
+                      }}
+                      style={{ padding: '4px 8px', fontSize: '12px' }}
+                    >
+                      <option value="">Auto</option>
+                      {VIDEO_TEMPLATE_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>{t.label}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    Background Mode:
+                    <select
+                      className="ed-select"
+                      value={importBackgroundMode}
+                      onChange={(e) => setImportBackgroundMode(e.target.value as BackgroundCompositionModeId)}
+                      style={{ padding: '4px 8px', fontSize: '12px' }}
+                      title="Choose whether scenes exclude characters for 2D rigs or depict characters in the artwork"
+                    >
+                      {BACKGROUND_MODE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>{opt.shortLabel}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ed-text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    Genre:
+                    <select
+                      className="ed-select"
+                      value={importGenre}
+                      onChange={(e) => setImportGenre(e.target.value)}
+                      style={{ padding: '4px 8px', fontSize: '12px' }}
+                    >
+                      <option value="Auto">Auto</option>
+                      {STORY_GENRE_OPTIONS.map((g) => (
+                        <option key={g.id} value={g.id}>{g.label}</option>
+                      ))}
                     </select>
                   </label>
 

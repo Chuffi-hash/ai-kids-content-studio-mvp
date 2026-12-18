@@ -1,5 +1,6 @@
 import React, { useRef, useMemo } from "react";
 import { clampCameraPan, evaluateCameraZoom } from '../../../../../remotion/src/manifest';
+import { computeCameraTransform } from '../../../../../remotion/src/camera';
 import {
   VectorSceneData,
   CharacterInstance,
@@ -299,84 +300,21 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
   const durationMs = sceneDurationMs || (animationData as any).durationMs || 5000;
   const effectiveSec = Math.max(1.5, durationMs / 1000);
   const t = Math.max(0, Math.min(1, (sceneRelativeMs / 1000) / effectiveSec));
-  const cx = canvasWidth / 2;
-  const cy = canvasHeight / 2;
-
-  const normalizeCameraMovement = (raw?: string): string => {
-    if (!raw) return 'static';
-    const clean = raw.toLowerCase().trim().replace(/[-_]+/g, ' ');
-    if (clean.includes('push in') || clean.includes('slow zoom in') || clean.includes('zoom in')) {
-      return 'slow_zoom_in';
-    }
-    if (clean.includes('pull out') || clean.includes('slow zoom out') || clean.includes('zoom out')) {
-      return 'zoom_out';
-    }
-    if (clean.includes('pan left')) return 'pan_left';
-    if (clean.includes('pan right')) return 'pan_right';
-    if (clean.includes('tilt up')) return 'tilt_up';
-    if (clean.includes('tilt down')) return 'tilt_down';
-    if (clean.includes('tracking') || clean.includes('truck')) return 'tracking';
-    if (clean.includes('dolly')) return 'dolly';
-    return 'static';
-  };
-
-  const moveStr = (animationData.cameraMovement || '').toLowerCase().trim();
-  const canonicalMovement = normalizeCameraMovement(animationData.cameraMovement);
-  const rotStr = (animationData.cameraRotation || '').toLowerCase().trim();
-  const rotDegrees = typeof animationData.cameraRotationDegrees === 'number' && Number.isFinite(animationData.cameraRotationDegrees)
-    ? Math.max(0, Math.min(45, animationData.cameraRotationDegrees))
-    : 10;
-
-  let scale = 1.0;
-  let dx = 0;
-  let dy = 0;
-  let rotationDeg = 0;
-
-  if (canonicalMovement === 'slow_zoom_in') {
-    scale = 1.0 + 0.15 * t;
-  } else if (canonicalMovement === 'zoom_out') {
-    scale = 1.15 - 0.15 * t;
-  } else if (canonicalMovement === 'pan_left') {
-    scale = 1.12;
-    dx = (t - 0.5) * (canvasWidth * 0.08);
-  } else if (canonicalMovement === 'pan_right') {
-    scale = 1.12;
-    dx = (0.5 - t) * (canvasWidth * 0.08);
-  } else if (canonicalMovement === 'tilt_up') {
-    scale = 1.12;
-    dy = (t - 0.5) * (canvasHeight * 0.08);
-  } else if (canonicalMovement === 'tilt_down') {
-    scale = 1.12;
-    dy = (0.5 - t) * (canvasHeight * 0.08);
-  } else if (canonicalMovement === 'tracking') {
-    scale = 1.10;
-    dx = (t - 0.5) * (canvasWidth * 0.10);
-  } else if (canonicalMovement === 'dolly') {
-    scale = 1.0 + 0.20 * t;
-  }
-
-  let isClockwise = rotStr.includes('clockwise') && !rotStr.includes('anti') && !rotStr.includes('counter');
-  let isAnticlockwise = rotStr.includes('anti') || rotStr.includes('counter');
-  if (!isClockwise && !isAnticlockwise) {
-    if (moveStr.includes('clockwise') && !moveStr.includes('anti') && !moveStr.includes('counter')) {
-      isClockwise = true;
-    } else if (moveStr.includes('anticlockwise') || moveStr.includes('counterclockwise')) {
-      isAnticlockwise = true;
-    }
-  }
-
-  if (isClockwise) {
-    rotationDeg = t * rotDegrees;
-    scale = Math.max(scale, 1.12);
-  } else if (isAnticlockwise) {
-    rotationDeg = -t * rotDegrees;
-    scale = Math.max(scale, 1.12);
-  }
+  const camera = computeCameraTransform({
+    movement: animationData.cameraMovement,
+    rotation: animationData.cameraRotation || 'none',
+    rotationDegrees: animationData.cameraRotationDegrees || 10,
+    shotType: animationData.shotType || 'wide_establishing',
+    progress: t,
+    width: canvasWidth,
+    height: canvasHeight,
+  });
+  let { scale, dx, dy, rotationDeg } = camera;
 
   // A custom "Camera Zoom" replaces the movement's zoom and zooms into its focus point,
   // exactly as the video renderer does.
-  let pivotX = cx;
-  let pivotY = cy;
+  let pivotX = canvasWidth / 2;
+  let pivotY = canvasHeight / 2;
   if (animationData.cameraZoom) {
     const zoom = evaluateCameraZoom(animationData.cameraZoom, t);
     scale = zoom.scale;

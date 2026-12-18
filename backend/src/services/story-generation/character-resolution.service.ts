@@ -1,9 +1,10 @@
 import { randomUUID } from 'crypto';
 import {
   getCharacterById,
-  getCharacterByName,
+  getCharactersByName,
   createCharacter,
 } from '../database/database.service.js';
+import { pickReusableCharacter } from './character-identity.js';
 import { StructuredCharacter, StructuredScene } from './story-generation.types.js';
 import { CHARACTER_PRESETS } from '../animation/templates/custom-character-rig.js';
 
@@ -67,8 +68,11 @@ export class CharacterResolutionService {
         continue;
       }
 
-      // Check if a character with this name already exists in the database
-      const existingInDb = await getCharacterByName(trimmedName);
+      const existingInDb = pickReusableCharacter(
+        trimmedName,
+        genChar.description,
+        await getCharactersByName(trimmedName),
+      );
       if (existingInDb) {
         if (!processedIds.has(existingInDb.id)) {
           const info: ResolvedCharacterInfo = {
@@ -123,7 +127,7 @@ export class CharacterResolutionService {
         visualDescription: genChar.description || `${trimmedName} the ${genChar.species}`,
         distinctiveFeatures: genChar.description ? genChar.description.split(',')[0].slice(0, 100) : '',
         canonicalAppearance: initialAppearance,
-      });
+      }, { allowDuplicateName: true });
 
       const newInfo: ResolvedCharacterInfo = {
         id: created.id,

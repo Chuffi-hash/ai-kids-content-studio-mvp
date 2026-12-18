@@ -264,6 +264,18 @@ export interface DraftStoryboardScene {
   lighting?: string;
   sceneNotes?: string[];
   pacing?: string;
+  backgroundMode?: string;
+  paintingSpec?: {
+    subject?: string;
+    pose?: string;
+    symbolicObject?: string;
+    foreground?: string;
+    backgroundColor?: string;
+    subjectColor?: string;
+    accentColor?: string;
+    mood?: string;
+    studioFraming?: boolean;
+  };
   suggestedOverlays: DraftOverlayItem[];
   breakdown?: any;
   shots?: any[];
@@ -302,6 +314,9 @@ export interface DraftStoryboardResult {
   aspectRatio?: string;
   targetAudience?: string;
   genre?: string;
+  visualStyle?: string;
+  templateId?: string;
+  backgroundMode?: string;
   hook?: string;
   callToAction?: string;
   originalScript?: string;
@@ -377,6 +392,7 @@ export interface AIDirectorRequestPayload {
   contentRestrictions?: string;
   visualStyle?: string;
   templateId?: import('../components/editor/productionOptions').VideoTemplateId;
+  backgroundMode?: 'auto' | 'environment_only' | 'include_characters' | string;
   subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
   backgroundMusic?: string;
   musicVolume?: number;

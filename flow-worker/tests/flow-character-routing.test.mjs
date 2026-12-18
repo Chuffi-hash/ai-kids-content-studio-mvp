@@ -882,6 +882,164 @@ test("Google Flow Character Routing & Route Extraction Suite", async (t) => {
   });
 
 
+  await t.test("6d. Media filter bar Characters button navigates to character page", async () => {
+    const worker = new FlowBrowserWorker();
+    let clickedFilterBtn = false;
+    let currentUrl = "https://flow.google.com/project/proj-200";
+
+    const page = {
+      url: () => currentUrl,
+      isClosed: () => false,
+      bringToFront: async () => {},
+      locator: (selector) => {
+        if (selector === 'flow-media-filter-bar button[aria-label="Characters"]') {
+          return {
+            count: async () => 1,
+            first: () => ({
+              isVisible: async () => true,
+              getAttribute: async (name) => (name === "aria-pressed" ? "false" : null),
+              click: async () => {
+                clickedFilterBtn = true;
+                currentUrl = "https://flow.google.com/project/proj-200/character";
+              },
+            }),
+          };
+        }
+        // mat-nav-list fallback: not found
+        return {
+          count: async () => 0,
+          waitFor: async () => { throw new Error("not found"); },
+        };
+      },
+      getByRole: () => ({ count: async () => 0 }),
+      getByPlaceholder: () => ({ count: async () => 0 }),
+      waitForURL: async () => {},
+      evaluate: async () => null,
+      on: () => {},
+    };
+
+    worker.registerFlowPage(page, {
+      role: FLOW_TAB_ROLES.CHARACTER,
+      projectId: "proj-200",
+    });
+
+    const result = await worker.navigateToCharacterTab("proj-200");
+    assert.equal(clickedFilterBtn, true, "should click the media filter bar Characters button");
+    assert.equal(result.success, true);
+    assert.equal(result.url, "https://flow.google.com/project/proj-200/character");
+    assert.equal(result.navigationMethod, "media-filter-bar");
+    assert.equal(result.navigationDiagnostics.clickSource, "media-filter-bar");
+  });
+
+  await t.test("6e. Media filter bar click only filters library (URL unchanged) → direct route fallback", async () => {
+    const worker = new FlowBrowserWorker();
+    let currentUrl = "https://flow.google.com/project/proj-201";
+    let gotoUrl = null;
+
+    const page = {
+      url: () => currentUrl,
+      isClosed: () => false,
+      bringToFront: async () => {},
+      goto: async (url) => {
+        gotoUrl = url;
+        currentUrl = url;
+      },
+      locator: (selector) => {
+        if (selector === 'flow-media-filter-bar button[aria-label="Characters"]') {
+          return {
+            count: async () => 1,
+            first: () => ({
+              isVisible: async () => true,
+              getAttribute: async (name) => (name === "aria-pressed" ? "false" : null),
+              // Click filters the view but does NOT change the URL.
+              click: async () => {},
+            }),
+          };
+        }
+        return {
+          count: async () => 0,
+          waitFor: async () => { throw new Error("not found"); },
+        };
+      },
+      getByRole: () => ({ count: async () => 0 }),
+      getByPlaceholder: () => ({ count: async () => 0 }),
+      waitForURL: async () => {},
+      evaluate: async () => null,
+      on: () => {},
+    };
+
+    worker.registerFlowPage(page, {
+      role: FLOW_TAB_ROLES.CHARACTER,
+      projectId: "proj-201",
+    });
+
+    const result = await worker.navigateToCharacterTab("proj-201");
+    assert.equal(
+      gotoUrl,
+      "https://flow.google.com/project/proj-201/character",
+      "should fall back to direct goto when URL did not change after click",
+    );
+    assert.equal(result.success, true);
+    assert.equal(result.navigationMethod, "direct-route-fallback");
+    assert.equal(result.navigationDiagnostics.directNavigationFallback, true);
+    assert.equal(result.navigationDiagnostics.clickSource, "media-filter-bar");
+  });
+
+  await t.test("6f. Media filter bar button already active (aria-pressed=true) → no click → direct route", async () => {
+    const worker = new FlowBrowserWorker();
+    let currentUrl = "https://flow.google.com/project/proj-202";
+    let clickCount = 0;
+    let gotoUrl = null;
+
+    const page = {
+      url: () => currentUrl,
+      isClosed: () => false,
+      bringToFront: async () => {},
+      goto: async (url) => {
+        gotoUrl = url;
+        currentUrl = url;
+      },
+      locator: (selector) => {
+        if (selector === 'flow-media-filter-bar button[aria-label="Characters"]') {
+          return {
+            count: async () => 1,
+            first: () => ({
+              isVisible: async () => true,
+              // Already selected
+              getAttribute: async (name) => (name === "aria-pressed" ? "true" : null),
+              click: async () => { clickCount += 1; },
+            }),
+          };
+        }
+        return {
+          count: async () => 0,
+          waitFor: async () => { throw new Error("not found"); },
+        };
+      },
+      getByRole: () => ({ count: async () => 0 }),
+      getByPlaceholder: () => ({ count: async () => 0 }),
+      waitForURL: async () => {},
+      evaluate: async () => null,
+      on: () => {},
+    };
+
+    worker.registerFlowPage(page, {
+      role: FLOW_TAB_ROLES.CHARACTER,
+      projectId: "proj-202",
+    });
+
+    const result = await worker.navigateToCharacterTab("proj-202");
+    assert.equal(clickCount, 0, "should NOT click an already-active media filter bar button");
+    assert.equal(
+      gotoUrl,
+      "https://flow.google.com/project/proj-202/character",
+      "should fall back to direct goto when button was already active",
+    );
+    assert.equal(result.success, true);
+    assert.equal(result.navigationDiagnostics.clickSource, "media-filter-bar-already-active");
+    assert.equal(result.navigationMethod, "direct-route-fallback");
+  });
+
   await t.test("16. sync refreshes the mapped saved Flow character from the newly approved master", async () => {
     const worker = new FlowBrowserWorker();
     const page = {

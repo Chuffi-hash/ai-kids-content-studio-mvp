@@ -1,3 +1,48 @@
 {
-  "python.terminal.useEnvFile": true
+  "python.terminal.useEnvFile": true,
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/node_modules/**": true,
+    "**/.venv*/**": true,
+    "**/backend/.venv*/**": true,
+    "**/backend/storage/**": true,
+    "**/dist/**": true,
+    "**/backend/src/generated/**": true,
+    "**/storage/**": true,
+    "**/out/**": true,
+    "**/.cache/**": true,
+    "**/build/**": true,
+    "**/coverage/**": true,
+    "**/*.mp4": true,
+    "**/*.wav": true,
+    "**/*.mp3": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/.venv*": true,
+    "**/backend/.venv*": true,
+    "**/backend/storage": true,
+    "**/dist": true,
+    "**/backend/src/generated": true,
+    "**/storage": true,
+    "**/out": true,
+    "**/.cache": true,
+    "**/build": true,
+    "**/coverage": true,
+    "**/package-lock.json": true
+  },
+  "python.analysis.exclude": [
+    "**/.venv*/**",
+    "**/backend/.venv*/**",
+    "**/node_modules/**",
+    "**/backend/storage/**",
+    "**/storage/**",
+    "**/out/**"
+  ],
+  "git.autorefresh": false,
+  "python.analysis.diagnosticMode": "openFilesOnly",
+  "python.analysis.indexing": false,
+  "typescript.disableAutomaticTypeAcquisition": true,
+  "extensions.ignoreRecommendations": true,
+  "python.languageServer": "None"
 }

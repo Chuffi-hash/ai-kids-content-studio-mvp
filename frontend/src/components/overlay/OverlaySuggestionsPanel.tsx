@@ -59,8 +59,8 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
   }, [onAdd]);
 
   const panelStyle: React.CSSProperties = {
-    background: 'var(--surface-elevated, #1e2130)',
-    border: '1px solid var(--border, #2d3148)',
+    background: 'var(--color-surface-elevated)',
+    border: '1px solid var(--color-border)',
     borderRadius: 10,
     padding: 14,
     display: 'flex',
@@ -71,7 +71,7 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
   const labelStyle: React.CSSProperties = {
     fontSize: 10,
     fontWeight: 700,
-    color: 'var(--text-muted, #9ca3af)',
+    color: 'var(--color-text-muted)',
     textTransform: 'uppercase',
     letterSpacing: '0.07em',
   };
@@ -87,7 +87,7 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
             padding: '4px 12px',
             borderRadius: 6,
             border: 'none',
-            background: 'var(--accent, #6366f1)',
+            background: 'var(--color-accent)',
             color: '#fff',
             fontWeight: 600,
             fontSize: 12,
@@ -100,13 +100,13 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
       </div>
 
       {error && (
-        <div style={{ padding: '6px 10px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 5, color: '#f87171', fontSize: 11 }}>
+        <div style={{ padding: '6px 10px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 5, color: 'var(--color-danger-text, #ef4444)', fontSize: 11 }}>
           {error}
         </div>
       )}
 
       {suggestions !== null && suggestions.length === 0 && (
-        <div style={{ fontSize: 12, color: 'var(--text-muted, #9ca3af)', textAlign: 'center', padding: '8px 0' }}>
+        <div style={{ fontSize: 12, color: 'var(--color-text-muted)', textAlign: 'center', padding: '8px 0' }}>
           No overlay suggestions for this scene.
         </div>
       )}
@@ -117,8 +117,8 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
           <div
             key={i}
             style={{
-              background: 'var(--surface, #161829)',
-              border: '1px solid var(--border, #2d3148)',
+              background: 'var(--color-surface)',
+              border: '1px solid var(--color-border)',
               borderRadius: 8,
               padding: 10,
               display: 'flex',
@@ -135,25 +135,25 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
                 flexShrink: 0,
                 background: s.overlayAssetThumbnailUrl
                   ? `url(${s.overlayAssetThumbnailUrl}) center/cover`
-                  : 'repeating-conic-gradient(#2d3148 0% 25%, #1e2130 0% 50%) 0 0 / 8px 8px',
+                  : 'repeating-conic-gradient(var(--color-surface-muted) 0% 25%, var(--color-surface-elevated) 0% 50%) 0 0 / 8px 8px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontSize: 20,
-                color: 'var(--text-muted, #9ca3af)',
+                color: 'var(--color-text-muted)',
               }}
             >
               {!s.overlayAssetThumbnailUrl && '🎞'}
             </div>
 
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text, #e2e8f0)', marginBottom: 2 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text)', marginBottom: 2 }}>
                 {s.overlayAssetName || 'New overlay'}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted, #9ca3af)', marginBottom: 6, lineHeight: 1.4 }}>
+              <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginBottom: 6, lineHeight: 1.4 }}>
                 {s.reason}
               </div>
-              <div style={{ fontSize: 10, color: 'var(--text-muted, #9ca3af)', marginBottom: 6 }}>
+              <div style={{ fontSize: 10, color: 'var(--color-text-muted)', marginBottom: 6 }}>
                 {(s.startMs / 1000).toFixed(1)}s — {((s.startMs + s.durationMs) / 1000).toFixed(1)}s
                 {s.loop && ' · loop'}
                 {' · '}opacity {Math.round(s.opacity * 100)}%
@@ -167,8 +167,8 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
                     fontSize: 11,
                     borderRadius: 5,
                     border: 'none',
-                    background: alreadyAdded ? 'var(--border, #2d3148)' : 'var(--accent, #6366f1)',
-                    color: alreadyAdded ? 'var(--text-muted, #9ca3af)' : '#fff',
+                    background: alreadyAdded ? 'var(--color-surface-muted)' : 'var(--color-accent)',
+                    color: alreadyAdded ? 'var(--color-text-muted)' : '#fff',
                     fontWeight: 600,
                     cursor: alreadyAdded ? 'default' : 'pointer',
                   }}
@@ -182,9 +182,9 @@ export function OverlaySuggestionsPanel({ scene, existingOverlayIds, onAdd, onCr
                     padding: '3px 10px',
                     fontSize: 11,
                     borderRadius: 5,
-                    border: '1px solid var(--accent, #6366f1)',
+                    border: '1px solid var(--color-accent)',
                     background: 'transparent',
-                    color: 'var(--accent, #6366f1)',
+                    color: 'var(--color-accent)',
                     fontWeight: 600,
                     cursor: 'pointer',
                   }}

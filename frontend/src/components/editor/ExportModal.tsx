@@ -715,7 +715,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <strong>Total Scenes:</strong> {story.scenes.length} scenes
                 </div>
                 <div>
-                  <strong>Soundtrack:</strong> {selectedMusic || 'Voice narration only'}
+                  <strong>Soundtrack:</strong>{' '}
+                  {selectedMusic
+                    ? musicVolume === 0
+                      ? `${selectedMusic} (Muted)`
+                      : `${selectedMusic} (${Math.round(musicVolume * 100)}%)`
+                    : 'Voice narration only'}
                 </div>
                 <div>
                   <strong>Assembly Pipeline:</strong> {renderer === 'remotion' ? 'Remotion React Frame Renderer (High Fidelity H.264/AAC)' : 'Standard FFmpeg Video Assembler (H.264/AAC)'}

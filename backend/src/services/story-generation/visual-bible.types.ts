@@ -144,6 +144,8 @@ export interface SceneVisualSpecification {
   exclusionRules: string[];
   aspectRatio: string;
   continuityInstructions: string[];
+  /** True when characters/people are allowed inside this scene image rather than excluded. */
+  allowPeople?: boolean;
 
   // Visual Styles integration
   resolvedVisualSettings?: ResolvedVisualSettings;

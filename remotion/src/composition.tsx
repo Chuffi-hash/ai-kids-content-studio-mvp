@@ -22,10 +22,10 @@ import {
   Scene,
   VideoManifest,
   ChannelBrandingConfig,
-  normalizeCameraMovement,
   evaluateCameraZoom,
   clampCameraPan,
 } from './manifest';
+import { computeCameraTransform } from './camera';
 import { evaluateCharacterPose } from './characters/animation-evaluator';
 import { resolveSpeakerBubblePlacement } from './speaker-bubble';
 import { getVectorRig } from './characters/rigs';
@@ -60,145 +60,6 @@ const defaultManifest: VideoManifest = {
     },
   ],
 };
-
-/** Ease-in-out sine curve: starts and ends gently. */
-function easeInOutSine(t: number): number {
-  return -(Math.cos(Math.PI * t) - 1) / 2;
-}
-
-/** Cycle camera movements for nostalgia scenes that have no explicit movement. */
-const NOSTALGIA_CYCLE = ['slow_zoom_in', 'pan_left', 'zoom_out', 'pan_right'] as const;
-
-/**
- * Computes deterministic 2D camera transform for pan, tilt, zoom, and 2D roll rotation.
- * Pass motionScale > 1 (e.g. 2) for a more pronounced Ken Burns effect (nostalgia-montage).
- */
-function computeCameraTransform(opts: {
-  movement?: string;
-  rotation?: string;
-  rotationDegrees?: number;
-  cameraAngle?: string;
-  shotType?: string;
-  progress: number;
-  width: number;
-  height: number;
-  motionScale?: number;
-  sceneIndex?: number;
-}) {
-  const {
-    movement = 'static',
-    rotation = 'none',
-    rotationDegrees = 10,
-    cameraAngle = 'eye_level',
-    shotType = 'wide_establishing',
-    progress: rawProgress,
-    width,
-    height,
-    motionScale = 1,
-    sceneIndex = 0,
-  } = opts;
-
-  // For motionScale > 1 we ease the progress so motion starts/ends gently.
-  const t = motionScale > 1 ? easeInOutSine(rawProgress) : rawProgress;
-
-  // When motionScale > 1 and the scene has no explicit movement, cycle through movements.
-  const effectiveMovement =
-    motionScale > 1 && (!movement || normalizeCameraMovement(movement) === 'static')
-      ? NOSTALGIA_CYCLE[sceneIndex % NOSTALGIA_CYCLE.length]
-      : movement;
-
-  const canonicalMove = normalizeCameraMovement(effectiveMovement);
-  const rotStr = rotation.toLowerCase().trim();
-  const angleStr = (cameraAngle || '').toLowerCase().trim();
-
-  // With motionScale 2: zoom travels 0.30 instead of 0.15; pan travels 18% instead of 8%.
-  const zoomRange = 0.15 * motionScale;
-  const panRange = 0.08 * motionScale;
-
-  let scale = 1.0;
-  let dx = 0;
-  let dy = 0;
-  let rotationDeg = 0;
-
-  // Zoom, pan, tilt, tracking, dolly
-  if (canonicalMove === 'slow_zoom_in') {
-    scale = 1.0 + zoomRange * t;
-  } else if (canonicalMove === 'zoom_out') {
-    scale = (1.0 + zoomRange) - zoomRange * t;
-  } else if (canonicalMove === 'pan_left') {
-    scale = 1.0 + zoomRange * 0.8;
-    dx = (t - 0.5) * (width * panRange);
-  } else if (canonicalMove === 'pan_right') {
-    scale = 1.0 + zoomRange * 0.8;
-    dx = (0.5 - t) * (width * panRange);
-  } else if (canonicalMove === 'tilt_up') {
-    scale = 1.0 + zoomRange * 0.8;
-    dy = (t - 0.5) * (height * panRange);
-  } else if (canonicalMove === 'tilt_down') {
-    scale = 1.0 + zoomRange * 0.8;
-    dy = (0.5 - t) * (height * panRange);
-  } else if (canonicalMove === 'tracking') {
-    scale = 1.10;
-    dx = (t - 0.5) * (width * 0.10);
-  } else if (canonicalMove === 'dolly' || canonicalMove === 'push_in') {
-    scale = 1.0 + 0.20 * t;
-  } else if (canonicalMove === 'pull_out') {
-    scale = 1.20 - 0.20 * t;
-  }
-
-  // 2D Camera Angle Adjustments (framing viewpoint)
-  if (angleStr.includes('low_angle') || angleStr === 'low') {
-    // Low Angle: looking up, camera framed lower, slight upward perspective
-    dy += Math.round(height * 0.04);
-    scale *= 1.04;
-  } else if (angleStr.includes('high_angle') || angleStr === 'high') {
-    // High Angle: looking down, camera framed higher, looking onto subject
-    dy -= Math.round(height * 0.04);
-    scale *= 1.04;
-  } else if (angleStr.includes('birds_eye') || angleStr.includes('overhead') || angleStr.includes('top_down')) {
-    // Bird's Eye: overhead bird view, wider scale, elevated camera
-    dy -= Math.round(height * 0.06);
-    scale *= 0.94;
-  } else if (angleStr.includes('worms_eye')) {
-    // Worm's Eye: ground level looking way up
-    dy += Math.round(height * 0.07);
-    scale *= 1.08;
-  } else if (angleStr.includes('dutch')) {
-    // Dutch Angle / tilted horizon
-    rotationDeg += 4.5;
-  }
-
-  // 2D Shot Type Framing Adjustments
-  const cleanShotType = (shotType || '').toLowerCase().trim();
-  if (cleanShotType.includes('closeup') || cleanShotType.includes('close_up')) {
-    scale *= 1.18;
-    dy += Math.round(height * 0.02);
-  } else if (cleanShotType.includes('extreme_close')) {
-    scale *= 1.30;
-    dy += Math.round(height * 0.04);
-  } else if (cleanShotType.includes('extreme_wide') || cleanShotType.includes('wide_establishing')) {
-    scale *= 0.96;
-  } else if (cleanShotType.includes('over_the_shoulder') || cleanShotType.includes('over_shoulder')) {
-    scale *= 1.08;
-    dx += Math.round(width * 0.03);
-  }
-
-  // 2D Roll Rotation
-  const degAmount = Math.max(0, Math.min(45, rotationDegrees));
-  const isClockwise = rotStr.includes('clockwise') && !rotStr.includes('anti') && !rotStr.includes('counter');
-  const isAnticlockwise = rotStr.includes('anti') || rotStr.includes('counter');
-
-  if (isClockwise) {
-    rotationDeg += t * degAmount;
-  } else if (isAnticlockwise) {
-    rotationDeg -= t * degAmount;
-  }
-
-  // The background fills the frame; any scale below 1 uncovers its edges as a dark border.
-  scale = Math.max(1, scale);
-
-  return { scale, dx, dy, rotationDeg };
-}
 
 export interface SubtitleWordItem {
   text: string;
@@ -730,6 +591,8 @@ function SceneView({
   format,
   subtitleTheme = 'classic',
   template,
+  manifestBackgroundMode,
+  manifestCaptionPosition,
   isFirstScene = false,
   isLastScene = false,
   sceneIndex = 0,
@@ -747,6 +610,8 @@ function SceneView({
   format: AspectRatio;
   subtitleTheme?: SubtitleTheme;
   template: VideoTemplate;
+  manifestBackgroundMode?: 'auto' | 'environment_only' | 'include_characters';
+  manifestCaptionPosition?: 'top' | 'middle' | 'bottom';
   isFirstScene?: boolean;
   isLastScene?: boolean;
   sceneIndex?: number;
@@ -870,10 +735,15 @@ function SceneView({
   }
 
   const isNostalgia = template.id === 'nostalgia-montage';
-  // A "painted" shot (mode=painted) with its picture hides cutout characters — the full-scene
-  // illustration already includes the characters. Without a picture, cutouts stay visible.
+  const isPoeticPainting = template.id === 'poetic-painting' || Boolean(template.hideCutoutCharacters);
+  // A "painted" shot (mode=painted) or scene artwork with baked-in characters hides cutout rigs.
   const activeShotMode = (activeShot as any)?.shotDirection?.mode;
   const isPaintedShotWithPicture = activeShotMode === 'painted' && Boolean(activeShot?.backgroundUrl);
+  const bgHasBakedCharacters =
+    (scene.background as any)?.mode === 'include_characters' ||
+    (manifestBackgroundMode === 'include_characters' && (scene.characterInstances?.length ?? 0) === 0);
+  const hideCutoutsForScene =
+    isNostalgia || isPoeticPainting || isPaintedShotWithPicture || bgHasBakedCharacters;
   const cameraTransform = computeCameraTransform({
     movement: rawMovement,
     rotation: rawRotation,
@@ -1106,7 +976,7 @@ function SceneView({
   const belowOverlays = overlays.filter((o) => o.layerDepth === 'below_characters');
   const aboveOverlays = overlays.filter((o) => o.layerDepth !== 'below_characters');
 
-  const charactersHidden = isNostalgia || isPaintedShotWithPicture;
+  const charactersHidden = hideCutoutsForScene;
   const assetOverlays = (scene.overlays || [])
     .filter(isAssetOverlay)
     .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
@@ -1173,7 +1043,11 @@ function SceneView({
     width,
     height,
     format,
-    captionPosition: formatVariant?.captionPosition,
+    captionPosition:
+      formatVariant?.captionPosition ||
+      manifestCaptionPosition ||
+      template.defaultCaptionPosition ||
+      'bottom',
   });
 
   // Speech-bubble theme: a character's line comes out of that character's mouth.
@@ -1181,8 +1055,8 @@ function SceneView({
     if (subtitleTheme !== 'speech-bubble' || !activeSubtitle || activeSubtitle.type !== 'dialogue' || !activeDialogue) {
       return null;
     }
-    // Painted shots hide cutouts — the speech bubble would point at thin air.
-    if (isPaintedShotWithPicture) return null;
+    // Cutout characters are hidden when characters are baked into the artwork.
+    if (hideCutoutsForScene) return null;
     if (isCrossfading) return null;
     const speaker = (() => {
       if (activeDialogue.characterInstanceId) {
@@ -1401,12 +1275,12 @@ function SceneView({
           </svg>
         )}
 
-        {/* Layer 3: Articulated Vector Characters & Animations (zIndex: 10) — skipped for nostalgia-montage */}
+        {/* Layer 3: Articulated Vector Characters & Animations (zIndex: 10) — skipped when characters are painted in artwork */}
         <svg
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
-          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 10, overflow: 'visible', pointerEvents: 'none', display: (isNostalgia || isPaintedShotWithPicture) ? 'none' : undefined }}
+          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', zIndex: 10, overflow: 'visible', pointerEvents: 'none', display: hideCutoutsForScene ? 'none' : undefined }}
         >
           {/* Outgoing characters during crossfade */}
           {isCrossfading && prevShot && sortedOutgoingInstances.length > 0 && (
@@ -1566,8 +1440,8 @@ function SceneView({
         />
       )}
 
-      {/* Screen-Space Overlays: Scene Title with Template Visual Styling — hidden for nostalgia-montage (clean cinematic look) */}
-      {scene.title && !isNostalgia && (
+      {/* Screen-Space Overlays: Scene Title with Template Visual Styling — hidden for nostalgia-montage & poetic-painting (clean canvas look) */}
+      {scene.title && !isNostalgia && !isPoeticPainting && (
         <div
           style={{
             position: 'absolute',
@@ -1728,7 +1602,9 @@ function SceneView({
                 position: 'absolute',
                 left: '6%',
                 right: '6%',
-                bottom: Math.round(height * (height > width ? 0.2 : 0.12)),
+                ...(subtitleLayout.top !== undefined
+                  ? { top: subtitleLayout.top, ...(subtitleLayout.transform ? { transform: subtitleLayout.transform } : {}) }
+                  : { bottom: Math.round(height * (height > width ? 0.2 : 0.12)) }),
                 display: 'flex',
                 justifyContent: 'center',
                 pointerEvents: 'none',
@@ -2036,6 +1912,8 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
               format={format}
               subtitleTheme={activeSubtitleTheme}
               template={template}
+              manifestBackgroundMode={manifest?.backgroundMode}
+              manifestCaptionPosition={manifest?.captionPosition}
               isFirstScene={idx === 0}
               isLastScene={idx === arr.length - 1}
               sceneIndex={idx}

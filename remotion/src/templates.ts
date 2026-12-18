@@ -13,7 +13,8 @@ export type VideoTemplateId =
   | 'motivation'
   | 'mystery'
   | 'nostalgia-montage'
-  | 'devotional';
+  | 'devotional'
+  | 'poetic-painting';
 export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
 export type TemplateDecorStyle = 'playful' | 'moral' | 'educational' | 'nursery' | 'cinematic';
 
@@ -27,6 +28,8 @@ export interface VideoTemplate {
   titleBadgeBorder?: string;
   decorStyle: TemplateDecorStyle;
   tagLabel?: string;
+  defaultCaptionPosition?: 'top' | 'middle' | 'bottom';
+  hideCutoutCharacters?: boolean;
   showIntroCard?: boolean;
   showOutroCard?: boolean;
 }
@@ -202,6 +205,21 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     tagLabel: 'भक्ति कथा',
     showIntroCard: true,
     showOutroCard: true,
+  },
+  {
+    id: 'poetic-painting',
+    label: 'Poetic Oil Painting / Easel',
+    description: 'Textured impasto oil painting on wooden easel with upper negative space for poetry/minimal captions. Figures baked into artwork.',
+    subtitleTheme: 'minimal',
+    titleColor: '#fef9ec',
+    titleBadgeBg: 'rgba(180, 120, 40, 0.25)',
+    titleBadgeBorder: 'rgba(210, 150, 60, 0.5)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Poetic Canvas',
+    defaultCaptionPosition: 'top',
+    hideCutoutCharacters: true,
+    showIntroCard: false,
+    showOutroCard: false,
   },
 ];
 

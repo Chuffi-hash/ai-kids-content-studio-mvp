@@ -13,11 +13,15 @@ import {
 import { StoryGenerationService } from "../services/story-generation/story-generation.service.js";
 import { StoryImporterService } from "../services/story-generation/story-importer.service.js";
 import { normalizeScriptWithAI } from "../services/story-generation/parser/ai-script-normalizer.js";
+import { bindCharacterAssets } from "../services/animation/character-binding.js";
+import { withWalkCutouts } from "../services/animation/walk-cutouts.js";
+import { applyScriptStaging } from "../services/story-generation/script-staging.js";
 import { generateHookVariants, generateSocialMetadata } from "../services/story-generation/story-metadata.service.js";
 import {
   getStoryByStoryId,
   getScenesByStoryId,
   getImagesBySceneId,
+  getImagesBySceneIds,
   createScene,
   createImage,
   getSceneBySceneId,
@@ -60,6 +64,7 @@ import { VisualBibleService } from "../services/story-generation/visual-bible.se
 import { ScenePromptV2Service } from "../services/story-generation/scene-prompt-v2.service.js";
 import { PromptSynthesizerService } from "../services/google-flow/prompt-synthesizer.service.js";
 import { StoryContextService } from "../services/google-flow/story-context.service.js";
+import { allowsPeopleInScene } from "../services/google-flow/generation-prompt.service.js";
 import { VisualStylesService } from "../services/visual-styles/visual-styles.service.js";
 import { AudioGenerationService } from "../services/audio-generation/audio-generation.service.js";
 import { WhisperXForcedAlignmentProvider } from "../services/audio-generation/audio-alignment.provider.js";
@@ -215,6 +220,9 @@ contentRouter.post("/story/parse-script", async (req, res) => {
       language,
       title,
       genre,
+      visualStyle,
+      templateId,
+      backgroundMode,
       targetDuration,
       targetDurationSeconds,
       desiredDurationSeconds,
@@ -269,6 +277,9 @@ contentRouter.post("/story/parse-script", async (req, res) => {
       defaultTitle: title,
       targetDuration: effectiveDuration,
       genre: genre || undefined,
+      visualStyle: typeof visualStyle === 'string' && visualStyle.trim() ? visualStyle.trim() : undefined,
+      templateId: typeof templateId === 'string' && templateId.trim() ? templateId.trim() : undefined,
+      backgroundMode: typeof backgroundMode === 'string' && backgroundMode.trim() ? backgroundMode.trim() : undefined,
       platform: platform || undefined,
       aspectRatio: aspectRatio || undefined,
       targetAudience: targetAudience || undefined,
@@ -292,6 +303,9 @@ contentRouter.post("/story/parse-script", async (req, res) => {
         const aiResult = await normalizeScriptWithAI(rawText.trim(), {
           language: language || undefined,
           targetDurationSeconds: effectiveDuration,
+          backgroundMode: typeof backgroundMode === 'string' ? backgroundMode : undefined,
+          templateId: typeof templateId === 'string' ? templateId : undefined,
+          visualStyle: typeof visualStyle === 'string' ? visualStyle : undefined,
         });
         const aiDraft = StoryImporterService.parseScriptForDraft(aiResult.json, parseOpts);
         if (hasScenes(aiDraft)) {
@@ -341,6 +355,8 @@ contentRouter.post("/story/generate-draft", async (req, res) => {
       sceneCount,
       tone,
       contentRestrictions,
+      templateId,
+      backgroundMode,
     } = req.body;
 
     if (!topic || typeof topic !== "string" || !topic.trim()) {
@@ -355,13 +371,15 @@ contentRouter.post("/story/generate-draft", async (req, res) => {
       language: language || "Hindi",
       title,
       genre: genre || "Adventure",
+      visualStyle,
+      templateId,
+      backgroundMode,
       lesson,
       characterIds: Array.isArray(characterIds) ? characterIds : [],
       newCharacters: Array.isArray(newCharacters) ? newCharacters : [],
       sceneCount: typeof sceneCount === "number" ? sceneCount : undefined,
       tone,
       contentRestrictions,
-      visualStyle,
       audience,
     });
 
@@ -391,6 +409,7 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
       scenes,
       voiceEngine,
       templateId,
+      backgroundMode,
       platform,
       aspectRatio,
       targetAudience,
@@ -429,6 +448,7 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
       scenes,
       voiceEngine,
       templateId: typeof templateId === 'string' ? templateId : undefined,
+      backgroundMode: typeof backgroundMode === 'string' ? backgroundMode : undefined,
       platform,
       aspectRatio,
       targetAudience,
@@ -484,6 +504,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       endScreen,
       voiceEngine,
       templateId,
+      backgroundMode,
     } = req.body;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
@@ -520,6 +541,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
       endScreen,
       voiceEngine,
       templateId: typeof templateId === 'string' ? templateId : undefined,
+      backgroundMode: typeof backgroundMode === 'string' ? backgroundMode : undefined,
     });
 
     return res.json({
@@ -626,10 +648,12 @@ contentRouter.get("/story/:storyId", async (req, res) => {
 
     const scenes = await getScenesByStoryId(storyId, includeDeleted);
     const characters = await getCharactersByStoryId(storyId);
+    const stageCharacters = await withWalkCutouts(characters);
 
+    const imagesByScene = await getImagesBySceneIds(scenes.map((scene: any) => scene.sceneId));
     const scenesWithImages = await Promise.all(
       scenes.map(async (scene: any) => {
-        const images = await getImagesBySceneId(scene.sceneId);
+        const images = imagesByScene.get(scene.sceneId) ?? [];
         const latestImage = images.length > 0 ? images[0] : null;
 
         // Parse characterIds if stored as JSON string
@@ -667,7 +691,12 @@ contentRouter.get("/story/:storyId", async (req, res) => {
           estimatedDurationMs: scene.estimatedDurationMs || 0,
           actualAudioDurationMs: scene.actualAudioDurationMs || null,
           generationError: scene.generationError || null,
-          animationData: scene.animationData || null,
+          animationData: scene.animationData
+            ? applyScriptStaging(
+                bindCharacterAssets(JSON.parse(JSON.stringify(scene.animationData)), stageCharacters),
+                { storyId, originalScript: story.originalScript, sceneNumber: scene.number, characters },
+              )
+            : null,
           activeBackgroundVersion: scene.activeBackgroundVersion ?? null,
           backgroundVersions: scene.backgroundVersions || [],
           versions: scene.versions || [],
@@ -718,8 +747,10 @@ contentRouter.get("/story/:storyId", async (req, res) => {
       genre: story.genre,
       visualStyle: story.visualStyle,
       targetDuration: story.targetDuration || null,
-      characters: characters.map((character) => ({
+      characters: characters.map((character, index) => ({
         id: character.id,
+        // References with transparent walk frames, for placing the character on a scene.
+        stageReferences: (stageCharacters[index].canonicalAppearance as any)?.references,
         name: character.name,
         species: character.species,
         personality: character.personality,
@@ -2162,6 +2193,7 @@ contentRouter.post("/story/director", async (req, res) => {
     visualStyle: req.body.visualStyle,
     audience: req.body.audience,
     templateId: req.body.templateId || 'kids-story',
+    backgroundMode: req.body.backgroundMode,
     subtitleTheme: req.body.subtitleTheme || 'speech-bubble',
     backgroundMusic: req.body.backgroundMusic,
     musicVolume: req.body.musicVolume,
@@ -2249,6 +2281,8 @@ contentRouter.post("/story/director", async (req, res) => {
         tone: directorRequest.tone,
         contentRestrictions: directorRequest.contentRestrictions,
         visualStyle: directorRequest.visualStyle,
+        templateId: directorRequest.templateId,
+        backgroundMode: directorRequest.backgroundMode,
         audience: directorRequest.audience,
         idempotencyKey,
       });
@@ -2275,12 +2309,21 @@ contentRouter.post("/story/director", async (req, res) => {
 
         const rawPrompt = String(scene.visualPrompt || scene.narration || scene.title || '').trim();
         if (!rawPrompt) continue;
+        const sceneAllowPeople = allowsPeopleInScene(
+          typeof directorRequest.templateId === 'string' ? directorRequest.templateId : 'kids-story',
+          (scene as any).characterInstances?.length ??
+            (Array.isArray(directorRequest.characterIds) ? directorRequest.characterIds.length : 0),
+          (scene as any).animationData,
+          typeof directorRequest.backgroundMode === 'string' ? directorRequest.backgroundMode : undefined,
+        );
         const prompt = PromptSynthesizer.synthesizeBackgroundPrompt({
           explicitPrompt: rawPrompt,
           sceneTitle: scene.title || `Scene ${index + 1}`,
           cameraDirection: scene.cameraDirection || 'Eye-level wide shot',
           aspectRatio: format,
           visualStyle: generated.story?.visualStyle || req.body.visualStyle,
+          allowPeople: sceneAllowPeople,
+          paintingSpec: (scene as any).animationData?.background?.paintingSpec,
         });
         const size = format === '9:16' ? { width: 576, height: 1024 }
           : format === '1:1' ? { width: 1024, height: 1024 }
@@ -3586,7 +3629,7 @@ contentRouter.post("/scenes/:sceneId/background-prompt/generate", async (req, re
       customInstructions,
     });
 
-    const validation = ScenePromptV2Service.validatePrompt(prompt);
+    const validation = ScenePromptV2Service.validatePrompt(prompt, { allowPeople: spec.allowPeople });
 
     const { promptEntry, totalVersions } = await ScenePromptV2Service.savePromptVersion({
       sceneId: scene.sceneId,
@@ -3641,7 +3684,28 @@ contentRouter.post("/scenes/:sceneId/background-prompt/save", async (req, res) =
       return res.status(400).json({ message: "Prompt text is required" });
     }
 
-    const validation = ScenePromptV2Service.validatePrompt(prompt);
+    const sceneRecord = await getSceneBySceneId(sceneId);
+    let allowPeople = false;
+    if (sceneRecord?.storyId) {
+      try {
+        const storyRecord = await getStoryByStoryId(sceneRecord.storyId);
+        const prodConfig = resolveVideoProductionConfig({
+          visualStyle: storyRecord?.visualStyle,
+          visualBible: (storyRecord?.visualBible as Record<string, any>) || null,
+        });
+        const charCount = await prisma.storyCharacter.count({ where: { storyId: sceneRecord.storyId } });
+        allowPeople = allowsPeopleInScene(
+          prodConfig.renderSettings?.templateId,
+          charCount,
+          sceneRecord.animationData,
+          prodConfig.renderSettings?.backgroundMode,
+        );
+      } catch {
+        allowPeople = false;
+      }
+    }
+
+    const validation = ScenePromptV2Service.validatePrompt(prompt, { allowPeople });
 
     const { promptEntry, totalVersions } = await ScenePromptV2Service.savePromptVersion({
       sceneId,
@@ -4024,7 +4088,14 @@ contentRouter.post("/story/:storyId/social-metadata", async (req, res) => {
 contentRouter.post("/scenes/:sceneId/prompt/synthesize", async (req, res) => {
   try {
     const { sceneId } = req.params;
-    const { userInstruction } = req.body;
+    const {
+      userInstruction,
+      backgroundMode,
+      allowPeople: bodyAllowPeople,
+      templateId: bodyTemplateId,
+      visualStyle: bodyVisualStyle,
+      genre: bodyGenre,
+    } = req.body;
     const scene = await getSceneBySceneId(sceneId);
     if (!scene) return res.status(404).json({ message: `Scene not found: ${sceneId}` });
 
@@ -4036,19 +4107,47 @@ contentRouter.post("/scenes/:sceneId/prompt/synthesize", async (req, res) => {
       ? (sceneCtx.animationData!.overlays as any[]).map((o: any) => String(o?.type || '')).filter(Boolean)
       : [];
 
+    const effectiveTemplateId =
+      typeof bodyTemplateId === 'string' && bodyTemplateId.trim()
+        ? bodyTemplateId.trim()
+        : context.story.productionConfig?.renderSettings?.templateId;
+    const effectiveBackgroundMode =
+      typeof backgroundMode === 'string' && backgroundMode.trim()
+        ? backgroundMode.trim()
+        : context.story.productionConfig?.renderSettings?.backgroundMode;
+    const effectiveAllowPeople =
+      typeof bodyAllowPeople === 'boolean'
+        ? bodyAllowPeople
+        : allowsPeopleInScene(
+            effectiveTemplateId,
+            context.characters.length,
+            sceneCtx.animationData,
+            effectiveBackgroundMode,
+          );
+
     const result = await PromptSynthesizerService.synthesizeBackground({
       storyTitle: context.story.title,
-      visualStyle: context.story.visualStyle,
-      genre: context.story.genre,
+      visualStyle:
+        typeof bodyVisualStyle === 'string' && bodyVisualStyle.trim()
+          ? bodyVisualStyle.trim()
+          : context.story.visualStyle,
+      genre:
+        typeof bodyGenre === 'string' && bodyGenre.trim()
+          ? bodyGenre.trim()
+          : context.story.genre,
       logline: context.story.logline,
       sceneNumber: sceneCtx.number,
       sceneTitle: sceneCtx.title,
       narration: sceneCtx.narration,
+      scriptVisual: sceneCtx.visualPrompt,
       declaredLocation: sceneCtx.location,
       declaredTimeOfDay: sceneCtx.timeOfDay,
       declaredWeather: sceneCtx.weather,
       declaredVisualEffects: overlayTypes,
       characterNames: context.characters.map((c) => c.name),
+      allowPeople: effectiveAllowPeople,
+      templateId: effectiveTemplateId,
+      backgroundMode: effectiveBackgroundMode,
       userInstruction: typeof userInstruction === 'string' ? userInstruction : undefined,
     });
 

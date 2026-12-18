@@ -101,6 +101,12 @@ function reportWordAlignmentStatus(): void {
     console.log('[WhisperX] Disabled (WHISPERX_ENABLED is not true); word timing will be estimated.');
     return;
   }
+  // Loading torch + a language model costs ~450 MB and 10-40 s, and happened on every dev restart.
+  // Start the worker on first use instead; set WHISPERX_WARMUP_ON_START=true to restore the eager check.
+  if (process.env.WHISPERX_WARMUP_ON_START?.trim().toLowerCase() !== 'true') {
+    console.log('[WhisperX] Enabled; the aligner starts on first use and stops after 5 idle minutes.');
+    return;
+  }
   const provider = WhisperXForcedAlignmentProvider.getInstance();
   provider.healthCheck()
     .then((health) => {

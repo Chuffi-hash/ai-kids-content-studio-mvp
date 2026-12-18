@@ -10,6 +10,8 @@ export interface GoogleFlowMetadata {
   browserChannel: string;
   profileDir?: string;
   selectedProjectUrl?: string;
+  overlayProjectUrl?: string;
+  overlayProjectId?: string;
   lastSelectedStoryId?: string;
   lastSelectedCharacterId?: string;
   pairingStatus: 'paired' | 'awaiting_provisioning' | 'unpaired';

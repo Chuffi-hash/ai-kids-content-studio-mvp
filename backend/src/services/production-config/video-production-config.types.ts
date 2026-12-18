@@ -58,15 +58,25 @@ export const VIDEO_TEMPLATE_IDS = [
   'motivation',
   'mystery',
   'nostalgia-montage',
+  'poetic-painting',
   'devotional',
 ] as const;
 export type VideoTemplateId = (typeof VIDEO_TEMPLATE_IDS)[number];
+
+export const BACKGROUND_COMPOSITION_MODES = [
+  'auto',
+  'environment_only',
+  'include_characters',
+] as const;
+export type BackgroundCompositionMode = (typeof BACKGROUND_COMPOSITION_MODES)[number];
 
 export const SUBTITLE_THEME_IDS = ['classic', 'karaoke', 'speech-bubble', 'minimal', 'bold'] as const;
 export type SubtitleThemeId = (typeof SUBTITLE_THEME_IDS)[number];
 
 export const isVideoTemplateId = (v: unknown): v is VideoTemplateId =>
   typeof v === 'string' && (VIDEO_TEMPLATE_IDS as readonly string[]).includes(v);
+export const isBackgroundCompositionMode = (v: unknown): v is BackgroundCompositionMode =>
+  typeof v === 'string' && (BACKGROUND_COMPOSITION_MODES as readonly string[]).includes(v);
 export const isSubtitleThemeId = (v: unknown): v is SubtitleThemeId =>
   typeof v === 'string' && (SUBTITLE_THEME_IDS as readonly string[]).includes(v);
 
@@ -80,6 +90,10 @@ export interface RenderSettingsConfig {
   renderer: 'remotion' | 'ffmpeg';
   templateId: VideoTemplateId;
   subtitleTheme: SubtitleThemeId;
+  backgroundMode?: BackgroundCompositionMode;
+  captionPosition?: 'top' | 'middle' | 'bottom';
+  backgroundMusic?: string | null;
+  musicVolume?: number;
 }
 
 export interface CharacterConsistencyConfig {

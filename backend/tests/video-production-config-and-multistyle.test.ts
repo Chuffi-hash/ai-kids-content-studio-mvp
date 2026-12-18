@@ -363,3 +363,179 @@ test("Character accessory metadata is formatted safely for Gemini and Google Flo
     assert.doesNotMatch(prompt, /Clothing: Storybook character/i);
   }
 });
+
+
+test("Soundtrack backgroundMusic & zero musicVolume persistence and Remotion manifest mute behavior", async () => {
+  // 1. Legacy stories without saved backgroundMusic / musicVolume receive safe defaults
+  const legacyDefault = resolveVideoProductionConfig({
+    visualBible: {},
+  });
+  assert.equal(legacyDefault.renderSettings.backgroundMusic, "gentle-storybook");
+  assert.equal(legacyDefault.renderSettings.musicVolume, 0.2);
+
+  // 2. Saving partial renderSettings (as StoryDetailPage sends on mute) preserves existing fields and musicVolume = 0
+  const mutedConfig = mergeVideoProductionConfig(legacyDefault, {
+    renderSettings: {
+      backgroundMusic: "playful-adventure",
+      musicVolume: 0,
+    } as any,
+  });
+  assert.equal(mutedConfig.renderSettings.width, legacyDefault.renderSettings.width);
+  assert.equal(mutedConfig.renderSettings.height, legacyDefault.renderSettings.height);
+  assert.equal(mutedConfig.renderSettings.fps, legacyDefault.renderSettings.fps);
+  assert.equal(mutedConfig.renderSettings.backgroundMusic, "playful-adventure");
+  assert.equal(mutedConfig.renderSettings.musicVolume, 0);
+
+  const reloadedMuted = resolveVideoProductionConfig({
+    visualBible: { productionConfig: mutedConfig },
+  });
+  assert.equal(reloadedMuted.renderSettings.backgroundMusic, "playful-adventure");
+  assert.equal(reloadedMuted.renderSettings.musicVolume, 0);
+
+  // 3. Clearing backgroundMusic to null ("No Background Music") persists as null
+  const noMusicConfig = mergeVideoProductionConfig(reloadedMuted, {
+    renderSettings: {
+      ...reloadedMuted.renderSettings,
+      backgroundMusic: null,
+      musicVolume: 0.35,
+    },
+  });
+  assert.equal(noMusicConfig.renderSettings.backgroundMusic, null);
+  assert.equal(noMusicConfig.renderSettings.musicVolume, 0.35);
+
+  const reloadedNoMusic = resolveVideoProductionConfig({
+    visualBible: { productionConfig: noMusicConfig },
+  });
+  assert.equal(reloadedNoMusic.renderSettings.backgroundMusic, null);
+  assert.equal(reloadedNoMusic.renderSettings.musicVolume, 0.35);
+
+  // 4. Out-of-range musicVolume values clamp safely within [0, 1]
+  const clampedLow = mergeVideoProductionConfig(legacyDefault, {
+    renderSettings: { ...legacyDefault.renderSettings, musicVolume: -0.5 },
+  });
+  const clampedHigh = mergeVideoProductionConfig(legacyDefault, {
+    renderSettings: { ...legacyDefault.renderSettings, musicVolume: 2.4 },
+  });
+  assert.equal(clampedLow.renderSettings.musicVolume, 0);
+  assert.equal(clampedHigh.renderSettings.musicVolume, 1);
+
+  // 5. RemotionManifestAdapter honors persisted musicVolume=0 and skips BGM resolution
+  const adapter = new RemotionManifestAdapter({ storageDir: "storage" });
+  const scenes = [
+    {
+      sceneId: "scene-1",
+      number: 1,
+      title: "Opening",
+      narration: "Hello world",
+      estimatedDurationMs: 4000,
+      animationData: {
+        characterInstances: [],
+        animationClips: [],
+        overlays: [],
+        dialogueLines: [],
+      },
+    },
+  ];
+
+  const manifestMutedFromConfig = await adapter.buildManifest(
+    {
+      storyId: "story-muted-test",
+      title: "Muted Soundtrack Story",
+      visualBible: { productionConfig: reloadedMuted },
+    } as any,
+    scenes as any,
+    {},
+  );
+  assert.equal(manifestMutedFromConfig.musicVolume, 0);
+  assert.equal(manifestMutedFromConfig.backgroundMusic, undefined);
+
+  // Explicit musicVolume=0 override wins even when saved config had 0.35
+  const manifestExplicitMute = await adapter.buildManifest(
+    {
+      storyId: "story-override-mute",
+      title: "Override Mute Story",
+      visualBible: {
+        productionConfig: mergeVideoProductionConfig(legacyDefault, {
+          renderSettings: {
+            ...legacyDefault.renderSettings,
+            backgroundMusic: "gentle-storybook",
+            musicVolume: 0.35,
+          },
+        }),
+      },
+    } as any,
+    scenes as any,
+    { musicVolume: 0 },
+  );
+  assert.equal(manifestExplicitMute.musicVolume, 0);
+  assert.equal(manifestExplicitMute.backgroundMusic, undefined);
+
+  // Explicit backgroundMusic=null clears saved soundtrack even with non-zero volume
+  const manifestExplicitNoMusic = await adapter.buildManifest(
+    {
+      storyId: "story-explicit-none",
+      title: "Explicit No Music Story",
+      visualBible: { productionConfig: legacyDefault },
+    } as any,
+    scenes as any,
+    { backgroundMusic: null, musicVolume: 0.5 },
+  );
+  assert.equal(manifestExplicitNoMusic.musicVolume, 0.5);
+  assert.equal(manifestExplicitNoMusic.backgroundMusic, undefined);
+});
+
+test("backgroundMode, poetic-painting templateId, and top captionPosition persist across productionConfig and Remotion manifest", async () => {
+  const poeticConfig = mergeVideoProductionConfig(resolveVideoProductionConfig({}), {
+    visualStyle: "oil_painting_easel" as any,
+    activeOutputFormat: "portrait_9_16",
+    renderSettings: {
+      templateId: "poetic-painting",
+      backgroundMode: "include_characters",
+      captionPosition: "top",
+      subtitleTheme: "minimal",
+    },
+  });
+  assert.equal(poeticConfig.visualStyle, "oil_painting_easel");
+  assert.equal(poeticConfig.renderSettings.templateId, "poetic-painting");
+  assert.equal(poeticConfig.renderSettings.backgroundMode, "include_characters");
+  assert.equal(poeticConfig.renderSettings.captionPosition, "top");
+
+  const reloaded = resolveVideoProductionConfig({
+    visualStyle: "oil_painting_easel",
+    visualBible: { productionConfig: poeticConfig },
+  });
+  assert.equal(reloaded.renderSettings.backgroundMode, "include_characters");
+  assert.equal(reloaded.renderSettings.captionPosition, "top");
+
+  const adapter = new RemotionManifestAdapter({ storageDir: "storage" });
+  const manifest = await adapter.buildManifest(
+    {
+      storyId: "story-poetic-reel",
+      title: "Poetic Easel Reel",
+      visualStyle: "oil_painting_easel",
+      visualBible: { productionConfig: reloaded },
+    } as any,
+    [
+      {
+        sceneId: "scene-1",
+        number: 1,
+        title: "Stanza 1",
+        narration: "तो फिर क्यों अकेले खड़े हो",
+        imageUrl: "https://example.com/painting.png",
+        estimatedDurationMs: 4000,
+        animationData: {
+          background: { mode: "include_characters", imageUrl: "https://example.com/painting.png" },
+          characterInstances: [],
+          animationClips: [],
+          overlays: [],
+          dialogueLines: [],
+        },
+      },
+    ] as any,
+    {},
+  );
+  assert.equal(manifest.templateId, "poetic-painting");
+  assert.equal(manifest.backgroundMode, "include_characters");
+  assert.equal(manifest.captionPosition, "top");
+  assert.equal((manifest.scenes[0]?.background as any)?.mode, "include_characters");
+});

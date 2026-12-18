@@ -132,7 +132,7 @@ const RemotionPlayerPreviewInner: React.FC<RemotionPlayerPreviewProps> = ({
           fps: settings.fps,
           templateId: settings.templateId,
           subtitleTheme: settings.subtitleTheme,
-          backgroundMusic: backgroundMusic && backgroundMusic !== 'none' ? backgroundMusic : undefined,
+          backgroundMusic: backgroundMusic && backgroundMusic !== 'none' ? backgroundMusic : 'none',
           musicVolume,
         });
 

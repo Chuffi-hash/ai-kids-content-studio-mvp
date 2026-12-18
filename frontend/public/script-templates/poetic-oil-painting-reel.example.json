@@ -1,0 +1,85 @@
+{
+  "title": "तो... अधूरी खामोशी",
+  "hook": "तो... कभी-कभी कुछ कहे बिना ही सब टूट जाता है।",
+  "language": "hi",
+  "genre": "PoeticPainting",
+  "visualStyle": "oil_painting_easel",
+  "templateId": "poetic-painting",
+  "backgroundMode": "include_characters",
+  "aspectRatio": "9:16",
+  "voiceEngine": "edge_tts",
+  "scenes": [
+    {
+      "id": "scene-1",
+      "title": "तो — अकेलापन",
+      "durationMs": 5500,
+      "camera": "zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 1000 },
+      "paintingSpec": {
+        "subject": "a masked lone warrior in a heavy cloak",
+        "pose": "seen from the side, reclining thoughtfully",
+        "symbolicObject": "a single red rose",
+        "foreground": "a bed of red flowers",
+        "backgroundColor": "warm ochre-gold",
+        "subjectColor": "charcoal black",
+        "accentColor": "crimson",
+        "mood": "Melancholic, poetic, cinematic",
+        "studioFraming": true
+      },
+      "background": {
+        "prompt": "A photograph of a large textured oil painting on a wooden artist's easel in a dim studio, close-up, shallow depth of field. The painting shows a masked lone warrior in a heavy cloak seen from the side, reclining thoughtfully, holding a single red rose toward the empty space above. A bed of red flowers fills the bottom edge. Thick impasto oil paint, visible palette-knife strokes, canvas grain, cracked paint texture. Soft cloudy warm ochre-gold background, dark charcoal figure, one saturated accent color crimson. Melancholic, poetic, cinematic."
+      },
+      "narration": {
+        "text": "तो... क्या तुमने भी कभी किसी की खामोशी में पूरा शोर सुना है?"
+      }
+    },
+    {
+      "id": "scene-2",
+      "title": "अधूरा इंतज़ार",
+      "durationMs": 5500,
+      "camera": "pan-right",
+      "transition": { "type": "crossfade", "durationMs": 1000 },
+      "paintingSpec": {
+        "subject": "a girl in a long raincoat",
+        "pose": "standing with back turned",
+        "symbolicObject": "a faint paper lantern",
+        "foreground": "wet fallen autumn leaves",
+        "backgroundColor": "dusty blue",
+        "subjectColor": "deep slate indigo",
+        "accentColor": "marigold",
+        "mood": "Melancholic, poetic, cinematic",
+        "studioFraming": true
+      },
+      "background": {
+        "prompt": "A photograph of a large textured oil painting on a wooden artist's easel in a dim studio, close-up, shallow depth of field. The painting shows a girl in a long raincoat standing with back turned, holding a faint paper lantern toward the empty space above. Wet fallen autumn leaves fill the bottom edge. Thick impasto oil paint, visible palette-knife strokes, canvas grain, cracked paint texture. Soft cloudy dusty blue background, dark deep slate indigo figure, one saturated accent color marigold. Melancholic, poetic, cinematic."
+      },
+      "narration": {
+        "text": "कुछ लोग चले जाते हैं, पर उनकी दी हुई रोशनी कैनवास पर हमेशा ठहर जाती है।"
+      }
+    },
+    {
+      "id": "scene-3",
+      "title": "वक्त की दरार",
+      "durationMs": 5500,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 1000 },
+      "paintingSpec": {
+        "subject": "a lone astronaut",
+        "pose": "seen from the side, kneeling in quiet reflection",
+        "symbolicObject": "a broken pocket clock",
+        "foreground": "dark textured ocean waves",
+        "backgroundColor": "sage green",
+        "subjectColor": "obsidian slate",
+        "accentColor": "teal",
+        "mood": "Melancholic, poetic, cinematic",
+        "studioFraming": true
+      },
+      "background": {
+        "prompt": "A photograph of a large textured oil painting on a wooden artist's easel in a dim studio, close-up, shallow depth of field. The painting shows a lone astronaut seen from the side, kneeling in quiet reflection, holding a broken pocket clock toward the empty space above. Dark textured ocean waves fill the bottom edge. Thick impasto oil paint, visible palette-knife strokes, canvas grain, cracked paint texture. Soft cloudy sage green background, dark obsidian slate figure, one saturated accent color teal. Melancholic, poetic, cinematic."
+      },
+      "narration": {
+        "text": "समुद्र की हर लहर यही कहती है — जो रुक गया, वो आज भी उसी किनारे पर ज़िंदा है।"
+      }
+    }
+  ]
+}

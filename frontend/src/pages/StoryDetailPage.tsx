@@ -112,6 +112,12 @@ export default function StoryDetailPage() {
   // Background music state
   const [selectedMusic, setSelectedMusic] = useState<string | null>('gentle-storybook');
   const [musicVolume, setMusicVolume] = useState<number>(0.2);
+  const latestMusicSettingsRef = useRef<{ backgroundMusic: string | null; musicVolume: number }>({
+    backgroundMusic: 'gentle-storybook',
+    musicVolume: 0.2,
+  });
+  const lastNonZeroMusicVolumeRef = useRef<number>(0.2);
+  const musicSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Persistence & save status
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
@@ -131,6 +137,7 @@ export default function StoryDetailPage() {
   const [wordAlignmentStatus, setWordAlignmentStatus] = useState<WordAlignmentStatusResponse | null>(null);
   const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold'>('speech-bubble');
   const [productionTemplateId, setProductionTemplateId] = useState<VideoTemplateId>('kids-story');
+  const [productionBackgroundMode, setProductionBackgroundMode] = useState<'auto' | 'environment_only' | 'include_characters'>('auto');
   const [previewRefreshKey, setPreviewRefreshKey] = useState<number>(0);
 
   // Export modal state
@@ -162,6 +169,7 @@ export default function StoryDetailPage() {
   useEffect(() => {
     return () => {
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      if (musicSaveTimerRef.current) clearTimeout(musicSaveTimerRef.current);
     };
   }, []);
 
@@ -235,11 +243,32 @@ export default function StoryDetailPage() {
         editorService.fetchWordAlignmentStatus().catch(() => null),
       ]).then(([prodRes, alignRes]) => {
         if (requestId !== activeStoryLoadRef.current) return;
-        if (prodRes?.config?.renderSettings?.subtitleTheme) {
-          setSubtitleTheme(prodRes.config.renderSettings.subtitleTheme);
+        const savedRender = prodRes?.config?.renderSettings;
+        if (savedRender?.subtitleTheme) {
+          setSubtitleTheme(savedRender.subtitleTheme);
         }
-        if (prodRes?.config?.renderSettings?.templateId) {
-          setProductionTemplateId(prodRes.config.renderSettings.templateId);
+        if (savedRender?.templateId) {
+          setProductionTemplateId(savedRender.templateId);
+        }
+        if (savedRender?.backgroundMode) {
+          setProductionBackgroundMode(savedRender.backgroundMode);
+        }
+        const loadedMusic =
+          savedRender && 'backgroundMusic' in savedRender
+            ? (savedRender.backgroundMusic ?? null)
+            : 'gentle-storybook';
+        const loadedVolume =
+          typeof savedRender?.musicVolume === 'number' && Number.isFinite(savedRender.musicVolume)
+            ? Math.max(0, Math.min(1, savedRender.musicVolume))
+            : 0.2;
+        setSelectedMusic(loadedMusic);
+        setMusicVolume(loadedVolume);
+        latestMusicSettingsRef.current = {
+          backgroundMusic: loadedMusic,
+          musicVolume: loadedVolume,
+        };
+        if (loadedVolume > 0) {
+          lastNonZeroMusicVolumeRef.current = loadedVolume;
         }
         if (alignRes) {
           setWordAlignmentStatus(alignRes);
@@ -1232,6 +1261,13 @@ export default function StoryDetailPage() {
       setActiveInspectorTab('overlays');
       setIsInspectorOpen(true);
       if (isNarrow) setIsLeftDrawerOpen(false);
+    } else if (track === 'track-asset-overlays' || track === 'asset_overlays') {
+      setSelectedInstanceId(null);
+      setSelectedDialogueId(null);
+      setActiveSidebarSection('asset_overlays');
+      setActiveInspectorTab('asset_overlays');
+      setIsInspectorOpen(true);
+      if (isNarrow) setIsLeftDrawerOpen(false);
     } else if (track === 'track-visuals' || track === 'visuals') {
       setActiveSidebarSection('overview');
       setActiveInspectorTab('overview');
@@ -1686,6 +1722,98 @@ export default function StoryDetailPage() {
     [storyId],
   );
 
+  const persistMusicConfig = useCallback(
+    async (nextBackgroundMusic: string | null, nextVolume: number) => {
+      if (!storyId) return;
+      const clampedVolume = Math.max(0, Math.min(1, Number.isFinite(nextVolume) ? nextVolume : 0.2));
+      setSaveStatus('saving');
+      setSaveError(null);
+      try {
+        await editorService.updateStoryProductionConfig(storyId, {
+          renderSettings: {
+            backgroundMusic: nextBackgroundMusic,
+            musicVolume: clampedVolume,
+          },
+        });
+        setSaveStatus('saved');
+      } catch (err) {
+        console.warn('[StoryDetailPage] Failed to save soundtrack settings:', err);
+        setSaveStatus('error');
+        setSaveError('Failed to save soundtrack settings');
+        showEditorNotice('error', "Couldn't save soundtrack settings. They may reset when you reload.");
+      }
+    },
+    [storyId, showEditorNotice],
+  );
+
+  const handleSelectMusic = useCallback(
+    (nextMusic: string | null) => {
+      if (musicSaveTimerRef.current) {
+        clearTimeout(musicSaveTimerRef.current);
+        musicSaveTimerRef.current = null;
+      }
+      latestMusicSettingsRef.current = {
+        ...latestMusicSettingsRef.current,
+        backgroundMusic: nextMusic,
+      };
+      setSelectedMusic(nextMusic);
+      void persistMusicConfig(nextMusic, latestMusicSettingsRef.current.musicVolume);
+    },
+    [persistMusicConfig],
+  );
+
+  const handleMusicVolumeChange = useCallback(
+    (rawVolume: number) => {
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(rawVolume) ? rawVolume : 0.2));
+      if (clamped > 0) {
+        lastNonZeroMusicVolumeRef.current = clamped;
+      }
+      latestMusicSettingsRef.current = {
+        ...latestMusicSettingsRef.current,
+        musicVolume: clamped,
+      };
+      setMusicVolume(clamped);
+      if (musicSaveTimerRef.current) {
+        clearTimeout(musicSaveTimerRef.current);
+        musicSaveTimerRef.current = null;
+      }
+      // Flush mute (0) immediately so a page reload right after muting always persists.
+      if (clamped === 0) {
+        void persistMusicConfig(latestMusicSettingsRef.current.backgroundMusic, 0);
+        return;
+      }
+      setSaveStatus('dirty');
+      musicSaveTimerRef.current = setTimeout(() => {
+        musicSaveTimerRef.current = null;
+        void persistMusicConfig(
+          latestMusicSettingsRef.current.backgroundMusic,
+          latestMusicSettingsRef.current.musicVolume,
+        );
+      }, 220);
+    },
+    [persistMusicConfig],
+  );
+
+  const handleToggleMusicMute = useCallback(() => {
+    const nextVolume =
+      latestMusicSettingsRef.current.musicVolume === 0
+        ? (lastNonZeroMusicVolumeRef.current > 0 ? lastNonZeroMusicVolumeRef.current : 0.2)
+        : 0;
+    if (nextVolume > 0) {
+      lastNonZeroMusicVolumeRef.current = nextVolume;
+    }
+    latestMusicSettingsRef.current = {
+      ...latestMusicSettingsRef.current,
+      musicVolume: nextVolume,
+    };
+    setMusicVolume(nextVolume);
+    if (musicSaveTimerRef.current) {
+      clearTimeout(musicSaveTimerRef.current);
+      musicSaveTimerRef.current = null;
+    }
+    void persistMusicConfig(latestMusicSettingsRef.current.backgroundMusic, nextVolume);
+  }, [persistMusicConfig]);
+
   // The editor's format chips set the project's output format, so it survives a
   // reload and the Export modal opens on the same format.
   const handlePreviewFormatChange = useCallback(
@@ -1766,6 +1894,12 @@ export default function StoryDetailPage() {
         updates,
         format: targetFormat,
       });
+
+      const stagingRelevant = updates.facingDirection !== undefined || updates.flipX !== undefined;
+      if (stagingRelevant && Array.isArray(updatedAnimData.characterInstances)) {
+        const inst = updatedAnimData.characterInstances.find((i: any) => i.instanceId === instanceId);
+        if (inst) (inst as any).stagingSource = 'user';
+      }
 
       const sourceInstance = (targetScene.animationData.characterInstances || []).find((i) => i.instanceId === instanceId);
       if (updates.mouthAnchor && sourceInstance) {
@@ -2750,9 +2884,9 @@ export default function StoryDetailPage() {
           onToggleCharacterForScene={handleToggleCharacterForScene}
           onSelectMediaForScene={handleSelectMediaForScene}
           selectedMusic={selectedMusic}
-          onSelectMusic={setSelectedMusic}
+          onSelectMusic={handleSelectMusic}
           musicVolume={musicVolume}
-          onMusicVolumeChange={setMusicVolume}
+          onMusicVolumeChange={handleMusicVolumeChange}
           generatingImageForScene={generatingImageForScene}
           generatingVoiceForScene={generatingVoiceForScene}
           generatingVideoForScene={generatingVideoForScene}
@@ -2935,6 +3069,8 @@ export default function StoryDetailPage() {
           isOpen={isInspectorOpen && activeSidebarSection !== 'publish'}
           onClose={() => setIsInspectorOpen(false)}
           activeInspectorTab={activeInspectorTab}
+          templateId={productionTemplateId}
+          backgroundMode={productionBackgroundMode}
           onTabChange={(tab: any) => {
             setActiveInspectorTab(tab);
             setActiveSidebarSection(mapInspectorTabToSidebarSection(tab));
@@ -2987,6 +3123,8 @@ export default function StoryDetailPage() {
         onSplitScene={handleSplitScene}
         onMergeScenes={handleMergeScenes}
         selectedMusic={selectedMusic}
+        musicVolume={musicVolume}
+        onToggleMusicMute={handleToggleMusicMute}
         selectedInstanceId={selectedInstanceId}
         onSelectInstance={handleSelectInstance}
         selectedDialogueId={selectedDialogueId}
@@ -3055,6 +3193,9 @@ export default function StoryDetailPage() {
                   }
                   if (prodRes?.config?.renderSettings?.templateId) {
                     setProductionTemplateId(prodRes.config.renderSettings.templateId);
+                  }
+                  if (prodRes?.config?.renderSettings?.backgroundMode) {
+                    setProductionBackgroundMode(prodRes.config.renderSettings.backgroundMode);
                   }
                   setPreviewRefreshKey((k) => k + 1);
                 })

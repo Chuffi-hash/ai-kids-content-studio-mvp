@@ -5,7 +5,7 @@ import {
   getStoryByStoryId,
   getScenesByStoryId,
   updateScene,
-  getAllCharacters,
+  getCharactersByStoryId,
 } from '../services/database/database.service.js';
 
 export const sceneDirectorRouter = Router();
@@ -24,7 +24,7 @@ sceneDirectorRouter.post('/auto-direct/:storyId', async (req, res) => {
     try {
       story = await getStoryByStoryId(storyId);
       scenes = await getScenesByStoryId(storyId);
-      allChars = await getAllCharacters();
+      allChars = await getCharactersByStoryId(storyId);
     } catch {
       // Offline / standalone fallback
       scenes = req.body.scenes || [];
@@ -55,8 +55,19 @@ sceneDirectorRouter.post('/auto-direct/:storyId', async (req, res) => {
       const sceneNum = scene.number || i + 1;
       const animData = scene.animationData || {};
 
-      // Match characters for this scene
-      const sceneChars = allChars.slice(0, 2);
+      // Match characters for this scene — only the ones already in it, not the whole DB.
+      let sceneCharIds: string[] = [];
+      if (Array.isArray(animData.characterInstances) && animData.characterInstances.length > 0) {
+        sceneCharIds = animData.characterInstances.map((ci: any) => ci.characterId).filter(Boolean);
+      } else {
+        try {
+          const parsed = scene.characterIds ? JSON.parse(scene.characterIds) : [];
+          sceneCharIds = Array.isArray(parsed) ? parsed : [parsed];
+        } catch { /* ignore parse failure */ }
+      }
+      const sceneChars = sceneCharIds.length > 0
+        ? allChars.filter((c: any) => sceneCharIds.includes(c.id))
+        : [];
 
       const rawDialogues = Array.isArray(animData.dialogueLines)
         ? animData.dialogueLines

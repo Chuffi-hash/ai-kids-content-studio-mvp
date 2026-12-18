@@ -50,7 +50,11 @@ export interface SceneDescriptionInput {
   visualDirection?: string;
   location?: string;
   aspectRatio?: string;
-  /** Character names: the description must not show them. */
+  visualStyle?: string;
+  genre?: string;
+  /** When true, the scene artwork intentionally includes characters/subjects rather than an empty plate. */
+  allowPeople?: boolean;
+  /** Character names: omitted from backdrop when !allowPeople; preserved when allowPeople is true. */
   characterNames?: string[];
   /** Setting of earlier scenes at the same place, for continuity. */
   continuityNotes?: string;
@@ -61,11 +65,16 @@ const REQUEST_TIMEOUT_MS = 45_000;
 const cache = new Map<string, SceneVisualDescription>();
 
 /** Identifies the scene text a description was written from (not the extra hints). */
-export function sceneDescriptionSourceHash(input: Pick<SceneDescriptionInput, 'title' | 'narration' | 'visualDirection'>): string {
-  const source = [input.title, input.narration, input.visualDirection]
-    .map((part) => String(part || '').replace(/\s+/g, ' ').trim())
-    .join('␞');
-  return createHash('sha1').update(source).digest('hex').slice(0, 16);
+export function sceneDescriptionSourceHash(
+  input: Pick<SceneDescriptionInput, 'title' | 'narration' | 'visualDirection' | 'allowPeople' | 'visualStyle'>,
+): string {
+  const parts = [input.title, input.narration, input.visualDirection]
+    .map((part) => String(part || '').replace(/\s+/g, ' ').trim());
+  if (input.allowPeople) {
+    parts.push('allow_people');
+    if (input.visualStyle) parts.push(String(input.visualStyle).trim().toLowerCase());
+  }
+  return createHash('sha1').update(parts.join('␞')).digest('hex').slice(0, 16);
 }
 
 /** Prompts the app wrote itself; only a person's own visual direction is worth sending. */
@@ -81,12 +90,36 @@ export function sceneDescriptionTextFromScene(scene: { title?: string | null; na
   };
 }
 
-/** The stored description when it was written from this exact scene text. */
-export function currentDescription(stored: unknown, scene: { title?: string | null; narration?: string | null; visualPrompt?: string | null }): SceneVisualDescription | null {
+/** The stored description when it was written from this exact scene text and mode. */
+export function currentDescription(
+  stored: unknown,
+  scene: { title?: string | null; narration?: string | null; visualPrompt?: string | null },
+  options: { allowPeople?: boolean; visualStyle?: string } = {},
+): SceneVisualDescription | null {
   const candidate = stored as SceneVisualDescription | null | undefined;
   if (!candidate || typeof candidate.description !== 'string' || !candidate.sourceHash) return null;
-  return candidate.sourceHash === sceneDescriptionSourceHash(sceneDescriptionTextFromScene(scene)) ? candidate : null;
+  const expectedHash = sceneDescriptionSourceHash({
+    ...sceneDescriptionTextFromScene(scene),
+    allowPeople: options.allowPeople,
+    visualStyle: options.visualStyle,
+  });
+  return candidate.sourceHash === expectedHash ? candidate : null;
 }
+
+const ACTIVE_GEMINI_TEXT_MODELS = [
+  'gemini-flash-lite-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-flash-latest',
+  'gemini-3.8-flash',
+] as const;
+
+const RETIRED_GEMINI_TEXT_MODELS = new Set([
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-2.0-flash',
+  'gemini-2.5-flash',
+]);
 
 export function describerProviders(env: NodeJS.ProcessEnv = process.env): ProviderName[] {
   const configured = String(env.VISUAL_DESCRIBER_PROVIDER || '').trim().toLowerCase();
@@ -94,7 +127,10 @@ export function describerProviders(env: NodeJS.ProcessEnv = process.env): Provid
   if (!configured && env.NODE_ENV === 'test') return [];
   if (configured === 'claude' || configured === 'openai' || configured === 'pollinations' || configured === 'ollama') return [configured as ProviderName];
   const order: ProviderName[] = [];
-  if (env.VISUAL_DESCRIBER_API_KEY && env.VISUAL_DESCRIBER_BASE_URL) order.push('openai');
+  const hasGeminiKey = Boolean(env.GEMINI_API_KEY || env.GOOGLE_GEMINI_API_KEY);
+  if ((env.VISUAL_DESCRIBER_API_KEY && env.VISUAL_DESCRIBER_BASE_URL) || hasGeminiKey) {
+    order.push('openai');
+  }
   if (env.ANTHROPIC_API_KEY) order.push('claude');
   order.push('pollinations', 'ollama');
   return order;
@@ -111,16 +147,31 @@ const SYSTEM_PROMPT = [
   'Answer with JSON only, with these keys: "setting" (short English place name), "timeOfDay", "weather", "lighting", "sky", "mood", "palette" (3–5 colours), "details" (3–6 short environment features), "description" (2–4 English sentences).',
 ].join('\n');
 
+const ALLOW_PEOPLE_SYSTEM_PROMPT = [
+  'You are the visual art director of a storytelling production where the illustrated or painted artwork depicts the complete scene, INCLUDING any characters, subjects, poses, symbolic objects, and setting.',
+  'You read one scene of the script (often in Hindi or English) and describe, in English, the full scene image an illustrator or oil painter will create for it.',
+  'Rules:',
+  '- Describe the subject(s) or character(s) when present, their pose, expression/silhouette, clothing/props, foreground elements, setting, sky, weather, color palette, and light.',
+  '- Take the time of day, weather, color shades, and mood strictly from the script. Never replace storm/dusk/dim studio lighting with bright sunny skies.',
+  '- If the script specifies an easel oil painting / impasto style or asks for empty space above the subject, preserve that composition faithfully.',
+  '- Be concrete and visual (2–4 English sentences). No camera movement instructions, no spoken dialogue.',
+  'Answer with JSON only, with these keys: "setting" (short English place or studio name), "timeOfDay", "weather", "lighting", "sky", "mood", "palette" (3–5 colours), "details" (3–6 short visual features), "description" (2–4 English sentences).',
+].join('\n');
+
 function buildUserPrompt(input: SceneDescriptionInput): string {
   return [
     input.storyTitle ? `Story: ${input.storyTitle}` : '',
+    input.visualStyle ? `Visual style: ${input.visualStyle}` : '',
+    input.genre ? `Genre: ${input.genre}` : '',
     input.title ? `Scene title: ${input.title}` : '',
     input.location ? `Location: ${input.location}` : '',
     input.visualDirection ? `Visual direction: ${input.visualDirection}` : '',
     input.narration ? `Scene script: ${input.narration.slice(0, 1500)}` : '',
     input.continuityNotes ? `Continuity: ${input.continuityNotes}` : '',
     input.aspectRatio ? `Frame: ${input.aspectRatio}` : '',
-    input.characterNames?.length ? `Do not mention or show: ${input.characterNames.join(', ')}.` : '',
+    input.allowPeople
+      ? (input.characterNames?.length ? `Characters appearing in scene art: ${input.characterNames.join(', ')}.` : '')
+      : (input.characterNames?.length ? `Do not mention or show: ${input.characterNames.join(', ')}.` : ''),
   ].filter(Boolean).join('\n');
 }
 
@@ -140,47 +191,91 @@ export async function callChat(provider: ProviderName, system: string, user: str
 
   if (provider === 'ollama') {
     const host = (env.OLLAMA_HOST || 'http://localhost:11434').replace(/\/$/, '');
-    const model = env.VISUAL_DESCRIBER_OLLAMA_MODEL || (await pickOllamaModel(host));
+    const model = await pickOllamaModel(host, env.VISUAL_DESCRIBER_OLLAMA_MODEL || env.OLLAMA_MODEL);
     const response = await fetch(`${host}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, stream: false, format: 'json', options: { temperature: 0.4 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 2),
     });
-    if (!response.ok) throw new Error(`ollama HTTP ${response.status}`);
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      throw new Error(`ollama HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 160)}` : ''}`);
+    }
     const data: any = await response.json();
     return { text: String(data?.message?.content || ''), model };
   }
 
   const isPollinations = provider === 'pollinations';
-  const url = isPollinations ? 'https://text.pollinations.ai/openai' : `${String(env.VISUAL_DESCRIBER_BASE_URL).replace(/\/$/, '')}/chat/completions`;
-  const model = isPollinations ? env.POLLINATIONS_TEXT_MODEL || 'openai' : env.VISUAL_DESCRIBER_MODEL || 'llama-3.3-70b-versatile';
+  const apiKey = env.VISUAL_DESCRIBER_API_KEY || env.GEMINI_API_KEY || env.GOOGLE_GEMINI_API_KEY;
+  const baseUrl = (
+    env.VISUAL_DESCRIBER_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai'
+  ).replace(/\/$/, '');
+  const url = isPollinations ? 'https://text.pollinations.ai/openai' : `${baseUrl}/chat/completions`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (!isPollinations) headers.Authorization = `Bearer ${env.VISUAL_DESCRIBER_API_KEY}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      temperature: 0.4,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-    }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`${provider} HTTP ${response.status}`);
-  const data: any = await response.json();
-  return { text: String(data?.choices?.[0]?.message?.content || ''), model: String(data?.model || model) };
+  if (!isPollinations) headers.Authorization = `Bearer ${apiKey}`;
+
+  const isGeminiEndpoint = !isPollinations && baseUrl.includes('generativelanguage.googleapis.com');
+  const configuredModel = String(env.VISUAL_DESCRIBER_MODEL || '').trim();
+  const candidateModels = isPollinations
+    ? [env.POLLINATIONS_TEXT_MODEL || 'openai']
+    : isGeminiEndpoint
+      ? [
+          ...(configuredModel && !RETIRED_GEMINI_TEXT_MODELS.has(configuredModel) ? [configuredModel] : []),
+          ...ACTIVE_GEMINI_TEXT_MODELS,
+          ...(configuredModel && RETIRED_GEMINI_TEXT_MODELS.has(configuredModel) ? [configuredModel] : []),
+        ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i)
+      : [configuredModel || 'gpt-4o-mini'];
+
+  const perAttemptTimeoutMs = candidateModels.length > 1 ? Math.min(20_000, REQUEST_TIMEOUT_MS) : REQUEST_TIMEOUT_MS;
+  let lastError: Error | null = null;
+  for (const model of candidateModels) {
+    try {
+      const requestBody: Record<string, unknown> = {
+        model,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      };
+      if (!isPollinations) {
+        requestBody.temperature = 0.4;
+      }
+      const response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(perAttemptTimeoutMs),
+      });
+      if (response.ok) {
+        const data: any = await response.json();
+        return { text: String(data?.choices?.[0]?.message?.content || ''), model: String(data?.model || model) };
+      }
+      const status = response.status;
+      if (status === 401 || status === 403) throw new Error(`${provider} HTTP ${status}`);
+      lastError = new Error(`${provider} HTTP ${status}`);
+    } catch (error) {
+      if (error instanceof Error && /HTTP 40[13]\b/.test(error.message)) throw error;
+      lastError = error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  throw lastError ?? new Error(`${provider} failed`);
 }
 
-async function pickOllamaModel(host: string): Promise<string> {
-  const preferred = ['qwen2.5:7b', 'llama3.1:8b', 'mistral', 'gemma2:9b', 'qwen2.5-coder:7b', 'llama3.2:3b'];
+async function pickOllamaModel(host: string, configuredModel?: string): Promise<string> {
+  const preferred = [
+    ...(configuredModel ? [configuredModel] : []),
+    'qwen2.5:7b',
+    'llama3.1:8b',
+    'mistral',
+    'gemma2:9b',
+    'qwen2.5-coder:7b',
+    'llama3.2:3b',
+  ];
   try {
     const response = await fetch(`${host}/api/tags`, { signal: AbortSignal.timeout(5000) });
     const data: any = await response.json();
     const names: string[] = (data?.models || []).map((model: any) => String(model.name));
-    return preferred.find((name) => names.some((have) => have === name || have.startsWith(`${name}:`))) || names[0] || 'llama3.2:3b';
+    return preferred.find((name) => names.some((have) => have === name || have.startsWith(`${name}:`))) || names[0] || configuredModel || 'llama3.2:3b';
   } catch {
-    return 'llama3.2:3b';
+    return configuredModel || 'llama3.2:3b';
   }
 }
 
@@ -219,16 +314,21 @@ export function normalizeDescription(
 ): SceneVisualDescription | null {
   const atmosphere = deriveSceneAtmosphere({ primaryText: [input.title, input.narration, input.visualDirection].filter(Boolean).join(' ') });
   const names = input.characterNames || [];
+  const preservePeople = Boolean(input.allowPeople);
   const field = (key: string) => {
     const value = raw[key];
     const text = typeof value === 'string' ? value : Array.isArray(value) ? value.join(', ') : '';
-    return tidyPromptText(stripConflictingAtmosphere(sanitizeEnvironmentText(text, names), atmosphere)) || undefined;
+    const cleaned = preservePeople ? text : sanitizeEnvironmentText(text, names);
+    return tidyPromptText(stripConflictingAtmosphere(cleaned, atmosphere)) || undefined;
   };
   const description = field('description');
   if (!description || description.length < 30) return null;
   const details = Array.isArray(raw.details)
     ? raw.details
-      .map((item) => tidyPromptText(stripConflictingAtmosphere(sanitizeEnvironmentText(String(item), names), atmosphere)))
+      .map((item) => {
+        const s = String(item);
+        return tidyPromptText(stripConflictingAtmosphere(preservePeople ? s : sanitizeEnvironmentText(s, names), atmosphere));
+      })
       .filter((item) => item.length > 2)
       .slice(0, 6)
     : undefined;
@@ -260,10 +360,11 @@ export class SceneVisualDescriberService {
     const cached = cache.get(sourceHash);
     if (cached) return cached;
 
+    const systemPrompt = input.allowPeople ? ALLOW_PEOPLE_SYSTEM_PROMPT : SYSTEM_PROMPT;
     const user = buildUserPrompt(input);
     for (const provider of providers) {
       try {
-        const { text, model } = await callChat(provider, SYSTEM_PROMPT, user, env);
+        const { text, model } = await callChat(provider, systemPrompt, user, env);
         const parsed = parseDescriptionJson(text);
         const description = parsed && normalizeDescription(parsed, input, { provider, model, sourceHash });
         if (description) {
@@ -295,8 +396,21 @@ export async function ensureSceneVisualDescription<
     charactersInScene?: Array<{ name: string }>;
     aiVisualDescription?: SceneVisualDescription | null;
   },
->(scene: S, context: { storyTitle?: string; scenes?: S[] } = {}): Promise<S> {
-  if (scene.aiVisualDescription) return scene;
+>(
+  scene: S,
+  context: {
+    storyTitle?: string;
+    scenes?: S[];
+    allowPeople?: boolean;
+    visualStyle?: string;
+    genre?: string;
+  } = {},
+): Promise<S> {
+  const existing = currentDescription(scene.aiVisualDescription, scene, {
+    allowPeople: context.allowPeople,
+    visualStyle: context.visualStyle,
+  });
+  if (existing) return { ...scene, aiVisualDescription: existing };
   const text = sceneDescriptionTextFromScene(scene);
   const sameLocation = (scene.location || '').trim().toLowerCase();
   const earlier = sameLocation
@@ -306,6 +420,9 @@ export async function ensureSceneVisualDescription<
     : undefined;
   const description = await SceneVisualDescriberService.describe({
     storyTitle: context.storyTitle,
+    visualStyle: context.visualStyle,
+    genre: context.genre,
+    allowPeople: context.allowPeople,
     ...text,
     location: scene.location,
     aspectRatio: scene.aspectRatio,

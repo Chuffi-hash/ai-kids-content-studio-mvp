@@ -23,6 +23,12 @@
         "aspectRatio": { "type": "string", "enum": ["16:9", "9:16", "1:1", "4:5"] },
         "platform": { "type": "string" },
         "visualStyle": { "type": "string", "minLength": 3 },
+        "templateId": { "type": "string" },
+        "backgroundMode": {
+          "type": "string",
+          "enum": ["auto", "environment_only", "include_characters"],
+          "description": "environment_only = empty plate for separate 2D rigs; include_characters = painted/illustrated scene containing figures inside the image."
+        },
         "logline": { "type": "string" },
         "moral": { "type": "string" },
         "hook": { "type": "string" },
@@ -180,6 +186,22 @@
         "lighting": { "type": "string" },
         "sceneDescription": { "type": "string", "minLength": 1 },
         "backgroundPrompt": { "type": "string", "minLength": 20 },
+        "backgroundMode": { "type": "string", "enum": ["auto", "environment_only", "include_characters"] },
+        "paintingSpec": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "subject": { "type": "string" },
+            "pose": { "type": "string" },
+            "symbolicObject": { "type": "string" },
+            "foreground": { "type": "string" },
+            "backgroundColor": { "type": "string" },
+            "subjectColor": { "type": "string" },
+            "accentColor": { "type": "string" },
+            "mood": { "type": "string" },
+            "studioFraming": { "type": "boolean" }
+          }
+        },
         "charactersPresent": { "type": "array", "items": { "$ref": "#/definitions/characterId" }, "uniqueItems": true },
         "voiceOnlyCharacters": { "type": "array", "items": { "$ref": "#/definitions/characterId" }, "uniqueItems": true, "description": "Characters heard but not seen in this scene (phone, door, off-camera). Excluded from stage rendering." },
         "narration": { "type": "string" },

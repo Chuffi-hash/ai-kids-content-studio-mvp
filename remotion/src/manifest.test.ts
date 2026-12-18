@@ -9,6 +9,7 @@ import {
 import { evaluateEasing, evaluateCharacterPose } from './characters/animation-evaluator.js';
 import { getHeadShapesForPose } from './characters/face-renderer.js';
 import { getVectorRig } from './characters/rigs.js';
+import { getVideoTemplate } from './templates.js';
 
 const validManifest = (): VideoManifest => ({
   version: 1,
@@ -368,4 +369,12 @@ test('resolveSubtitleLayoutBox enforces 9:16 24% bottom safe-zone clearance, Dev
     captionPosition: 'top',
   });
   assert.ok((topPositioned.top ?? 0) >= Math.round(1920 * 0.14), '9:16 top caption must sit below 14% header safe zone');
+
+  const poeticTemplate = getVideoTemplate('poetic-painting');
+  assert.equal(poeticTemplate.id, 'poetic-painting');
+  assert.equal(poeticTemplate.subtitleTheme, 'minimal');
+  assert.equal(poeticTemplate.defaultCaptionPosition, 'top');
+  assert.equal(poeticTemplate.hideCutoutCharacters, true);
+  assert.equal(poeticTemplate.showIntroCard, false);
+  assert.equal(poeticTemplate.showOutroCard, false);
 });

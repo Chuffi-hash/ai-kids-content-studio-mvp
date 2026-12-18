@@ -13,11 +13,24 @@ import {
   listOverlayFolders,
   reprocessOverlay,
   restoreOverlayAsset,
+  seedDefaultOverlayFolders,
   unlinkOverlayFromStory,
   updateOverlayAsset,
   updateOverlayFolder,
 } from "../services/overlays/overlay-asset.service.js";
-import { generateOverlayPrompt } from "../services/overlays/overlay-prompt.service.js";
+import {
+  generateOverlayPrompt,
+  getAvailableOverlayPromptProviders,
+} from "../services/overlays/overlay-prompt.service.js";
+import {
+  cancelOverlayFlowJob,
+  getOverlayFlowConfig,
+  getOverlayFlowJob,
+  importFromFlowWorker,
+  regenerateOverlayFromAsset,
+  startOverlayFlowGeneration,
+  updateOverlayFlowConfig,
+} from "../services/overlays/overlay-flow.service.js";
 import { GeminiImageProvider } from "../services/image-generation/providers/gemini-image.provider.js";
 import { suggestOverlaysForScene } from "../services/overlays/overlay-director.service.js";
 
@@ -61,6 +74,9 @@ const listSchema = z.object({
   folderId: z.string().optional(),
   storyId: z.string().optional(),
   status: z.string().optional(),
+  format: z.string().optional(),
+  category: z.string().optional(),
+  hasTransparency: z.enum(["true", "false"]).optional(),
   archived: z.enum(["true", "false"]).optional(),
 });
 
@@ -79,6 +95,10 @@ overlayRouter.get("/folders", handle(async (_req, res) => {
   res.json({ folders: await listOverlayFolders() });
 }));
 
+overlayRouter.post("/folders/seed-defaults", handle(async (_req, res) => {
+  res.json({ folders: await seedDefaultOverlayFolders() });
+}));
+
 overlayRouter.post("/folders", handle(async (req, res) => {
   const body = z.object({ name: folderName, parentId: z.string().nullable().optional() }).parse(req.body);
   res.status(201).json(await createOverlayFolder(body.name, body.parentId ?? null));
@@ -94,9 +114,70 @@ overlayRouter.delete("/folders/:folderId", handle(async (req, res) => {
   res.json({ success: true });
 }));
 
+overlayRouter.get("/prompt-providers", handle(async (_req, res) => {
+  res.json({ providers: getAvailableOverlayPromptProviders() });
+}));
+
+overlayRouter.get("/flow/config", handle(async (_req, res) => {
+  res.json(await getOverlayFlowConfig());
+}));
+
+overlayRouter.put("/flow/config", handle(async (req, res) => {
+  const body = z.object({ overlayProjectUrl: z.string().nullable().optional() }).parse(req.body || {});
+  res.json(await updateOverlayFlowConfig(body));
+}));
+
+overlayRouter.post("/flow-import", handle(async (req, res) => {
+  const asset = await importFromFlowWorker(req.body || {});
+  res.status(202).json({ success: true, asset });
+}));
+
+const generateFlowSchema = z.object({
+  flowPrompt: z.string().trim().min(5).max(3000),
+  userPrompt: z.string().trim().max(2000).optional(),
+  description: z.string().trim().max(2000).optional(),
+  name: shortText.optional(),
+  kind: z.enum(['still', 'animated']).default('still'),
+  aspectRatio: z.enum(['1:1', '16:9', '9:16', '4:3', '3:4', '4:5']).default('1:1'),
+  loop: z.boolean().optional(),
+  durationSeconds: z.number().min(1).max(60).optional(),
+  category: shortText.optional(),
+  subcategory: shortText.optional(),
+  tags: z.array(z.string().max(40)).max(30).optional(),
+  folderId: z.string().optional(),
+  storyId: z.string().optional(),
+  projectUrl: z.string().optional(),
+  processing: processingSchema.optional(),
+  prepareOnly: z.boolean().optional(),
+});
+
+overlayRouter.post("/generate/flow", handle(async (req, res) => {
+  const body = generateFlowSchema.parse(req.body);
+  const job = await startOverlayFlowGeneration(body);
+  res.status(202).json({ success: true, job });
+}));
+
+overlayRouter.get("/generate/flow/:jobId", handle(async (req, res) => {
+  const job = await getOverlayFlowJob(req.params.jobId);
+  if (!job) throw new OverlayError("Overlay generation job not found", 404);
+  res.json({ success: true, job });
+}));
+
+overlayRouter.delete("/generate/flow/:jobId", handle(async (req, res) => {
+  const job = await cancelOverlayFlowJob(req.params.jobId);
+  if (!job) throw new OverlayError("Overlay generation job not found", 404);
+  res.json({ success: true, job });
+}));
+
 overlayRouter.get("/", handle(async (req, res) => {
-  const { archived, ...filter } = listSchema.parse(req.query);
-  res.json({ assets: await listOverlayAssets({ ...filter, archived: archived === "true" }) });
+  const { archived, hasTransparency, ...filter } = listSchema.parse(req.query);
+  res.json({
+    assets: await listOverlayAssets({
+      ...filter,
+      hasTransparency: hasTransparency === undefined ? undefined : hasTransparency === "true",
+      archived: archived === "true",
+    }),
+  });
 }));
 
 // The body is the file itself (application/octet-stream); its details travel as JSON in ?meta=.
@@ -142,9 +223,33 @@ overlayRouter.put("/:id/stories/:storyId", handle(async (req, res) => {
   res.json({ success: true });
 }));
 
+overlayRouter.post("/:id/link-story", handle(async (req, res) => {
+  const { storyId } = z.object({ storyId: z.string().min(1) }).parse(req.body);
+  await linkOverlayToStory(req.params.id, storyId);
+  res.json({ success: true });
+}));
+
 overlayRouter.delete("/:id/stories/:storyId", handle(async (req, res) => {
   await unlinkOverlayFromStory(req.params.id, req.params.storyId);
   res.json({ success: true });
+}));
+
+overlayRouter.post("/:id/unlink-story", handle(async (req, res) => {
+  const { storyId } = z.object({ storyId: z.string().min(1) }).parse(req.body);
+  await unlinkOverlayFromStory(req.params.id, storyId);
+  res.json({ success: true });
+}));
+
+overlayRouter.post("/:id/regenerate", handle(async (req, res) => {
+  const body = z.object({
+    provider: z.enum(['google_flow', 'gemini']).optional(),
+    flowPrompt: z.string().trim().min(5).max(3000).optional(),
+    aspectRatio: z.enum(['1:1', '16:9', '9:16', '4:3', '3:4', '4:5']).optional(),
+    kind: z.enum(['still', 'animated']).optional(),
+    processing: processingSchema.optional(),
+    storyId: z.string().optional(),
+  }).parse(req.body || {});
+  res.status(202).json(await regenerateOverlayFromAsset(req.params.id, body));
 }));
 
 // -----------------------------------------------------------------
@@ -157,6 +262,8 @@ const generatePromptSchema = z.object({
   loop: z.boolean().optional(),
   durationSeconds: z.number().min(1).max(60).optional(),
   style: z.string().trim().max(80).optional(),
+  provider: z.enum(['auto', 'gemini', 'openai', 'claude', 'pollinations', 'ollama']).optional(),
+  backgroundHint: z.enum(['auto', 'green', 'black']).optional(),
 });
 
 overlayRouter.post("/generate/prompt", handle(async (req, res) => {
@@ -170,25 +277,42 @@ overlayRouter.post("/generate/prompt", handle(async (req, res) => {
 // -----------------------------------------------------------------
 
 const generateStillSchema = z.object({
-  flowPrompt: z.string().trim().min(5).max(2000),
+  flowPrompt: z.string().trim().min(5).max(3000),
+  userPrompt: z.string().trim().max(2000).optional(),
   name: z.string().trim().min(1).max(120).optional(),
   storyId: z.string().optional(),
+  folderId: z.string().optional(),
+  category: shortText.optional(),
+  subcategory: shortText.optional(),
+  tags: z.array(z.string().max(40)).max(30).optional(),
   aspectRatio: z.enum(['1:1', '16:9', '9:16', '4:3', '3:4', '4:5']).default('1:1'),
+  processing: processingSchema.optional(),
 });
 
 overlayRouter.post("/generate/still", handle(async (req, res) => {
-  const { flowPrompt, name, storyId, aspectRatio } = generateStillSchema.parse(req.body);
+  const { flowPrompt, userPrompt, name, storyId, folderId, category, subcategory, tags, aspectRatio, processing } = generateStillSchema.parse(req.body);
   const provider = new GeminiImageProvider();
   if (!provider.isConfigured()) {
-    throw new OverlayError('GEMINI_API_KEY is not configured — set it to generate still overlays', 503);
+    throw new OverlayError('GEMINI_API_KEY is not configured — set it to generate with Gemini or switch to Google Flow', 503);
   }
-  const { imageBuffer, mimeType } = await provider.generateImage({ prompt: flowPrompt, aspectRatio });
+  const { imageBuffer } = await provider.generateImage({ prompt: flowPrompt, aspectRatio });
   const asset = await importOverlay({
     data: imageBuffer,
     name: name || 'Generated overlay',
-    tags: ['ai-generated', 'gemini'],
+    description: userPrompt || undefined,
+    category: category || undefined,
+    subcategory: subcategory || undefined,
+    tags: tags && tags.length > 0 ? tags : ['ai-generated', 'gemini'],
+    folderId: folderId || undefined,
     storyId,
-    generation: { provider: 'gemini', model: provider.getModel(), prompt: flowPrompt } as any,
+    processing: processing || { background: 'auto' },
+    generation: {
+      provider: 'gemini',
+      model: provider.getModel(),
+      originalPrompt: userPrompt || '',
+      generatedPrompt: flowPrompt,
+      aspectRatio,
+    } as any,
   });
   res.status(201).json(asset);
 }));

@@ -526,23 +526,36 @@ const server = http.createServer(async (request, response) => {
         body.targetType ||
         (body.pageRole === "character" || (body.characterId && body.characterName)
           ? "character"
-          : body.pageRole === "background" || body.sceneId
-            ? "background"
-            : null);
+          : body.pageRole === "overlay" || body.overlayJobId || body.overlayName
+            ? "overlay"
+            : body.pageRole === "background" || body.sceneId
+              ? "background"
+              : null);
 
-      if (inferredTargetType !== "character" && inferredTargetType !== "background") {
+      if (
+        inferredTargetType !== "character" &&
+        inferredTargetType !== "background" &&
+        inferredTargetType !== "overlay"
+      ) {
         sendJson(response, 400, {
           success: false,
           code: "FLOW_JOB_TARGET_REQUIRED",
-          message: "Specify targetType='character' with characterId/characterName, or targetType='background' with sceneId.",
+          message: "Specify targetType='character', targetType='background', or targetType='overlay'.",
         });
         return;
       }
 
-      const role = body.pageRole || (inferredTargetType === "character" ? "character" : "background");
+      const role =
+        body.pageRole ||
+        (inferredTargetType === "character"
+          ? "character"
+          : inferredTargetType === "overlay"
+            ? "overlay"
+            : "background");
       if (
         (inferredTargetType === "character" && role !== "character") ||
-        (inferredTargetType === "background" && role !== "background")
+        (inferredTargetType === "background" && role !== "background") ||
+        (inferredTargetType === "overlay" && role !== "overlay")
       ) {
         sendJson(response, 400, {
           success: false,

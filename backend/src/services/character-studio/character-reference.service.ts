@@ -9,6 +9,7 @@ import {
   getCharacterById,
   updateCharacter,
 } from '../database/database.service.js';
+import { effectiveWalkStatus } from '../animation/walk-sequences.js';
 
 export type MappedAnimationAction = 'idle' | 'walk' | 'wave' | 'jump' | 'point';
 
@@ -266,8 +267,10 @@ export class CharacterReferenceService {
       };
 
       const complete = frames.slice(0, frameCount).every((frame: any) => Boolean(frame?.url));
-      const approved = complete && frames.slice(0, frameCount).every(
-        (frame: any) => frame.validationStatus === 'validated',
+      const masterIsValidated = updatedRefs.masterValidationStatus === 'validated';
+      const approved = complete && (
+        masterIsValidated ||
+        frames.slice(0, frameCount).every((frame: any) => frame.validationStatus === 'validated')
       );
       actionSequences[direction] = {
         ...existingSequence,
@@ -640,10 +643,32 @@ export class CharacterReferenceService {
       'User visually reviewed and approved this image as the canonical character identity.';
     const approvedAt = new Date().toISOString();
 
+    const animationSequences: Record<string, any> = { ...(references.animationSequences || {}) };
+    for (const [gait, byDirection] of Object.entries(animationSequences)) {
+      if (!byDirection || typeof byDirection !== 'object') continue;
+      const next: Record<string, any> = { ...byDirection };
+      for (const [direction, sequence] of Object.entries(next)) {
+        if (!sequence || typeof sequence !== 'object') continue;
+        if (sequence.validationStatus === 'validated') continue;
+        if (effectiveWalkStatus(sequence, true) !== 'validated') continue;
+        next[direction] = {
+          ...sequence,
+          isComplete: true,
+          validationStatus: 'validated',
+          frames: sequence.frames.map((frame: any) =>
+            frame && typeof frame === 'object' ? { ...frame, validationStatus: 'validated', approvedAt } : frame,
+          ),
+          approvedAt,
+        };
+      }
+      animationSequences[gait] = next;
+    }
+
     const updatedCanonical = {
       ...canonical,
       references: {
         ...references,
+        ...(references.animationSequences ? { animationSequences } : {}),
         mainUrl: masterUrl,
         masterAssetId: masterAsset.id,
         masterValidationStatus: 'validated',

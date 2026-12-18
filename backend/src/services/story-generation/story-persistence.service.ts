@@ -45,6 +45,19 @@ export class StoryPersistenceService {
     const storyDbId = randomUUID();
 
     const result = await (prisma as any).$transaction(async (tx: any) => {
+      const initialVisualBible: Record<string, any> | undefined =
+        input.templateId || input.backgroundMode || input.visualStyle
+          ? {
+              productionConfig: {
+                renderSettings: {
+                  ...(input.templateId ? { templateId: input.templateId } : {}),
+                  ...(input.backgroundMode ? { backgroundMode: input.backgroundMode } : {}),
+                  ...(input.templateId === 'poetic-painting' ? { captionPosition: 'top', subtitleTheme: 'minimal' } : {}),
+                },
+              },
+            }
+          : undefined;
+
       // 2. Create Story Record
       const createdStory = await tx.story.create({
         data: {
@@ -59,6 +72,7 @@ export class StoryPersistenceService {
           genre: input.genre || structuredStory.genre || null,
           visualStyle: input.visualStyle || 'Storybook illustration',
           targetDuration: structuredStory.estimatedDurationSeconds || input.desiredDurationSeconds || 60,
+          ...(initialVisualBible ? { visualBible: initialVisualBible } : {}),
         },
       });
 

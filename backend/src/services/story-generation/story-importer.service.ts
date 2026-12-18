@@ -15,6 +15,7 @@ import {
   PersistedStoryResult,
 } from './story-generation.types.js';
 import { CharacterResolutionService } from './character-resolution.service.js';
+import { hasRealDescription, pickReusableCharacter } from './character-identity.js';
 import { ScenePreparationService } from './scene-preparation.service.js';
 import { StoryPersistenceService } from './story-persistence.service.js';
 import { AudioGenerationService } from '../audio-generation/audio-generation.service.js';
@@ -32,7 +33,7 @@ import {
 import {
   prisma,
   createCharacter,
-  getCharacterByName,
+  getCharactersByName,
   getStoryByStoryId,
   updateStoryMetadata,
   getScenesByStoryId,
@@ -112,6 +113,18 @@ export interface DraftStoryboardScene {
   timeOfDay?: string;
   durationSeconds: number;
   visualPrompt: string;
+  backgroundMode?: string;
+  paintingSpec?: {
+    subject?: string;
+    pose?: string;
+    symbolicObject?: string;
+    foreground?: string;
+    backgroundColor?: string;
+    subjectColor?: string;
+    accentColor?: string;
+    mood?: string;
+    studioFraming?: boolean;
+  };
   narration: string;
   dialogue: DraftDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
@@ -164,6 +177,9 @@ export interface DraftStoryboardResult {
   hook?: string;
   callToAction?: string;
   genre?: string;
+  visualStyle?: string;
+  templateId?: string;
+  backgroundMode?: string;
   originalScript?: string;
   bibles?: StoryboardIntermediateRepresentation['bibles'];
   globalContinuity?: Record<string, any>;
@@ -192,6 +208,7 @@ export interface ImportDraftScenesInput {
   lesson?: string;
   genre?: string;
   visualStyle?: string;
+  backgroundMode?: string;
   ageGroup?: string;
   originalScript?: string;
   look?: ProjectLookDNA;
@@ -213,6 +230,7 @@ export interface CreateStoryFromDraftInput {
   /** kokoro (default) or fish_audio: voice engine for new characters and the narrator. */
   voiceEngine?: string;
   templateId?: string;
+  backgroundMode?: string;
   /** Production metadata from the parsed script, kept so the story matches what was imported. */
   platform?: string;
   aspectRatio?: string;
@@ -797,6 +815,7 @@ export class StoryImporterService {
     const charGenderMap = new Map<string, import('../audio-generation/language-resolver.service.js').CharacterGender>();
     const charAgeMap = new Map<string, string>();
     const charVoiceAgeMap = new Map<string, string>();
+    const charDescriptionMap = new Map<string, string>();
     let narratorGender: import('../audio-generation/language-resolver.service.js').CharacterGender | undefined;
     for (const ch of (input.characters || [])) {
       const cName = String(ch.name || '').trim();
@@ -804,6 +823,8 @@ export class StoryImporterService {
       if (cName && cGender) charGenderMap.set(cName.toLowerCase(), cGender);
       if (cName && ch.age) charAgeMap.set(cName.toLowerCase(), String(ch.age));
       if (cName && (ch as any).voiceAge) charVoiceAgeMap.set(cName.toLowerCase(), String((ch as any).voiceAge));
+      const cleanedCharName = cleanSpeakerName(cName);
+      if (cleanedCharName && ch.description) charDescriptionMap.set(cleanedCharName.toLowerCase(), ch.description);
       // Capture narrator gender so the narrator voice matches the script's intent
       if (cGender && (cName.toLowerCase() === 'narrator' || cName === 'सूत्रधार' || cName === 'कथावाचक')) {
         narratorGender = cGender;
@@ -886,6 +907,12 @@ export class StoryImporterService {
     };
 
     return await runInTransaction(async (tx: any) => {
+      // Read before replace mode removes the links, so a re-import keeps this story's characters.
+      const ownCharacterIds: string[] = (await tx.storyCharacter.findMany({
+        where: { storyId },
+        select: { characterId: true },
+      })).map((link: any) => link.characterId);
+
       // 2. In replace mode, clean up old scenes, links, and unshared orphaned characters
       if (importMode === 'replace') {
         const oldScenes = await tx.scene.findMany({
@@ -963,6 +990,8 @@ export class StoryImporterService {
       // 3. Resolve and link characters (sorted: children/elders first so they claim age variants)
       const resolvedCharsMap = new Map<string, any>();
       const allLinkedChars: any[] = [];
+      // The parser matches by name alone, so a draft line can carry another story's character ID.
+      const sameNameIdToChar = new Map<string, any>();
       // Track story-level voice assignments for plan item 3 (save to visualBible)
       const storyCharacterVoices: Record<string, { voiceId: string; provider: string }> = {};
       // Cast list: saved to scriptProduction so PATCH audio-prefs can re-derive voices when engine changes.
@@ -977,14 +1006,17 @@ export class StoryImporterService {
         const charKokoroId = resolveCanonicalVoiceForCharacter(name, voiceLang, charGender);
         const engineVoice = voiceForEngine(voiceEngine, charKokoroId, voiceLang, takenVoices, charAgeMap.get(lower), charVoiceAge);
 
-        let charRecord = await tx.character.findFirst({
+        const sameNameCharacters = await tx.character.findMany({
           where: {
             name: {
               equals: name.trim(),
               mode: 'insensitive',
             },
           },
+          orderBy: { createdAt: 'asc' },
         });
+        const scriptDescription = charDescriptionMap.get(lower);
+        let charRecord: any = pickReusableCharacter(name, scriptDescription, sameNameCharacters, ownCharacterIds);
         if (!charRecord) {
           const isEarth = lower === 'earth' || lower === 'terra' || lower === 'धरती' || lower === 'पृथ्वी' || name.includes('पृथ्वी') || name.includes('धरती');
           const isPip = lower === 'pip' || lower.startsWith('pip ');
@@ -1067,13 +1099,16 @@ export class StoryImporterService {
               name,
               species,
               personality,
-              visualDescription: `${name} the character in the story`,
+              visualDescription: hasRealDescription(name, scriptDescription)
+                ? scriptDescription
+                : `${name} the character in the story`,
               distinctiveFeatures,
               canonicalAppearance: app,
             },
           });
         }
 
+        for (const sameName of sameNameCharacters) sameNameIdToChar.set(sameName.id, charRecord);
         resolvedCharsMap.set(lower, charRecord);
         allLinkedChars.push(charRecord);
         // Record this story's voice assignment (beats shared character record in audio generation)
@@ -1190,9 +1225,16 @@ export class StoryImporterService {
           }
         }
 
-        // Build character instances with rigs
+        // Build character instances with rigs (omitted when characters are depicted inside the background scene art)
+        const sceneIncludesCharsInBg =
+          draft.backgroundMode === 'include_characters' ||
+          input.backgroundMode === 'include_characters' ||
+          input.templateId === 'poetic-painting' ||
+          Boolean(draft.paintingSpec);
         const count = sceneCharRecords.length;
-        const characterInstances: CharacterInstance[] = sceneCharRecords.map((char, cIdx) => {
+        const characterInstances: CharacterInstance[] = sceneIncludesCharsInBg
+          ? []
+          : sceneCharRecords.map((char, cIdx) => {
           const instanceId = `char-${char.id}-${sceneNum}-${cIdx}`;
           let xPos = 640;
           if (count === 2) {
@@ -1274,7 +1316,7 @@ export class StoryImporterService {
           const matchedChar = isExplicitNarrator
             ? undefined
             : explicitCharId
-              ? (sceneCharRecords.find((c) => c.id === explicitCharId) || allLinkedChars.find((c) => c.id === explicitCharId))
+              ? (sceneCharRecords.find((c) => c.id === explicitCharId) || allLinkedChars.find((c) => c.id === explicitCharId) || sameNameIdToChar.get(explicitCharId))
               : (sceneCharRecords.find((c) => c.name.toLowerCase() === lowerCleaned) || (cleanedName ? resolvedCharsMap.get(lowerCleaned) : undefined));
 
           if (!isExplicitNarrator && explicitCharId && !matchedChar) {
@@ -1438,13 +1480,18 @@ export class StoryImporterService {
             }
 
             if (act === 'walk') {
+              const scriptFacing = facingFromText(beatText);
               const plan = planWalkClip(
                 beatText,
                 { x: ci.x, y: ci.y },
                 viewportForAspectRatio(draft.aspectRatio),
                 Math.min(Math.max(1800, Math.round(timeSlotMs * 0.45)), 3000),
                 timeSlotMs,
+                scriptFacing || (ci.facingDirection as any),
               );
+              // After walking, the character faces wherever it walked.
+              ci.facingDirection = plan.facingDirection as any;
+              ci.flipX = false;
               const walkClip: AnimationClip = {
                 clipId: `clip-${ci.instanceId}-${actionIdx}-walk`,
                 instanceId: ci.instanceId,
@@ -1500,6 +1547,15 @@ export class StoryImporterService {
                 ? { width: 1080, height: 1350 }
                 : { width: 1280, height: 720 },
           activeFormat: draft.aspectRatio as any,
+          ...((sceneIncludesCharsInBg || draft.paintingSpec || draft.backgroundMode)
+            ? {
+                background: {
+                  mode: draft.backgroundMode || input.backgroundMode || (sceneIncludesCharsInBg ? 'include_characters' : 'environment_only'),
+                  includeCharacters: sceneIncludesCharsInBg,
+                  ...(draft.paintingSpec ? { paintingSpec: draft.paintingSpec } : {}),
+                },
+              }
+            : {}),
           // "Wide shot, Slow pan right" from the script, as the editor's camera settings.
           ...(cameraMovementFromDirection(draft.cameraDirection) ? { cameraMovement: cameraMovementFromDirection(draft.cameraDirection) } : {}),
           ...(shotTypeFromDirection(draft.cameraDirection) ? { shotType: shotTypeFromDirection(draft.cameraDirection) } : {}),
@@ -1622,6 +1678,7 @@ export class StoryImporterService {
           callToAction: input.callToAction,
           language,
           endScreen: input.endScreen,
+          ...(input.backgroundMode ? { backgroundMode: input.backgroundMode } : {}),
           // Always save voice engine and narrator voice so audio generation and the editor can read them
           ...(voiceEngine ? {
             voiceEngine,
@@ -1650,13 +1707,16 @@ export class StoryImporterService {
         if (asksForEnvironment && !savedProduction.animationPreset && !savedProduction.animationCapabilities) {
           updatedProductionConfig.animationCapabilities = { environmentalAnimation: true };
         }
-        if (input.templateId) {
+        if (input.templateId || input.backgroundMode) {
           updatedProductionConfig.renderSettings = {
             ...(savedProduction.renderSettings || {}),
-            templateId: input.templateId,
-            ...(currentProduction.aspectRatio === '9:16' && SCENE_ILLUSTRATION_TEMPLATES.has(input.templateId)
-              ? { subtitleTheme: 'bold' }
-              : input.templateId === 'nostalgia-montage' ? { subtitleTheme: 'classic' } : {}),
+            ...(input.templateId ? { templateId: input.templateId } : {}),
+            ...(input.backgroundMode ? { backgroundMode: input.backgroundMode } : {}),
+            ...(input.templateId === 'poetic-painting'
+              ? { subtitleTheme: 'minimal', captionPosition: 'top', backgroundMode: input.backgroundMode || 'include_characters' }
+              : input.templateId && currentProduction.aspectRatio === '9:16' && SCENE_ILLUSTRATION_TEMPLATES.has(input.templateId)
+                ? { subtitleTheme: 'bold' }
+                : input.templateId === 'nostalgia-montage' ? { subtitleTheme: 'classic' } : {}),
           };
         }
         currentBible.productionConfig = updatedProductionConfig;
@@ -1770,6 +1830,32 @@ export class StoryImporterService {
         voiceAge: (c as any).voiceAge,
       })));
 
+    // Parse genre, templateId, visualStyle, and backgroundMode from originalScript JSON if the form didn't set them
+    let scriptGenre: string | undefined;
+    let scriptTemplateId: string | undefined;
+    let scriptVisualStyle: string | undefined;
+    let scriptBackgroundMode: string | undefined;
+    if (input.originalScript) {
+      try {
+        const os = typeof input.originalScript === 'string' ? JSON.parse(input.originalScript) : input.originalScript;
+        if (os && typeof os === 'object') {
+          const osStory = (os.story && typeof os.story === 'object') ? os.story : {};
+          scriptGenre =
+            (typeof osStory.genre === 'string' && osStory.genre.trim() ? osStory.genre.trim() : undefined) ||
+            (typeof os.genre === 'string' && os.genre.trim() ? os.genre.trim() : undefined);
+          scriptTemplateId =
+            (typeof osStory.templateId === 'string' && osStory.templateId.trim() ? osStory.templateId.trim() : undefined) ||
+            (typeof os.templateId === 'string' && os.templateId.trim() ? os.templateId.trim() : undefined);
+          scriptVisualStyle =
+            (typeof osStory.visualStyle === 'string' && osStory.visualStyle.trim() ? osStory.visualStyle.trim() : undefined) ||
+            (typeof os.visualStyle === 'string' && os.visualStyle.trim() ? os.visualStyle.trim() : undefined);
+          scriptBackgroundMode =
+            (typeof osStory.backgroundMode === 'string' && osStory.backgroundMode.trim() ? osStory.backgroundMode.trim() : undefined) ||
+            (typeof os.backgroundMode === 'string' && os.backgroundMode.trim() ? os.backgroundMode.trim() : undefined);
+        }
+      } catch { /* originalScript is plain text, not JSON */ }
+    }
+
     // 1. Create story record
     const storyRecord = await createStory({
       id: randomUUID(),
@@ -1779,8 +1865,8 @@ export class StoryImporterService {
       ageGroup: input.audience || 'All ages',
       audience: input.audience || 'All ages',
       targetDuration: input.targetDurationSeconds || 60,
-      visualStyle: input.visualStyle || 'Storybook',
-      genre: input.genre || 'Adventure',
+      visualStyle: input.visualStyle || scriptVisualStyle || 'Storybook',
+      genre: input.genre || scriptGenre || 'Adventure',
       logline: input.logline,
       lesson: input.lesson,
     });
@@ -1791,7 +1877,7 @@ export class StoryImporterService {
       if (!char.name) continue;
       const cleanName = cleanSpeakerName(char.name);
       if (!cleanName || isReservedMetadataKey(cleanName) || cleanName.toLowerCase() === 'narrator') continue;
-      let charRec = await getCharacterByName(cleanName);
+      const charRec = pickReusableCharacter(cleanName, char.description, await getCharactersByName(cleanName));
       let charId = charRec?.id;
       if (!charRec) {
         const charGender = normalizeCharacterGender((char as any).gender) ?? inferCharacterGender(cleanName, (char as any).description);
@@ -1825,7 +1911,7 @@ export class StoryImporterService {
           visualDescription: char.description || `${cleanName} the story character`,
           distinctiveFeatures: isEarth ? 'Planet Earth continents' : 'Storybook character',
           canonicalAppearance: app,
-        });
+        }, { allowDuplicateName: true });
         charId = created.id;
       }
       if (charId) {
@@ -1850,7 +1936,10 @@ export class StoryImporterService {
       targetDurationSeconds: input.targetDurationSeconds,
       language,
       voiceEngine: input.voiceEngine,
-      templateId: input.templateId,
+      templateId: input.templateId || scriptTemplateId,
+      backgroundMode: input.backgroundMode || scriptBackgroundMode,
+      visualStyle: input.visualStyle || scriptVisualStyle,
+      genre: input.genre || scriptGenre,
       platform: input.platform,
       aspectRatio: input.aspectRatio,
       targetAudience: input.targetAudience,

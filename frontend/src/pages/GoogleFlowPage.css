@@ -3628,3 +3628,58 @@ html[data-theme="light"] .flow-select option {
 .flow-locomotion-chip.is-review .flow-locomotion-chip-meta { color: #2563eb; }
 .flow-locomotion-chip.is-partial .flow-locomotion-chip-meta { color: #d97706; }
 .flow-locomotion-chip.is-missing .flow-locomotion-chip-meta { color: #b45309; }
+
+/* Synthesized prompt metadata & corrections callout (Dark & Light readable) */
+.flow-synthesized-meta-box {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+
+.flow-synthesized-meta-source {
+  color: #cbd5e1;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.flow-synthesized-corrections-title {
+  color: #fbbf24;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.flow-synthesized-correction-item {
+  color: #f1f5f9;
+  padding-left: 8px;
+}
+
+[data-theme="light"] .flow-synthesized-meta-box,
+body.theme-light .flow-synthesized-meta-box,
+html[data-theme="light"] .flow-synthesized-meta-box {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-theme="light"] .flow-synthesized-meta-source,
+body.theme-light .flow-synthesized-meta-source,
+html[data-theme="light"] .flow-synthesized-meta-source {
+  color: #475569;
+}
+
+[data-theme="light"] .flow-synthesized-corrections-title,
+body.theme-light .flow-synthesized-corrections-title,
+html[data-theme="light"] .flow-synthesized-corrections-title {
+  color: #b45309;
+}
+
+[data-theme="light"] .flow-synthesized-correction-item,
+body.theme-light .flow-synthesized-correction-item,
+html[data-theme="light"] .flow-synthesized-correction-item {
+  color: #1e293b;
+}

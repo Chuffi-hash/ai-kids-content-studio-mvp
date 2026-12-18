@@ -5,7 +5,10 @@ import { getImageGenerationProvider, getVideoGenerationProvider } from '../servi
 import { CharacterService } from '../services/production/characters/character.service.js';
 import { CharacterPromptService } from '../services/production/characters/character-prompt.service.js';
 import { LocalStorageService } from '../services/storage/local-storage.service.js';
-import { createScene, createImage, createStory, getSceneBySceneId, updateScene, createSceneVersion, getImagesBySceneId, getStoryByStoryId, getScenesByStoryId } from '../services/database/database.service.js';
+import { createScene, createImage, createStory, getSceneBySceneId, updateScene, createSceneVersion, getImagesBySceneId, getStoryByStoryId, getScenesByStoryId, getCharactersByStoryId } from '../services/database/database.service.js';
+import { bindCharacterAssets } from '../services/animation/character-binding.js';
+import { withWalkCutouts } from '../services/animation/walk-cutouts.js';
+import { applyScriptStaging } from '../services/story-generation/script-staging.js';
 import { VideoAssemblyService } from '../services/video-assembly/video-assembly.service.js';
 import { AudioGenerationService } from '../services/audio-generation/audio-generation.service.js';
 import { RemotionManifestAdapter } from '../services/video-assembly/remotion-manifest.adapter.js';
@@ -348,17 +351,28 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
     const { storyId } = req.params;
     const story = await getStoryByStoryId(storyId);
     if (!story) return res.status(404).json({ message: 'Story not found' });
-    const scenes = await getScenesByStoryId(storyId, false);
-    if (!scenes?.length) return res.status(400).json({ message: 'This story has no scenes to preview' });
+    const rawScenes = await getScenesByStoryId(storyId, false);
+    if (!rawScenes?.length) return res.status(400).json({ message: 'This story has no scenes to preview' });
+    const storyCharacters = await withWalkCutouts(await getCharactersByStoryId(storyId));
+    const scenes = rawScenes.map((s: any) => ({
+      ...s,
+      animationData: s.animationData
+        ? applyScriptStaging(
+            bindCharacterAssets(JSON.parse(JSON.stringify(s.animationData)), storyCharacters),
+            { storyId, originalScript: story.originalScript, sceneNumber: s.number, characters: storyCharacters },
+          )
+        : s.animationData,
+    }));
 
     const format = String(req.query.format || '16:9');
     const resolution = String(req.query.resolution || '720p');
     const fps = Number(req.query.fps || 30);
     const templateId = String(req.query.templateId || 'kids-story');
     const subtitleTheme = req.query.subtitleTheme ? String(req.query.subtitleTheme) : undefined;
-    const backgroundMusicValue = req.query.backgroundMusic ? String(req.query.backgroundMusic) : undefined;
-    const backgroundMusic = backgroundMusicValue && backgroundMusicValue !== 'none' ? backgroundMusicValue : undefined;
-    const musicVolume = req.query.musicVolume !== undefined ? Number(req.query.musicVolume) : 0.2;
+    const backgroundMusicValue = req.query.backgroundMusic !== undefined ? String(req.query.backgroundMusic) : undefined;
+    const backgroundMusic = backgroundMusicValue === 'none' ? null : backgroundMusicValue;
+    const hasMusicVolumeQuery = req.query.musicVolume !== undefined;
+    const parsedMusicVolume = hasMusicVolumeQuery ? Number(req.query.musicVolume) : undefined;
     if (!['16:9', '9:16', '1:1', '4:5'].includes(format)) {
       return res.status(400).json({ message: 'Unsupported preview aspect ratio' });
     }
@@ -371,7 +385,7 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
     if (subtitleTheme && !isSubtitleThemeId(subtitleTheme)) {
       return res.status(400).json({ message: 'Unsupported subtitle theme' });
     }
-    if (!Number.isFinite(musicVolume) || musicVolume < 0 || musicVolume > 1) {
+    if (parsedMusicVolume !== undefined && (!Number.isFinite(parsedMusicVolume) || parsedMusicVolume < 0 || parsedMusicVolume > 1)) {
       return res.status(400).json({ message: 'musicVolume must be between 0 and 1' });
     }
 
@@ -386,7 +400,7 @@ productionRouter.get('/story/:storyId/remotion-preview', async (req, res) => {
       templateId,
       subtitleTheme: subtitleTheme as any,
       backgroundMusic,
-      musicVolume,
+      musicVolume: parsedMusicVolume,
       embedBase64Images: true,
       excludeSilentAudio: true,
     });
@@ -439,6 +453,12 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
     const effectiveFormat = format || savedFormat;
     const effectiveTemplateId = templateId || productionConfig.renderSettings.templateId || 'kids-story';
     const effectiveSubtitleTheme = subtitleTheme || productionConfig.renderSettings.subtitleTheme || 'speech-bubble';
+    const effectiveBackgroundMusic =
+      backgroundMusic !== undefined ? backgroundMusic : productionConfig.renderSettings.backgroundMusic;
+    const effectiveMusicVolume =
+      typeof musicVolume === 'number' && Number.isFinite(musicVolume)
+        ? Math.max(0, Math.min(1, musicVolume))
+        : productionConfig.renderSettings.musicVolume;
 
     if (effectiveRenderer !== 'ffmpeg' && effectiveRenderer !== 'remotion') {
       return res.status(400).json({ message: 'renderer must be either "ffmpeg" or "remotion"' });
@@ -468,8 +488,8 @@ productionRouter.post('/story/:storyId/export', async (req, res) => {
       storyId,
       resolution: effectiveResolution,
       fps: effectiveFps,
-      backgroundMusic,
-      musicVolume,
+      backgroundMusic: effectiveBackgroundMusic,
+      musicVolume: effectiveMusicVolume,
       format: effectiveFormat,
       selectedSceneIds,
       targetDurationSec,

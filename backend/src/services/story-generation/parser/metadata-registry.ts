@@ -40,7 +40,10 @@ export type MetadataCategory =
   | 'hook'
   | 'call_to_action'
   | 'subtitle_style'
-  | 'pacing';
+  | 'pacing'
+  | 'background_mode'
+  | 'template_id'
+  | 'painting_slot';
 
 /**
  * Normalizes a raw key or label:
@@ -335,6 +338,26 @@ const METADATA_LABEL_DICTIONARY: Record<string, MetadataCategory> = {
   'edit pacing': 'pacing',
   'rhythm': 'pacing',
   'गति': 'pacing',
+
+  // Background Mode & Video Template
+  'background mode': 'background_mode',
+  'background characters': 'background_mode',
+  'background composition': 'background_mode',
+  'template': 'template_id',
+  'template id': 'template_id',
+  'video template': 'template_id',
+  'video type': 'template_id',
+
+  // Painterly / Oil-Painting Easel Slots
+  'subject': 'painting_slot',
+  'your subject': 'painting_slot',
+  'figure': 'painting_slot',
+  'symbolic object': 'painting_slot',
+  'foreground': 'painting_slot',
+  'background color': 'painting_slot',
+  'subject color': 'painting_slot',
+  'accent': 'painting_slot',
+  'accent color': 'painting_slot',
 
   // Dialogue
   'dialogue': 'dialogue',

@@ -136,6 +136,8 @@ interface TimelineProps {
   onSplitScene: (sceneId: string, splitMs: number) => void;
   onMergeScenes: (sceneId: string) => void;
   selectedMusic: string | null;
+  musicVolume?: number;
+  onToggleMusicMute?: () => void;
   selectedInstanceId?: string | null;
   onSelectInstance?: (instanceId: string | null) => void;
   selectedDialogueId?: string | null;
@@ -227,6 +229,8 @@ export const Timeline: React.FC<TimelineProps> = ({
   onSplitScene,
   onMergeScenes,
   selectedMusic,
+  musicVolume,
+  onToggleMusicMute,
   selectedInstanceId,
   onSelectInstance,
   selectedDialogueId,
@@ -1460,8 +1464,11 @@ export const Timeline: React.FC<TimelineProps> = ({
             </button>
           </div>
 
+          {(() => {
+            const isSoundtrackMuted = (musicVolume !== undefined && musicVolume <= 0) || Boolean(mutedTracks.soundtrack);
+            return (
           <div
-            className={`ed-track-header track-soundtrack ${mutedTracks.soundtrack ? 'is-track-hidden' : ''}`}
+            className={`ed-track-header track-soundtrack ${isSoundtrackMuted ? 'is-track-hidden' : ''}`}
             style={{ cursor: 'pointer' }}
             onClick={() => onSelectTrack?.('soundtrack')}
             title="Click to open Soundtrack & Music audio options"
@@ -1478,14 +1485,19 @@ export const Timeline: React.FC<TimelineProps> = ({
             <span className="ed-tl-spacer" />
             <button
               type="button"
-              className={`ed-tl-mini-btn ${mutedTracks.soundtrack ? 'is-active' : ''}`}
+              className={`ed-tl-mini-btn ${isSoundtrackMuted ? 'is-active' : ''}`}
               aria-label="Mute Soundtrack"
+              title={isSoundtrackMuted ? 'Unmute Soundtrack' : 'Mute Soundtrack'}
               onClick={(e) => {
                 e.stopPropagation();
-                toggleTrackFlag(setMutedTracks, 'soundtrack');
+                if (onToggleMusicMute) {
+                  onToggleMusicMute();
+                } else {
+                  toggleTrackFlag(setMutedTracks, 'soundtrack');
+                }
               }}
             >
-              {mutedTracks.soundtrack ? <VolumeMuteIcon size={13} /> : <VolumeHighIcon size={13} />}
+              {isSoundtrackMuted ? <VolumeMuteIcon size={13} /> : <VolumeHighIcon size={13} />}
             </button>
             <button
               type="button"
@@ -1499,6 +1511,8 @@ export const Timeline: React.FC<TimelineProps> = ({
               <TimelineLockIcon size={13} locked={Boolean(lockedTracks.soundtrack)} />
             </button>
           </div>
+            );
+          })()}
 
           <div
             className={`ed-track-header track-branding ${hiddenTracks.branding ? 'is-track-hidden' : ''}`}
@@ -2434,7 +2448,7 @@ export const Timeline: React.FC<TimelineProps> = ({
 
           {/* Track 6: Soundtrack */}
           <div
-            className={`ed-track-row track-soundtrack ${mutedTracks.soundtrack ? 'is-track-hidden' : ''}`}
+            className={`ed-track-row track-soundtrack ${(musicVolume !== undefined && musicVolume <= 0) || mutedTracks.soundtrack ? 'is-track-hidden' : ''}`}
             onClick={handleTrackRowClick}
             onContextMenu={(e) => handleTrackContextMenu(e, 'track-soundtrack')}
           >
@@ -2445,14 +2459,14 @@ export const Timeline: React.FC<TimelineProps> = ({
                   left: '0px',
                   width: `${msToPx(totalDurationMs)}px`,
                 }}
-                title={`Background Soundtrack: ${selectedMusic}`}
+                title={`Background Soundtrack: ${selectedMusic}${musicVolume === 0 ? ' (Muted)' : ''}`}
               >
                 <div className="ed-tl-clip-row">
                   <MusicIcon size={12} />
                   <span className="ed-tl-clip-label">
                     {selectedMusic.replace('/storage/music/', '').replace(/\.mp3$/, '')}
                   </span>
-                  <em className="ed-tl-clip-dur">auto-duck</em>
+                  <em className="ed-tl-clip-dur">{musicVolume === 0 ? 'muted' : 'auto-duck'}</em>
                 </div>
                 <TimelineWaveformSvg />
                 <TimelineDuckEnvelopeSvg />

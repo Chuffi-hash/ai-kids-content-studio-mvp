@@ -28,6 +28,26 @@ export function detectImageType(buffer) {
   return null;
 }
 
+export function detectMediaType(buffer) {
+  const img = detectImageType(buffer);
+  if (img) return { ...img, kind: "image" };
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+
+  if (/^GIF8[79]a/.test(buffer.toString("latin1", 0, 6))) {
+    return { mimeType: "image/gif", extension: "gif", kind: "animated_image" };
+  }
+  if (
+    buffer.readUInt32BE(0) === 0x1a45dfa3 &&
+    buffer.subarray(0, 4096).includes("webm")
+  ) {
+    return { mimeType: "video/webm", extension: "webm", kind: "video" };
+  }
+  if (buffer.toString("latin1", 4, 8) === "ftyp") {
+    return { mimeType: "video/mp4", extension: "mp4", kind: "video" };
+  }
+  return null;
+}
+
 export function parseImageDimensions(buffer) {
   if (!Buffer.isBuffer(buffer)) return { width: 0, height: 0 };
   try {

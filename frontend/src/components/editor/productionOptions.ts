@@ -13,7 +13,13 @@ export type VideoTemplateId =
   | 'motivation'
   | 'mystery'
   | 'nostalgia-montage'
+  | 'poetic-painting'
   | 'devotional';
+
+export type BackgroundCompositionModeId =
+  | 'auto'
+  | 'environment_only'
+  | 'include_characters';
 
 export type SubtitleThemeId =
   | 'speech-bubble'
@@ -132,12 +138,67 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     recommendedFormat: 'both',
   },
   {
+    id: 'poetic-painting',
+    label: 'Poetic Oil Painting (Easel)',
+    description: 'Impasto oil painting on a wooden easel with figure integrated inside the painting and empty canvas space above for captions.',
+    defaultSubtitleTheme: 'minimal',
+    recommendedFormat: '9:16',
+  },
+  {
     id: 'devotional',
     label: 'Devotional / Mythology',
     description: 'Saffron and gold cinematic look for mythology, festival and bhakti stories.',
     defaultSubtitleTheme: 'classic',
     recommendedFormat: '9:16',
   },
+];
+
+export const BACKGROUND_MODE_OPTIONS: ReadonlyArray<{
+  id: BackgroundCompositionModeId;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    id: 'auto',
+    label: 'Auto (Follow Video Type & Cast)',
+    shortLabel: 'Auto',
+    description: 'Environment-only plates when animated character rigs are used; allows people in narrated illustration formats.',
+  },
+  {
+    id: 'environment_only',
+    label: 'Environment Only (No Characters)',
+    shortLabel: 'Environment Only',
+    description: 'Strictly excludes people and characters from background plates so 2D rigged characters can animate cleanly on top.',
+  },
+  {
+    id: 'include_characters',
+    label: 'Include Characters in Background',
+    shortLabel: 'Characters in Art',
+    description: 'Draws the subject/characters directly inside the painted or illustrated scene (e.g. oil-painting easel Reels or scene illustrations).',
+  },
+];
+
+export const STORY_GENRE_OPTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  icon: string;
+}> = [
+  { id: 'Adventure', label: 'Adventure & Quest', icon: '🌟' },
+  { id: 'Bedtime', label: 'Bedtime & Calm', icon: '🌙' },
+  { id: 'Educational', label: 'Educational & Science', icon: '🔬' },
+  { id: 'Comedy', label: 'Fun & Playful / Comedy', icon: '🎈' },
+  { id: 'Fantasy', label: 'Magic & Fantasy', icon: '🪄' },
+  { id: 'Friendship', label: 'Friendship & Social', icon: '🤝' },
+  { id: 'Moral', label: 'Moral & Fable', icon: '📖' },
+  { id: 'Sci-Fi', label: 'Sci-Fi & Space', icon: '🚀' },
+  { id: 'Nature', label: 'Nature & Animals', icon: '🌿' },
+  { id: 'Superhero', label: 'Action & Superhero', icon: '⚡' },
+  { id: 'Mystery', label: 'Mystery & Detective', icon: '🕵️' },
+  { id: 'PoeticPainting', label: 'Poetic Oil Painting (Paint)', icon: '🎨' },
+  { id: 'Poetry', label: 'Poetry & Shayari', icon: '🪶' },
+  { id: 'Rhymes', label: 'Nursery Rhyme & Music', icon: '🎵' },
+  { id: 'DailyLife', label: 'Everyday Life & Family', icon: '🏡' },
 ];
 
 export interface SubtitleThemeOption {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { rasterViewKeyFor, resolveRasterMouthAnchor } from './raster-mouth';
 import { RasterMouthOverlay } from './RasterMouthOverlay';
-import { isSidedView, pickLocomotionSequence } from './walk-direction';
+import { isSidedView, mirrorFacing, pickLocomotionSequence, type WalkFacing } from './walk-direction';
 import { CharacterInstance, CharacterFacingDirection } from '../manifest';
 import { EvaluatedCharacterPose } from './animation-evaluator';
 
@@ -26,14 +26,14 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   // Real raster walk cycle: switch complete, reference-conditioned pose frames.
   // A turn-around uses the saved eight approved directional views in sequence.
   const actionElapsedMs = Math.max(0, (pose as any).actionElapsedMs || 0);
+  let walkMirrored = false;
   if ((pose as any).activeAction === 'walk') {
-    // The clip's gait (run, tiptoe…) drawn for the travel direction, or one 45° away, else the
-    // walk cycle for it; never another side's legs.
     const walkPick = pickLocomotionSequence((instance as any).animationSequences, (pose as any).activeGait, facing);
     const walkSequence = walkPick?.sequence as any;
     const frames = Array.isArray(walkSequence?.frames) ? walkSequence.frames.filter(Boolean) : [];
     if (walkPick && frames.length >= 4) {
       shownView = walkPick.direction;
+      walkMirrored = Boolean(walkPick.mirrored);
       const frameDurationMs = Math.max(60, Math.min(500, Number(walkSequence.frameDurationMs) || 125));
       const rawFrame = Math.floor(actionElapsedMs / frameDurationMs);
       const frameIndex = walkSequence.loop === false
@@ -55,6 +55,7 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
       activeSrc = completeTurn[frameIndex] || activeSrc;
     }
   }
+  let viewMirrored = false;
   if (!activeSrc) {
     if (facing.includes('left') && views['left']) {
       activeSrc = views['left'];
@@ -63,7 +64,13 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
     } else if (facing.includes('back') && views['back']) {
       activeSrc = views['back'];
     } else {
-      activeSrc = views['front'] || instance.imageUrl;
+      const opposite = mirrorFacing(facing as WalkFacing);
+      if (opposite && views[opposite]) {
+        activeSrc = views[opposite];
+        viewMirrored = true;
+      } else {
+        activeSrc = views['front'] || instance.imageUrl;
+      }
     }
   }
 
@@ -77,9 +84,8 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
   const charWidth = 280;
   const charHeight = 360;
 
-  // Mirroring is only a fallback for a front/back image. A view drawn for one side already
-  // faces the way the character moves; flipping it would turn it around.
-  const flipX = Boolean(pose.flipX) && !isSidedView(shownView);
+  const needsMirror = walkMirrored || viewMirrored;
+  const flipX = needsMirror || (Boolean(pose.flipX) && !isSidedView(shownView));
   const scale = pose.scale ?? 1.0;
   const rotation = pose.rotation ?? 0;
   const opacity = (instance as any).opacity ?? 1.0;
@@ -129,35 +135,7 @@ export const RasterCharacter: React.FC<RasterCharacterProps> = ({ instance, pose
         <RasterMouthOverlay x={mouthAnchor.x} y={mouthAnchor.y} size={mouthSize} skin={mouthAnchor.skin} mouthState={mouthState} />
       )}
 
-      {/* 4. Missing-view Fallback Status Indicator Badge */}
-      {isFallback && (
-        <g
-          transform={`scale(${flipX ? -1 : 1}, 1) translate(0, ${charHeight / 2 + 18})`}
-          pointerEvents="none"
-        >
-          <rect
-            x={-90}
-            y={-12}
-            width={180}
-            height={22}
-            rx={11}
-            fill="rgba(15, 23, 42, 0.9)"
-            stroke="#f59e0b"
-            strokeWidth={1.5}
-          />
-          <text
-            x={0}
-            y={3}
-            textAnchor="middle"
-            fill="#fcd34d"
-            fontSize={10.5}
-            fontWeight={600}
-            fontFamily="sans-serif"
-          >
-            ⚠️ {facing} (front fallback)
-          </text>
-        </g>
-      )}
+      {/* Front-fallback badge intentionally omitted from the exported video. */}
     </g>
   );
 };

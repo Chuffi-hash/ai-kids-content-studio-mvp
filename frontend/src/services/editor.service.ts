@@ -1025,6 +1025,9 @@ export async function parseScriptForDraft(payload: {
   language?: string;
   title?: string;
   genre?: string;
+  visualStyle?: string;
+  templateId?: string;
+  backgroundMode?: string;
   platform?: string;
   aspectRatio?: string;
   targetAudience?: string;
@@ -1080,6 +1083,7 @@ export async function importDraftScenes(
     endScreen?: { text?: string; cta?: string; durationSeconds?: number };
     voiceEngine?: string;
     templateId?: string;
+    backgroundMode?: string;
   }
 ): Promise<{ success: boolean; scenes: EditorScene[]; story?: EditorStory }> {
   const res = await fetch(`${API_URL}/api/content/story/${storyId}/scenes/import-draft`, {
@@ -1193,6 +1197,8 @@ export async function generateDraftStory(payload: {
   title?: string;
   genre?: string;
   visualStyle?: string;
+  templateId?: string;
+  backgroundMode?: string;
   lesson?: string;
   sceneCount?: number;
   tone?: string;
@@ -1230,6 +1236,7 @@ export async function createStoryFromDraft(payload: {
   voiceEngine?: string;
   /** Video template the script was written for (e.g. nostalgia-montage). */
   templateId?: string;
+  backgroundMode?: string;
   characters?: Array<{
     id?: string;
     name: string;
@@ -1566,6 +1573,8 @@ export async function generateSceneBackgroundPrompt(
     characterSafeArea?: CharacterSafeArea;
     customStagingArea?: string;
     customInstructions?: string;
+    backgroundMode?: string;
+    allowPeople?: boolean;
     overrides?: any;
   }
 ): Promise<V2PromptGenerateResult> {

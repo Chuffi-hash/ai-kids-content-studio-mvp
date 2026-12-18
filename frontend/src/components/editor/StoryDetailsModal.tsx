@@ -25,6 +25,14 @@ import {
 } from '../../types/productionConfig';
 import { CloseIcon, CheckIcon, PlusIcon, SparklesIcon, AlertTriangleIcon } from '../common/Icons';
 import { useGoogleFlowProject } from '../../hooks/useGoogleFlowProject';
+import {
+  BACKGROUND_MODE_OPTIONS,
+  BackgroundCompositionModeId,
+  STORY_GENRE_OPTIONS,
+  SUBTITLE_THEME_OPTIONS,
+  VIDEO_TEMPLATE_OPTIONS,
+  VideoTemplateId,
+} from './productionOptions';
 
 interface StoryDetailsModalProps {
   isOpen: boolean;
@@ -244,7 +252,12 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
         cinematic_hybrid: 'cinematic',
         reference_match: projectStyle || 'storybook_illustrated',
       };
-      const effectiveStyle = styleMap[prodVisualStyle] || projectStyle;
+      // Preserve explicit presets like oil_painting_easel or watercolor rather than overwriting them.
+      const keepExplicitPreset = Boolean(
+        projectStyle &&
+        !['storybook_illustrated', 'storybook_illustration', '3d_animated', '3d_animation', 'cinematic'].includes(projectStyle),
+      );
+      const effectiveStyle = keepExplicitPreset ? projectStyle : (styleMap[prodVisualStyle] || projectStyle);
       const effectiveRatio = prodOutputFormat === 'landscape_16_9' ? projectAspectRatio : outputFormatToAspectRatio(prodOutputFormat);
 
       await updateStoryProductionConfig(story.storyId, {
@@ -323,7 +336,11 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
           cinematic_hybrid: 'cinematic',
           reference_match: projectStyle || 'storybook_illustrated',
         };
-        const effectiveStyle = styleMap[prodVisualStyle] || projectStyle;
+        const keepExplicitPreset = Boolean(
+          projectStyle &&
+          !['storybook_illustrated', 'storybook_illustration', '3d_animated', '3d_animation', 'cinematic'].includes(projectStyle),
+        );
+        const effectiveStyle = keepExplicitPreset ? projectStyle : (styleMap[prodVisualStyle] || projectStyle);
         const effectiveRatio = prodOutputFormat === 'landscape_16_9' ? projectAspectRatio : outputFormatToAspectRatio(prodOutputFormat);
 
         await updateStoryProductionConfig(story.storyId, {
@@ -588,24 +605,10 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
                     value={genre}
                     onChange={(e) => setGenre(e.target.value)}
                   >
-                    <option value="Adventure">Adventure & Quest</option>
-                    <option value="Bedtime">Bedtime & Calm</option>
-                    <option value="Educational">Educational & Science</option>
-                    <option value="Comedy">Fun & Playful / Comedy</option>
-                    <option value="Fantasy">Magic & Fantasy</option>
-                    <option value="Friendship">Friendship & Social</option>
-                    <option value="Moral">Moral & Fable</option>
-                    <option value="Sci-Fi">Sci-Fi & Space</option>
-                    <option value="Nature">Nature & Animals</option>
-                    <option value="Superhero">Action & Superhero</option>
-                    <option value="Mystery">Mystery & Detective</option>
-                    <option value="Rhymes">Nursery Rhyme & Music</option>
-                    <option value="DailyLife">Everyday Life & Family</option>
-                    {![
-                      "Adventure", "Bedtime", "Educational", "Comedy", "Fantasy",
-                      "Friendship", "Moral", "Sci-Fi", "Nature", "Superhero",
-                      "Mystery", "Rhymes", "DailyLife"
-                    ].includes(genre) && (
+                    {STORY_GENRE_OPTIONS.map((g) => (
+                      <option key={g.id} value={g.id}>{g.label}</option>
+                    ))}
+                    {!STORY_GENRE_OPTIONS.some((g) => g.id === genre) && (
                       <option value={genre}>{genre}</option>
                     )}
                   </select>
@@ -1187,7 +1190,51 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
                       </div>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label className="ed-details-label">Video Template</label>
+                        <select
+                          className="ed-details-input"
+                          style={{ width: '100%' }}
+                          value={prodRenderSettings.templateId || 'kids-story'}
+                          onChange={(e) => {
+                            const nextTpl = e.target.value as VideoTemplateId;
+                            setProdRenderSettings((p) => ({
+                              ...p,
+                              templateId: nextTpl,
+                              ...(nextTpl === 'poetic-painting' ? { backgroundMode: 'include_characters', captionPosition: 'top' } : {}),
+                            }));
+                            if (nextTpl === 'poetic-painting' && ['storybook_illustration', 'storybook_illustrated'].includes(projectStyle)) {
+                              setProjectStyle('oil_painting_easel');
+                            }
+                          }}
+                        >
+                          {VIDEO_TEMPLATE_OPTIONS.map((t) => (
+                            <option key={t.id} value={t.id}>{t.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="ed-details-label">Background Character Mode</label>
+                        <select
+                          className="ed-details-input"
+                          style={{ width: '100%' }}
+                          value={prodRenderSettings.backgroundMode || 'auto'}
+                          onChange={(e) =>
+                            setProdRenderSettings((p) => ({
+                              ...p,
+                              backgroundMode: e.target.value as BackgroundCompositionModeId,
+                            }))
+                          }
+                        >
+                          {BACKGROUND_MODE_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>{opt.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
                       <div>
                         <label className="ed-details-label">Quality</label>
                         <select
@@ -1232,10 +1279,28 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
                             }))
                           }
                         >
-                          <option value="speech-bubble">Speech Bubble</option>
-                          <option value="karaoke">Karaoke</option>
-                          <option value="classic">Classic</option>
-                          <option value="minimal">Minimal</option>
+                          {SUBTITLE_THEME_OPTIONS.map((st) => (
+                            <option key={st.id} value={st.id}>{st.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="ed-details-label">Caption Position</label>
+                        <select
+                          className="ed-details-input"
+                          style={{ width: '100%' }}
+                          value={prodRenderSettings.captionPosition || ''}
+                          onChange={(e) =>
+                            setProdRenderSettings((p) => ({
+                              ...p,
+                              captionPosition: (e.target.value || undefined) as 'top' | 'middle' | 'bottom' | undefined,
+                            }))
+                          }
+                        >
+                          <option value="">Template Default</option>
+                          <option value="bottom">Bottom Safe Area</option>
+                          <option value="top">Top (Empty Canvas Space)</option>
+                          <option value="middle">Middle</option>
                         </select>
                       </div>
                     </div>
@@ -1253,6 +1318,8 @@ export const StoryDetailsModal: React.FC<StoryDetailsModalProps> = ({
                         <option value="cinematic">Cinematic (Filmic Lighting &amp; Widescreen Depth)</option>
                         <option value="cartoon">Cartoon (2D Animated Colorful Vector)</option>
                         <option value="anime">Anime (Studio Ghibli Inspired Nature)</option>
+                        <option value="oil_painting_easel">Oil Painting on Easel (Impasto Studio &amp; Negative Space)</option>
+                        <option value="oil_painting">Oil Painting (Full Canvas Impasto)</option>
                         <option value="3d_animation">3D Animation (Modern Pixar/Disney Style)</option>
                         <option value="stylized_realism">Stylized Realism (Naturalistic with Artistic Touch)</option>
                         <option value="fantasy_illustration">Fantasy Illustration (Magical &amp; Painterly)</option>

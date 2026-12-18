@@ -15,6 +15,8 @@ export type CanonicalVisualStyleId =
   | 'stylized_realism'
   | 'fantasy_illustration'
   | 'watercolor'
+  | 'oil_painting_easel'
+  | 'oil_painting'
   | 'pixel_art'
   | 'custom';
 

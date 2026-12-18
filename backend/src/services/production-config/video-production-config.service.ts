@@ -2,6 +2,8 @@ import {
   AnimationCapabilitiesConfig,
   AnimationPreset,
   AspectRatioString,
+  BackgroundCompositionMode,
+  isBackgroundCompositionMode,
   ProductionOutputFormat,
   ProductionVisualStyle,
   ReferenceStyleProfile,
@@ -249,6 +251,28 @@ export function resolveVideoProductionConfig(story?: {
     stored.renderSettings?.quality === '720p' ? '720p' : '1080p';
   const dims = getDimensionsForOutputFormat(activeOutputFormat, quality);
 
+  const storedMusicVolume = stored.renderSettings?.musicVolume;
+  const resolvedMusicVolume =
+    typeof storedMusicVolume === 'number' && Number.isFinite(storedMusicVolume)
+      ? Math.max(0, Math.min(1, storedMusicVolume))
+      : 0.2;
+  const resolvedBackgroundMusic =
+    stored.renderSettings && 'backgroundMusic' in stored.renderSettings
+      ? stored.renderSettings.backgroundMusic ?? null
+      : 'gentle-storybook';
+
+  const storedBackgroundMode: BackgroundCompositionMode = isBackgroundCompositionMode(
+    stored.renderSettings?.backgroundMode,
+  )
+    ? stored.renderSettings!.backgroundMode!
+    : 'auto';
+  const storedCaptionPosition =
+    stored.renderSettings?.captionPosition === 'top' ||
+    stored.renderSettings?.captionPosition === 'middle' ||
+    stored.renderSettings?.captionPosition === 'bottom'
+      ? stored.renderSettings.captionPosition
+      : undefined;
+
   const renderSettings: RenderSettingsConfig = {
     fps: stored.renderSettings?.fps || 30,
     width: stored.renderSettings?.width || dims.width,
@@ -259,6 +283,10 @@ export function resolveVideoProductionConfig(story?: {
     renderer: stored.renderSettings?.renderer === 'ffmpeg' ? 'ffmpeg' : 'remotion',
     templateId: stored.renderSettings?.templateId || 'kids-story',
     subtitleTheme: stored.renderSettings?.subtitleTheme || 'speech-bubble',
+    backgroundMode: storedBackgroundMode,
+    ...(storedCaptionPosition ? { captionPosition: storedCaptionPosition } : {}),
+    backgroundMusic: resolvedBackgroundMusic,
+    musicVolume: resolvedMusicVolume,
   };
 
   return {
@@ -313,6 +341,29 @@ export function mergeVideoProductionConfig(
 
   const nextVisualStyle = patch.visualStyle || current.visualStyle;
 
+  const patchedRawVolume =
+    patch.renderSettings && 'musicVolume' in patch.renderSettings
+      ? patch.renderSettings.musicVolume
+      : current.renderSettings.musicVolume;
+  const nextMusicVolume =
+    typeof patchedRawVolume === 'number' && Number.isFinite(patchedRawVolume)
+      ? Math.max(0, Math.min(1, patchedRawVolume))
+      : 0.2;
+  const nextBackgroundMusic =
+    patch.renderSettings && 'backgroundMusic' in patch.renderSettings
+      ? patch.renderSettings.backgroundMusic ?? null
+      : current.renderSettings.backgroundMusic !== undefined
+        ? current.renderSettings.backgroundMusic
+        : 'gentle-storybook';
+
+  const nextBackgroundMode: BackgroundCompositionMode = isBackgroundCompositionMode(
+    patch.renderSettings?.backgroundMode,
+  )
+    ? patch.renderSettings!.backgroundMode!
+    : isBackgroundCompositionMode(current.renderSettings.backgroundMode)
+      ? current.renderSettings.backgroundMode
+      : 'auto';
+
   return {
     ...current,
     ...patch,
@@ -337,6 +388,9 @@ export function mergeVideoProductionConfig(
     renderSettings: {
       ...current.renderSettings,
       ...(patch.renderSettings || {}),
+      backgroundMode: nextBackgroundMode,
+      backgroundMusic: nextBackgroundMusic,
+      musicVolume: nextMusicVolume,
       width: formatOrQualityChanged
         ? nextDims.width
         : patch.renderSettings?.width || nextDims.width,

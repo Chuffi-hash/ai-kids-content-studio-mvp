@@ -105,7 +105,7 @@ function combine(depth: MovementIntent['depth'], side: MovementIntent['side']): 
 }
 
 /** Splits a direction into its depth and side parts. */
-function partsOf(direction: TravelDirection): Pick<MovementIntent, 'depth' | 'side'> {
+export function partsOf(direction: TravelDirection): Pick<MovementIntent, 'depth' | 'side'> {
   return {
     depth: direction.startsWith('front') ? 'toward' : direction.startsWith('back') ? 'away' : null,
     side: direction.endsWith('left') ? 'left' : direction.endsWith('right') ? 'right' : null,
@@ -286,6 +286,8 @@ export function planWalkClip(
   viewport: { width: number; height: number },
   baseDurationMs: number,
   maxDurationMs: number,
+  /** Fallback facing to use when the text names no travel direction. */
+  defaultFacing?: TravelDirection | null,
 ): {
   motionPath: MotionPathPlan;
   facingDirection: TravelDirection;
@@ -294,6 +296,13 @@ export function planWalkClip(
   durationMs: number;
 } {
   const movement = interpretMovement(text);
+  // When the script says nothing about direction, honour the character's current facing.
+  if (!movement.direction && defaultFacing) {
+    movement.direction = defaultFacing;
+    const parts = partsOf(defaultFacing);
+    movement.depth = parts.depth;
+    movement.side = parts.side;
+  }
   const motionPath = motionPathForMovement(movement, at, viewport);
   return {
     motionPath,

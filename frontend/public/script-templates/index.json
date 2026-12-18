@@ -81,6 +81,15 @@
     "description": "60-second 9:16 Shorts/Reels cut — 6 punchy nostalgia scenes, optimized for YouTube Shorts and Instagram Reels. Edge TTS, Ken Burns, Ghibli style."
   },
   {
+    "id": "poetic-oil-painting-reel",
+    "file": "poetic-oil-painting-reel.example.json",
+    "title": "तो... अधूरी खामोशी (Oil Painting Reel)",
+    "language": "Hindi",
+    "videoTemplateId": "poetic-painting",
+    "hasCharacters": false,
+    "description": "Poetic Oil Painting on Wooden Easel (9:16) — impasto figure & symbolic object in the painting with upper empty canvas space for lyrics/captions (characters included in artwork)."
+  },
+  {
     "id": "facts-space-short-hi",
     "file": "facts-space.short.hi.example.json",
     "title": "अंतरिक्ष के 5 चौंकाने वाले सच (Shorts)",

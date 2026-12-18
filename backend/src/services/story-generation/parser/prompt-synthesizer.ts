@@ -16,6 +16,13 @@ import {
   stripConflictingAtmosphere,
 } from '../scene-atmosphere.js';
 import { ProjectLookDNA, ProjectBibles, LocationBibleEntry } from './types.js';
+import {
+  composePainterlyEaselPrompt,
+  extractPainterlySpecFromText,
+  isAlreadyEaselOilPrompt,
+  isOilPaintingEaselStyle,
+  type PainterlyEaselSpec,
+} from '../../google-flow/painterly-prompt.js';
 
 export const DEFAULT_PROJECT_LOOK: ProjectLookDNA = {
   aspect: '9:16',
@@ -193,6 +200,10 @@ export class PromptSynthesizer {
     bibles?: ProjectBibles;
     includeSpecificationsClause?: boolean;
     sourceDimensions?: { width: number; height: number };
+    /** When true, keeps characters/subjects inside the scene artwork rather than emitting empty-plate rules. */
+    allowPeople?: boolean;
+    /** Structured slots for oil-painting easel reels / painterly styles. */
+    paintingSpec?: PainterlyEaselSpec;
   }): string {
     const {
       explicitPrompt,
@@ -207,10 +218,46 @@ export class PromptSynthesizer {
       bibles,
       includeSpecificationsClause,
       sourceDimensions,
+      allowPeople = false,
+      paintingSpec,
     } = options;
     const activeLook: ProjectLookDNA = { ...DEFAULT_PROJECT_LOOK, ...(look || {}) };
+    const effectiveAspectRatio = aspectRatio || activeLook.aspect;
     // The framing line must name the story's own format, not the default vertical 9:16.
-    if (!look?.framing) activeLook.framing = framingForAspect(aspectRatio || activeLook.aspect);
+    if (!look?.framing) activeLook.framing = framingForAspect(effectiveAspectRatio);
+
+    const useOilEasel =
+      isOilPaintingEaselStyle({ visualStyle, promptText: explicitPrompt }) || Boolean(paintingSpec);
+    if (useOilEasel) {
+      const trimmedExplicit = (explicitPrompt || '').trim();
+      let easelPrompt: string;
+      if (isAlreadyEaselOilPrompt(trimmedExplicit)) {
+        easelPrompt = trimmedExplicit;
+        if (!new RegExp(effectiveAspectRatio.replace(':', '\\:'), 'i').test(easelPrompt)) {
+          easelPrompt +=
+            effectiveAspectRatio === '9:16' || effectiveAspectRatio === '4:5'
+              ? ` Vertical ${effectiveAspectRatio} framing with open empty canvas in the upper third.`
+              : ` Composed cleanly in ${effectiveAspectRatio} framing.`;
+        }
+        if (!/no text/i.test(easelPrompt)) {
+          easelPrompt += ' NO text, NO letters, NO captions, NO watermarks, NO logos.';
+        }
+      } else {
+        const mergedSpec = {
+          ...(extractPainterlySpecFromText(trimmedExplicit) || {}),
+          ...(paintingSpec || {}),
+        };
+        easelPrompt = composePainterlyEaselPrompt(mergedSpec, {
+          fallbackSubject: trimmedExplicit || locationName || sceneTitle,
+          aspectRatio: effectiveAspectRatio,
+        });
+      }
+      if (includeSpecificationsClause) {
+        const specs = PromptSynthesizer.getTargetImageSpecifications(effectiveAspectRatio, sourceDimensions);
+        easelPrompt += ` ${specs.specificationClause}`;
+      }
+      return easelPrompt;
+    }
 
     // Rain, dusk or darkness in the story replace the look's sunny defaults.
     const atmosphere = deriveSceneAtmosphere({
@@ -354,30 +401,36 @@ export class PromptSynthesizer {
         prompt += ' ' + additions.map((s) => (s.endsWith('.') || s.endsWith('।') ? s : s + '.')).join(' ');
       }
 
-      // Enforce environment-only negative constraints and open foreground
+      // Enforce asset hygiene (environment-only plate vs character-inclusive scene)
       if (!/[.!?।]$/.test(prompt)) {
         prompt += '.';
       }
 
-      const hasForegroundNotice = prompt.toLowerCase().includes('open central foreground') || prompt.toLowerCase().includes('keep the central foreground open');
-      if (!hasForegroundNotice) {
-        prompt += ' Keep the central foreground open for separately animated characters.';
-      }
+      if (allowPeople) {
+        if (!/no text|watermark/i.test(prompt)) {
+          prompt += ' No text, captions, subtitles, logos or watermarks.';
+        }
+      } else {
+        const hasForegroundNotice = prompt.toLowerCase().includes('open central foreground') || prompt.toLowerCase().includes('keep the central foreground open');
+        if (!hasForegroundNotice) {
+          prompt += ' Keep the central foreground open for separately animated characters.';
+        }
 
-      const hasEnvOnly = prompt.toLowerCase().includes('environment only');
-      const negativeAvoid = activeLook.avoid || 'No humans, characters, animals, text, captions, logos or watermarks.';
-      const hasNegativeAvoid =
-        prompt.toLowerCase().includes('no characters') ||
-        prompt.toLowerCase().includes('no humans') ||
-        prompt.toLowerCase().includes('no people') ||
-        prompt.toLowerCase().includes(negativeAvoid.toLowerCase());
+        const hasEnvOnly = prompt.toLowerCase().includes('environment only');
+        const negativeAvoid = activeLook.avoid || 'No humans, characters, animals, text, captions, logos or watermarks.';
+        const hasNegativeAvoid =
+          prompt.toLowerCase().includes('no characters') ||
+          prompt.toLowerCase().includes('no humans') ||
+          prompt.toLowerCase().includes('no people') ||
+          prompt.toLowerCase().includes(negativeAvoid.toLowerCase());
 
-      if (!hasEnvOnly && !hasNegativeAvoid) {
-        prompt += ` Environment only. ${negativeAvoid}`;
-      } else if (!hasEnvOnly) {
-        prompt += ' Environment only.';
-      } else if (!hasNegativeAvoid) {
-        prompt += ` ${negativeAvoid}`;
+        if (!hasEnvOnly && !hasNegativeAvoid) {
+          prompt += ` Environment only. ${negativeAvoid}`;
+        } else if (!hasEnvOnly) {
+          prompt += ' Environment only.';
+        } else if (!hasNegativeAvoid) {
+          prompt += ` ${negativeAvoid}`;
+        }
       }
 
       if (includeSpecificationsClause) {
@@ -403,17 +456,26 @@ export class PromptSynthesizer {
             ? 'soft pale dawn light'
             : 'soft natural daylight';
 
-    const promptParts = [
-      `Create a cinematic 3D storybook illustration of ${locationDesc}.`,
-      `${activeLook.format}.`,
-      `${activeLook.camera}.`,
-      `${activeLook.lensing}.`,
-      `${todDesc}, ${activeLook.palette}.`,
-      `${activeLook.framing}.`,
-      `Wide scenic backdrop with trees and scenic landmarks near the borders.`,
-      `Keep the central foreground open and clean for a separately animated character.`,
-      `Environment only. ${activeLook.avoid}`,
-    ];
+    const promptParts = allowPeople
+      ? [
+          `Create an illustrated scene of ${locationDesc}.`,
+          `${activeLook.format}.`,
+          `${activeLook.camera}.`,
+          `${activeLook.lensing}.`,
+          `${todDesc}, ${activeLook.palette}.`,
+          `No text, captions, subtitles, logos or watermarks.`,
+        ]
+      : [
+          `Create a cinematic 3D storybook illustration of ${locationDesc}.`,
+          `${activeLook.format}.`,
+          `${activeLook.camera}.`,
+          `${activeLook.lensing}.`,
+          `${todDesc}, ${activeLook.palette}.`,
+          `${activeLook.framing}.`,
+          `Wide scenic backdrop with trees and scenic landmarks near the borders.`,
+          `Keep the central foreground open and clean for a separately animated character.`,
+          `Environment only. ${activeLook.avoid}`,
+        ];
 
     if (includeSpecificationsClause) {
       const effectiveAspect = aspectRatio || activeLook.aspect;

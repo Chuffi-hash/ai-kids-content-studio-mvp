@@ -241,9 +241,13 @@ export class RemotionRenderService {
         remotionProbe.streams?.some((s: any) => s.codec_type === 'audio')
       );
 
-      // Resolve background music path if specified
+      // Resolve background music path if specified and not muted (volume > 0)
+      const normalizedMusicVolume =
+        typeof musicVolume === 'number' && Number.isFinite(musicVolume)
+          ? Math.max(0, Math.min(1, musicVolume))
+          : 0.2;
       let musicPath: string | null = null;
-      if (backgroundMusic && backgroundMusic !== 'none') {
+      if (normalizedMusicVolume > 0 && backgroundMusic && backgroundMusic !== 'none') {
         if (backgroundMusic.startsWith('/storage/')) {
           musicPath = this.resolveLocalPath(backgroundMusic);
         } else if (fs.existsSync(backgroundMusic)) {
@@ -261,9 +265,9 @@ export class RemotionRenderService {
         }
       }
 
-      if (musicPath && fs.existsSync(musicPath) && hasSpeechAudio) {
+      if (musicPath && fs.existsSync(musicPath) && hasSpeechAudio && normalizedMusicVolume > 0) {
         // Case A: Both speech audio and background music exist -> Sidechain ducking + -16 LUFS loudnorm
-        const effectiveMusicVol = Math.max(0.01, Math.min(1.0, musicVolume));
+        const effectiveMusicVol = normalizedMusicVolume;
         const duckingFilter = [
           `[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.0,asplit=2[speech_main][speech_sc_raw]`,
           `[speech_sc_raw]aformat=channel_layouts=stereo[speech_sc]`,
@@ -289,9 +293,9 @@ export class RemotionRenderService {
           '-ar', '44100',
           masteredOutputPath,
         ]);
-      } else if (musicPath && fs.existsSync(musicPath) && !hasSpeechAudio) {
+      } else if (musicPath && fs.existsSync(musicPath) && !hasSpeechAudio && normalizedMusicVolume > 0) {
         // Case B: Background music only -> normalise BGM to -16 LUFS
-        const effectiveMusicVol = Math.max(0.01, Math.min(1.0, musicVolume));
+        const effectiveMusicVol = normalizedMusicVolume;
         await this.executeFfmpegMastering(jobId, ffmpegPath, [
           '-nostdin',
           '-y',

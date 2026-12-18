@@ -182,6 +182,18 @@ export interface ParsedScene {
   durationSeconds: number;
   durationConfidence: 'explicit' | 'estimated';
   visualPrompt: string;
+  backgroundMode?: string;
+  paintingSpec?: {
+    subject?: string;
+    pose?: string;
+    symbolicObject?: string;
+    foreground?: string;
+    backgroundColor?: string;
+    subjectColor?: string;
+    accentColor?: string;
+    mood?: string;
+    studioFraming?: boolean;
+  };
   narration: string;
   dialogue: ParsedDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
@@ -216,6 +228,9 @@ export interface StoryboardIntermediateRepresentation {
   genre: string;
   look: ProjectLookDNA;
   bibles: ProjectBibles;
+  visualStyle?: string;
+  templateId?: string;
+  backgroundMode?: string;
   characters: Array<{ name: string; role?: string; description?: string; voice?: string; species?: string; age?: string; voiceAge?: string; appearance?: any; characterKey?: string; aliases?: string[]; gender?: string; personality?: string; assetNeeds?: { onScreen?: boolean; expressions?: string[]; canonicalViews?: string[]; walks?: string[] } }>;
   scenes: ParsedScene[];
   warnings: ScriptWarning[];
@@ -298,6 +313,20 @@ export const RESERVED_METADATA_KEYS = new Set([
   'subtitles',
   'camera',
   'camera direction',
+  'background mode',
+  'background characters',
+  'template',
+  'template id',
+  'video template',
+  'subject',
+  'your subject',
+  'figure',
+  'symbolic object',
+  'foreground',
+  'background color',
+  'subject color',
+  'accent',
+  'accent color',
   'transition',
   'shot',
   'scene',

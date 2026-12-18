@@ -1,4 +1,4 @@
-﻿import { buildWalkCycleFramePrompt, normalizeGait } from '../google-flow/flow-prompt-directives.js';
+import { buildWalkCycleFramePrompt, normalizeGait } from '../google-flow/flow-prompt-directives.js';
 import type { LocomotionAction } from '../character-studio/character-studio.types.js';
 import { createHash, randomUUID } from "crypto";
 import fs from "fs";
@@ -39,6 +39,7 @@ import {
   getFlowCharacterMapping,
   upsertFlowCharacterMapping,
   listFlowCharacterMappings,
+  getFlowCharacterVersions,
 } from "../database/database.service.js";
 
 export type GenerationProviderType = "gemini_api" | "google_flow";
@@ -171,8 +172,22 @@ export class GenerationOrchestratorService {
             const res = await fetch(`${workerUrl}/jobs/${j.workerJobId}`, {
               headers: token ? { Authorization: `Bearer ${token}` } : {},
             });
-            if (res.ok) {
-              const payload = (await res.json().catch(() => ({}))) as any;
+            const payload = (await res.json().catch(() => ({}))) as any;
+            // The worker keeps jobs in memory and reports a missing one as HTTP 500 with this message.
+            if (
+              res.status === 404 ||
+              String(payload.message || "").startsWith("Flow job not found")
+            ) {
+              const lostError =
+                "Flow job lost: the worker was restarted while this job was in progress.";
+              await updateGenerationJob(j.id, {
+                status: "failed",
+                error: lostError,
+                completedAt: new Date(),
+              });
+              j.status = "failed";
+              j.error = lostError;
+            } else if (res.ok) {
               const wJob = payload.job;
               if (wJob) {
                 let nextStatus = j.status;
@@ -458,6 +473,8 @@ export class GenerationOrchestratorService {
     provider?: GenerationProviderType;
     promptOverride?: string;
     aspectRatio?: string;
+    backgroundMode?: string;
+    allowPeople?: boolean;
     testMockBuffer?: Buffer;
     panelIndex?: number;
     waitForCompletionMs?: number;
@@ -491,12 +508,34 @@ export class GenerationOrchestratorService {
       promptOverride = bgPanels[panelIndex].prompt || '';
     }
 
-    // 2. Compose strict environment-only prompt
-    const describedScene = await ensureSceneVisualDescription(scene, { storyTitle: context.story.title, scenes: context.scenes });
+    const effectiveTemplateId = context.story.productionConfig?.renderSettings?.templateId;
+    const effectiveBackgroundMode =
+      params.backgroundMode ||
+      context.story.productionConfig?.renderSettings?.backgroundMode ||
+      context.story.backgroundMode;
+    const sceneAllowPeople =
+      params.allowPeople !== undefined
+        ? Boolean(params.allowPeople)
+        : allowsPeopleInScene(
+            effectiveTemplateId,
+            context.characters.length,
+            scene.animationData,
+            effectiveBackgroundMode,
+          );
+
+    // 2. Compose scene or environment prompt
+    const describedScene = await ensureSceneVisualDescription(scene, {
+      storyTitle: context.story.title,
+      scenes: context.scenes,
+      allowPeople: sceneAllowPeople,
+      visualStyle: context.story.visualStyle,
+      genre: context.story.genre,
+    });
 
     // Synthesize a corrected prompt unless the user already typed one
+    let synthesizedResult: import('../google-flow/prompt-synthesizer.service.js').SynthesizedBackgroundPrompt | undefined;
     if (!promptOverride) {
-      const synthesized = await PromptSynthesizerService.synthesizeBackground({
+      const synthRes = await PromptSynthesizerService.synthesizeBackground({
         storyTitle: context.story.title,
         visualStyle: context.story.visualStyle,
         genre: context.story.genre,
@@ -504,14 +543,19 @@ export class GenerationOrchestratorService {
         sceneNumber: scene.number,
         sceneTitle: scene.title,
         narration: scene.narration,
+        scriptVisual: scene.visualPrompt,
         declaredLocation: scene.location,
         declaredTimeOfDay: scene.timeOfDay,
         declaredWeather: scene.weather,
         declaredVisualEffects: getOverlayEffectTypes(scene.animationData),
         characterNames: context.characters.map((c) => c.name),
+        allowPeople: sceneAllowPeople,
+        templateId: effectiveTemplateId,
+        backgroundMode: effectiveBackgroundMode,
       }).catch(() => null);
-      if (synthesized) {
-        promptOverride = synthesized.finalPrompt;
+      synthesizedResult = synthRes ?? undefined;
+      if (synthesizedResult) {
+        promptOverride = synthesizedResult.finalPrompt;
       }
     }
 
@@ -519,6 +563,7 @@ export class GenerationOrchestratorService {
       {
         visualStyle: context.story.visualStyle,
         aspectRatio: aspectRatio || context.story.aspectRatio || scene.aspectRatio,
+        genre: context.story.genre,
         productionConfig: context.story.productionConfig,
       },
       describedScene,
@@ -526,7 +571,11 @@ export class GenerationOrchestratorService {
       undefined,
       {
         storyScenes: context.scenes,
-        allowPeople: allowsPeopleInScene(context.story.productionConfig?.renderSettings?.templateId, context.characters.length, describedScene.animationData),
+        allowPeople: sceneAllowPeople,
+        templateId: effectiveTemplateId,
+        backgroundMode: effectiveBackgroundMode,
+        genre: context.story.genre,
+        synthesizedResult,
       },
     );
 
@@ -944,6 +993,8 @@ export class GenerationOrchestratorService {
     sceneId?: string;
     imageId: string;
     promptOverride?: string;
+    backgroundMode?: string;
+    allowPeople?: boolean;
   }): Promise<ImportAssetResult> {
     const { imageId, promptOverride } = params;
 
@@ -1034,12 +1085,34 @@ export class GenerationOrchestratorService {
       throw new Error(`Scene ${sceneId} not found in story ${storyId}`);
     }
 
-    const describedScene = await ensureSceneVisualDescription(scene, { storyTitle: context.story.title, scenes: context.scenes });
+    const regenTemplateId = context.story.productionConfig?.renderSettings?.templateId;
+    const regenBgMode =
+      params.backgroundMode ||
+      context.story.productionConfig?.renderSettings?.backgroundMode ||
+      context.story.backgroundMode;
+    const regenAllowPeople =
+      params.allowPeople !== undefined
+        ? Boolean(params.allowPeople)
+        : allowsPeopleInScene(
+            regenTemplateId,
+            context.characters.length,
+            scene.animationData,
+            regenBgMode,
+          );
+
+    const describedScene = await ensureSceneVisualDescription(scene, {
+      storyTitle: context.story.title,
+      scenes: context.scenes,
+      allowPeople: regenAllowPeople,
+      visualStyle: context.story.visualStyle,
+      genre: context.story.genre,
+    });
 
     // Synthesize a corrected prompt unless the user already typed one
     let effectivePromptOverride = promptOverride;
+    let regenSynthesizedResult: import('../google-flow/prompt-synthesizer.service.js').SynthesizedBackgroundPrompt | undefined;
     if (!effectivePromptOverride) {
-      const synthesized = await PromptSynthesizerService.synthesizeBackground({
+      const regenSynthRes = await PromptSynthesizerService.synthesizeBackground({
         storyTitle: context.story.title,
         visualStyle: context.story.visualStyle,
         genre: context.story.genre,
@@ -1047,14 +1120,19 @@ export class GenerationOrchestratorService {
         sceneNumber: scene.number,
         sceneTitle: scene.title,
         narration: scene.narration,
+        scriptVisual: scene.visualPrompt,
         declaredLocation: scene.location,
         declaredTimeOfDay: scene.timeOfDay,
         declaredWeather: scene.weather,
         declaredVisualEffects: getOverlayEffectTypes(scene.animationData),
         characterNames: context.characters.map((c) => c.name),
+        allowPeople: regenAllowPeople,
+        templateId: regenTemplateId,
+        backgroundMode: regenBgMode,
       }).catch(() => null);
-      if (synthesized) {
-        effectivePromptOverride = synthesized.finalPrompt;
+      regenSynthesizedResult = regenSynthRes ?? undefined;
+      if (regenSynthesizedResult) {
+        effectivePromptOverride = regenSynthesizedResult.finalPrompt;
       }
     }
 
@@ -1062,6 +1140,7 @@ export class GenerationOrchestratorService {
       {
         visualStyle: context.story.visualStyle,
         aspectRatio: context.story.aspectRatio || scene.aspectRatio,
+        genre: context.story.genre,
         productionConfig: context.story.productionConfig,
       },
       describedScene,
@@ -1069,7 +1148,11 @@ export class GenerationOrchestratorService {
       undefined,
       {
         storyScenes: context.scenes,
-        allowPeople: allowsPeopleInScene(context.story.productionConfig?.renderSettings?.templateId, context.characters.length, describedScene.animationData),
+        allowPeople: regenAllowPeople,
+        templateId: regenTemplateId,
+        backgroundMode: regenBgMode,
+        genre: context.story.genre,
+        synthesizedResult: regenSynthesizedResult,
       },
     );
 
@@ -1401,20 +1484,32 @@ export class GenerationOrchestratorService {
       );
     };
 
-    let existingJob: any = Array.from(this.jobs.values()).find(matchingJob);
-    if (!existingJob) {
-      try {
-        const persistedJobs = await listGenerationJobs({
-          storyId,
-          characterId: character.id,
-        });
-        existingJob = persistedJobs.find(matchingJob);
-      } catch (error) {
-        console.warn(
-          "[GenerationOrchestrator] Could not inspect persisted character jobs for duplicate prevention:",
-          (error as Error).message,
-        );
+    const candidates: any[] = Array.from(this.jobs.values()).filter(matchingJob);
+    try {
+      const persistedJobs = await listGenerationJobs({
+        storyId,
+        characterId: character.id,
+      });
+      candidates.push(
+        ...persistedJobs.filter((job) => !this.jobs.has(job.id) && matchingJob(job)),
+      );
+    } catch (error) {
+      console.warn(
+        "[GenerationOrchestrator] Could not inspect persisted character jobs for duplicate prevention:",
+        (error as Error).message,
+      );
+    }
+
+    // A stored "generating" status can be stale, so confirm each job with the worker before reusing it.
+    let existingJob: any;
+    for (const candidate of candidates) {
+      const current = await this.getJob(candidate.id);
+      if (current && activeStatuses.has(current.status)) {
+        existingJob = current;
+        break;
       }
+      const cached = this.jobs.get(candidate.id);
+      if (cached && current) cached.status = current.status;
     }
 
     if (existingJob) {
@@ -1775,6 +1870,10 @@ export class GenerationOrchestratorService {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify(workerJobPayload),
+        }).catch((err: Error) => {
+          throw new Error(
+            `Cannot reach the Flow worker at ${workerUrl}. Start it, then click 'Open Flow Browser' before generating. (${err.message})`,
+          );
         });
 
         if (submitRes.status === 401 && token) {
@@ -1791,7 +1890,11 @@ export class GenerationOrchestratorService {
           } catch {}
         }
 
-        if (!submitRes.ok) {
+        // Retry up to 3 minutes if another job in the same Flow role is generating.
+        const BUSY_RETRY_MS = 180_000;
+        const BUSY_POLL_MS = 10_000;
+        const busyStart = Date.now();
+        while (!submitRes.ok) {
           const errData = (await submitRes.json().catch(() => ({}))) as any;
           if (submitRes.status === 409) {
             if (
@@ -1802,25 +1905,35 @@ export class GenerationOrchestratorService {
                 "Google Flow browser is not open. Please click 'Open Flow Browser' in the top bar to launch the companion browser.",
               );
             }
-            if (errData.message?.includes("Another Flow job is active")) {
+            const isBusy =
+              errData.message?.includes("actively generating") ||
+              errData.message?.includes("Another Flow job is active");
+            if (isBusy && Date.now() - busyStart < BUSY_RETRY_MS) {
+              await new Promise((r) => setTimeout(r, BUSY_POLL_MS));
+              submitRes = await fetch(`${workerUrl}/jobs`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify(workerJobPayload),
+              });
+              continue;
+            }
+            if (isBusy) {
               throw new Error(
                 "Another Google Flow generation is active. Wait for it to finish or cancel that specific job before starting this one.",
               );
             }
           }
-          if (!submitRes.ok) {
-            if (submitRes.status === 401) {
-              throw new Error(
-                "Flow worker authentication out of sync. Please retry or click 'Verify / Reconnect' in Integration Studio.",
-              );
-            }
-            const retryErr = (await submitRes.json().catch(() => ({}))) as any;
+          if (submitRes.status === 401) {
             throw new Error(
-              retryErr.message ||
-                errData.message ||
-                `Flow worker returned HTTP ${submitRes.status}`,
+              "Flow worker authentication out of sync. Please retry or click 'Verify / Reconnect' in Integration Studio.",
             );
           }
+          throw new Error(
+            errData.message || `Flow worker returned HTTP ${submitRes.status}`,
+          );
         }
 
         const submitPayload = (await submitRes.json()) as any;
@@ -2037,23 +2150,7 @@ export class GenerationOrchestratorService {
       .update(referenceBuffer)
       .digest("hex");
 
-    if (
-      !options?.force &&
-      existingMapping?.syncStatus === "synced" &&
-      existingMapping.flowCharacterId &&
-      existingMapping.flowCharacterUrl &&
-      existingMapping.flowProjectId === flowProjectId &&
-      existingMapping.sourceReferenceUrl === referenceUrl &&
-      existingMapping.sourceFingerprint === sourceFingerprint
-    ) {
-      return {
-        success: true,
-        mapping: existingMapping,
-        message: `Character "${character.name}" is already synchronized with the currently approved master image.`,
-      };
-    }
-
-    // Submit sync request to Flow worker
+    // Fetch worker credentials up-front so shortcuts can navigate the browser.
     const { token, metadata } =
       await GoogleFlowCredentialService.getOrCreateWorkerCredential();
     const workerUrl = (
@@ -2064,6 +2161,77 @@ export class GenerationOrchestratorService {
     ).replace(/\/+$/, "");
     const projectUrl = `https://flow.google.com/project/${flowProjectId}`;
 
+    // Best-effort. Skipped while a job owns the character tab, because navigating would break that job.
+    const navigateCharacterInBrowser = async (charId: string, charUrl: string) => {
+      const headers = {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+      try {
+        const statusRes = await fetch(`${workerUrl}/session/status`, { headers });
+        const status = (await statusRes.json()) as any;
+        if (!statusRes.ok || status.session?.tabs?.character?.activeJobId) return;
+        await fetch(`${workerUrl}/character/open`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ projectId: flowProjectId, characterId: charId, characterUrl: charUrl }),
+        });
+      } catch (error) {
+        console.warn("[FlowSync] Could not open the character page:", error);
+      }
+    };
+
+    if (
+      !options?.force &&
+      existingMapping?.syncStatus === "synced" &&
+      existingMapping.flowCharacterId &&
+      existingMapping.flowCharacterUrl &&
+      existingMapping.flowProjectId === flowProjectId &&
+      existingMapping.sourceReferenceUrl === referenceUrl &&
+      existingMapping.sourceFingerprint === sourceFingerprint
+    ) {
+      void navigateCharacterInBrowser(existingMapping.flowCharacterId, existingMapping.flowCharacterUrl);
+      return {
+        success: true,
+        mapping: existingMapping,
+        message: `Character "${character.name}" is already synchronized with the currently approved master image.`,
+      };
+    }
+
+    // If the picture was generated inside Flow for this exact project and character,
+    // the FlowCharacterVersion record proves it exists there already — no upload needed.
+    if (!options?.force && existingMapping?.id) {
+      const versions = await getFlowCharacterVersions(existingMapping.id);
+      const newest = versions[0]; // ordered desc by version number
+      if (
+        newest &&
+        newest.imageUrl === referenceUrl &&
+        newest.flowProjectId === flowProjectId &&
+        newest.flowCharacterId === existingMapping.flowCharacterId
+      ) {
+        const linked = await upsertFlowCharacterMapping({
+          storyId,
+          characterId,
+          flowProjectId,
+          flowCharacterName: character.name,
+          flowCharacterId: existingMapping.flowCharacterId!,
+          flowCharacterUrl: existingMapping.flowCharacterUrl!,
+          syncStatus: "synced",
+          sourceReferenceUrl: referenceUrl,
+          sourceFingerprint,
+          lastSyncedAt: new Date(),
+          lastError: null,
+        });
+        void navigateCharacterInBrowser(linked.flowCharacterId!, linked.flowCharacterUrl!);
+        return {
+          success: true,
+          mapping: linked,
+          message: `Character "${character.name}" is already in Google Flow — linked without re-uploading.`,
+        };
+      }
+    }
+
+    // Submit sync request to Flow worker
     const syncRes = await fetch(`${workerUrl}/characters/sync`, {
       method: "POST",
       headers: {
@@ -2085,6 +2253,10 @@ export class GenerationOrchestratorService {
         projectUrl,
         storyId,
       }),
+    }).catch((err: Error) => {
+      throw new Error(
+        `Cannot reach the Flow worker at ${workerUrl}. Start it, then click 'Open Flow Browser' before syncing. (${err.message})`,
+      );
     });
 
     if (!syncRes.ok) {

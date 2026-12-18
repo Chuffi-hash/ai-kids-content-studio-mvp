@@ -55,8 +55,13 @@ import {
   saveScenePrompt,
   getScenePromptHistory,
   uploadSceneBackground,
+  updateStoryProductionConfig,
   PromptHistoryEntry,
 } from "../services/editor.service";
+import {
+  BACKGROUND_MODE_OPTIONS,
+  BackgroundCompositionModeId,
+} from "../components/editor/productionOptions";
 import { getAllCharacters, Character } from "../services/character.service";
 import { EditorStory, EditorScene } from "../types/editor";
 import { resolveAssetUrl } from "../utils/urlHelper";
@@ -477,9 +482,26 @@ export default function GoogleFlowPage() {
     Record<string, string>
   >({});
   const [synthesizedPrompts, setSynthesizedPrompts] = useState<
-    Record<string, { finalPrompt: string; corrections: string[]; provider: string; model: string } | null>
+    Record<string, { finalPrompt: string; corrections: string[]; provider: string; model: string; fromScriptFallback?: boolean; scriptVisualSource?: string } | null>
   >({});
   const [synthesizingSceneIds, setSynthesizingSceneIds] = useState<Record<string, boolean>>({});
+  const [isSavingBackgroundMode, setIsSavingBackgroundMode] = useState(false);
+  const [showEaselBuilder, setShowEaselBuilder] = useState(false);
+  const [easelSlotsByScene, setEaselSlotsByScene] = useState<
+    Record<
+      string,
+      {
+        subject: string;
+        pose: string;
+        symbolicObject: string;
+        foreground: string;
+        backgroundColor: string;
+        subjectColor: string;
+        accentColor: string;
+        mood: string;
+      }
+    >
+  >({});
   const [activeDirectivesSceneId, setActiveDirectivesSceneId] = useState<
     string | null
   >(null);
@@ -497,6 +519,7 @@ export default function GoogleFlowPage() {
     {},
   );
   const [charErrors, setCharErrors] = useState<Record<string, string>>({});
+  const [charLastFailedAction, setCharLastFailedAction] = useState<Record<string, 'sync' | 'master_reference' | 'walk' | 'views'>>({});
   const [isBatchCharRunning, setIsBatchCharRunning] = useState(false);
   const [batchCharSummary, setBatchCharSummary] = useState<string | null>(null);
   const [isProductionGuideOpen, setIsProductionGuideOpen] = useState(false);
@@ -663,14 +686,8 @@ export default function GoogleFlowPage() {
 
   useEffect(() => {
     fetchGenerationProvidersStatus()
-      .then((status) => {
-        setProvidersStatus(status);
-        if (status.google_flow?.available) {
-          setGenerationProvider("google_flow");
-        } else if (status.gemini_api?.available) {
-          setGenerationProvider("gemini_api");
-        }
-      })
+      // Never switch engines here: a briefly offline worker would silently send Flow work to Gemini.
+      .then(setProvidersStatus)
       .catch((err) => console.warn("Failed to fetch provider status:", err));
   }, []);
 
@@ -988,16 +1005,93 @@ export default function GoogleFlowPage() {
   };
 
   // -------------------------------------------------------
+  // Background Composition Mode & Oil Painting Easel Helpers
+  // -------------------------------------------------------
+  const storyBackgroundMode: BackgroundCompositionModeId =
+    (storyContext?.story?.backgroundMode as BackgroundCompositionModeId) ||
+    (storyContext?.story?.productionConfig?.renderSettings?.backgroundMode as BackgroundCompositionModeId) ||
+    "auto";
+
+  const isOilEaselStory = (() => {
+    const s = `${storyContext?.story?.visualStyle || ""} ${storyContext?.story?.genre || ""}`.toLowerCase();
+    return s.includes("oil") || s.includes("easel") || s.includes("impasto") || s.includes("poeticpainting");
+  })();
+
+  const resolveSceneAllowPeople = (sc?: StoryFlowSceneItem | null): boolean => {
+    if (typeof sc?.allowPeople === "boolean") return sc.allowPeople;
+    if (storyBackgroundMode === "include_characters") return true;
+    if (storyBackgroundMode === "environment_only") return false;
+    const animBgMode = (sc?.animationData as any)?.background?.mode;
+    if (animBgMode === "include_characters") return true;
+    if (animBgMode === "environment_only") return false;
+    const tmpl = storyContext?.story?.productionConfig?.renderSettings?.templateId;
+    if (tmpl === "nostalgia-montage" || tmpl === "devotional" || tmpl === "poetic-painting") return true;
+    return isOilEaselStory || (storyContext?.characters?.length ?? 0) === 0;
+  };
+
+  const handleChangeStoryBackgroundMode = async (nextMode: BackgroundCompositionModeId) => {
+    if (!selectedStoryId) return;
+    setIsSavingBackgroundMode(true);
+    try {
+      await updateStoryProductionConfig(selectedStoryId, {
+        renderSettings: { backgroundMode: nextMode },
+      });
+      await loadStoryContext(selectedStoryId);
+    } catch (err: any) {
+      console.error("[backgroundMode]", err);
+    } finally {
+      setIsSavingBackgroundMode(false);
+    }
+  };
+
+  const buildOilEaselPrompt = (slots: {
+    subject?: string;
+    pose?: string;
+    symbolicObject?: string;
+    foreground?: string;
+    backgroundColor?: string;
+    subjectColor?: string;
+    accentColor?: string;
+    mood?: string;
+  }) => {
+    const subject = slots.subject?.trim() || "a lone figure in a weathered cloak";
+    const pose = slots.pose?.trim() || "seen from the side";
+    const symbolicObject = slots.symbolicObject?.trim() || "a single crimson rose";
+    const foreground = slots.foreground?.trim() || "A bed of red flowers";
+    const backgroundColor = slots.backgroundColor?.trim() || "warm ochre-gold";
+    const subjectColor = slots.subjectColor?.trim() || "charcoal-black";
+    const accentColor = slots.accentColor?.trim() || "crimson";
+    const mood = slots.mood?.trim() || "Melancholic, poetic, cinematic";
+    return (
+      `A photograph of a large textured oil painting on a wooden artist's easel in a dim studio, close-up, shallow depth of field. ` +
+      `The painting shows ${subject} ${pose}, holding ${symbolicObject} toward the empty space above. ` +
+      `${foreground} fills the bottom edge. ` +
+      `Thick impasto oil paint, visible palette-knife strokes, canvas grain, cracked paint texture. ` +
+      `Soft cloudy ${backgroundColor} background, dark ${subjectColor} figure, one saturated accent color ${accentColor}. ${mood}.`
+    );
+  };
+
+  // -------------------------------------------------------
   // Prompt Synthesizer
   // -------------------------------------------------------
   const handleSynthesizePrompt = async (sceneId: string) => {
     if (!selectedStoryId) return;
     setSynthesizingSceneIds((prev) => ({ ...prev, [sceneId]: true }));
     try {
+      const sceneItem = storyContext?.scenes?.find(
+        (s) => s.sceneId === sceneId || s.id === sceneId,
+      );
       const res = await fetch(`/api/content/scenes/${sceneId}/prompt/synthesize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userInstruction: sceneCustomPrompts[sceneId] || '' }),
+        body: JSON.stringify({
+          userInstruction: sceneCustomPrompts[sceneId] || '',
+          backgroundMode: storyBackgroundMode,
+          allowPeople: resolveSceneAllowPeople(sceneItem),
+          visualStyle: storyContext?.story?.visualStyle,
+          genre: storyContext?.story?.genre,
+          templateId: storyContext?.story?.productionConfig?.renderSettings?.templateId,
+        }),
       });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
@@ -1033,6 +1127,7 @@ export default function GoogleFlowPage() {
       const targetImageId = imageId || sceneItem?.backgroundImageId;
 
       let res: any;
+      const allowPeople = resolveSceneAllowPeople(sceneItem);
       if (
         generationProvider === "google_flow" &&
         targetImageId &&
@@ -1043,6 +1138,8 @@ export default function GoogleFlowPage() {
           sceneId,
           imageId: targetImageId,
           promptOverride: customPrompt?.trim() || undefined,
+          backgroundMode: storyBackgroundMode,
+          allowPeople,
         });
       } else {
         res = await generateBackgroundDirect({
@@ -1051,6 +1148,8 @@ export default function GoogleFlowPage() {
           provider: generationProvider,
           promptOverride: customPrompt?.trim() || undefined,
           aspectRatio: storyContext?.story?.aspectRatio || "16:9",
+          backgroundMode: storyBackgroundMode,
+          allowPeople,
         });
       }
 
@@ -1163,15 +1262,24 @@ export default function GoogleFlowPage() {
         reason: options?.reason,
       });
       if (selectedStoryId) await loadStoryContext(selectedStoryId);
-      setReviewingMasterCharacterId((current) =>
-        current === characterId ? null : current,
-      );
+      if (!options?.regenerate) {
+        setReviewingMasterCharacterId((current) =>
+          current === characterId ? null : current,
+        );
+      }
       setBatchCharSummary(
         result.message || "Master reference marked as rejected.",
       );
       setTimeout(() => setBatchCharSummary(null), 6000);
       if (options?.regenerate) {
-        await handleGenerateCharacterAsset(characterId, "master_reference");
+        const genOk = await handleGenerateCharacterAsset(characterId, "master_reference");
+        if (genOk) {
+          setReviewingMasterCharacterId((current) =>
+            current === characterId ? null : current,
+          );
+        }
+        // On failure, charErrors[characterId] is already set by handleGenerateCharacterAsset;
+        // the modal stays open so the user can see it.
       }
     } catch (err: any) {
       setCharErrors((prev) => ({
@@ -1200,6 +1308,11 @@ export default function GoogleFlowPage() {
       delete next[characterId];
       return next;
     });
+    setCharLastFailedAction((prev) => {
+      const next = { ...prev };
+      delete next[characterId];
+      return next;
+    });
     try {
       const res = await syncCharacterToGoogleFlowDirect(
         selectedStoryId,
@@ -1215,6 +1328,7 @@ export default function GoogleFlowPage() {
         ...prev,
         [characterId]: err.message || "Character synchronization failed.",
       }));
+      setCharLastFailedAction((prev) => ({ ...prev, [characterId]: 'sync' }));
     } finally {
       setSyncingCharIds((prev) => ({ ...prev, [characterId]: false }));
     }
@@ -1248,12 +1362,15 @@ export default function GoogleFlowPage() {
     let fail = 0;
     for (const scId of selectedSceneIdsForBatch) {
       try {
+        const scItem = storyContext?.scenes?.find((s) => s.sceneId === scId || s.id === scId);
         await generateBackgroundDirect({
           storyId: selectedStoryId,
           sceneId: scId,
           provider: generationProvider,
           promptOverride: sceneCustomPrompts[scId]?.trim() || undefined,
           aspectRatio: storyContext?.story?.aspectRatio || "16:9",
+          backgroundMode: storyBackgroundMode,
+          allowPeople: resolveSceneAllowPeople(scItem),
         });
         succ++;
       } catch {
@@ -1336,6 +1453,11 @@ export default function GoogleFlowPage() {
 
     setGeneratingCharIds((prev) => ({ ...prev, [characterId]: true }));
     setCharErrors((prev) => {
+      const next = { ...prev };
+      delete next[characterId];
+      return next;
+    });
+    setCharLastFailedAction((prev) => {
       const next = { ...prev };
       delete next[characterId];
       return next;
@@ -1500,6 +1622,7 @@ export default function GoogleFlowPage() {
           .map((item) => `${item.direction}: ${item.message}`)
           .join(" | ");
         setCharErrors((prev) => ({ ...prev, [characterId]: failureMessage }));
+        setCharLastFailedAction((prev) => ({ ...prev, [characterId]: assetType === 'turnaround' ? 'views' : 'master_reference' }));
 
         if (assetType === "turnaround" && !isSingleDirectionalRegeneration) {
           setBatchCharSummary(
@@ -1516,13 +1639,16 @@ export default function GoogleFlowPage() {
         setBatchCharSummary(`${viewsToGenerate[0]} reference regenerated successfully.`);
         setTimeout(() => setBatchCharSummary(null), 5000);
       }
+      return failedViews.length === 0;
     } catch (err: any) {
       setCharErrors((prev) => ({
         ...prev,
         [characterId]: err.message || "Character generation failed.",
       }));
+      setCharLastFailedAction((prev) => ({ ...prev, [characterId]: assetType === 'turnaround' ? 'views' : 'master_reference' }));
       await loadStoryContext(selectedStoryId).catch(() => {});
       getAllCharacters().then(setCharacters);
+      return false;
     } finally {
       setGeneratingCharIds((prev) => ({ ...prev, [characterId]: false }));
       setCharacterGenerationProgress((prev) => {
@@ -1664,6 +1790,7 @@ export default function GoogleFlowPage() {
     } catch (error: any) {
       failedFrame = error?.message || "Walk-cycle generation failed.";
       setCharErrors((prev) => ({ ...prev, [characterId]: failedFrame || "Walk-cycle generation failed." }));
+      setCharLastFailedAction((prev) => ({ ...prev, [characterId]: 'walk' }));
       await loadStoryContext(selectedStoryId).catch(() => {});
       getAllCharacters().then(setCharacters);
       setBatchCharSummary(
@@ -1764,7 +1891,7 @@ export default function GoogleFlowPage() {
           </h1>
           <p>
             Local Playwright browser companion for human-in-the-loop Google Flow
-            generation. Synthesize character-free environment plates and 8-way
+            generation. Synthesize character-free plates or painted scene art and 8-way
             directional character references with zero cloud lock-in.
           </p>
         </div>
@@ -3282,6 +3409,30 @@ export default function GoogleFlowPage() {
 
                     <div className="flow-toolbar-right-group">
                       <div className="flow-engine-selector-box">
+                        <label className="flow-toolbar-label" title="Choose whether backgrounds exclude characters or paint subjects directly in the artwork">
+                          <span>Scene Art Mode</span>
+                        </label>
+                        <div className="flow-select-wrapper">
+                          <select
+                            className="flow-select flow-provider-select"
+                            value={storyBackgroundMode}
+                            disabled={isSavingBackgroundMode}
+                            onChange={(e) =>
+                              handleChangeStoryBackgroundMode(
+                                e.target.value as BackgroundCompositionModeId,
+                              )
+                            }
+                          >
+                            {BACKGROUND_MODE_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flow-engine-selector-box">
                         <label className="flow-toolbar-label">
                           <SparklesIcon size={13} />
                           <span>Generation Engine</span>
@@ -3754,13 +3905,17 @@ export default function GoogleFlowPage() {
                                     </svg>
                                   </div>
                                   <span className="flow-empty-plate-badge">
-                                    No Background Plate
+                                    {resolveSceneAllowPeople(sc) ? "No Scene Artwork" : "No Background Plate"}
                                   </span>
                                   <small className="flow-empty-plate-desc">
-                                    Character-free environment backdrop
+                                    {resolveSceneAllowPeople(sc)
+                                      ? "Painted scene artwork (includes subject/figure)"
+                                      : "Character-free environment backdrop"}
                                   </small>
                                   <span className="flow-empty-plate-action">
-                                    Click to Generate Plate ⚡
+                                    {resolveSceneAllowPeople(sc)
+                                      ? "Click to Generate Scene Art ⚡"
+                                      : "Click to Generate Plate ⚡"}
                                   </span>
                                 </div>
                               )}
@@ -3826,8 +3981,9 @@ export default function GoogleFlowPage() {
                                   </div>
                                 ) : (
                                   <span className="flow-char-empty-tag">
-                                    🎙️ Voice-Over Narration • Zero Characters on
-                                    Plate
+                                    {resolveSceneAllowPeople(sc)
+                                      ? "🖼️ Subject / Figures Painted in Scene Art"
+                                      : "🎙️ Voice-Over Narration • Zero Characters on Plate"}
                                   </span>
                                 )}
                               </div>
@@ -3923,7 +4079,7 @@ export default function GoogleFlowPage() {
                                     sc.backgroundImageId || undefined,
                                   )
                                 }
-                                title={`Generate character-free plate using ${
+                                title={`Generate ${resolveSceneAllowPeople(sc) ? "scene artwork (characters allowed)" : "character-free plate"} using ${
                                   generationProvider === "gemini_api"
                                     ? "Gemini Imagen 3"
                                     : "Google Flow"
@@ -3935,7 +4091,9 @@ export default function GoogleFlowPage() {
                                     ? "Generating..."
                                     : sc.hasBackground
                                       ? "↻ Regenerate"
-                                      : "✨ Generate Plate"}
+                                      : resolveSceneAllowPeople(sc)
+                                        ? "✨ Generate Scene Art"
+                                        : "✨ Generate Plate"}
                                 </span>
                               </button>
 
@@ -4068,6 +4226,30 @@ export default function GoogleFlowPage() {
                     </div>
 
                     <div className="flow-toolbar-right-group">
+                      <div className="flow-engine-selector-box">
+                        <label className="flow-toolbar-label" title="Choose whether backgrounds exclude characters or paint subjects directly in the artwork">
+                          <span>Scene Art Mode</span>
+                        </label>
+                        <div className="flow-select-wrapper">
+                          <select
+                            className="flow-select flow-provider-select"
+                            value={storyBackgroundMode}
+                            disabled={isSavingBackgroundMode}
+                            onChange={(e) =>
+                              handleChangeStoryBackgroundMode(
+                                e.target.value as BackgroundCompositionModeId,
+                              )
+                            }
+                          >
+                            {BACKGROUND_MODE_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
                       <div className="flow-engine-selector-box">
                         <label className="flow-toolbar-label">
                           <SparklesIcon size={13} />
@@ -4743,14 +4925,21 @@ export default function GoogleFlowPage() {
                                         await reconnectWorker();
                                       } catch {}
                                     }
-                                    await handleGenerateCharacterAsset(
-                                      ch.id,
-                                      "master_reference",
-                                    );
+                                    const lastAction = charLastFailedAction[ch.id];
+                                    if (lastAction === 'sync') {
+                                      await handleSyncCharacterToFlow(ch.id);
+                                    } else if (lastAction === 'walk') {
+                                      // Walk retry re-opens the locomotion UI; no auto-retry here
+                                    } else {
+                                      await handleGenerateCharacterAsset(
+                                        ch.id,
+                                        lastAction === 'views' ? 'turnaround' : 'master_reference',
+                                      );
+                                    }
                                   }}
                                   style={{ flexShrink: 0 }}
                                 >
-                                  Retry
+                                  {charLastFailedAction[ch.id] === 'sync' ? 'Retry Sync' : charLastFailedAction[ch.id] === 'walk' ? 'Retry Walk' : 'Retry'}
                                 </button>
                               </div>
                             )}
@@ -5557,6 +5746,11 @@ export default function GoogleFlowPage() {
 
                 <footer className="flow-master-review-footer">
                   <div className="flow-master-review-footer-note">
+                    {charErrors[reviewChar.id] && (
+                      <p style={{ color: "#f87171", marginBottom: "4px" }}>
+                        {charErrors[reviewChar.id]}
+                      </p>
+                    )}
                     <p>
                       {hasMalformedSavedPrompt
                         ? "This legacy prompt is corrupted or conflicts with the saved identity. Regenerate the master before approval."
@@ -5577,8 +5771,10 @@ export default function GoogleFlowPage() {
                         })
                       }
                     >
-                      {isBusy && generatingCharIds[reviewChar.id]
-                        ? "Regenerating..."
+                      {isBusy
+                        ? generatingCharIds[reviewChar.id]
+                          ? "Regenerating..."
+                          : "Rejecting..."
                         : "Reject / Regenerate"}
                     </button>
                     <button
@@ -5637,7 +5833,36 @@ export default function GoogleFlowPage() {
               activeScene.narration ||
               activeScene.environmentDescription,
           );
-          const synthPrompt = `Create a cinematic 3D storybook illustration of ${activeScene.location}, ${activeScene.timeOfDay}. Storybook animation style, rich natural colors, soft ambient depth of field. ${activeScene.aspectRatio} composition, open central foreground for character animation. Environment backdrop only. No characters, people, figures, text, captions, subtitles, logos or watermarks.`;
+          // Show the script's own visual description; the AI synthesizer will use it as source.
+          // Strip app-added boilerplate so only the director's intent remains.
+          const activeAllowPeople = resolveSceneAllowPeople(activeScene);
+          const rawScriptVisual = activeScene.visualPrompt || activeScene.narration || '';
+          const synthPrompt = (activeAllowPeople
+            ? rawScriptVisual
+            : rawScriptVisual
+                .replace(/^Create (?:a|one) (?:premium )?cinematic (?:3D )?storybook (?:environment )?illustration of\s*/i, '')
+                .replace(/Cinematic 3D storybook animation,?\s*Pixar\s*(?:\/|and)\s*Disney(?: animated)? render style\.?/gi, '')
+                .replace(/(?:Vertical\s+9:16|Cinematic\s+16:9|Square\s+1:1|Vertical\s+4:5)[^.]*\./gi, '')
+                .replace(/Environment only\.?|Backdrop only\.?/gi, '')
+                .replace(/No (?:characters|humans)[^.]*\.?/gi, '')
+          ).trim() || `${activeScene.location}, ${activeScene.timeOfDay} — script visual not set`;
+          const storedSpec = (activeScene.animationData as any)?.background?.paintingSpec || {};
+          const activeSlots = easelSlotsByScene[activeScene.sceneId] || {
+            subject: storedSpec.subject || 'a lone figure in a weathered cloak',
+            pose: storedSpec.pose || 'seen from the side',
+            symbolicObject: storedSpec.symbolicObject || 'a single red rose',
+            foreground: storedSpec.foreground || 'a bed of red flowers',
+            backgroundColor: storedSpec.backgroundColor || 'warm ochre-gold',
+            subjectColor: storedSpec.subjectColor || 'charcoal-black',
+            accentColor: storedSpec.accentColor || 'crimson',
+            mood: storedSpec.mood || 'Melancholic, poetic, cinematic',
+          };
+          const updateEaselSlot = (field: keyof typeof activeSlots, value: string) => {
+            setEaselSlotsByScene((prev) => ({
+              ...prev,
+              [activeScene.sceneId]: { ...activeSlots, [field]: value },
+            }));
+          };
 
           return (
             <div
@@ -5718,8 +5943,9 @@ export default function GoogleFlowPage() {
                   >
                     <label className="flow-toolbar-label" style={{ margin: 0 }}>
                       <span>
-                        Synthesized Environment Prompt (Characters Strictly
-                        Excluded)
+                        {activeAllowPeople
+                          ? "Synthesized Scene Prompt (Characters Included in Artwork)"
+                          : "Synthesized Environment Prompt (Characters Strictly Excluded)"}
                       </span>
                     </label>
                     <button
@@ -5750,29 +5976,100 @@ export default function GoogleFlowPage() {
                   </div>
                 </div>
 
-                {/* Style Presets for Nostalgia / Ghibli */}
+                {/* Style Presets */}
                 <div className="flow-directives-section" style={{ marginBottom: 8 }}>
-                  <label className="flow-toolbar-label"><span>Style Preset (optional — appended to prompt)</span></label>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label className="flow-toolbar-label" style={{ margin: 0 }}><span>Style Preset (optional — appended or applied to prompt)</span></label>
+                    <button
+                      type="button"
+                      className="flow-btn secondary sm"
+                      style={{ fontSize: 10.5, padding: '2px 8px' }}
+                      onClick={() => setShowEaselBuilder((prev) => !prev)}
+                    >
+                      {showEaselBuilder ? 'Hide Easel Builder' : '🖌️ Oil Painting Easel Builder'}
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                     {[
-                      { label: '🎨 Ghibli 90s India', value: 'Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India, golden sunlight, no text, no logos' },
-                      { label: '🌧️ Ghibli Monsoon', value: 'Studio Ghibli style, hand-painted watercolor, 1990s India monsoon, rain-soaked streets, warm grey sky, cozy nostalgia, no text' },
-                      { label: '🌅 Cinematic Golden Hour', value: 'cinematic golden hour, warm amber light, shallow depth of field, painterly realism, 1990s India village, no text' },
-                      { label: '🖼️ Vintage Poster', value: 'vintage Indian travel poster style, flat illustration, warm earthy tones, hand-lettered feel, 1990s India, no text, no logos' },
+                      { label: '🖌️ Oil Painting on Easel', isEasel: true, value: '' },
+                      { label: '🎨 Impasto Oil Paint', isEasel: false, value: 'Thick impasto oil paint, visible palette-knife strokes, canvas grain, cracked paint texture, dramatic chiaroscuro shades of paint, poetic cinematic lighting' },
+                      { label: '🎨 Ghibli 90s India', isEasel: false, value: 'Studio Ghibli style, hand-painted watercolor, warm nostalgic atmosphere, 1990s India, golden sunlight, no text, no logos' },
+                      { label: '🌧️ Ghibli Monsoon', isEasel: false, value: 'Studio Ghibli style, hand-painted watercolor, 1990s India monsoon, rain-soaked streets, warm grey sky, cozy nostalgia, no text' },
+                      { label: '🌅 Cinematic Golden Hour', isEasel: false, value: 'cinematic golden hour, warm amber light, shallow depth of field, painterly realism, 1990s India village, no text' },
+                      { label: '🖼️ Vintage Poster', isEasel: false, value: 'vintage Indian travel poster style, flat illustration, warm earthy tones, hand-lettered feel, 1990s India, no text, no logos' },
                     ].map((preset) => (
                       <button
                         key={preset.label}
                         type="button"
                         style={{ fontSize: 11, padding: '3px 10px', borderRadius: 12, border: '1px solid var(--color-border)', background: 'var(--color-surface)', cursor: 'pointer', color: 'var(--color-text)' }}
-                        onClick={() => setSceneCustomPrompts((prev) => ({
-                          ...prev,
-                          [activeScene.sceneId]: (prev[activeScene.sceneId] ? prev[activeScene.sceneId] + ', ' : '') + preset.value,
-                        }))}
+                        onClick={() => {
+                          if (preset.isEasel) {
+                            const fullEaselPrompt = buildOilEaselPrompt(activeSlots);
+                            setSceneCustomPrompts((prev) => ({
+                              ...prev,
+                              [activeScene.sceneId]: fullEaselPrompt,
+                            }));
+                            setShowEaselBuilder(true);
+                            if (storyBackgroundMode === 'environment_only') {
+                              handleChangeStoryBackgroundMode('include_characters');
+                            }
+                            return;
+                          }
+                          setSceneCustomPrompts((prev) => ({
+                            ...prev,
+                            [activeScene.sceneId]: (prev[activeScene.sceneId] ? prev[activeScene.sceneId] + ', ' : '') + preset.value,
+                          }));
+                        }}
                       >
                         {preset.label}
                       </button>
                     ))}
                   </div>
+
+                  {(showEaselBuilder || isOilEaselStory || Object.keys(storedSpec).length > 0) && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        padding: 10,
+                        borderRadius: 8,
+                        border: '1px solid rgba(217, 119, 6, 0.35)',
+                        background: 'rgba(217, 119, 6, 0.06)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: 11 }}>🖌️ Poetic Oil Painting Prompt Builder (Characters Included)</strong>
+                        <button
+                          type="button"
+                          className="flow-btn primary sm"
+                          style={{ fontSize: 10.5, padding: '3px 10px' }}
+                          onClick={() => {
+                            setSceneCustomPrompts((prev) => ({
+                              ...prev,
+                              [activeScene.sceneId]: buildOilEaselPrompt(activeSlots),
+                            }));
+                            if (storyBackgroundMode === 'environment_only') {
+                              handleChangeStoryBackgroundMode('include_characters');
+                            }
+                          }}
+                        >
+                          Apply Oil-Painting Prompt
+                        </button>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, fontSize: 11 }}>
+                        <input className="flow-input" value={activeSlots.subject} onChange={(e) => updateEaselSlot('subject', e.target.value)} placeholder="Subject (e.g. a lone astronaut)" />
+                        <input className="flow-input" value={activeSlots.pose} onChange={(e) => updateEaselSlot('pose', e.target.value)} placeholder="Pose (e.g. seen from the side, reclining)" />
+                        <input className="flow-input" value={activeSlots.symbolicObject} onChange={(e) => updateEaselSlot('symbolicObject', e.target.value)} placeholder="Symbolic Object (e.g. a single red rose)" />
+                        <input className="flow-input" value={activeSlots.foreground} onChange={(e) => updateEaselSlot('foreground', e.target.value)} placeholder="Foreground (e.g. a bed of red flowers)" />
+                        <input className="flow-input" value={activeSlots.backgroundColor} onChange={(e) => updateEaselSlot('backgroundColor', e.target.value)} placeholder="Background Color (e.g. warm ochre-gold)" />
+                        <input className="flow-input" value={activeSlots.subjectColor} onChange={(e) => updateEaselSlot('subjectColor', e.target.value)} placeholder="Subject Color (e.g. dark charcoal)" />
+                        <input className="flow-input" value={activeSlots.accentColor} onChange={(e) => updateEaselSlot('accentColor', e.target.value)} placeholder="Accent Color (e.g. crimson / marigold)" />
+                        <input className="flow-input" value={activeSlots.mood} onChange={(e) => updateEaselSlot('mood', e.target.value)} placeholder="Mood (e.g. Melancholic, poetic, cinematic)" />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* AI Prompt Synthesizer */}
@@ -5811,15 +6108,25 @@ export default function GoogleFlowPage() {
                   {synthesizedPrompts[activeScene.sceneId] && (() => {
                     const sp = synthesizedPrompts[activeScene.sceneId]!;
                     return (
-                      <div style={{ marginTop: '6px', padding: '8px', background: 'var(--color-surface-raised, #1e1e2e)', borderRadius: '6px', fontSize: '11px' }}>
-                        <div style={{ color: 'var(--color-text-secondary)', marginBottom: '4px' }}>
-                          Synthesized by {sp.model} ({sp.provider})
+                      <div className="flow-synthesized-meta-box">
+                        <div className="flow-synthesized-meta-source">
+                          {sp.fromScriptFallback
+                            ? '⚠ AI unavailable — using script visual directly'
+                            : `✦ Synthesized by ${sp.model} (${sp.provider})`}
                         </div>
+                        {sp.scriptVisualSource && (
+                          <div className="flow-synthesized-corrections" style={{ marginTop: 4 }}>
+                            <div className="flow-synthesized-corrections-title">Script visual used as source:</div>
+                            <div className="flow-synthesized-correction-item" style={{ fontStyle: 'italic', color: 'var(--color-text-secondary)' }}>
+                              {sp.scriptVisualSource.slice(0, 200)}{sp.scriptVisualSource.length > 200 ? '…' : ''}
+                            </div>
+                          </div>
+                        )}
                         {sp.corrections.length > 0 && (
-                          <div>
-                            <div style={{ color: 'var(--color-warning, #f5a623)', marginBottom: '2px' }}>Corrections made:</div>
+                          <div className="flow-synthesized-corrections">
+                            <div className="flow-synthesized-corrections-title">Corrections made:</div>
                             {sp.corrections.map((c, i) => (
-                              <div key={i} style={{ color: 'var(--color-text-secondary)', paddingLeft: '8px' }}>• {c}</div>
+                              <div key={i} className="flow-synthesized-correction-item">• {c}</div>
                             ))}
                           </div>
                         )}
@@ -5834,7 +6141,9 @@ export default function GoogleFlowPage() {
                       display: "block",
                     }}
                   >
-                    Characters and living figures are automatically excluded from plate generation.
+                    {activeAllowPeople
+                      ? "Characters and painted figures are included directly in the scene artwork (upper space preserved for poetic captions)."
+                      : "Characters and living figures are automatically excluded from plate generation."}
                   </small>
                 </div>
 
