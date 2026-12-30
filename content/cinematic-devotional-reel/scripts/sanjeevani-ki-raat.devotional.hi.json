@@ -1,0 +1,214 @@
+{
+  "title": "संजीवनी की रात",
+  "hook": "एक रात, एक पर्वत, और हनुमान जी का संकल्प",
+  "templateId": "devotional",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "referenceCharacters": [
+    {
+      "id": "hanuman",
+      "image": "sample-images/characters/hanuman.png",
+      "look": "Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada"
+    },
+    {
+      "id": "ram",
+      "image": "sample-images/characters/ram.png",
+      "look": "Ram: blue skin, tall golden crown, yellow silk dhoti, pearl necklace, bow and quiver of arrows"
+    },
+    {
+      "id": "lakshman",
+      "image": "sample-images/characters/lakshman.png",
+      "look": "Lakshman: fair skin, smaller golden crown, saffron dhoti, bow and quiver of arrows"
+    },
+    {
+      "id": "sushena",
+      "image": "sample-images/characters/sushena.png",
+      "look": "Sushena: elderly vaidya, long white beard, white dhoti and shawl, rudraksha beads"
+    },
+    {
+      "id": "vanara",
+      "image": "sample-images/characters/vanara.png",
+      "look": "vanara soldiers: brown fur, red dhotis, gold armbands, spears and saffron flags"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "sanjeevani-1",
+      "title": "शक्ति बाण",
+      "durationMs": 3500,
+      "camera": "slow-zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "lakshman"
+      ],
+      "background": {
+        "prompt": "Battlefield at dusk near Lanka, a glowing divine shakti weapon streaking across a red-orange sky toward Lakshman holding his bow, no blood, dramatic but not graphic, same character designs as the reference images (Lakshman: fair skin, smaller golden crown, saffron dhoti, bow and quiver of arrows), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-2",
+      "title": "युद्ध शिविर की रात",
+      "durationMs": 3500,
+      "camera": "slow-zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "lakshman",
+        "ram",
+        "vanara"
+      ],
+      "background": {
+        "prompt": "Night war camp near the Lanka shore, Lakshman lying unconscious on a deer-skin mat, Lord Ram kneeling beside him in sorrow, oil lamps and campfire glow, vanara soldiers watching quietly in the background, same character designs as the reference images (Lakshman: fair skin, smaller golden crown, saffron dhoti, bow and quiver of arrows; Ram: blue skin, tall golden crown, yellow silk dhoti, pearl necklace, bow and quiver of arrows; vanara soldiers: brown fur, red dhotis, gold armbands, spears and saffron flags), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-3",
+      "title": "वैद्य सुषेण",
+      "durationMs": 3500,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "sushena",
+        "hanuman"
+      ],
+      "background": {
+        "prompt": "Vaidya Sushena pointing north toward distant Himalayan peaks, Lord Hanuman bowing with folded hands before him, lamp light, starry sky, same character designs as the reference images (Sushena: elderly vaidya, long white beard, white dhoti and shawl, rudraksha beads; Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-4",
+      "title": "आकाश की ओर छलांग",
+      "durationMs": 3000,
+      "camera": "tilt-up",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "hanuman"
+      ],
+      "background": {
+        "prompt": "Lord Hanuman leaping from the shore into the starry night sky, gada in hand, his body glowing gold against the dark blue sky, ocean waves below, same character designs as the reference images (Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-5",
+      "title": "बादलों के पार",
+      "durationMs": 3000,
+      "camera": "pan-right",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "hanuman"
+      ],
+      "background": {
+        "prompt": "Lord Hanuman flying above silver moonlit clouds, snowy Himalayan range appearing on the horizon, wind trailing behind him, vast and peaceful night, same character designs as the reference images (Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-6",
+      "title": "द्रोणागिरि पर्वत",
+      "durationMs": 3500,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "hanuman"
+      ],
+      "background": {
+        "prompt": "Lord Hanuman standing on a snowy Himalayan peak at night, the whole mountain covered in softly glowing magical herbs, moon behind him, he looks around searching, same character designs as the reference images (Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-7",
+      "title": "पर्वत उठा लिया",
+      "durationMs": 3500,
+      "camera": "zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "hanuman"
+      ],
+      "background": {
+        "prompt": "Giant Lord Hanuman lifting the entire glowing Dronagiri mountain on his right palm, snow and clouds swirling around, determined calm face, low heroic angle, same character designs as the reference images (Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-8",
+      "title": "वापसी की उड़ान",
+      "durationMs": 3000,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "hanuman"
+      ],
+      "background": {
+        "prompt": "Lord Hanuman flying across the moonlit ocean carrying the glowing mountain on his palm, the eastern sky just starting to turn pink, Lanka shore ahead, same character designs as the reference images (Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "sanjeevani-9",
+      "title": "सूर्योदय से पहले",
+      "durationMs": 4000,
+      "camera": "slow-zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "lakshman",
+        "ram",
+        "hanuman",
+        "vanara"
+      ],
+      "background": {
+        "prompt": "First golden light of dawn over the war camp, Lakshman opening his eyes, Lord Ram embracing Lord Hanuman with tears of joy, the glowing mountain behind them, a vast vanara army cheering with raised spears and saffron flags, same character designs as the reference images (Lakshman: fair skin, smaller golden crown, saffron dhoti, bow and quiver of arrows; Ram: blue skin, tall golden crown, yellow silk dhoti, pearl necklace, bow and quiver of arrows; Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada; vanara soldiers: brown fur, red dhotis, gold armbands, spears and saffron flags), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    }
+  ]
+}

@@ -198,6 +198,8 @@ export interface ParsedScene {
   dialogue: ParsedDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
+  /** Cinematic devotional: ids from referenceCharacters painted into this shot (only these go to Flow). */
+  charactersInShot?: string[];
   voiceOnlyCharacters?: string[];
   cameraDirection?: string;
   transition?: string;
@@ -233,6 +235,8 @@ export interface StoryboardIntermediateRepresentation {
   backgroundMode?: string;
   characters: Array<{ name: string; role?: string; description?: string; voice?: string; species?: string; age?: string; voiceAge?: string; appearance?: any; characterKey?: string; aliases?: string[]; gender?: string; personality?: string; assetNeeds?: { onScreen?: boolean; expressions?: string[]; canonicalViews?: string[]; walks?: string[] } }>;
   scenes: ParsedScene[];
+  /** Cinematic devotional: one Flow master reference per character. */
+  referenceCharacters?: Array<{ id: string; image?: string; look: string }>;
   warnings: ScriptWarning[];
   originalText: string;
   schemaVersion?: string;

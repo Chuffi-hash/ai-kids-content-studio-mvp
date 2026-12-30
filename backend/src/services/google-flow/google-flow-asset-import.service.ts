@@ -39,6 +39,8 @@ export interface ImportAssetOptions {
   fit?: "cover" | "contain";
   /** When true, skip updating the scene's imageUrl/animationData (used for shot-only imports). */
   skipSceneUpdate?: boolean;
+  /** Mark the new background version active (default true). Image 2 of a Flow pair is saved inactive. */
+  makeActive?: boolean;
   prompt?: string;
   cameraDirection?: string;
   aspectRatio?: "16:9" | "9:16" | "1:1" | "4:5" | string;
@@ -511,7 +513,7 @@ export class GoogleFlowAssetImportService {
             : {}),
         },
         status: "completed",
-        makeActive: true,
+        makeActive: options.makeActive !== false,
       });
 
       const updatedAnimData = {

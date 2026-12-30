@@ -6,6 +6,7 @@ import { resolveAssetUrl } from '../../utils/urlHelper';
 import { fetchMusicTracks, uploadAudioFile, MusicTrackInfo } from '../../services/editor.service';
 import { Character, getAllCharacters } from '../../services/character.service';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { ReelSongTitleSettings } from './ReelSongTitleSettings';
 import {
   ClapperboardIcon,
   UsersIcon,
@@ -42,13 +43,15 @@ interface LeftAssetPanelProps {
   onRegenerateScene?: (sceneId: string) => Promise<void>;
   onGenerateImage: (sceneId: string) => Promise<void>;
   onGenerateVoice: (sceneId: string) => Promise<void>;
-  onGenerateVideo: (sceneId: string, workflow?: 'ffmpeg' | 'ai') => Promise<void>;
+  onGenerateVideo: (sceneId: string, workflow?: 'ffmpeg' | 'ai' | 'flow') => Promise<void>;
   onToggleCharacterForScene: (characterId: string, sceneId: string) => void;
   onSelectMediaForScene: (sceneId: string, mediaUrl: string, type: 'image' | 'video') => void;
   selectedMusic: string | null;
   onSelectMusic: (musicTrack: string | null) => void;
   musicVolume: number;
   onMusicVolumeChange: (volume: number) => void;
+  /** Called after the reel title / song start is saved (refreshes preview). */
+  onSongTitleSaved?: () => void;
   generatingImageForScene: string | null;
   generatingVoiceForScene: string | null;
   generatingVideoForScene: string | null;
@@ -91,6 +94,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   onSelectMusic,
   musicVolume,
   onMusicVolumeChange,
+  onSongTitleSaved,
   generatingImageForScene,
   generatingVoiceForScene,
   generatingVideoForScene,
@@ -245,6 +249,7 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
         { id: 'gentle-storybook', label: 'Gentle Storybook (Calm & Warm)', isPreset: true },
         { id: 'playful-adventure', label: 'Playful Adventure (Upbeat & Cheerful)', isPreset: true },
         { id: 'whimsical-forest', label: 'Whimsical Forest (Magical & Light)', isPreset: true },
+        { id: 'soft-piano-calm', label: 'Soft Piano (Calm & Cinematic)', isPreset: true },
         { id: 'none', label: 'No Background Music (Voice Only)', isPreset: true },
       ]);
     } finally {
@@ -1240,6 +1245,11 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                 style={{ marginTop: '8px' }}
               />
             </div>
+            <ReelSongTitleSettings
+              storyId={(story as any)?.storyId || (story as any)?.id}
+              storyTitle={story?.title}
+              onSaved={onSongTitleSaved}
+            />
           </>
         )}
       </div>

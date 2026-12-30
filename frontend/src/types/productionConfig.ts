@@ -88,6 +88,12 @@ export interface RenderSettingsConfig {
   captionPosition?: "top" | "middle" | "bottom";
   backgroundMusic?: string | null;
   musicVolume?: number;
+  /** Where in the song playback starts (ms). */
+  musicStartMs?: number;
+  /** Fade the song out over the last N ms of the video. */
+  musicFadeOutMs?: number;
+  /** One title over the whole video (top safe zone). null = off. */
+  titleOverlay?: { text: string; fontSize?: number; color?: string } | null;
 }
 
 export interface VideoProductionConfig {

@@ -14,8 +14,9 @@ export type VideoTemplateId =
   | 'mystery'
   | 'nostalgia-montage'
   | 'devotional'
-  | 'poetic-painting';
-export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  | 'poetic-painting'
+  | 'cinematic-reel';
+export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
 export type TemplateDecorStyle = 'playful' | 'moral' | 'educational' | 'nursery' | 'cinematic';
 
 export interface VideoTemplate {
@@ -217,6 +218,21 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     decorStyle: 'cinematic',
     tagLabel: 'Poetic Canvas',
     defaultCaptionPosition: 'top',
+    hideCutoutCharacters: true,
+    showIntroCard: false,
+    showOutroCard: false,
+  },
+  {
+    id: 'cinematic-reel',
+    label: 'Cinematic Reel',
+    description: 'Calm cinematic reel with centred serif text that fades in and out. No intro/outro, no cut-out characters.',
+    subtitleTheme: 'cinematic-serif',
+    titleColor: '#ffffff',
+    titleBadgeBg: 'rgba(0, 0, 0, 0.45)',
+    titleBadgeBorder: 'rgba(255, 255, 255, 0.2)',
+    decorStyle: 'cinematic',
+    tagLabel: 'Cinematic',
+    defaultCaptionPosition: 'middle',
     hideCutoutCharacters: true,
     showIntroCard: false,
     showOutroCard: false,

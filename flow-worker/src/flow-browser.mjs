@@ -1,6 +1,7 @@
 import { chromium } from "playwright";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -371,6 +372,8 @@ export class FlowBrowserWorker {
     this.tabMetadataWriteChains = new WeakMap();
     this.activeJobsByRole = new Map();
     this.jobs = new Map();
+    // jobId -> Google Flow's second image bytes, held until it is imported (not on the job: jobs go out as JSON).
+    this.pairSecondImages = new Map();
     this.activeJobId = null;
     this.profileDir = getDefaultFlowProfileDir();
     this.downloadDir = path.resolve(
@@ -2254,6 +2257,11 @@ export class FlowBrowserWorker {
         googleFlowVersion: typeof input.googleFlowVersion === "number" ? input.googleFlowVersion : undefined,
         shotId: input.shotId ? String(input.shotId) : undefined,
         flowCharacterNames: Array.isArray(input.flowCharacterNames) ? input.flowCharacterNames : undefined,
+        // Scene image-to-video: Videos mode + the scene still uploaded as the start frame.
+        mediaType: input.mediaType === "video" ? "video" : "still",
+        startFramePath: input.mediaType === "video" ? validateStartFramePath(input.startFramePath) : undefined,
+        // Which of the scene's two Flow images this video starts from (1 or 2).
+        pairSlot: input.pairSlot === 1 || input.pairSlot === 2 ? input.pairSlot : undefined,
         status: "created",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -2448,6 +2456,7 @@ export class FlowBrowserWorker {
 
   setJobTerminal(job, terminalStatus, error = undefined, message = undefined) {
     if (!job) return;
+    this.pairSecondImages?.delete(job.id);
     const prevStatus = job.status;
     if (
       prevStatus === terminalStatus &&
@@ -3064,7 +3073,7 @@ export class FlowBrowserWorker {
             typeof response.request === "function" ? response.request() : null;
           if (request && typeof request.resourceType === "function") {
             const rType = request.resourceType();
-            const allowedTypes = job?.targetType === "overlay"
+            const allowedTypes = job?.targetType === "overlay" || job?.mediaType === "video"
               ? ["image", "media", "video", "fetch", "xhr"]
               : ["image", "fetch", "xhr"];
             if (!allowedTypes.includes(rType)) return;
@@ -3077,7 +3086,7 @@ export class FlowBrowserWorker {
             .trim()
             .toLowerCase();
           const allowedMimes =
-            job?.targetType === "overlay"
+            job?.targetType === "overlay" || job?.mediaType === "video"
               ? ["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"]
               : ["image/png", "image/jpeg", "image/webp"];
           if (!allowedMimes.includes(mimeType)) {
@@ -3091,7 +3100,7 @@ export class FlowBrowserWorker {
           if (!Buffer.isBuffer(body) || body.length <= 500) {
             return;
           }
-          const maxBytes = job?.targetType === "overlay" ? MAX_OVERLAY_MEDIA_BYTES : MAX_IMAGE_BYTES;
+          const maxBytes = job?.targetType === "overlay" || job?.mediaType === "video" ? MAX_OVERLAY_MEDIA_BYTES : MAX_IMAGE_BYTES;
           if (body.length > maxBytes) {
             return;
           }
@@ -4557,7 +4566,7 @@ export class FlowBrowserWorker {
 
     await this.fillFlowPrompt(page, promptEditor.locator, job.prompt);
 
-    if (job.targetType === "overlay" && job.mediaType === "video") {
+    if (job.mediaType === "video") {
       try {
         const videoModeBtn = getFirstLocator(
           page.locator(
@@ -4581,6 +4590,20 @@ export class FlowBrowserWorker {
     job.status = "prompt_filled";
     job.message = "Prompt populated into Google Flow Agent box.";
     this.touch(job);
+
+    // Image-to-video: upload the scene still as the start frame.
+    if (job.mediaType === "video" && job.startFramePath) {
+      try {
+        await this.attachCharacterReferences(page, { ...job, uploadedReferences: [job.startFramePath] });
+        job.message = "Start frame attached for image-to-video.";
+        this.touch(job);
+      } catch (frameErr) {
+        throw new Error(
+          "FLOW_START_FRAME_ATTACH_FAILED: Could not upload the scene image as the video start frame. " +
+            (frameErr instanceof Error ? frameErr.message : String(frameErr)),
+        );
+      }
+    }
 
     // Attach character references for shot generation jobs
     if (Array.isArray(job.flowCharacterNames) && job.flowCharacterNames.length > 0) {
@@ -7640,10 +7663,12 @@ export class FlowBrowserWorker {
         "Generation in progress in Google Flow. Waiting for rendered output...";
       this.touch(job);
 
-      const maxWaitMs = job.targetType === "overlay" && job.mediaType === "video" ? 150000 : 90000;
+      const maxWaitMs = job.mediaType === "video" ? 150000 : 90000;
       const startTime = Date.now();
       const pollIntervalMs = 1500;
       let targetOutput = null;
+      // Flow's second image for a scene image job (kept off the job: it holds page locators).
+      let pairSecondOutput = null;
 
       while (Date.now() - startTime < maxWaitMs) {
         if (
@@ -7655,18 +7680,40 @@ export class FlowBrowserWorker {
           return;
         }
 
-        const newOutputs = await this.collectNewAgentOutputs(job, page, baseline);
+        let newOutputs = await this.collectNewAgentOutputs(job, page, baseline);
         if (newOutputs.length > 0) {
-          if (newOutputs.length > 1) {
-            const err = new Error(
-              `OUTPUT_COUNT_MISMATCH: Expected exactly 1 generated image, received ${newOutputs.length}.`,
-            );
+          // Flow paints its two images one after the other. Wait for the second until
+          // Flow's reply is finished (its action bar appears), at most FLOW_PAIR_WAIT_MS.
+          if (acceptsFlowImagePair(job) && newOutputs.length === 1) {
+            const pairWaitStarted = Date.now();
+            while (Date.now() - pairWaitStarted < FLOW_PAIR_WAIT_MS && newOutputs.length < 2) {
+              if (await isAgentReplyFinished(newOutputs[0])) {
+                // One last look: the second tile can land in the same frame as the bar.
+                newOutputs = await this.collectNewAgentOutputs(job, page, baseline);
+                break;
+              }
+              await new Promise((r) => setTimeout(r, 1000));
+              newOutputs = await this.collectNewAgentOutputs(job, page, baseline);
+            }
+            this.emitLifecycleLog("FLOW_IMAGE_PAIR_WAIT_DONE", job, {
+              outputs: newOutputs.length,
+              waitedMs: Date.now() - pairWaitStarted,
+            });
+          }
+          let selectedOutputs;
+          try {
+            selectedOutputs = selectGenerationOutputs(job, newOutputs);
+          } catch (err) {
             job.status = "failed";
             job.error = err.message;
             this.touch(job);
             throw err;
           }
-          targetOutput = newOutputs[0];
+          targetOutput = selectedOutputs[0];
+          pairSecondOutput = selectedOutputs[1] || null;
+          if (pairSecondOutput) {
+            this.emitLifecycleLog("FLOW_IMAGE_PAIR_DETECTED", job, { outputs: selectedOutputs.length });
+          }
           job.status = "output_detected";
           this.emitLifecycleLog("OUTPUT_DETECTED", job);
           job.message = "New generation output tile identified in Google Flow.";
@@ -7683,7 +7730,7 @@ export class FlowBrowserWorker {
         job.message = "Downloading new asset from Google Flow...";
         this.touch(job);
 
-        if (job.targetType === "overlay" && targetOutput.mediaType === "video" && targetOutput.sourceUrl) {
+        if ((job.targetType === "overlay" || job.mediaType === "video") && targetOutput.mediaType === "video" && targetOutput.sourceUrl) {
           try {
             const capturedVideo = this.findCapturedOutput(targetOutput, job.capturedImageResponses);
             let videoBuf = capturedVideo?.buffer || null;
@@ -7743,6 +7790,12 @@ export class FlowBrowserWorker {
           if (dlResult.googleFlowImageSourceUrl) job.googleFlowImageSourceUrl = dlResult.googleFlowImageSourceUrl;
           this.touch(job);
 
+          if (pairSecondOutput) {
+            job.message = "Downloading Google Flow's second image...";
+            this.pairSecondImages.set(job.id, await this.collectSecondPairImage(job, page, pairSecondOutput));
+            pairSecondOutput = null;
+          }
+
           await this.importDownloadedAsset(job, dlResult.buffer, {
             mimeType: dlResult.mimeType,
             extension: dlResult.fileName.split(".").pop(),
@@ -7769,7 +7822,7 @@ export class FlowBrowserWorker {
             job.capturedImageResponses,
           );
           if (match && match.buffer && match.buffer.length > 500) {
-            const isOverlay = job.targetType === "overlay" || job.pageRole === FLOW_TAB_ROLES.OVERLAY;
+            const isOverlay = job.targetType === "overlay" || job.pageRole === FLOW_TAB_ROLES.OVERLAY || job.mediaType === "video";
             const detected = isOverlay ? detectMediaType(match.buffer) : detectImageType(match.buffer);
             const dims = parseImageDimensions(match.buffer);
             const dimsValid = detected?.kind === "video" || (dims.width >= 32 && dims.height >= 32);
@@ -7841,6 +7894,11 @@ export class FlowBrowserWorker {
                   height: dims.height,
                 },
               );
+
+              if (pairSecondOutput) {
+                this.pairSecondImages.set(job.id, await this.collectSecondPairImage(job, page, pairSecondOutput));
+                pairSecondOutput = null;
+              }
 
               // Import even if editor cleanup failed: preserve the valid image.
               // The next prepareJob() will retry Done and refuse to submit a
@@ -8437,6 +8495,94 @@ export class FlowBrowserWorker {
     }
   }
 
+  /**
+   * Download Flow's second output for a scene image job. Uses the same native
+   * download as image 1 when the Flow editor closed cleanly, else the captured
+   * network response. Returns { buffer, mimeType, extension, refs } or null.
+   */
+  async collectSecondPairImage(job, page, output) {
+    if (!output) return null;
+    try {
+      if (job.flowSessionReady !== false) {
+        const dl = await downloadFlowImage({
+          page,
+          job: { ...job },
+          output,
+          timeoutMs: 30000,
+          downloadDir: this.downloadDir,
+          logger: console,
+        }).catch((err) => {
+          console.warn("[FlowBrowser] Second Flow image download notice:", err.message);
+          return null;
+        });
+        if (dl?.success && Buffer.isBuffer(dl.buffer) && dl.buffer.length > 0) {
+          if (dl.editorClosed !== true) job.flowSessionReady = false;
+          return {
+            buffer: dl.buffer,
+            mimeType: dl.mimeType,
+            extension: (dl.fileName || "image.png").split(".").pop(),
+            refs: {
+              googleFlowEditId: dl.googleFlowEditId,
+              googleFlowEditUrl: dl.googleFlowEditUrl,
+              googleFlowImageId: dl.googleFlowImageId,
+              googleFlowImageRef: dl.googleFlowImageRef,
+              googleFlowImageSourceUrl: dl.googleFlowImageSourceUrl,
+            },
+          };
+        }
+      }
+      if (Array.isArray(job.pendingImageCaptures) && job.pendingImageCaptures.length > 0) {
+        await Promise.all(job.pendingImageCaptures).catch(() => {});
+      }
+      const match = this.findCapturedOutput(output, job.capturedImageResponses);
+      const detected = match?.buffer ? detectImageType(match.buffer) : null;
+      const dims = detected ? parseImageDimensions(match.buffer) : null;
+      if (detected && dims && dims.width >= 32 && dims.height >= 32) {
+        return {
+          buffer: match.buffer,
+          mimeType: detected.mimeType,
+          extension: detected.extension,
+          refs: { googleFlowImageSourceUrl: output.sourceUrl || null },
+        };
+      }
+    } catch (err) {
+      console.warn("[FlowBrowser] Second Flow image collection notice:", err.message);
+    }
+    this.emitLifecycleLog("FLOW_SECOND_IMAGE_UNAVAILABLE", job, { sourceUrl: output.sourceUrl || null });
+    return null;
+  }
+
+  /** Import the second Flow image with pairSlot 2. Returns true when the backend saved it. */
+  async importSecondPairImage(job) {
+    const second = this.pairSecondImages.get(job.id);
+    if (!second?.buffer || !job.sceneId) return false;
+    try {
+      const dims = parseImageDimensions(second.buffer);
+      const dataUri = "data:" + second.mimeType + ";base64," + second.buffer.toString("base64");
+      const res = await fetch(this.backendUrl + "/api/background-studio/import-flow", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(
+          buildBackgroundImportBody(job, dataUri, { mimeType: second.mimeType, extension: second.extension }, dims, 2, second.refs),
+        ),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || payload.success !== true) {
+        throw new Error(payload.message || "HTTP " + res.status);
+      }
+      job.pairSecondAsset = payload.asset || null;
+      this.emitLifecycleLog("FLOW_SECOND_IMAGE_IMPORTED", job, { assetId: payload.asset?.id });
+      return true;
+    } catch (err) {
+      console.warn("[FlowBrowser] Second Flow image import failed (image 1 kept):", err.message);
+      this.emitLifecycleLog("FLOW_SECOND_IMAGE_IMPORT_FAILED", job, { error: err.message });
+      return false;
+    } finally {
+      // Do not keep image bytes on the job after the import.
+      this.pairSecondImages.delete(job.id);
+    }
+  }
+
   async importDownloadedAsset(job, buffer, imageType) {
     this.emitLifecycleLog("IMPORT_STARTED", job);
     console.log(
@@ -8523,6 +8669,33 @@ export class FlowBrowserWorker {
         return;
       }
 
+      if (job.targetType === "background" && job.mediaType === "video") {
+        if (!job.sceneId) {
+          throw new Error("FLOW_BACKGROUND_SCENE_ID_REQUIRED: Scene video import requires sceneId.");
+        }
+        const payload = buildSceneVideoImportPayload(job, dataUri, imageType);
+        let vidResponse;
+        try {
+          vidResponse = await fetch(
+            this.backendUrl + "/api/content/scenes/" + encodeURIComponent(job.sceneId) + "/video/flow-import",
+            { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) },
+          );
+        } catch (uploadErr) {
+          throw new Error(
+            "Backend scene video upload network error: " +
+              (uploadErr instanceof Error ? uploadErr.message : String(uploadErr)),
+          );
+        }
+        const vidPayload = await vidResponse.json().catch(() => ({}));
+        if (!vidResponse.ok || vidPayload.success !== true) {
+          throw new Error(vidPayload.message || "Backend scene video import failed with HTTP " + vidResponse.status + ".");
+        }
+        job.importResult = vidPayload;
+        job.detectedMimeType = imageType.mimeType;
+        this.setJobTerminal(job, "completed", undefined, "Scene video generated in Google Flow and attached to the scene.");
+        return;
+      }
+
       const isBackgroundJob =
         job.targetType === "background" ||
         (!job.targetType && !job.characterId && Boolean(job.sceneId));
@@ -8538,37 +8711,7 @@ export class FlowBrowserWorker {
             {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                sceneId: job.sceneId,
-                storyId: job.storyId,
-                shotId: job.shotId || null,
-                imageBufferOrBase64: dataUri,
-                aspectRatio: job.aspectRatio || "16:9",
-                filename:
-                  "flow-bg-" +
-                  (job.sceneId || job.id) +
-                  "." +
-                  imageType.extension,
-                notes:
-                  "Imported from Google Flow via Playwright loopback worker",
-                prompt: job.prompt,
-                generationJobId: job.id,
-                flowProjectId: job.flowProjectId || job.googleFlowProjectId,
-                googleFlowProjectId: job.googleFlowProjectId || job.flowProjectId,
-                googleFlowEditId: job.googleFlowEditId,
-                googleFlowEditUrl: job.googleFlowEditUrl,
-                googleFlowPrompt: job.prompt || job.googleFlowPrompt,
-                googleFlowParentAssetId: job.googleFlowParentAssetId,
-                googleFlowVersion: job.googleFlowVersion,
-                googleFlowImageId: job.googleFlowImageId ?? null,
-                googleFlowImageRef: job.googleFlowImageRef || null,
-                googleFlowImageSourceUrl: job.googleFlowImageSourceUrl || null,
-                provider: "google_flow",
-                ...(job.model ? { model: job.model } : {}),
-                mimeType: imageType.mimeType,
-                width: dims.width,
-                height: dims.height,
-              }),
+              body: JSON.stringify(buildBackgroundImportBody(job, dataUri, imageType, dims)),
             },
           );
         } catch (uploadErr) {
@@ -8629,11 +8772,16 @@ export class FlowBrowserWorker {
             timestamp: new Date().toISOString(),
           }),
         );
+        // Google Flow's second image: saved next to image 1 (the scene uses both by default).
+        // A failure here never fails the job; image 1 is already on the scene.
+        const pairedSecond = await this.importSecondPairImage(job);
         this.setJobTerminal(
           job,
           "completed",
           undefined,
-          "Background image downloaded and applied to scene successfully.",
+          pairedSecond
+            ? "Both Google Flow images downloaded and applied to the scene (using both)."
+            : "Background image downloaded and applied to scene successfully.",
         );
         return;
       }
@@ -8851,4 +8999,122 @@ export class FlowBrowserWorker {
       b.createdAt.localeCompare(a.createdAt),
     );
   }
+}
+
+/** Start frame for a scene image-to-video job: an existing local PNG/JPEG/WebP file. */
+export function validateStartFramePath(raw) {
+  const value = String(raw || "").trim();
+  if (!value) throw new Error("startFramePath is required for scene video jobs.");
+  if (!path.isAbsolute(value)) throw new Error("startFramePath must be an absolute path.");
+  if (!/\.(png|jpe?g|webp)$/i.test(value)) throw new Error("startFramePath must be a PNG, JPEG or WebP image.");
+  if (!fsSync.existsSync(value)) throw new Error("startFramePath does not exist: " + value);
+  return value;
+}
+
+/** Body for POST /api/content/scenes/:sceneId/video/flow-import. */
+export function buildSceneVideoImportPayload(job, dataUri, mediaInfo) {
+  return {
+    sceneId: job.sceneId,
+    storyId: job.storyId,
+    mediaData: dataUri,
+    mimeType: mediaInfo?.mimeType,
+    filename: "flow-scene-video-" + (job.sceneId || job.id) + "." + (mediaInfo?.extension || "mp4"),
+    prompt: job.prompt,
+    generationJobId: job.id,
+    googleFlowProjectId: job.googleFlowProjectId || job.flowProjectId,
+    provider: "google_flow",
+    ...(job.pairSlot ? { pairSlot: job.pairSlot } : {}),
+  };
+}
+
+/** Longest wait for Flow's second image after the first one appears. */
+export const FLOW_PAIR_WAIT_MS = 30000;
+
+/**
+ * True when the Flow agent reply holding this output tile is finished: Flow adds
+ * its action bar (thumbs up/down, copy) under a reply once the reply is complete.
+ * False while it is still working, or when the page structure is unknown.
+ */
+export async function isAgentReplyFinished(output) {
+  const el = output?.imageLocator || output?.optionLocator;
+  if (!el || typeof el.evaluate !== "function") return false;
+  try {
+    return Boolean(
+      await el.evaluate((node) => {
+        const reply = node.closest(".agent-message-content");
+        return Boolean(reply && reply.querySelector("flow-chat-message-action-bar"));
+      }),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Google Flow makes two images per prompt. A new scene background image keeps
+ * both (the second is imported with pairSlot 2). Every other job still takes
+ * exactly one output: characters, overlays, videos, shots and editor regenerations.
+ */
+export function acceptsFlowImagePair(job) {
+  return Boolean(
+    job &&
+      job.targetType === "background" &&
+      job.mediaType !== "video" &&
+      !job.shotId &&
+      !job.characterId &&
+      !job.isRegeneration,
+  );
+}
+
+/** The outputs to download: one, or two for a scene image job. Throws on any other count. */
+export function selectGenerationOutputs(job, outputs) {
+  const list = Array.isArray(outputs) ? outputs : [];
+  const max = acceptsFlowImagePair(job) ? 2 : 1;
+  if (list.length === 0 || list.length > max) {
+    const err = new Error(
+      `OUTPUT_COUNT_MISMATCH: Expected ${max === 2 ? "1 or 2 generated images" : "exactly 1 generated image"}, received ${list.length}.`,
+    );
+    err.code = "OUTPUT_COUNT_MISMATCH";
+    throw err;
+  }
+  return list.slice(0, max);
+}
+
+/** Body for POST /api/background-studio/import-flow (pairSlot 2 = the second Flow image). */
+export function buildBackgroundImportBody(job, dataUri, imageType, dims, pairSlot, secondRefs) {
+  // Image 2 has its own Flow edit/image ids (from its own download), never image 1's.
+  const refs = pairSlot === 2 ? secondRefs || {} : job;
+  return {
+    sceneId: job.sceneId,
+    storyId: job.storyId,
+    shotId: job.shotId || null,
+    imageBufferOrBase64: dataUri,
+    aspectRatio: job.aspectRatio || "16:9",
+    filename:
+      "flow-bg-" +
+      (job.sceneId || job.id) +
+      (pairSlot === 2 ? "-2" : "") +
+      "." +
+      imageType.extension,
+    notes: "Imported from Google Flow via Playwright loopback worker",
+    prompt: job.prompt,
+    generationJobId: job.id,
+    flowProjectId: job.flowProjectId || job.googleFlowProjectId,
+    googleFlowProjectId: job.googleFlowProjectId || job.flowProjectId,
+    googleFlowEditId: refs.googleFlowEditId,
+    googleFlowEditUrl: refs.googleFlowEditUrl,
+    googleFlowPrompt: job.prompt || job.googleFlowPrompt,
+    googleFlowParentAssetId: job.googleFlowParentAssetId,
+    // Image 2 takes the next version number the backend gives it.
+    googleFlowVersion: pairSlot === 2 ? undefined : job.googleFlowVersion,
+    googleFlowImageId: refs.googleFlowImageId ?? null,
+    googleFlowImageRef: refs.googleFlowImageRef || null,
+    googleFlowImageSourceUrl: refs.googleFlowImageSourceUrl || null,
+    provider: "google_flow",
+    ...(job.model ? { model: job.model } : {}),
+    mimeType: imageType.mimeType,
+    width: dims.width,
+    height: dims.height,
+    ...(pairSlot === 2 ? { pairSlot: 2 } : {}),
+  };
 }

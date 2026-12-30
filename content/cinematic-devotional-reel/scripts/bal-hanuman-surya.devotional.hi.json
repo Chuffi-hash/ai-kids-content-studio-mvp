@@ -1,0 +1,188 @@
+{
+  "title": "जब बाल हनुमान ने सूरज को फल समझा",
+  "hook": "एक भूखा बालक, और आसमान में लाल फल",
+  "templateId": "devotional",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "scenes": [
+    {
+      "id": "bal-hanuman-1",
+      "title": "आश्रम की सुबह",
+      "durationMs": 4000,
+      "camera": "slow-zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "anjana",
+        "bal-hanuman"
+      ],
+      "background": {
+        "prompt": "Forest ashram at early morning, mother Anjana resting under a banyan tree, little Bal Hanuman waking up hungry, soft mist and birds, same character designs as the reference images (Anjana: gentle young mother, light orange-red vanara features, green-and-gold saree, flowers in her hair; Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "bal-hanuman-2",
+      "title": "लाल सूरज",
+      "durationMs": 3500,
+      "camera": "tilt-up",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "bal-hanuman"
+      ],
+      "background": {
+        "prompt": "Bal Hanuman looking up in wonder at the huge red rising sun on the horizon, thinking it is a ripe fruit, eyes wide, golden sky, same character designs as the reference images (Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "bal-hanuman-3",
+      "title": "पहली छलांग",
+      "durationMs": 3500,
+      "camera": "tilt-up",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "bal-hanuman"
+      ],
+      "background": {
+        "prompt": "Bal Hanuman leaping from a mountain top into the sky toward the sun, arms stretched, clouds bursting around him, joyful face, same character designs as the reference images (Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "bal-hanuman-4",
+      "title": "आकाश में उड़ान",
+      "durationMs": 3500,
+      "camera": "pan-right",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "bal-hanuman"
+      ],
+      "background": {
+        "prompt": "Bal Hanuman flying higher through glowing clouds, the sun growing huge and bright, rays all around him, sense of great speed, same character designs as the reference images (Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "bal-hanuman-5",
+      "title": "देवताओं की चिंता",
+      "durationMs": 3500,
+      "camera": "pan-left",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "indra"
+      ],
+      "background": {
+        "prompt": "Devas on golden clouds watching anxiously, Indra on his white elephant Airavata raising his vajra, dramatic sky, same character designs as the reference images (Indra: king of the devas, fair skin, tall jewelled golden crown, white-and-gold robes, golden vajra), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "bal-hanuman-6",
+      "title": "वज्र",
+      "durationMs": 3500,
+      "camera": "zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "bal-hanuman"
+      ],
+      "background": {
+        "prompt": "A bright flash of Indra's vajra lighting up the sky, little Hanuman falling gently toward the earth, no injury shown, dramatic but gentle, same character designs as the reference images (Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "bal-hanuman-7",
+      "title": "वायु देव का दुःख",
+      "durationMs": 3500,
+      "camera": "slow-zoom-in",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "vayu",
+        "bal-hanuman"
+      ],
+      "background": {
+        "prompt": "Vayu Dev holding the unconscious child Hanuman in a dark cave, the whole world still and windless outside, sorrowful blue light, same character designs as the reference images (Vayu Dev: wind god, pale blue skin, flowing silver hair and beard, light blue robes swirling like wind; Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    },
+    {
+      "id": "bal-hanuman-8",
+      "title": "देवताओं के वरदान",
+      "durationMs": 5000,
+      "camera": "slow-zoom-out",
+      "transition": {
+        "type": "crossfade",
+        "durationMs": 500
+      },
+      "charactersInShot": [
+        "indra",
+        "vayu",
+        "bal-hanuman"
+      ],
+      "background": {
+        "prompt": "Brahma, Indra and other devas surrounding Bal Hanuman as he opens his eyes, showering him with golden blessings and light, Vayu Dev smiling, glorious radiant scene, same character designs as the reference images (Indra: king of the devas, fair skin, tall jewelled golden crown, white-and-gold robes, golden vajra; Vayu Dev: wind god, pale blue skin, flowing silver hair and beard, light blue robes swirling like wind; Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail), reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text"
+      },
+      "narration": {
+        "text": ""
+      }
+    }
+  ],
+  "referenceCharacters": [
+    {
+      "id": "bal-hanuman",
+      "image": "sample-images/characters/bal-hanuman.png",
+      "look": "Bal Hanuman: small child vanara, orange-red body, round cheeks, small golden crown, red-and-white tilak, little red dhoti, curling tail"
+    },
+    {
+      "id": "anjana",
+      "image": "sample-images/characters/anjana.png",
+      "look": "Anjana: gentle young mother, light orange-red vanara features, green-and-gold saree, flowers in her hair"
+    },
+    {
+      "id": "indra",
+      "image": "sample-images/characters/indra.png",
+      "look": "Indra: king of the devas, fair skin, tall jewelled golden crown, white-and-gold robes, golden vajra"
+    },
+    {
+      "id": "vayu",
+      "image": "sample-images/characters/vayu.png",
+      "look": "Vayu Dev: wind god, pale blue skin, flowing silver hair and beard, light blue robes swirling like wind"
+    }
+  ]
+}

@@ -68,11 +68,11 @@ interface ExportModalProps {
   musicVolume: number;
   initialFormat?: AspectRatioType;
   alignmentStatus?: WordAlignmentStatusResponse | null;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   templateId?: VideoTemplateId;
   onProductionSettingsUpdated?: (settings: {
     templateId?: VideoTemplateId;
-    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   }) => void;
   onExportSuccess: (videoUrl: string) => void;
 }
@@ -100,7 +100,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [templateId, setTemplateId] = useState<VideoTemplateId>(
     propTemplateId || 'kids-story',
   );
-  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold'>(
+  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif'>(
     propSubtitleTheme || 'speech-bubble',
   );
   const [subtitleThemeCustomized, setSubtitleThemeCustomized] = useState<boolean>(false);

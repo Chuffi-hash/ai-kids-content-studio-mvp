@@ -1,5 +1,6 @@
 import React from 'react';
 import { EducationalOverlay as EducationalOverlayModel } from '../manifest';
+import { isEmotionEffectType, renderEmotionEffectXml } from './emotion-effects';
 
 export function escapeXml(str: string): string {
   return str
@@ -24,6 +25,10 @@ export function renderEducationalOverlayXml(
   viewportWidth = 1280,
   viewportHeight = 720
 ): string {
+  if (isEmotionEffectType(overlay.type)) {
+    return renderEmotionEffectXml(overlay, sceneRelativeMs, viewportWidth, viewportHeight);
+  }
+
   const start = overlay.startMs ?? 0;
   const duration = overlay.durationMs || 5000;
   const end = start + duration;

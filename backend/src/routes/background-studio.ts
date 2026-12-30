@@ -8,6 +8,8 @@ import { VisualStylesService, VISUAL_STYLE_PRESETS } from '../services/visual-st
 import { ProviderCapabilitiesService } from '../services/image-generation/provider-capabilities.js';
 import { AssetRightsService } from '../services/asset-rights/asset-rights.service.js';
 import { GoogleFlowAssetImportService } from '../services/google-flow/google-flow-asset-import.service.js';
+import { attachSecondImage, clearFlowPair, normalizePairSlot } from '../services/google-flow/flow-image-pair.js';
+import { getSceneBySceneId, updateScene } from '../services/database/database.service.js';
 
 export const backgroundStudioRouter = Router();
 const backgroundStudioService = new BackgroundStudioService();
@@ -164,6 +166,8 @@ backgroundStudioRouter.post('/import-flow', async (req, res) => {
     }
 
     if (sceneId) {
+      // Google Flow makes two images per prompt; the worker sends the second with pairSlot 2.
+      const isSecondOfPair = !shotId && normalizePairSlot(req.body?.pairSlot) === 2;
       const result = await GoogleFlowAssetImportService.importAsset({
         target: 'scene_background',
         imageData: imageBufferOrBase64,
@@ -173,6 +177,8 @@ backgroundStudioRouter.post('/import-flow', async (req, res) => {
         sceneId,
         // When shotId is provided, skip updating the scene background (shot-only import)
         ...(shotId ? { skipSceneUpdate: true } : {}),
+        // Image 2 is kept next to image 1, not in place of it.
+        ...(isSecondOfPair ? { skipSceneUpdate: true, makeActive: false } : {}),
         prompt: prompt || notes,
         fit,
         cameraDirection,
@@ -198,6 +204,23 @@ backgroundStudioRouter.post('/import-flow', async (req, res) => {
           await updateShot(shotId, { backgroundUrl: result.imageUrl, assetStatus: 'approved' }, { isUserAction: false });
         } catch (shotUpdateErr: any) {
           console.warn('[BackgroundStudio] Could not save to shot backgroundUrl:', shotUpdateErr.message);
+        }
+      }
+
+      if (!shotId && result.imageUrl) {
+        // Image 2 pairs with the scene's image 1 (default: use both). A new image 1 drops an older pair.
+        const scene: any = await getSceneBySceneId(sceneId);
+        if (scene) {
+          const anim = scene.animationData || {};
+          const next = isSecondOfPair
+            ? attachSecondImage(anim, { imageUrl: result.imageUrl, versionId: result.metadata?.versionId ?? null })
+            : clearFlowPair(anim);
+          if (next !== anim) {
+            await updateScene(scene.sceneId, {
+              animationData: next,
+              ...(isSecondOfPair && !anim.background?.imageUrl ? { imageUrl: result.imageUrl } : {}),
+            } as any);
+          }
         }
       }
 

@@ -1,4 +1,5 @@
 import type { ElementMotionConfig } from '../../../remotion/src/transitions';
+import type { EmotionEffectType } from '../../../remotion/src/overlays/emotion-effects';
 export type CharacterAssetType =
   | 'vector_rig'      // Built-in modular SVG vector character
   | 'image'           // Flat raster transparent PNG sprite
@@ -300,7 +301,8 @@ export type EducationalOverlayType =
   | 'fog_mist'
   | 'lightning'
   | 'water_splashes'
-  | 'butterflies';
+  | 'butterflies'
+  | EmotionEffectType;
 
 export interface AssetOverlayAttach {
   instanceId?: string;
@@ -403,6 +405,22 @@ export interface FormatVariantPresentation {
   captionPosition?: 'top' | 'middle' | 'bottom';
 }
 
+/** Image 1, image 2, or both back-to-back (first half / second half, 500 ms crossfade). */
+export type FlowPairUse = 'first' | 'second' | 'both';
+
+export interface FlowPairImage {
+  imageUrl: string;
+  versionId?: string | null;
+  /** Google Flow image-to-video clip made from this image. */
+  videoUrl?: string | null;
+}
+
+export interface FlowPair {
+  use: FlowPairUse;
+  first: FlowPairImage;
+  second: FlowPairImage;
+}
+
 export interface VectorSceneData {
   version: 1;
   /** Optional per-chunk caption enter/exit. Needs word timings. Default none. */
@@ -421,6 +439,8 @@ export interface VectorSceneData {
     dimensions?: { width: number; height: number };
     filename?: string;
     sizeBytes?: number;
+    /** Google Flow's two images for this scene and which one(s) the video uses. */
+    flowPair?: FlowPair;
   };
   /** Framing of the scene (closeup, medium, wide_establishing...); sets how tight the camera is. */
   shotType?: string;

@@ -60,6 +60,7 @@ export const VIDEO_TEMPLATE_IDS = [
   'nostalgia-montage',
   'poetic-painting',
   'devotional',
+  'cinematic-reel',
 ] as const;
 export type VideoTemplateId = (typeof VIDEO_TEMPLATE_IDS)[number];
 
@@ -70,7 +71,7 @@ export const BACKGROUND_COMPOSITION_MODES = [
 ] as const;
 export type BackgroundCompositionMode = (typeof BACKGROUND_COMPOSITION_MODES)[number];
 
-export const SUBTITLE_THEME_IDS = ['classic', 'karaoke', 'speech-bubble', 'minimal', 'bold'] as const;
+export const SUBTITLE_THEME_IDS = ['classic', 'karaoke', 'speech-bubble', 'minimal', 'bold', 'cinematic-serif'] as const;
 export type SubtitleThemeId = (typeof SUBTITLE_THEME_IDS)[number];
 
 export const isVideoTemplateId = (v: unknown): v is VideoTemplateId =>
@@ -94,6 +95,18 @@ export interface RenderSettingsConfig {
   captionPosition?: 'top' | 'middle' | 'bottom';
   backgroundMusic?: string | null;
   musicVolume?: number;
+  /** Where in the song to start (ms). The song is trimmed to the video length. */
+  musicStartMs?: number;
+  /** Fade the song out over the last N ms of the video (0 = no fade). */
+  musicFadeOutMs?: number;
+  /** One title shown at the top for the whole video. */
+  titleOverlay?: TitleOverlayConfig | null;
+}
+
+export interface TitleOverlayConfig {
+  text: string;
+  fontSize?: number;
+  color?: string;
 }
 
 export interface CharacterConsistencyConfig {

@@ -27,6 +27,8 @@ export interface StoryGenerationInput {
   audience?: string;
   templateId?: string;
   backgroundMode?: 'auto' | 'environment_only' | 'include_characters';
+  /** Song-only reel: no narration or dialogue (with templateId 'devotional' → Cinematic Devotional Reel). */
+  songOnly?: boolean;
 }
 
 export interface StructuredDialogue {

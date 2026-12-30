@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { SCRIPT_TEMPLATE_FILES } from '../../utils/scriptTemplates';
+import { EMOTION_EFFECT_META, EMOTION_EFFECT_TYPES } from '../../../../remotion/src/overlays/emotion-effects';
 import { ScriptTemplateWizard } from '../story/ScriptTemplateWizard';
 import { DialogueVoiceOptions } from '../story/DialogueVoiceOptions';
 import {
@@ -46,6 +47,7 @@ const AVAILABLE_OVERLAY_TYPES = [
   { type: 'falling_leaves', label: 'Falling Leaves', color: '#f97316' },
   { type: 'flying_birds', label: 'Flying Birds', color: '#334155' },
   { type: 'butterflies', label: 'Butterflies', color: '#f43f5e' },
+  ...EMOTION_EFFECT_TYPES.map((type) => ({ type, label: EMOTION_EFFECT_META[type].label, color: EMOTION_EFFECT_META[type].color })),
 ];
 
 export const ImportScriptModal: React.FC<ImportScriptModalProps> = ({

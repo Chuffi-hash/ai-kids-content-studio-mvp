@@ -1684,6 +1684,7 @@ export default function StoryBuilder({
                                 { id: "gentle-storybook", label: "Gentle Storybook" },
                                 { id: "playful-adventure", label: "Playful Adventure" },
                                 { id: "whimsical-forest", label: "Whimsical Forest" },
+                                { id: "soft-piano-calm", label: "Soft Piano (Calm)" },
                                 { id: "none", label: "None (Voice Only)" },
                               ]
                           ).map((track) => (

@@ -277,17 +277,36 @@ export class PromptSynthesizer {
     if (explicitPrompt && explicitPrompt.trim().length > 10) {
       let prompt = explicitPrompt.trim();
 
-      // Clean previously synthesized tails to avoid stacking on regeneration
-      prompt = prompt
-        .replace(/\s*viewed (?:from|as) [^.,;]+ (?:perspective|backdrop)\.?/gi, '')
-        .replace(/\s*(?:Cinematic 16:9 widescreen composition|Vertical 9:16 composition|Square 1:1 composition|Vertical 4:5 social composition)\.?/gi, '')
-        .replace(/\s*Warm natural lighting and consistent project colour palette\.?/gi, '')
-        .replace(/\s*Keep the central foreground open for separately animated characters\.?/gi, '')
-        .replace(/\s*Environment only\.?/gi, '')
-        .replace(/\s*No humans, characters, animals, text, captions, logos or watermarks\.?/gi, '')
-        .replace(/\s*Backdrop only\.?/gi, '')
-        .replace(/\s*No characters, people, figures[^.]*\.?/gi, '')
-        .trim();
+      // A script-authored prompt that already names a medium/texture, its own light, its own
+      // palette, and its own frame/layout is a finished, specific art direction, not a rough
+      // sketch to pad out. Padding it with generic Project Look DNA defaults (storybook lens,
+      // golden-hour lighting, etc.) dilutes or outright contradicts a deliberate style like
+      // "oil painting, thick brush strokes" or an exact left/right composition. Trust it instead.
+      const rawLower = prompt.toLowerCase();
+      // The scene's own backgroundPrompt and the story's visualStyle are both director-written
+      // when present — check them together, since style/light/palette words are often only in
+      // visualStyle (e.g. "soft painterly light") while layout/texture live in the scene prompt.
+      const combinedLower = `${rawLower} ${(visualStyle || '').toLowerCase()}`;
+      const isComplete =
+        prompt.length > 350 &&
+        /\b(illustration|painting|paper-cutout|render style|animation|photograph)\b/.test(combinedLower) &&
+        /\b(light|shadow|glow)\b/.test(combinedLower) &&
+        /\b(colou?rs?|palette|hues?|tones?)\b/.test(combinedLower) &&
+        /\b(frame|composition|layout|edge|9:16|16:9|1:1|4:5|vertical|horizontal)\b/.test(combinedLower);
+
+      if (!isComplete) {
+        // Clean previously synthesized tails to avoid stacking on regeneration
+        prompt = prompt
+          .replace(/\s*viewed (?:from|as) [^.,;]+ (?:perspective|backdrop)\.?/gi, '')
+          .replace(/\s*(?:Cinematic 16:9 widescreen composition|Vertical 9:16 composition|Square 1:1 composition|Vertical 4:5 social composition)\.?/gi, '')
+          .replace(/\s*Warm natural lighting and consistent project colour palette\.?/gi, '')
+          .replace(/\s*Keep the central foreground open for separately animated characters\.?/gi, '')
+          .replace(/\s*Environment only\.?/gi, '')
+          .replace(/\s*No humans, characters, animals, text, captions, logos or watermarks\.?/gi, '')
+          .replace(/\s*Backdrop only\.?/gi, '')
+          .replace(/\s*No characters, people, figures[^.]*\.?/gi, '')
+          .trim();
+      }
 
       const lower = prompt.toLowerCase();
       const additions: string[] = [];
@@ -393,8 +412,10 @@ export class PromptSynthesizer {
         additions.push('Warm natural lighting and consistent project colour palette');
       }
 
-      // Append Look DNA additions to user's explicit prompt
-      if (additions.length > 0) {
+      // Append Look DNA additions to user's explicit prompt — skipped for an already-complete,
+      // specifically art-directed script (see isComplete above), so its own medium/lighting/
+      // composition language is kept intact instead of being padded with generic defaults.
+      if (!isComplete && additions.length > 0) {
         if (!/[.!?।]$/.test(prompt)) {
           prompt += '.';
         }

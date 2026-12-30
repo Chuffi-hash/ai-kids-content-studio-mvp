@@ -26,6 +26,11 @@ import {
 } from "../google-flow/google-flow-asset-import.service.js";
 import { GoogleFlowCredentialService } from "../google-flow/google-flow-credential.service.js";
 import {
+  flowCharacterNamesForShot,
+  isDevotionalShot,
+  readReferenceCharacters,
+} from "../story-generation/genres/cinematic-devotional.js";
+import {
   prisma,
   getSceneBySceneId,
   updateScene,
@@ -482,7 +487,7 @@ export class GenerationOrchestratorService {
     const {
       storyId,
       sceneId,
-      provider = "gemini_api",
+      provider: requestedProvider = "gemini_api",
       aspectRatio,
       testMockBuffer,
       panelIndex,
@@ -523,8 +528,16 @@ export class GenerationOrchestratorService {
             effectiveBackgroundMode,
           );
 
+    const devotionalShot = isDevotionalShot(effectiveTemplateId, scene.animationData);
+    const referenceCharacters = readReferenceCharacters(context.story.visualBible);
+    const shotFlowCharacterNames = devotionalShot
+      ? flowCharacterNamesForShot((scene.animationData as any)?.charactersInShot, referenceCharacters, context.characters as any)
+      : [];
+    // Cinematic devotional images come from Google Flow only.
+    const provider: GenerationProviderType = devotionalShot ? "google_flow" : requestedProvider;
+
     // 2. Compose scene or environment prompt
-    const describedScene = await ensureSceneVisualDescription(scene, {
+    const describedScene = devotionalShot ? scene : await ensureSceneVisualDescription(scene, {
       storyTitle: context.story.title,
       scenes: context.scenes,
       allowPeople: sceneAllowPeople,
@@ -534,7 +547,8 @@ export class GenerationOrchestratorService {
 
     // Synthesize a corrected prompt unless the user already typed one
     let synthesizedResult: import('../google-flow/prompt-synthesizer.service.js').SynthesizedBackgroundPrompt | undefined;
-    if (!promptOverride) {
+    // Devotional shots already hold the final genre-recipe prompt; the AI rewriter would loosen it.
+    if (!promptOverride && !devotionalShot) {
       const synthRes = await PromptSynthesizerService.synthesizeBackground({
         storyTitle: context.story.title,
         visualStyle: context.story.visualStyle,
@@ -576,6 +590,7 @@ export class GenerationOrchestratorService {
         backgroundMode: effectiveBackgroundMode,
         genre: context.story.genre,
         synthesizedResult,
+        referenceCharacters: devotionalShot ? referenceCharacters : undefined,
       },
     );
 
@@ -753,6 +768,7 @@ export class GenerationOrchestratorService {
             storyId,
             sceneId: scene.sceneId,
             prompt: promptData.prompt,
+            ...(shotFlowCharacterNames.length ? { flowCharacterNames: shotFlowCharacterNames } : {}),
             aspectRatio: promptData.aspectRatio,
             projectUrl,
           }),
@@ -773,6 +789,7 @@ export class GenerationOrchestratorService {
                 storyId,
                 sceneId: scene.sceneId,
                 prompt: promptData.prompt,
+                ...(shotFlowCharacterNames.length ? { flowCharacterNames: shotFlowCharacterNames } : {}),
                 aspectRatio: promptData.aspectRatio,
                 projectUrl,
               }),
@@ -1100,7 +1117,13 @@ export class GenerationOrchestratorService {
             regenBgMode,
           );
 
-    const describedScene = await ensureSceneVisualDescription(scene, {
+    const devotionalShot = isDevotionalShot(regenTemplateId, scene.animationData);
+    const referenceCharacters = readReferenceCharacters(context.story.visualBible);
+    const shotFlowCharacterNames = devotionalShot
+      ? flowCharacterNamesForShot((scene.animationData as any)?.charactersInShot, referenceCharacters, context.characters as any)
+      : [];
+
+    const describedScene = devotionalShot ? scene : await ensureSceneVisualDescription(scene, {
       storyTitle: context.story.title,
       scenes: context.scenes,
       allowPeople: regenAllowPeople,
@@ -1111,7 +1134,7 @@ export class GenerationOrchestratorService {
     // Synthesize a corrected prompt unless the user already typed one
     let effectivePromptOverride = promptOverride;
     let regenSynthesizedResult: import('../google-flow/prompt-synthesizer.service.js').SynthesizedBackgroundPrompt | undefined;
-    if (!effectivePromptOverride) {
+    if (!effectivePromptOverride && !devotionalShot) {
       const regenSynthRes = await PromptSynthesizerService.synthesizeBackground({
         storyTitle: context.story.title,
         visualStyle: context.story.visualStyle,
@@ -1153,6 +1176,7 @@ export class GenerationOrchestratorService {
         backgroundMode: regenBgMode,
         genre: context.story.genre,
         synthesizedResult: regenSynthesizedResult,
+        referenceCharacters: devotionalShot ? referenceCharacters : undefined,
       },
     );
 
@@ -1225,6 +1249,7 @@ export class GenerationOrchestratorService {
           storyId,
           sceneId: scene.sceneId,
           prompt: promptData.prompt,
+          ...(shotFlowCharacterNames.length ? { flowCharacterNames: shotFlowCharacterNames } : {}),
           aspectRatio: promptData.aspectRatio,
           editUrl,
           googleFlowEditUrl: editUrl,

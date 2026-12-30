@@ -11,6 +11,8 @@
  * Works identically in headless Resvg (backend MP4 export) and browser SVG (frontend preview).
  */
 
+import { EmotionEffectType, isEmotionEffectType, renderEmotionEffectXml } from './emotion-effects.js';
+
 export type EducationalOverlayType =
   | 'location_pin'
   | 'route_line'
@@ -32,7 +34,8 @@ export type EducationalOverlayType =
   | 'fog_mist'
   | 'lightning'
   | 'water_splashes'
-  | 'butterflies';
+  | 'butterflies'
+  | EmotionEffectType;
 
 export interface EducationalOverlay {
   id: string;
@@ -92,7 +95,16 @@ export function calculateDrawProgress(elapsedMs: number, totalDurationMs: number
  * Renders a single EducationalOverlay into SVG XML markup at a specific timestamp.
  * Returns empty string if the overlay is inactive at this timestamp.
  */
-export function renderEducationalOverlayXml(overlay: EducationalOverlay, sceneRelativeMs: number): string {
+export function renderEducationalOverlayXml(
+  overlay: EducationalOverlay,
+  sceneRelativeMs: number,
+  viewportWidth = 1280,
+  viewportHeight = 720
+): string {
+  if (isEmotionEffectType(overlay.type)) {
+    return renderEmotionEffectXml(overlay, sceneRelativeMs, viewportWidth, viewportHeight);
+  }
+
   const start = overlay.startMs;
   const duration = overlay.durationMs || 5000;
   const end = start + duration;
@@ -789,7 +801,9 @@ export const renderOverlaySvg = renderEducationalOverlayXml;
 export function renderAllOverlaysSvg(
   overlays: EducationalOverlay[] = [],
   sceneRelativeMs: number,
-  filterLayer?: 'below_characters' | 'above_characters'
+  filterLayer?: 'below_characters' | 'above_characters',
+  viewportWidth = 1280,
+  viewportHeight = 720
 ): string {
   return overlays
     .filter((ov) => {
@@ -797,7 +811,7 @@ export function renderAllOverlaysSvg(
       if (!filterLayer) return true;
       return pos === filterLayer;
     })
-    .map((ov) => renderEducationalOverlayXml(ov, sceneRelativeMs))
+    .map((ov) => renderEducationalOverlayXml(ov, sceneRelativeMs, viewportWidth, viewportHeight))
     .filter(Boolean)
     .join('\n');
 }

@@ -274,6 +274,88 @@ export async function inspectGoogleFlowEditedImage(
  * Windows native context menu. It fetches the exact /asb/ source used by the
  * editor's read-only image element with the active browser session cookies.
  */
+/**
+ * When a clicked chat output opened Flow's image editor, fetch the editor's
+ * full-size image and close the editor. Returns a downloadFlowImage-style
+ * success result, or null (not on an editor route, or no image found).
+ */
+export async function fetchOpenedEditorImage({ page, job, downloadDir, timeoutMs = 30000, logger = console, logTransition = () => {} }) {
+  let currentUrl = typeof page?.url === "function" ? page.url() : "";
+  if (!isGoogleFlowEditorRoute(currentUrl) && typeof page?.waitForURL === "function") {
+    await page.waitForURL((u) => isGoogleFlowEditorRoute(u.toString()), { timeout: 2000 }).catch(() => {});
+    currentUrl = typeof page.url === "function" ? page.url() : "";
+  }
+  const editorRef = extractGoogleFlowEditorReference(currentUrl);
+  if (!editorRef) return null;
+
+  let fetched;
+  try {
+    fetched = await downloadGoogleFlowEditedImage({
+      page,
+      job,
+      downloadDir,
+      previousSourceUrl: null,
+      timeoutMs: Math.min(timeoutMs, 15000),
+      logger,
+    });
+  } catch (err) {
+    logTransition("FLOW_EDITOR_IMAGE_FETCH_FALLBACK_FAILED", { success: false, errorCode: err.code || err.message });
+    return null;
+  }
+  if (!fetched?.success || !Buffer.isBuffer(fetched.buffer)) return null;
+  logTransition("FLOW_EDITOR_IMAGE_FETCH_FALLBACK_SUCCEEDED", {
+    success: true,
+    width: fetched.width,
+    height: fetched.height,
+  });
+
+  let editorClosed = false;
+  let editorCloseError = null;
+  try {
+    const closeRes = await closeFlowImageEditor(page, logger, {
+      timeoutMs: 10000,
+      expectedProjectId: editorRef.projectId || job?.googleFlowProjectId,
+      logTransition,
+    });
+    editorClosed = closeRes?.closed ?? Boolean(closeRes);
+  } catch (closeErr) {
+    editorCloseError = closeErr.message;
+  }
+  if (job) {
+    job.downloadStatus = "completed";
+    job.editorCloseStatus = editorClosed ? "closed" : "failed";
+    job.flowSessionReady = editorClosed;
+    job.editorCloseError = editorCloseError;
+  }
+
+  return {
+    success: true,
+    downloadStatus: "completed",
+    editorCloseStatus: editorClosed ? "closed" : "failed",
+    flowSessionReady: editorClosed,
+    editorClosed,
+    editorCloseError,
+    downloadMethod: "editor_image_source_fetch",
+    path: fetched.path,
+    fileName: fetched.fileName,
+    fileSize: fetched.fileSize,
+    mimeType: fetched.mimeType,
+    width: fetched.width,
+    height: fetched.height,
+    buffer: fetched.buffer,
+    googleFlowProjectId: editorRef.projectId,
+    googleFlowEditId: editorRef.editId,
+    googleFlowEditUrl: editorRef.editUrl,
+    googleFlowImageId: editorRef.editId,
+    googleFlowImageRef: fetched.googleFlowImageRef,
+    googleFlowImageSourceUrl: fetched.googleFlowImageSourceUrl,
+    jobId: job?.id,
+    backendJobId: job?.backendJobId || job?.id,
+    storyId: job?.storyId,
+    sceneId: job?.sceneId,
+  };
+}
+
 export async function downloadGoogleFlowEditedImage({
   page,
   job,
@@ -1564,6 +1646,14 @@ export async function downloadFlowImage({
         }
       }
     }
+  }
+
+  // Flow now opens a clicked output in its image editor (/project/{id}/edit/{assetId}),
+  // which the viewer selectors above do not match. Fetch the editor's full image the
+  // way regenerations do, instead of falling back to the small chat thumbnail.
+  if (!activeViewerImage) {
+    const editorFetch = await fetchOpenedEditorImage({ page, job, downloadDir: downloadDir || path.join(os.tmpdir(), "flow-downloads"), timeoutMs, logger, logTransition });
+    if (editorFetch) return editorFetch;
   }
 
   // Strictly enforce that viewer image must be verifiable

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "2.0",
+  "story": {
+    "title": "Me to my Bhai",
+    "language": "English",
+    "genre": "Emotional",
+    "targetAudience": "All ages",
+    "estimatedDurationSeconds": 15,
+    "aspectRatio": "9:16",
+    "platform": "Instagram Reels",
+    "visualStyle": "Oil painting illustration, thick visible brush strokes and palette-knife texture, rich blended warm colors, canvas-grain texture, soft painterly light, warm plain cream background with a faint floor shadow, minimal and emotional, nothing else in frame.",
+    "templateId": "story-time",
+    "backgroundMode": "include_characters",
+    "logline": "A younger brother carefully steps inside his big brother's footprints, walking in his path a few steps behind.",
+    "hook": "Me to my Bhai"
+  },
+  "characters": [],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "Me to my Bhai",
+      "durationSeconds": 15,
+      "location": "An empty plain room with a long bare floor, like the inside of a memory",
+      "timeOfDay": "Day",
+      "lighting": "Soft, even, diffused light with no hard shadows, like a storybook page",
+      "sceneDescription": "A big brother walks ahead to the right along a long empty path, glancing back with a proud smile, while his younger brother follows a few steps behind, carefully placing his bare feet inside each footprint.",
+      "backgroundPrompt": "Oil painting illustration, thick visible brush strokes and palette-knife texture, rich blended warm colors, canvas-grain texture. Plain warm cream background, completely empty, no walls, no furniture, no windows, just a bare floor with a very faint soft shadow stretching into the distance. STRICT HORIZONTAL LAYOUT: the two figures are clearly separated left and right along the path, not overlapping or crowded together. Both figures stand at the same height on the page, on the same flat horizontal ground line — this is a flat side-view composition, not a receding path or diagonal perspective into the distance; neither figure appears higher, lower, nearer, or farther away than the other, even though the brother is a few steps ahead along the path. At the far right edge of the frame, an Indian young man of about 27 years old, a big brother, walks confidently to the right along a long empty path, seen from behind and the side, both bare feet visible, one shoulder carrying a simple backpack. He wears an olive green shirt with rolled-up sleeves and plain grey trousers, has short neat black hair, and is glancing back over his shoulder toward the camera with a small warm proud smile. Faint soft footprints trail behind his bare feet along the path, leading back toward the middle and left of the frame. At the far left edge of the frame, a young Indian man of about 20 years old walks carefully, looking down with a soft smile, placing one bare foot gently inside one of his big brother's footprints on the path, mid-step, arms relaxed at his sides. He has messy thick black hair, and wears a plain beige half-sleeve t-shirt and dark navy jeans, barefoot. The upper third of the frame, especially the upper-left area, is left completely empty plain cream space with nothing in it. Full figures, feet and footprints all clearly visible, vertical 9:16 composition, minimal, warm, emotional, nostalgic mood.",
+      "charactersPresent": [],
+      "narration": "",
+      "dialogueLines": [],
+      "characterActions": [],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Very slow push in",
+        "focus": "The brother's backward glance and the younger brother's careful step"
+      },
+      "music": "Added by the creator outside the app",
+      "onScreenText": ["Me to my Bhai"],
+      "transition": "Fade in"
+    }
+  ],
+  "endScreen": {
+    "text": "",
+    "callToAction": ""
+  },
+  "globalContinuity": {
+    "characterConsistency": "Reuse the exact same description for 'me' (messy thick black hair, beige half-sleeve t-shirt, dark navy jeans, barefoot) across the Maa, Papa and Bhai reels so the three videos read as one series.",
+    "visualGuidelines": "Plain warm cream background only, no text or logos baked into the image, upper third left empty for the caption."
+  }
+}

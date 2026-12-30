@@ -1,0 +1,184 @@
+{
+  "title": "संजीवनी की रात",
+  "hook": "लक्ष्मण जी मूर्छित, और सूर्योदय से पहले संजीवनी लानी है",
+  "templateId": "devotional",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "referenceCharacters": [
+    {
+      "id": "hanuman",
+      "image": "sample-images/characters/hanuman.png",
+      "look": "Hanuman: orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada"
+    },
+    {
+      "id": "ram",
+      "image": "sample-images/characters/ram.png",
+      "look": "Ram: blue skin, tall golden crown, yellow silk dhoti, pearl necklace, bow and quiver of arrows"
+    },
+    {
+      "id": "lakshman",
+      "image": "sample-images/characters/lakshman.png",
+      "look": "Lakshman: fair skin, smaller golden crown, saffron dhoti, bow and quiver of arrows"
+    },
+    {
+      "id": "sushena",
+      "image": "sample-images/characters/sushena.png",
+      "look": "Sushena: elderly vaidya, long white beard, white dhoti and shawl, rudraksha beads"
+    },
+    {
+      "id": "vanara",
+      "image": "sample-images/characters/vanara.png",
+      "look": "vanara soldiers: brown fur, red dhotis, gold armbands, spears and saffron flags"
+    }
+  ],
+  "characters": [
+    {
+      "id": "hanuman",
+      "name": "Hanuman",
+      "species": "vanara",
+      "role": "hero",
+      "description": "orange-red vanara body, ornate golden crown, red-and-white tilak, gold armbands and necklace, red dhoti, golden gada"
+    },
+    {
+      "id": "sushena",
+      "name": "Sushena",
+      "species": "human",
+      "role": "healer",
+      "description": "elderly vaidya, long white beard, white dhoti and shawl, rudraksha beads"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "sanjeevani-hybrid-1",
+      "title": "शक्ति बाण",
+      "durationMs": 3500,
+      "camera": "zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["lakshman"],
+      "background": {
+        "prompt": "Lakshman holding his bow is struck by Meghnad's glowing divine shakti weapon and sinks to his knees, the battlefield near Lanka at dusk with broken chariots far behind, warm red sky with a shock of white divine light, lone warrior in a vast field, dust and sparks drift in the wind, no blood, dramatic but not graphic"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-2",
+      "title": "शिविर में शोक",
+      "durationMs": 3500,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["lakshman", "ram", "vanara"],
+      "background": {
+        "prompt": "Ram sits on the ground holding unconscious Lakshman in his lap with tears in his eyes, vanara soldiers kneel around them in sorrow, the war camp at night with oil lamps, dim oil-lamp glow and deep blue shadows, close group in a wide quiet camp, lamp flames flicker"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-3",
+      "title": "वैद्य सुषेण का उपाय",
+      "durationMs": 3500,
+      "camera": "pan-left",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": [],
+      "charactersPresent": ["Sushena", "Hanuman"],
+      "characterActions": [
+        { "character": "Sushena", "animation": "point", "description": "points north toward the Himalayas: only the Sanjeevani herb can save Lakshman" },
+        { "character": "Hanuman", "animation": "idle", "description": "listens with folded hands, calm and determined" }
+      ],
+      "background": {
+        "mode": "environment_only",
+        "prompt": "Inside a royal war tent at night, silk drapes, herbs and clay pots on a low wooden table, an open tent flap showing snowy Himalayan peaks far to the north under the stars, warm oil-lamp glow with a little divine glow from the north, wide and calm, lamp flames flicker"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-4",
+      "title": "आकाश की ओर छलांग",
+      "durationMs": 3000,
+      "camera": "tilt-up",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": [],
+      "charactersPresent": ["Hanuman"],
+      "characterActions": [
+        { "character": "Hanuman", "animation": "jump", "description": "leaps powerfully from the cliff toward the sky, chanting Jai Shri Ram" }
+      ],
+      "background": {
+        "mode": "environment_only",
+        "prompt": "A high rocky seashore cliff at night above the dark ocean, a starry night sky full of moving clouds, silver moonlight with a golden divine glow on the rocks, a huge open sky above the cliff, waves crash below"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-5",
+      "title": "बादलों के पार",
+      "durationMs": 3000,
+      "camera": "pan-right",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["hanuman"],
+      "background": {
+        "prompt": "Hanuman flies at great speed above the ocean with one arm forward and his gada in the other hand, moonlit sea far below and the coast of Bharat ahead, starry night sky with silver moonlight and a golden glow around him, small heroic figure in an endless sky, clouds stream past"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-6",
+      "title": "द्रोणागिरि पर्वत",
+      "durationMs": 3500,
+      "camera": "zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["hanuman"],
+      "background": {
+        "prompt": "Hanuman stands on Dronagiri mountain looking at countless glowing herbs, unable to tell which one is Sanjeevani, snowy Himalayan slopes at night, hundreds of herbs glowing green and gold, small figure on a giant glowing mountain, mist drifts over the slopes"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-7",
+      "title": "पर्वत उठा लिया",
+      "durationMs": 3500,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["hanuman"],
+      "background": {
+        "prompt": "Giant Hanuman lifts the whole Dronagiri mountain on his raised right palm, the Himalayan range and clouds around him, the brightest divine glow of the night shining from the herbs, colossal figure towering over the peaks, clouds swirl around the mountain"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-8",
+      "title": "वापसी की उड़ान",
+      "durationMs": 3000,
+      "camera": "pan-left",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["hanuman"],
+      "background": {
+        "prompt": "Hanuman flies back across the night sky carrying the glowing mountain on his palm, full moon behind him and the ocean far below, silver moonlight and golden glow from the herbs, a long glowing trail across the sky, stars twinkle"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-9",
+      "title": "लक्ष्मण जी जागे",
+      "durationMs": 3500,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["sushena", "lakshman", "ram"],
+      "background": {
+        "prompt": "Sushena holds the glowing Sanjeevani herb near Lakshman as Lakshman opens his eyes, Ram beside him smiling with joy, inside the war tent just before dawn, soft green-gold glow from the herb, close and gentle moment, the herb glow pulses"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "sanjeevani-hybrid-10",
+      "title": "जय श्री राम",
+      "durationMs": 4500,
+      "camera": "slow-zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["ram", "hanuman", "lakshman", "vanara"],
+      "background": {
+        "prompt": "Ram embraces Hanuman with gratitude while Lakshman stands healed beside them and vanara soldiers cheer raising saffron flags, the war camp at sunrise, first golden light of dawn and blessing, wide joyful scene under a vast glowing sky, golden light spreads across the camp"
+      },
+      "narration": { "text": "" }
+    }
+  ]
+}

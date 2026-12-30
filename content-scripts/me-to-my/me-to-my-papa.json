@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "2.0",
+  "story": {
+    "title": "Me to my Papa",
+    "language": "English",
+    "genre": "Emotional",
+    "targetAudience": "All ages",
+    "estimatedDurationSeconds": 15,
+    "aspectRatio": "9:16",
+    "platform": "Instagram Reels",
+    "visualStyle": "Oil painting illustration, thick visible brush strokes and palette-knife texture, rich blended warm colors, canvas-grain texture, soft painterly light, warm plain cream background with a faint floor shadow, minimal and emotional, nothing else in frame.",
+    "templateId": "story-time",
+    "backgroundMode": "include_characters",
+    "logline": "A grown son bows down to kiss the footprints his father leaves behind as he walks quietly away.",
+    "hook": "Me to my Papa"
+  },
+  "characters": [],
+  "scenes": [
+    {
+      "sceneId": "scene_001",
+      "sceneNumber": 1,
+      "title": "Me to my Papa",
+      "durationSeconds": 15,
+      "location": "An empty plain room with a bare floor, like the inside of a memory",
+      "timeOfDay": "Day",
+      "lighting": "Soft, even, diffused light with no hard shadows, like a storybook page",
+      "sceneDescription": "A father walks slowly away to the right, calm and upright, while his son kneels behind him on the floor, kissing his footprint with his eyes closed.",
+      "backgroundPrompt": "Oil painting illustration, thick visible brush strokes and palette-knife texture, rich blended warm colors, canvas-grain texture. Plain warm cream background, completely empty, no walls, no furniture, no windows, just a bare floor with a very faint soft shadow. STRICT HORIZONTAL LAYOUT: the two figures are clearly separated left and right by a wide stretch of empty bare floor in the middle of the frame — they are never close together or overlapping. Both figures stand at exactly the same height on the page, on the same flat horizontal ground line at the same eye level — this is a flat side-view composition, not a receding path or diagonal perspective; neither figure is higher, lower, nearer, or farther away than the other on the page. At the far right edge of the frame, an Indian father of about 55 years old walks slowly to the right, seen from behind and the side, both bare feet visible, upright and calm. He wears a navy blue kurta with rolled-up sleeves and plain white pyjama trousers, a brown leather wristwatch on one wrist, and has short grey-black hair and a neatly trimmed grey-black moustache, glancing down gently as he walks. Faint soft footprints are left on the floor behind his bare feet, leading back toward the middle of the frame. At the far left edge of the frame, a young Indian man of about 20 years old kneels low on both knees, his head bowed all the way down, eyes closed, his lips gently touching one of his father's footprints on the floor, both arms resting at his sides, completely still and peaceful. He has messy thick black hair, and wears a plain beige half-sleeve t-shirt and dark navy jeans, barefoot. The upper third of the frame, especially the upper-left area, is left completely empty plain cream space with nothing in it. Full figures, feet and footprints all clearly visible, vertical 9:16 composition, minimal, warm, emotional, nostalgic mood.",
+      "charactersPresent": [],
+      "narration": "",
+      "dialogueLines": [],
+      "characterActions": [],
+      "camera": {
+        "shotType": "Wide shot",
+        "movement": "Very slow push in",
+        "focus": "The father's calm stride and the son's bowed head"
+      },
+      "music": "Added by the creator outside the app",
+      "onScreenText": ["Me to my Papa"],
+      "transition": "Fade in"
+    }
+  ],
+  "endScreen": {
+    "text": "",
+    "callToAction": ""
+  },
+  "globalContinuity": {
+    "characterConsistency": "Reuse the exact same description for 'me' (messy thick black hair, beige half-sleeve t-shirt, dark navy jeans, barefoot) across the Maa, Papa and Bhai reels so the three videos read as one series.",
+    "visualGuidelines": "Plain warm cream background only, no text or logos baked into the image, upper third left empty for the caption."
+  }
+}

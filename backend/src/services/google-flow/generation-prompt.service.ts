@@ -1,3 +1,12 @@
+import {
+  DEVOTIONAL_NEGATIVE_PROMPT,
+  DEVOTIONAL_LAYER_NEGATIVE_PROMPT,
+  DEVOTIONAL_TEMPLATE_ID,
+  isLayerScene,
+  CHARACTER_STYLE_BLOCK,
+  finalizeShotPrompt,
+  type ReferenceCharacter,
+} from '../story-generation/genres/cinematic-devotional.js';
 import type { SceneContextItem, CharacterContextItem } from './story-context.service.js';
 import type { SynthesizedBackgroundPrompt } from './prompt-synthesizer.service.js';
 import { VisualStylesService } from '../visual-styles/visual-styles.service.js';
@@ -588,6 +597,8 @@ export class GenerationPromptService {
       paintingSpec?: PainterlyEaselSpec;
       /** When present, the promptOverride came from the AI synthesizer — use it without imposing the default storybook style. */
       synthesizedResult?: SynthesizedBackgroundPrompt;
+      /** Cinematic devotional: the story's reference characters (lock text per id). */
+      referenceCharacters?: ReferenceCharacter[];
     } = {},
   ): BackgroundPromptResult {
     const prodConfig = story.productionConfig;
@@ -619,6 +630,23 @@ export class GenerationPromptService {
       : undefined;
     const aspectRatio = story.aspectRatio || configuredAspectRatio || scene.aspectRatio || '16:9';
     const dims = getDimensionsForRatio(aspectRatio);
+
+    // Cinematic devotional shot: the genre recipe is the whole prompt (characters painted in,
+    // lock only for this shot's characters, devotional suffix, 9:16 safe zones).
+    const charactersInShot = (scene.animationData as any)?.charactersInShot as string[] | undefined;
+    if (effectiveTemplateId === DEVOTIONAL_TEMPLATE_ID && (Array.isArray(charactersInShot) || options.referenceCharacters?.length)) {
+      const source = (rawOverride && squashText(rawOverride) !== squashText(scene.visualPrompt) ? rawOverride : '')
+        || scene.visualPrompt || scene.title || 'the scene';
+      // Layer shot: an empty scene; the editor adds the characters as animated layers.
+      const layerScene = isLayerScene(scene);
+      return {
+        prompt: finalizeShotPrompt({ source, charactersInShot, referenceCharacters: options.referenceCharacters, layerScene }),
+        negativePrompt: layerScene ? DEVOTIONAL_LAYER_NEGATIVE_PROMPT : DEVOTIONAL_NEGATIVE_PROMPT,
+        aspectRatio,
+        width: dims.width,
+        height: dims.height,
+      };
+    }
 
     const isAlreadyRenderedProviderPrompt =
       /^Create one (?:premium cinematic storybook )?(environment|scene) illustration/i.test(rawOverride) ||
@@ -875,7 +903,9 @@ export class GenerationPromptService {
         ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
         : null;
     // The selected story-level profile controls rendering style; canonical art style is only a fallback.
-    const artStyle = selectedStyleDirective || identity.illustrationStyle;
+    const artStyle = story.productionConfig?.renderSettings?.templateId === DEVOTIONAL_TEMPLATE_ID
+      ? CHARACTER_STYLE_BLOCK
+      : selectedStyleDirective || identity.illustrationStyle;
     const dimensions = { width: 1024, height: 1024 };
     const identityDescription = formatCanonicalIdentitySection(identity);
 
@@ -1075,7 +1105,9 @@ export class GenerationPromptService {
         ? `${prodProfile.characterDirective} ${prodProfile.lightingDirective}`
         : null;
     // The selected story-level profile controls rendering style; canonical art style is only a fallback.
-    const artStyle = selectedStyleDirective || identity.illustrationStyle;
+    const artStyle = story.productionConfig?.renderSettings?.templateId === DEVOTIONAL_TEMPLATE_ID
+      ? CHARACTER_STYLE_BLOCK
+      : selectedStyleDirective || identity.illustrationStyle;
     const isTurnaround = assetType === 'turnaround';
     const normalizedDirection = isTurnaround
       ? normalizeCharacterFacingDirection(options?.variation)
@@ -1224,6 +1256,8 @@ export function allowsPeopleInScene(
   }
   if (backgroundMode === 'include_characters') return true;
   if (backgroundMode === 'environment_only') return false;
+  // Cinematic devotional shots paint their listed characters into the image.
+  if (templateId === 'devotional' && Array.isArray(animationData?.charactersInShot) && animationData.charactersInShot.length > 0) return true;
   if (!templateId || !SCENE_ILLUSTRATION_TEMPLATES.has(templateId)) return false;
   if (storyCharacterCount > 0) return false;
   return !(Array.isArray(animationData?.characterInstances) && animationData.characterInstances.length > 0);

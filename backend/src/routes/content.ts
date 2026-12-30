@@ -64,7 +64,18 @@ import { VisualBibleService } from "../services/story-generation/visual-bible.se
 import { ScenePromptV2Service } from "../services/story-generation/scene-prompt-v2.service.js";
 import { PromptSynthesizerService } from "../services/google-flow/prompt-synthesizer.service.js";
 import { StoryContextService } from "../services/google-flow/story-context.service.js";
+import { GoogleFlowCredentialService } from "../services/google-flow/google-flow-credential.service.js";
+import { buildFlowSceneVideoRequest, saveFlowSceneVideoFile } from "../services/google-flow/flow-scene-video.service.js";
 import { allowsPeopleInScene } from "../services/google-flow/generation-prompt.service.js";
+import {
+  attachPairVideo,
+  isFlowPairUse,
+  normalizePairSlot,
+  pairSlotImageUrl,
+  readFlowPair,
+  selectFlowPairUse,
+  slotIsSelectedSingle,
+} from "../services/google-flow/flow-image-pair.js";
 import { VisualStylesService } from "../services/visual-styles/visual-styles.service.js";
 import { AudioGenerationService } from "../services/audio-generation/audio-generation.service.js";
 import { WhisperXForcedAlignmentProvider } from "../services/audio-generation/audio-alignment.provider.js";
@@ -172,7 +183,7 @@ contentRouter.post("/story/generate", async (req, res) => {
 // Import or Write Story Route (instant parsing, no paid AI required)
 contentRouter.post("/story/import", async (req, res) => {
   try {
-    const { rawText, title, language, genre, visualStyle, topic, ageGroup, format, platform, aspectRatio, targetAudience } = req.body;
+    const { rawText, title, language, genre, visualStyle, topic, ageGroup, format, platform, aspectRatio, targetAudience, templateId, voiceEngine } = req.body;
     if (!rawText || typeof rawText !== "string" || !rawText.trim()) {
       return res.status(400).json({ message: "rawText (script or markdown) is required" });
     }
@@ -189,6 +200,8 @@ contentRouter.post("/story/import", async (req, res) => {
       platform,
       aspectRatio,
       targetAudience: targetAudience || ageGroup,
+      templateId,
+      voiceEngine,
     });
 
     return res.json({
@@ -459,6 +472,7 @@ contentRouter.post("/story/create-from-draft", async (req, res) => {
       bibles,
       globalContinuity,
       endScreen,
+      referenceCharacters: Array.isArray(req.body?.referenceCharacters) ? req.body.referenceCharacters : undefined,
     });
 
     return res.json({
@@ -518,6 +532,7 @@ contentRouter.post("/story/:storyId/scenes/import-draft", async (req, res) => {
     const savedScenes = await StoryImporterService.importDraftScenesToStory({
       storyId,
       scenes,
+      referenceCharacters: Array.isArray(req.body?.referenceCharacters) ? req.body.referenceCharacters : undefined,
       characters: Array.isArray(characters) ? characters : undefined,
       importMode: importMode === "append" ? "append" : "replace",
       updateStoryMetadata: Boolean(updateStoryMetadata),
@@ -1828,6 +1843,7 @@ contentRouter.get("/music/tracks", async (req, res) => {
       { id: "gentle-storybook", label: "Gentle Storybook (Calm & Warm)", url: "/storage/music/gentle-storybook.mp3" },
       { id: "playful-adventure", label: "Playful Adventure (Upbeat & Cheerful)", url: "/storage/music/playful-adventure.mp3" },
       { id: "whimsical-forest", label: "Whimsical Forest (Magical & Light)", url: "/storage/music/whimsical-forest.mp3" },
+      { id: "soft-piano-calm", label: "Soft Piano (Calm & Cinematic)", url: "/storage/music/soft-piano-calm.mp3" },
       { id: "none", label: "No Background Music (Voice Only)" },
     ];
 
@@ -3552,6 +3568,119 @@ contentRouter.all(["/story/:storyId/production-config", "/stories/:storyId/produ
   } catch (error: any) {
     console.error("[Content] Failed to update production config:", error);
     return res.status(500).json({ message: error.message || "Failed to update production config" });
+  }
+});
+
+// 6f. Google Flow image-to-video for one scene: the scene still is the start frame.
+// The clip is saved by /video/flow-import (called by the worker); until then the
+// scene keeps its still + camera move, so export never blocks on Flow.
+contentRouter.post("/scenes/:sceneId/video/flow", async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) return res.status(404).json({ message: `Scene not found: ${sceneId}` });
+    const context = await StoryContextService.resolveStoryContext(scene.storyId);
+    const renderSettings = (context.story as any).productionConfig?.renderSettings || {};
+    // With two Flow images, pairSlot picks which one is the start frame.
+    const pairSlot = readFlowPair((scene as any).animationData) ? normalizePairSlot(req.body?.pairSlot) : undefined;
+
+    let jobBody;
+    try {
+      jobBody = buildFlowSceneVideoRequest({
+        scene: { ...(scene as any), imageUrl: pairSlotImageUrl(scene as any, pairSlot) },
+        story: context.story as any,
+        storyCharacters: context.characters as any,
+        templateId: renderSettings.templateId,
+        whatMoves: typeof req.body?.whatMoves === "string" ? req.body.whatMoves.slice(0, 300) : undefined,
+        aspectRatio: req.body?.aspectRatio || (renderSettings.templateId === "devotional" ? "9:16" : undefined),
+      });
+    } catch (buildErr: any) {
+      return res.status(400).json({ message: buildErr.message, code: buildErr.code });
+    }
+    if (!jobBody.projectUrl) {
+      return res.status(400).json({ message: "Link a Google Flow project to this story first.", code: "FLOW_PROJECT_REQUIRED" });
+    }
+
+    const { token, metadata } = await GoogleFlowCredentialService.getOrCreateWorkerCredential();
+    const workerUrl = (metadata?.workerUrl || process.env.FLOW_WORKER_URL || "http://127.0.0.1:4177").replace(/\/+$/, "");
+    GoogleFlowCredentialService.syncLocalWorkerTokenFile(token);
+    const submitRes = await fetch(`${workerUrl}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ ...jobBody, ...(pairSlot ? { pairSlot } : {}) }),
+    });
+    const submitData = (await submitRes.json().catch(() => ({}))) as any;
+    if (!submitRes.ok) {
+      return res.status(submitRes.status === 409 ? 409 : 502).json({
+        message: submitData.message || `Flow worker returned HTTP ${submitRes.status}`,
+      });
+    }
+    return res.status(202).json({
+      success: true,
+      sceneId,
+      workerJobId: submitData.job?.id,
+      prompt: jobBody.prompt,
+      flowCharacterNames: jobBody.flowCharacterNames || [],
+    });
+  } catch (error: any) {
+    console.error("[Content] Flow scene video failed:", error);
+    return res.status(500).json({ message: error.message || "Flow scene video failed" });
+  }
+});
+
+contentRouter.post("/scenes/:sceneId/video/flow-import", async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) return res.status(404).json({ message: `Scene not found: ${sceneId}` });
+    const saved = await saveFlowSceneVideoFile({ sceneId, mediaData: String(req.body?.mediaData || "") });
+    const anim = (scene as any).animationData;
+    const pairSlot = readFlowPair(anim) ? normalizePairSlot(req.body?.pairSlot) : undefined;
+    if (pairSlot) {
+      // The clip belongs to image 1 or 2; it is the scene clip only when that image is the single choice.
+      await updateScene(sceneId, {
+        animationData: attachPairVideo(anim, pairSlot, saved.url),
+        ...(slotIsSelectedSingle(anim, pairSlot) ? { videoUrl: saved.url } : {}),
+        generationStatus: "completed",
+      } as any);
+    } else {
+      await updateScene(sceneId, { videoUrl: saved.url, generationStatus: "completed" } as any);
+    }
+    await createSceneVersion({
+      id: randomUUID(),
+      sceneId,
+      videoUrl: saved.url,
+      imageUrl: pairSlotImageUrl(scene as any, pairSlot),
+      prompt: typeof req.body?.prompt === "string" ? req.body.prompt : scene.visualPrompt,
+      narration: scene.narration,
+      cameraDirection: scene.cameraDirection,
+    } as any);
+    return res.json({ success: true, sceneId, videoUrl: saved.url, bytes: saved.bytes });
+  } catch (error: any) {
+    console.error("[Content] Flow scene video import failed:", error);
+    return res.status(error.status || 500).json({ message: error.message || "Flow scene video import failed" });
+  }
+});
+
+// Choose which of the scene's two Google Flow images to use: image 1, image 2 or both (back-to-back).
+contentRouter.patch("/scenes/:sceneId/flow-pair", async (req, res) => {
+  try {
+    const sceneId = String(req.params.sceneId);
+    const use = req.body?.use;
+    if (!isFlowPairUse(use)) {
+      return res.status(400).json({ message: "use must be 'first', 'second' or 'both'" });
+    }
+    const scene = await getSceneBySceneId(sceneId);
+    if (!scene) return res.status(404).json({ message: `Scene not found: ${sceneId}` });
+    const next = selectFlowPairUse(scene as any, use);
+    const updated = await updateScene(sceneId, {
+      animationData: next.animationData,
+      imageUrl: next.imageUrl,
+      videoUrl: next.videoUrl,
+    } as any);
+    return res.json({ success: true, sceneId, use, imageUrl: next.imageUrl, videoUrl: next.videoUrl, scene: updated });
+  } catch (error: any) {
+    return res.status(error.status || 500).json({ message: error.message || "Could not change the Flow images", code: error.code });
   }
 });
 

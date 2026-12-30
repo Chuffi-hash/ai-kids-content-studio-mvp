@@ -1,0 +1,123 @@
+{
+  "title": "गंगा अवतरण",
+  "hook": "एक राजा की तपस्या, और स्वर्ग से उतरती गंगा",
+  "templateId": "devotional",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "referenceCharacters": [
+    {
+      "id": "bhagirath",
+      "image": "sample-images/characters/bhagirath.png",
+      "look": "Bhagirath: lean young king, simple golden crown, long dark hair, white-and-saffron dhoti, rudraksha mala, calm determined face"
+    },
+    {
+      "id": "shiva",
+      "image": "sample-images/characters/shiva.png",
+      "look": "Shiva: blue-grey skin, matted jata hair with a crescent moon, third eye, tiger-skin dhoti, serpent around the neck, trishul and damru"
+    },
+    {
+      "id": "ganga",
+      "image": "sample-images/characters/ganga.png",
+      "look": "Ganga: radiant goddess, flowing white-and-silver sari, pearl crown, long hair turning into water, gentle smile"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "ganga-1",
+      "title": "सूखी धरती",
+      "durationMs": 3500,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["bhagirath"],
+      "background": {
+        "prompt": "Bhagirath stands alone looking at cracked dry earth and the ashes of his ancestors, a barren valley under a dusk red sky, warm red sky with sorrowful light, small figure in a wide empty land, dust drifts in the wind"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "ganga-2",
+      "title": "तपस्या",
+      "durationMs": 3500,
+      "camera": "tilt-up",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["bhagirath"],
+      "background": {
+        "prompt": "Bhagirath meditates on one foot with folded hands, a snowy Himalayan rock ledge at night, dim oil-lamp glow and a little divine glow on his face, tall mountains rising behind him, mist drifts around the ledge"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "ganga-3",
+      "title": "स्वर्ग का द्वार",
+      "durationMs": 3500,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["ganga"],
+      "background": {
+        "prompt": "Ganga appears in the sky as a river of light pouring from the open gates of heaven, golden clouds and a starry night sky, bright divine glow, huge and majestic above the world, clouds stream past"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "ganga-4",
+      "title": "शिव की जटाएँ",
+      "durationMs": 4000,
+      "camera": "tilt-up",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["shiva", "ganga"],
+      "background": {
+        "prompt": "Shiva stands on a Himalayan peak catching the falling Ganga in his matted jata hair, the river of light swirling into his locks, the brightest divine glow at the peak of the night, giant and calm against the sky, water and mist swirl around him"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "ganga-5",
+      "title": "धारा",
+      "durationMs": 3500,
+      "camera": "pan-right",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["ganga", "bhagirath"],
+      "background": {
+        "prompt": "Bhagirath walks ahead blowing a conch while Ganga follows him as a shining river through green valleys, moonlit river with silver light, long winding river across the land, waves move behind them"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "ganga-6",
+      "title": "पुरखों का उद्धार",
+      "durationMs": 3500,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["ganga"],
+      "background": {
+        "prompt": "Ganga flows over the ashes and glowing souls rise from the water toward the sky, a wide riverbank at the edge of night, soft blue and gold divine light, many small lights rising into a vast sky, sparks of light drift upward"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "ganga-7",
+      "title": "प्रणाम",
+      "durationMs": 3500,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["bhagirath", "ganga"],
+      "background": {
+        "prompt": "Bhagirath bows with folded hands at the river bank as Ganga blesses him with a raised hand, lamps floating on the water, first golden light of dawn, close and gentle moment, lamp flames flicker on the water"
+      },
+      "narration": { "text": "" }
+    },
+    {
+      "id": "ganga-8",
+      "title": "हर हर गंगे",
+      "durationMs": 4500,
+      "camera": "slow-zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 500 },
+      "charactersInShot": ["ganga"],
+      "background": {
+        "prompt": "Ganga flows peacefully from the Himalayas to the plains with temples and ghats along her banks, sunrise over the river, joyful golden light of blessing, wide view of the whole river valley, golden light spreads across the water"
+      },
+      "narration": { "text": "" }
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "title": "पंछी और मछली",
+  "hook": "एक पंछी और एक मछली को प्यार हो गया — पर वे रहेंगे कहाँ?",
+  "templateId": "cinematic-reel",
+  "language": "hi",
+  "voiceEngine": "edge_tts",
+  "aspectRatio": "9:16",
+  "referenceCharacters": [],
+  "characters": [],
+  "scenes": [
+    {
+      "id": "bird-fish-1",
+      "title": "नज़रें मिलीं",
+      "durationMs": 7000,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "A small orange and cream bird glides low over a calm sea, a small teal fish with long flowing fins looks up from just below the surface, their eyes meet across the water line, big golden sun low on the horizon, heavy grey-blue clouds, muted earthy colours, soft hand-painted 3D style, cinematic vertical composition 9:16, no humans"
+      },
+      "narration": { "text": "एक पंछी और एक मछली को प्यार हो गया।" }
+    },
+    {
+      "id": "bird-fish-2",
+      "title": "रहेंगे कहाँ",
+      "durationMs": 7000,
+      "camera": "pan-right",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "Wide shot: the small orange and cream bird soaring high in a pale cloudy sky above, the small teal fish with long fins swimming deep below, the water line divides the frame in the middle, big sun behind clouds, muted blue and amber tones, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "पर वे रहेंगे कहाँ?" }
+    },
+    {
+      "id": "bird-fish-3",
+      "title": "नीचे उड़ना",
+      "durationMs": 7000,
+      "camera": "tilt-down",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "The small orange and cream bird flies lower and lower toward the water, one wingtip almost touching the surface, gentle ripples, the small teal fish with long fins watches from just below, soft golden light from the low sun, heavy clouds, muted colours, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "पंछी और नीचे उड़ता, बस उसके करीब आने को।" }
+    },
+    {
+      "id": "bird-fish-4",
+      "title": "सुबह की झलक",
+      "durationMs": 7000,
+      "camera": "tilt-up",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "Early sunrise, the small teal fish with long flowing fins swims up toward the bright surface from deep dark water, warm orange and pink light streams down through the water, the small orange and cream bird is a silhouette in the sky above the surface, heavy clouds, muted warm colours, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "मछली हर सुबह ऊपर आती, उसकी एक झलक के लिए।" }
+    },
+    {
+      "id": "bird-fish-5",
+      "title": "सतह पर खेल",
+      "durationMs": 7000,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "The small orange and cream bird floats on the calm water surface, the small teal fish with long fins swims playfully just below, they are close together, golden hour light, warm reflections on the water, big sun low behind soft clouds, muted golden colours, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "कुछ समय तक, इतना ही काफ़ी था।" }
+    },
+    {
+      "id": "bird-fish-6",
+      "title": "चाँद की रात",
+      "durationMs": 7000,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "Night scene, the small orange and cream bird perches on a rock at the water's edge, the small teal fish with long fins floats at the surface nearby, both looking up at the same large silver moon, dark sea, stars, heavy clouds partly covering the sky, cool muted blue and silver tones, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "उन्हें लगा, कल कुछ बदल जाएगा।" }
+    },
+    {
+      "id": "bird-fish-7",
+      "title": "ऊँची छलाँग",
+      "durationMs": 7000,
+      "camera": "tilt-up",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "The small teal fish with long fins leaps high out of the water in an arc toward the small orange and cream bird flying above, water droplets trail behind the fish, big sun behind dramatic clouds, warm amber and blue tones, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "एक और कोशिश, एक और वादा।" }
+    },
+    {
+      "id": "bird-fish-8",
+      "title": "पानी में पंछी",
+      "durationMs": 7000,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "Underwater view: the small orange and cream bird dives beneath the surface, wings folded, tiny bubbles rising from its feathers, struggling, the small teal fish with long fins watches nearby with concern, dappled light filtering from above, muted green and blue tones, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "पंछी पानी में रुकता रहा, जैसे साँस की ज़रूरत ही न हो।" }
+    },
+    {
+      "id": "bird-fish-9",
+      "title": "बार-बार छलाँग",
+      "durationMs": 7000,
+      "camera": "pan-left",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "The small teal fish with long fins leaps out of the water again and again, falling back each time exhausted, water splashes, the small orange and cream bird circles in the grey sky above watching helplessly, overcast light, muted grey-blue tones, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "मछली आसमान की ओर उछलती रही, जैसे पानी की ज़रूरत ही न हो।" }
+    },
+    {
+      "id": "bird-fish-10",
+      "title": "खुद को खोना",
+      "durationMs": 6000,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "Grey overcast sky, the small orange and cream bird sits on a rock near the water with drooping wet feathers, the small teal fish with long fins floats weakly at the surface nearby, both look exhausted and sad, heavy dark clouds, muted grey and desaturated colours, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "साथ रहने की कोशिश में, वे खुद को खोने लगे।" }
+    },
+    {
+      "id": "bird-fish-11",
+      "title": "गिरा पंख",
+      "durationMs": 7000,
+      "camera": "slow-zoom-in",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "Close view at the water surface, the small teal fish with long fins gently pushes a single fallen orange feather back toward the small orange and cream bird sitting on a nearby rock, tender moment, soft diffused light through clouds, muted warm tones, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "सबसे गहरा दर्द, प्यार न मिलना नहीं है।" }
+    },
+    {
+      "id": "bird-fish-12",
+      "title": "आख़िरी स्पर्श",
+      "durationMs": 7000,
+      "camera": "zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "The small orange and cream bird leans down from a low rock and the small teal fish with long fins rises to the surface, they touch gently for one last moment, the camera slowly pulls back revealing the vast empty sea around them, soft golden light, heavy clouds, muted colours, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "दर्द है, पूरे दिल से प्यार करना, और फिर भी मानना..." }
+    },
+    {
+      "id": "bird-fish-13",
+      "title": "अलग राहें",
+      "durationMs": 7000,
+      "camera": "slow-zoom-out",
+      "transition": { "type": "crossfade", "durationMs": 800 },
+      "background": {
+        "mode": "environment_only",
+        "prompt": "New darker sky with heavy clouds, the small orange and cream bird flies upward into the sky looking back over its shoulder, the small teal fish with long fins watches from far below the water surface also looking back, they are separated by the vast distance between sky and sea, muted blue and grey tones, soft hand-painted 3D style, cinematic 9:16, no humans"
+      },
+      "narration": { "text": "...कि साथ रहने के लिए, वह बनना पड़ेगा जो तुम कभी थे ही नहीं।" }
+    }
+  ]
+}

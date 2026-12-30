@@ -26,6 +26,7 @@ import {
   clampCameraPan,
 } from './manifest';
 import { computeCameraTransform } from './camera';
+import { musicStartFrame, musicVolumeAt, titleLayout } from './song-title';
 import { evaluateCharacterPose } from './characters/animation-evaluator';
 import { resolveSpeakerBubblePlacement } from './speaker-bubble';
 import { getVectorRig } from './characters/rigs';
@@ -605,6 +606,7 @@ function SceneView({
   transitionOutFrames = 0,
   transitionIn = null,
   transitionOut = null,
+  hasVideoTitle = false,
 }: {
   scene: Scene;
   format: AspectRatio;
@@ -624,6 +626,8 @@ function SceneView({
   transitionOutFrames?: number;
   transitionIn?: ResolvedSlide | null;
   transitionOut?: ResolvedSlide | null;
+  /** A whole-video title is set: it is the only title (no scene titles, intro or outro cards). */
+  hasVideoTitle?: boolean;
 }) {
   let frame = 0;
   try {
@@ -713,6 +717,10 @@ function SceneView({
   const shotBlurPx = isSlidingShot && shotSlide?.motionBlur ? getMotionBlurPx(shotRawProgress, shotSlide.easing, height) : 0;
   const shotBlurFilter = shotBlurPx > 0.05 ? `blur(${shotBlurPx.toFixed(2)}px)` : undefined;
   const prevShot = isCrossfading && shots ? shots[resolvedShotIndex - 1] : undefined;
+  // Scene-local frame where a shot's clip starts. The first shot keeps playing through the
+  // scene's lead-in (as scene clips always have); later shots start at their own start.
+  const shotVideoFromFrame = (shotStartMs: number) =>
+    shotStartMs > 0 ? transitionInFrames + Math.round((shotStartMs / 1000) * fps) : 0;
 
   // Resolve camera settings
   const rawMovement =
@@ -952,23 +960,41 @@ function SceneView({
       'heat_shimmer',
       'fog_mist',
       'lightning',
+      'floating_hearts',
+      'rose_petals',
+      'gloom',
+      'memory_glow',
+      'joy_confetti',
+      'shock_lines',
     ].includes(o.type);
 
     if (isFullScreenAtmospheric) {
       return o;
     }
 
-    if (o.x !== undefined && o.y !== undefined) {
+    const mapXY = (px: number, py: number): [number, number] => {
       if (format === '16:9' && width !== 1280) {
         const s = width / 1280;
-        return { ...o, x: Math.round(o.x * s), y: Math.round(o.y * s) };
+        return [Math.round(px * s), Math.round(py * s)];
       }
-      if (format === '9:16' || width < height) {
-        const xOffset = o.x - 640;
+      if (format === '9:16' || format === '1:1' || width < height) {
+        const xOffset = px - 640;
         const newX = width / 2 + (xOffset * (width / 1280));
-        const yRatio = o.y / 720;
-        return { ...o, x: Math.round(newX), y: Math.round(yRatio * height) };
+        const yRatio = py / 720;
+        return [Math.round(newX), Math.round(yRatio * height)];
       }
+      return [px, py];
+    };
+
+    if (o.x !== undefined && o.y !== undefined) {
+      const [nx, ny] = mapXY(o.x, o.y);
+      const result: any = { ...o, x: nx, y: ny };
+      if (o.targetX !== undefined && o.targetY !== undefined) {
+        const [tnx, tny] = mapXY(o.targetX, o.targetY);
+        result.targetX = tnx;
+        result.targetY = tny;
+      }
+      return result;
     }
     return o;
   });
@@ -1036,7 +1062,7 @@ function SceneView({
     sceneCaption: scene.caption,
     sceneDurationMs: scene.durationMs,
     sceneRelativeMs,
-    maxWordsPerChunk: subtitleTheme === 'bold' ? 4 : undefined,
+    maxWordsPerChunk: subtitleTheme === 'bold' ? 4 : subtitleTheme === 'cinematic-serif' ? 50 : undefined,
   });
 
   const subtitleLayout = resolveSubtitleLayoutBox({
@@ -1170,10 +1196,13 @@ function SceneView({
           {isCrossfading && prevShot && (
             <AbsoluteFill style={{ zIndex: 1, opacity: outgoingShotAlpha, transform: isSlidingShot ? slideCssTransform(shotOutOffset) : undefined, filter: shotBlurFilter }}>
               {prevShot.videoUrl ? (
-                <Video
-                  src={prevShot.videoUrl.startsWith('http') || prevShot.videoUrl.startsWith('data:') ? prevShot.videoUrl : staticFile(prevShot.videoUrl)}
-                  style={{ width: '100%', height: '100%', objectFit, objectPosition }}
-                />
+                <Sequence from={shotVideoFromFrame(prevShot.startMs)} layout="none">
+                  <Video
+                    src={prevShot.videoUrl.startsWith('http') || prevShot.videoUrl.startsWith('data:') ? prevShot.videoUrl : staticFile(prevShot.videoUrl)}
+                    muted
+                    style={{ width: '100%', height: '100%', objectFit, objectPosition }}
+                  />
+                </Sequence>
               ) : prevShot.backgroundUrl ? (
                 <Img
                   src={prevShot.backgroundUrl}
@@ -1187,13 +1216,27 @@ function SceneView({
 
           {/* Active Shot Background */}
           <AbsoluteFill style={{ zIndex: 2, opacity: incomingShotAlpha, transform: isSlidingShot ? slideCssTransform(shotInOffset) : undefined, filter: shotBlurFilter }}>
-            {activeShot?.videoUrl || scene.videoSrc ? (
+            {activeShot?.videoUrl ? (
+              <AbsoluteFill>
+                {/* A shot clip starts at its own shot (a later shot does not jump into the middle of
+                    its clip). Shot clips are silent: the song and voices carry the sound. */}
+                <Sequence from={shotVideoFromFrame(activeShot.startMs)} layout="none">
+                  <Video
+                    src={activeShot.videoUrl.startsWith('http') || activeShot.videoUrl.startsWith('data:') ? activeShot.videoUrl : staticFile(activeShot.videoUrl)}
+                    muted
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit,
+                      objectPosition,
+                    }}
+                  />
+                </Sequence>
+              </AbsoluteFill>
+            ) : scene.videoSrc ? (
               <AbsoluteFill>
                 <Video
-                  src={(() => {
-                    const vSrc = activeShot?.videoUrl || scene.videoSrc!;
-                    return vSrc.startsWith('http') || vSrc.startsWith('data:') ? vSrc : staticFile(vSrc);
-                  })()}
+                  src={scene.videoSrc.startsWith('http') || scene.videoSrc.startsWith('data:') ? scene.videoSrc : staticFile(scene.videoSrc)}
                   style={{
                     width: '100%',
                     height: '100%',
@@ -1441,7 +1484,7 @@ function SceneView({
       )}
 
       {/* Screen-Space Overlays: Scene Title with Template Visual Styling — hidden for nostalgia-montage & poetic-painting (clean canvas look) */}
-      {scene.title && !isNostalgia && !isPoeticPainting && (
+      {scene.title && !isNostalgia && !isPoeticPainting && !hasVideoTitle && (
         <div
           style={{
             position: 'absolute',
@@ -1490,7 +1533,7 @@ function SceneView({
       )}
 
       {/* Template Feature: Intro Card for intro-outro template */}
-      {template.showIntroCard && isFirstScene && progress < 0.45 && (
+      {template.showIntroCard && !hasVideoTitle && isFirstScene && progress < 0.45 && (
         <div
           style={{
             position: 'absolute',
@@ -1539,7 +1582,7 @@ function SceneView({
       )}
 
       {/* Template Feature: Outro Card for intro-outro template */}
-      {template.showOutroCard && isLastScene && progress > 0.65 && (
+      {template.showOutroCard && !hasVideoTitle && isLastScene && progress > 0.65 && (
         <div
           style={{
             position: 'absolute',
@@ -1592,6 +1635,62 @@ function SceneView({
         const isMinimal = subtitleTheme === 'minimal';
         const isBold = subtitleTheme === 'bold';
         const boldFontSize = Math.round(Math.min(height * 0.065, width * 0.1));
+
+        const isCinematicSerif = subtitleTheme === 'cinematic-serif';
+
+        if (isCinematicSerif) {
+          const serifFontSize = Math.round(Math.min(height * 0.038, width * 0.065));
+          const words = activeSubtitle.chunk.words;
+          const firstWordStart = words?.[0]?.startMs;
+          const lastWordEnd = words?.[words.length - 1]?.endMs;
+          const FADE_MS = 400;
+          let opacity = 1;
+          if (typeof firstWordStart === 'number' && typeof lastWordEnd === 'number') {
+            const rel = activeSubtitle.relativeMs;
+            if (rel < firstWordStart + FADE_MS) {
+              opacity = Math.max(0, Math.min(1, (rel - firstWordStart) / FADE_MS));
+            } else if (rel > lastWordEnd - FADE_MS) {
+              opacity = Math.max(0, Math.min(1, (lastWordEnd - rel) / FADE_MS));
+            }
+          }
+          const lineText = words && words.length > 0
+            ? words.map((w) => w.text).join(' ')
+            : (activeSubtitle.chunk.text || '');
+          return (
+            <div
+              style={{
+                position: 'absolute',
+                left: '8%',
+                right: '8%',
+                ...(subtitleLayout.top !== undefined
+                  ? { top: subtitleLayout.top, ...(subtitleLayout.transform ? { transform: subtitleLayout.transform } : {}) }
+                  : { top: '48%', transform: 'translateY(-50%)' }),
+                display: 'flex',
+                justifyContent: 'center',
+                pointerEvents: 'none',
+                zIndex: 40,
+                opacity,
+                transition: 'opacity 0.1s linear',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: serifFontSize,
+                  fontWeight: 400,
+                  lineHeight: 1.5,
+                  textAlign: 'center',
+                  color: '#ffffff',
+                  fontFamily: '"Noto Serif Devanagari", "Noto Serif", Georgia, serif',
+                  textShadow: '0 2px 12px rgba(0, 0, 0, 0.7), 0 0 40px rgba(0, 0, 0, 0.4)',
+                  letterSpacing: '0.02em',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {lineText}
+              </div>
+            </div>
+          );
+        }
 
         if (isBold) {
           const strokePx = Math.max(3, Math.round(boldFontSize * 0.07));
@@ -1867,6 +1966,42 @@ function SceneView({
   );
 }
 
+function VideoTitleOverlay({ text, fontSize, color, width, height }: {
+  text: string; fontSize?: number; color?: string; width: number; height: number;
+}) {
+  const layout = titleLayout(width, height, fontSize);
+  return (
+    <AbsoluteFill style={{ pointerEvents: 'none', zIndex: 50 }}>
+      <div
+        data-testid="video-title-overlay"
+        style={{
+          position: 'absolute',
+          top: layout.top,
+          left: 0,
+          right: 0,
+          display: 'flex',
+          justifyContent: 'center',
+        }}
+      >
+        <div
+          style={{
+            maxWidth: layout.maxWidth,
+            fontFamily: '"Noto Sans Devanagari", "Noto Serif Devanagari", "Mukta", "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", system-ui, sans-serif',
+            fontSize: layout.fontSize,
+            fontWeight: 800,
+            lineHeight: 1.25,
+            color: color || '#FFF4D6',
+            textAlign: 'center',
+            textShadow: '0 2px 6px rgba(0,0,0,0.85), 0 0 24px rgba(255,170,60,0.55)',
+          }}
+        >
+          {text}
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
 export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManifest) {
   const manifest: VideoManifest =
     (rawProps && 'manifest' in rawProps && rawProps.manifest)
@@ -1883,17 +2018,31 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
   const sequenceLayout = getSceneSequenceLayout(manifest.scenes || [], fps);
   const layoutBySceneId = new Map(sequenceLayout.map((entry) => [entry.sceneId, entry] as const));
 
+  const serifFontFace = activeSubtitleTheme === 'cinematic-serif'
+    ? `@font-face { font-family: 'Noto Serif Devanagari'; font-style: normal; font-weight: 400; font-display: swap; src: url('${staticFile('fonts/NotoSerifDevanagari.ttf')}') format('truetype'); }`
+    : null;
+
   return (
     <AbsoluteFill>
+      {serifFontFace && <style dangerouslySetInnerHTML={{ __html: serifFontFace }} />}
       {/* Background Music Track */}
-      {manifest.backgroundMusic && (
-        <Audio
-          src={manifest.backgroundMusic}
-          volume={manifest.musicVolume ?? 0.2}
-          loop
-          onError={(e) => console.warn('[Remotion] Background music error:', e)}
-        />
-      )}
+      {manifest.backgroundMusic && (() => {
+        const songStart = musicStartFrame(manifest.musicStartMs, fps);
+        const fadeOutMs = manifest.musicFadeOutMs;
+        const baseVolume = manifest.musicVolume ?? 0.2;
+        // A song with a start point or fade plays once and ends with the video.
+        const songMode = songStart > 0 || (fadeOutMs ?? 0) > 0;
+        const total = getVideoDurationInFrames(manifest.scenes || [], fps);
+        return (
+          <Audio
+            src={manifest.backgroundMusic}
+            {...(songStart > 0 ? { trimBefore: songStart } : {})}
+            volume={songMode ? (f: number) => musicVolumeAt(f, total, fps, baseVolume, fadeOutMs) : baseVolume}
+            loop={!songMode}
+            onError={(e) => console.warn('[Remotion] Background music error:', e)}
+          />
+        );
+      })()}
 
       {/* Sequential Scenes */}
       {(manifest?.scenes || []).map((scene, idx, arr) => {
@@ -1926,10 +2075,22 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
               transitionOutFrames={layout.transitionOutFrames}
               transitionIn={layout.transitionIn}
               transitionOut={layout.transitionOut}
+              hasVideoTitle={Boolean(manifest.titleOverlay?.text)}
             />
           </Sequence>
         );
       })}
+
+      {/* One title over the whole video, inside the top safe zone. */}
+      {manifest.titleOverlay?.text && (
+        <VideoTitleOverlay
+          text={manifest.titleOverlay.text}
+          fontSize={manifest.titleOverlay.fontSize}
+          color={manifest.titleOverlay.color}
+          width={dims.width}
+          height={dims.height}
+        />
+      )}
 
       {/* Guarantees an audio stream even when a story has no narration/dialogue. */}
       {manifest.silentAudioSrc && (

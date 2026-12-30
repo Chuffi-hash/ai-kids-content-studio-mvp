@@ -53,6 +53,7 @@ export class StoryPersistenceService {
                   ...(input.templateId ? { templateId: input.templateId } : {}),
                   ...(input.backgroundMode ? { backgroundMode: input.backgroundMode } : {}),
                   ...(input.templateId === 'poetic-painting' ? { captionPosition: 'top', subtitleTheme: 'minimal' } : {}),
+                  ...(input.templateId === 'cinematic-reel' ? { captionPosition: 'middle', subtitleTheme: 'cinematic-serif' } : {}),
                 },
               },
             }

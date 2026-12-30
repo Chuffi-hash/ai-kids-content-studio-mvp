@@ -287,6 +287,7 @@ export function resolveVideoProductionConfig(story?: {
     ...(storedCaptionPosition ? { captionPosition: storedCaptionPosition } : {}),
     backgroundMusic: resolvedBackgroundMusic,
     musicVolume: resolvedMusicVolume,
+    ...resolveSongAndTitleSettings(stored.renderSettings),
   };
 
   return {
@@ -474,4 +475,29 @@ export function getRendererCapabilityReport(): RendererCapabilityStatus[] {
       notes: '8-direction rendering for vector rigs; 8-direction sprite selection for raster characters when generated.',
     },
   ];
+}
+
+function nonNegativeMs(value: unknown, max: number): number | undefined {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.min(max, Math.round(n)) : undefined;
+}
+
+/** Song start/fade and the whole-video title, as saved on renderSettings (invalid values dropped). */
+export function resolveSongAndTitleSettings(stored: any): Pick<RenderSettingsConfig, 'musicStartMs' | 'musicFadeOutMs' | 'titleOverlay'> {
+  const out: Pick<RenderSettingsConfig, 'musicStartMs' | 'musicFadeOutMs' | 'titleOverlay'> = {};
+  const startMs = nonNegativeMs(stored?.musicStartMs, 60 * 60 * 1000);
+  if (startMs !== undefined) out.musicStartMs = startMs;
+  const fadeMs = nonNegativeMs(stored?.musicFadeOutMs, 10_000);
+  if (fadeMs !== undefined) out.musicFadeOutMs = fadeMs;
+  const title = stored?.titleOverlay;
+  if (title && typeof title === 'object' && typeof title.text === 'string' && title.text.trim()) {
+    out.titleOverlay = {
+      text: title.text.trim().slice(0, 120),
+      ...(Number.isFinite(Number(title.fontSize)) && Number(title.fontSize) > 0 ? { fontSize: Math.min(160, Number(title.fontSize)) } : {}),
+      ...(typeof title.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(title.color) ? { color: title.color } : {}),
+    };
+  } else if (title === null) {
+    out.titleOverlay = null;
+  }
+  return out;
 }

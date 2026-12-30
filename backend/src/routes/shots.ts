@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ShotDirectorService } from '../services/scene-director/shot-director.service.js';
 import { StoryContextService } from '../services/google-flow/story-context.service.js';
+import { flowCharacterNamesForShot, readReferenceCharacters } from '../services/story-generation/genres/cinematic-devotional.js';
 import {
   getShotsByStoryId,
   getShotsBySceneId,
@@ -288,8 +289,15 @@ shotRouter.post('/:shotId/generate', async (req, res) => {
     // Build shot-specific prompt: action + location + character appearances
     const shotDirection = (shot.shotDirection as any) || {};
     const beatAction = shotDirection.beatAction || shot.description || 'Scene';
-    const characterDescs = (context.characters || [])
-      .filter((c: any) => c.flowMapping?.flowCharacterName)
+    // A scene that lists charactersInShot gets only those characters' Flow references.
+    const sceneCharactersInShot = (scene.animationData as any)?.charactersInShot;
+    const shotOnlyNames = Array.isArray(sceneCharactersInShot)
+      ? new Set(flowCharacterNamesForShot(sceneCharactersInShot, readReferenceCharacters(context.story.visualBible), (context.characters || []) as any))
+      : null;
+    const shotCharacters = (context.characters || []).filter((c: any) =>
+      c.flowMapping?.flowCharacterName && (!shotOnlyNames || shotOnlyNames.has(c.flowMapping.flowCharacterName)),
+    );
+    const characterDescs = shotCharacters
       .map((c: any) => `${c.name} (${c.appearance?.clothing || c.appearance?.description || c.description || ''})`);
     const locationDesc = (scene as any).cameraDirection || context.scenes?.[0]?.location || 'Setting';
     const aspectRatio = (scene.animationData as any)?.activeFormat || (scene.animationData as any)?.viewport?.width > (scene.animationData as any)?.viewport?.height ? '16:9' : '9:16';
@@ -305,10 +313,8 @@ shotRouter.post('/:shotId/generate', async (req, res) => {
     ].filter(Boolean).join(' ');
 
     // Check if Flow worker is available
-    const flowCharacterNames = (context.characters || [])
-      .filter((c: any) => c.flowMapping?.flowCharacterName)
-      .map((c: any) => c.flowMapping.flowCharacterName);
-    if (flowCharacterNames.length === 0) {
+    const flowCharacterNames = shotCharacters.map((c: any) => c.flowMapping.flowCharacterName);
+    if (flowCharacterNames.length === 0 && !(shotOnlyNames && sceneCharactersInShot.length === 0)) {
       return res.status(400).json({
         error: 'No Flow characters saved yet. Save both characters in Flow first, then try again.',
         hint: 'Go to Character Studio → open each character → "Open in Flow" → save it in Flow',

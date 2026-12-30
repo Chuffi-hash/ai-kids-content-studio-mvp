@@ -22,6 +22,8 @@ import {
   resolveVideoProductionConfig,
 } from '../production-config/video-production-config.service.js';
 import type { BackgroundCompositionMode } from '../production-config/video-production-config.types.js';
+import { DEVOTIONAL_TEMPLATE_ID, SHOT_RULES } from '../story-generation/genres/cinematic-devotional.js';
+import { flowPairShots, isFlowSceneClip } from '../google-flow/flow-image-pair.js';
 
 /**
  * A dialogue line keeps a characterInstanceId after its character was removed and added
@@ -121,7 +123,7 @@ export interface RemotionManifestAdapterOptions {
   embedBase64Images?: boolean;
   embedBase64Audio?: boolean;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   backgroundMode?: BackgroundCompositionMode;
   captionPosition?: 'top' | 'middle' | 'bottom';
   branding?: ChannelBrandingConfig;
@@ -146,9 +148,15 @@ export interface RemotionManifest {
   format: AspectRatio;
   backgroundMusic?: string;
   musicVolume?: number;
+  /** Where in the song to start (ms). */
+  musicStartMs?: number;
+  /** Fade the song out over the last N ms of the video. */
+  musicFadeOutMs?: number;
+  /** One title shown over the whole video (top safe zone). */
+  titleOverlay?: { text: string; fontSize?: number; color?: string };
   silentAudioSrc?: string;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   backgroundMode?: BackgroundCompositionMode;
   captionPosition?: 'top' | 'middle' | 'bottom';
   branding?: ChannelBrandingConfig;
@@ -694,7 +702,7 @@ export class RemotionManifestAdapter {
       captionPosition = productionConfig.renderSettings.captionPosition,
     } = options;
     const resolvedCaptionPosition =
-      captionPosition || (templateId === 'poetic-painting' ? 'top' : undefined);
+      captionPosition || (templateId === 'poetic-painting' ? 'top' : templateId === 'cinematic-reel' ? 'middle' : undefined);
     const normalizedMusicVolume =
       typeof musicVolume === 'number' && Number.isFinite(musicVolume)
         ? Math.max(0, Math.min(1, musicVolume))
@@ -1270,6 +1278,32 @@ export class RemotionManifestAdapter {
       }));
       const durationMs = Math.round(durationSec * 1000);
 
+      // 2b. Google Flow pictures without a shot breakdown: two Flow images set to "both" play
+      // back-to-back, and a Flow image-to-video clip plays over the whole scene. Clips travel
+      // as shot videoUrl (a real address; the manifest only allows local names in videoSrc).
+      if (!adaptedShots && !animData.background?.removed) {
+        const toImage = (u: string) => (embedBase64Images ? this.convertLocalImageToDataUri(u) : this.resolveAssetUrl(u));
+        const pairShots = flowPairShots(scene, durationMs);
+        if (pairShots) {
+          adaptedShots = pairShots.map((s) => ({
+            ...s,
+            backgroundUrl: toImage(s.backgroundUrl),
+            videoUrl: s.videoUrl ? this.resolveAssetUrl(s.videoUrl) : undefined,
+            transition: caps.transitions ? s.transition : undefined,
+          }));
+        } else if (isFlowSceneClip(scene.videoUrl)) {
+          adaptedShots = [{
+            id: `${scene.sceneId || scene.id || `scene-${sceneNum}`}-flow-video`,
+            shotNumber: 1,
+            durationMs,
+            startMs: 0,
+            endMs: durationMs,
+            backgroundUrl: backgroundConfig?.imageUrl,
+            videoUrl: this.resolveAssetUrl(scene.videoUrl),
+          }];
+        }
+      }
+
       // 3. Character Instances with storybook staging heuristics
       const rawInstances = animData.characterInstances || scene.characterInstances || (scene as any).characters || [];
       const adaptedInstances: RemotionScene['characterInstances'] = rawInstances.map((inst: any, instIdx: number) => {
@@ -1516,6 +1550,7 @@ export class RemotionManifestAdapter {
       musicVolume: normalizedMusicVolume,
       silentAudioSrc: options.excludeSilentAudio ? undefined : 'silent.wav',
       templateId,
+      ...resolveSongAndTitle(productionConfig.renderSettings, templateId, story.title),
       subtitleTheme,
       ...(backgroundMode ? { backgroundMode } : {}),
       ...(resolvedCaptionPosition ? { captionPosition: resolvedCaptionPosition } : {}),
@@ -1524,6 +1559,31 @@ export class RemotionManifestAdapter {
       scenes: adaptedScenes,
     };
   }
+}
+
+/**
+ * Song start/fade and the whole-video title for the manifest.
+ * Devotional reels default to a 1.5 s song fade-out and the story title on top,
+ * unless the user set their own value (titleOverlay: null turns the title off).
+ */
+export function resolveSongAndTitle(
+  renderSettings: { musicStartMs?: number; musicFadeOutMs?: number; titleOverlay?: { text: string; fontSize?: number; color?: string } | null } | undefined,
+  templateId: string | undefined,
+  storyTitle: string | undefined,
+): Pick<RemotionManifest, 'musicStartMs' | 'musicFadeOutMs' | 'titleOverlay'> {
+  const devotional = templateId === DEVOTIONAL_TEMPLATE_ID;
+  const out: Pick<RemotionManifest, 'musicStartMs' | 'musicFadeOutMs' | 'titleOverlay'> = {};
+  const start = finite(renderSettings?.musicStartMs);
+  if (start !== undefined && start > 0) out.musicStartMs = start;
+  const fade = finite(renderSettings?.musicFadeOutMs) ?? (devotional ? SHOT_RULES.songFadeOutMs : undefined);
+  if (fade !== undefined && fade > 0) out.musicFadeOutMs = fade;
+  const title = renderSettings?.titleOverlay;
+  if (title && title.text?.trim()) {
+    out.titleOverlay = { ...title, text: title.text.trim() };
+  } else if (title === undefined && devotional && storyTitle?.trim()) {
+    out.titleOverlay = { text: storyTitle.trim() };
+  }
+  return out;
 }
 
 function finite(value: unknown): number | undefined {

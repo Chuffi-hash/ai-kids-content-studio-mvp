@@ -2,6 +2,7 @@ import React from 'react';
 import { EducationalOverlay, EducationalOverlayType, VectorSceneData } from '../../../types/animation';
 // Only handle built-in overlay types; asset overlays are handled by AssetOverlayInspector
 import { TrashIcon } from '../../common/Icons';
+import { EMOTION_EFFECT_META, EMOTION_EFFECT_TYPES, EMOTION_PRESETS, EmotionEffectType } from '../../../../../remotion/src/overlays/emotion-effects';
 
 interface OverlayInspectorProps {
   animationData: VectorSceneData;
@@ -41,6 +42,8 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
   const selectedOverlay = overlays.find((o) => o.id === selectedOverlayId) || null;
 
   const getOverlayIcon = (type: EducationalOverlayType) => {
+    const emotionMeta = EMOTION_EFFECT_META[type as EmotionEffectType];
+    if (emotionMeta) return emotionMeta.icon;
     switch (type) {
       case 'location_pin': return '📍';
       case 'route_line': return '〰️';
@@ -68,6 +71,8 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
   };
 
   const getOverlayTypeName = (type: EducationalOverlayType) => {
+    const emotionMeta = EMOTION_EFFECT_META[type as EmotionEffectType];
+    if (emotionMeta) return emotionMeta.label;
     switch (type) {
       case 'location_pin': return 'Location Pin';
       case 'route_line': return 'Route Line';
@@ -95,6 +100,11 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
   };
 
   const handleApplyPreset = (preset: string) => {
+    const emotionPreset = EMOTION_PRESETS[preset];
+    if (emotionPreset) {
+      emotionPreset.types.forEach((t) => onAddOverlay(t as EducationalOverlayType));
+      return;
+    }
     if (preset === 'monsoon') {
       onAddOverlay('rain');
       onAddOverlay('moving_clouds');
@@ -126,6 +136,27 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
           <span style={{ fontWeight: 600, color: 'var(--ed-text, #f8fafc)', fontSize: '13px' }}>
             Visual Effects & Overlays ({overlays.length})
           </span>
+        </div>
+
+        {/* Emotion & Relationship Presets */}
+        <div style={{ marginBottom: '10px' }}>
+          <div style={{ fontSize: '10px', color: '#fb7185', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
+            💞 Emotion Presets
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+            {Object.entries(EMOTION_PRESETS).map(([key, preset]) => (
+              <button
+                key={key}
+                type="button"
+                className="ed-tool-btn"
+                style={{ padding: '4px 2px', fontSize: '10px' }}
+                onClick={() => handleApplyPreset(key)}
+                title={`Add ${preset.label} preset (${preset.types.map((t) => getOverlayTypeName(t as EducationalOverlayType)).join(' + ')})`}
+              >
+                {preset.icon} {preset.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Atmosphere & Weather Presets */}
@@ -189,6 +220,24 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
               📍 Map Mark
             </button>
           </div>
+        </div>
+
+        {/* Quick Add Emotion Elements */}
+        <div style={{ fontSize: '10px', color: '#fb7185', fontWeight: 600, textTransform: 'uppercase', marginBottom: '4px' }}>
+          Emotions
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px', marginBottom: '10px' }}>
+          {EMOTION_EFFECT_TYPES.map((t) => (
+            <button
+              key={t}
+              type="button"
+              className="ed-tool-btn"
+              style={{ padding: '5px 2px', fontSize: '10px' }}
+              onClick={() => onAddOverlay(t)}
+            >
+              {EMOTION_EFFECT_META[t].icon} {EMOTION_EFFECT_META[t].label}
+            </button>
+          ))}
         </div>
 
         {/* Quick Add Individual Elements */}
@@ -434,7 +483,7 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
 
 
           {/* Target Coordinates (for Route, Arrow, Connector) */}
-          {(selectedOverlay.type === 'route_line' || selectedOverlay.type === 'arrow_pointer' || selectedOverlay.type === 'callout_label') && (
+          {(selectedOverlay.type === 'route_line' || selectedOverlay.type === 'arrow_pointer' || selectedOverlay.type === 'callout_label' || selectedOverlay.type === 'broken_bond') && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
               <div>
                 <label style={{ fontSize: '11px', color: 'var(--ed-text-muted, #94a3b8)', display: 'block', marginBottom: '4px' }}>
@@ -563,7 +612,7 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
           </div>
 
           {/* Dimensions / Stroke Width */}
-          {selectedOverlay.type === 'highlight_ring' && (
+          {(selectedOverlay.type === 'highlight_ring' || EMOTION_EFFECT_META[selectedOverlay.type as EmotionEffectType]?.sizable) && (
             <div>
               <label style={{ fontSize: '11px', color: 'var(--ed-text-muted, #94a3b8)', display: 'block', marginBottom: '4px' }}>
                 Radius: {selectedOverlay.radius || 45}px
@@ -580,7 +629,7 @@ export const OverlayInspector: React.FC<OverlayInspectorProps> = ({
             </div>
           )}
 
-          {(selectedOverlay.type === 'route_line' || selectedOverlay.type === 'arrow_pointer') && (
+          {(selectedOverlay.type === 'route_line' || selectedOverlay.type === 'arrow_pointer' || selectedOverlay.type === 'broken_bond') && (
             <div>
               <label style={{ fontSize: '11px', color: 'var(--ed-text-muted, #94a3b8)', display: 'block', marginBottom: '4px' }}>
                 Line Thickness: {selectedOverlay.strokeWidth || 4}px

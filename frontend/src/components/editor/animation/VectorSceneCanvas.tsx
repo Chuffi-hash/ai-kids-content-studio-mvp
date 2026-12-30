@@ -42,7 +42,7 @@ interface VectorSceneCanvasProps {
   ) => void;
   onUpdateAnimationData?: (newData: VectorSceneData) => void;
   /** Character lines appear as a bubble from the speaker's mouth for the speech-bubble theme. */
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
 }
 
 export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
@@ -168,26 +168,41 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
         y: override.y !== undefined ? override.y : o.y,
       };
     }
+    const remappablePointTypes = ["spotlight", "glow", "sparkles", "heartbreak", "heartbeat", "teardrops", "anger_burst", "doubt_marks", "broken_bond"];
+    const mapPoint = (px: number, py: number) => {
+      const xOffset = px - 640;
+      const newX = canvasWidth / 2 + xOffset * (canvasWidth / 1280);
+      const yRatio = py / 720;
+      return { x: Math.round(newX), y: Math.round(yRatio * canvasHeight) };
+    };
     if (effectiveFormat === "9:16") {
       if (o.type === "title_card") {
         return { ...o, x: canvasWidth / 2, y: o.y > 450 ? Math.round(canvasHeight * 0.78) : o.y };
       }
-      if (o.type === "spotlight" || o.type === "glow" || o.type === "sparkles") {
-        const xOffset = o.x - 640;
-        const newX = canvasWidth / 2 + xOffset * (canvasWidth / 1280);
-        const yRatio = o.y / 720;
-        return { ...o, x: Math.round(newX), y: Math.round(yRatio * canvasHeight) };
+      if (remappablePointTypes.includes(o.type)) {
+        const mapped = mapPoint(o.x, o.y);
+        const result: any = { ...o, x: mapped.x, y: mapped.y };
+        if (o.targetX !== undefined && o.targetY !== undefined) {
+          const mappedTarget = mapPoint(o.targetX, o.targetY);
+          result.targetX = mappedTarget.x;
+          result.targetY = mappedTarget.y;
+        }
+        return result;
       }
     }
     if (effectiveFormat === "1:1" || effectiveFormat === "4:5") {
       if (o.type === "title_card") {
         return { ...o, x: canvasWidth / 2, y: Math.round((o.y / 720) * canvasHeight) };
       }
-      if (o.type === "spotlight" || o.type === "glow" || o.type === "sparkles") {
-        const xOffset = o.x - 640;
-        const newX = canvasWidth / 2 + xOffset * (canvasWidth / 1280);
-        const yRatio = o.y / 720;
-        return { ...o, x: Math.round(newX), y: Math.round(yRatio * canvasHeight) };
+      if (remappablePointTypes.includes(o.type)) {
+        const mapped = mapPoint(o.x, o.y);
+        const result: any = { ...o, x: mapped.x, y: mapped.y };
+        if (o.targetX !== undefined && o.targetY !== undefined) {
+          const mappedTarget = mapPoint(o.targetX, o.targetY);
+          result.targetX = mappedTarget.x;
+          result.targetY = mappedTarget.y;
+        }
+        return result;
       }
     }
     return o;
@@ -475,7 +490,7 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
 
       {/* 2. Below-Characters Overlays Layer */}
       {belowCharacterOverlays.map((overlay) => {
-        const svgXml = renderEducationalOverlayXml(overlay, sceneRelativeMs);
+        const svgXml = renderEducationalOverlayXml(overlay, sceneRelativeMs, canvasWidth, canvasHeight);
         if (!svgXml) return null;
         return (
           <g
@@ -564,7 +579,7 @@ export const VectorSceneCanvas: React.FC<VectorSceneCanvasProps> = ({
 
       {/* 4. Above-Characters Overlays Layer */}
       {aboveCharacterOverlays.map((overlay) => {
-        const svgXml = renderEducationalOverlayXml(overlay, sceneRelativeMs);
+        const svgXml = renderEducationalOverlayXml(overlay, sceneRelativeMs, canvasWidth, canvasHeight);
         if (!svgXml) return null;
         return (
           <g

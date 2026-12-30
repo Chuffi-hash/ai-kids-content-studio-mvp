@@ -20,6 +20,7 @@ import { ScenePreparationService } from './scene-preparation.service.js';
 import { StoryPersistenceService } from './story-persistence.service.js';
 import { AudioGenerationService } from '../audio-generation/audio-generation.service.js';
 import { EducationalOverlay, EducationalOverlayType } from '../animation/educational-overlay.renderer.js';
+import { EMOTION_EFFECT_META, EmotionEffectType } from '../animation/emotion-effects.js';
 import {
   AspectRatioType,
   CharacterInstance,
@@ -55,6 +56,42 @@ import {
   inferCharacterGender,
 } from '../audio-generation/language-resolver.service.js';
 import { randomUUID } from 'crypto';
+import { displayNameFromLook, normalizeCharacterId, type ReferenceCharacter } from './genres/cinematic-devotional.js';
+
+/** A script's referenceCharacters entry, plus the library character created for it at import. */
+export type ImportedReferenceCharacter = ReferenceCharacter & { characterId?: string; name?: string };
+
+/** referenceCharacters / scenes[].charactersInShot from an original JSON script (the import form may drop them). */
+export function readDevotionalFieldsFromScript(originalScript: unknown): {
+  referenceCharacters: ReferenceCharacter[];
+  charactersInShot: Array<string[] | undefined>;
+} {
+  const empty = { referenceCharacters: [], charactersInShot: [] };
+  if (!originalScript) return empty;
+  let json: any;
+  try {
+    json = typeof originalScript === 'string' ? JSON.parse(originalScript) : originalScript;
+  } catch {
+    return empty;
+  }
+  if (!json || typeof json !== 'object') return empty;
+  const story = json.story && typeof json.story === 'object' ? json.story : {};
+  const rawRefs = Array.isArray(story.referenceCharacters) ? story.referenceCharacters : json.referenceCharacters;
+  const referenceCharacters: ReferenceCharacter[] = Array.isArray(rawRefs)
+    ? rawRefs
+        .filter((c: any) => c && typeof c === 'object' && String(c.id || '').trim())
+        .map((c: any) => ({
+          id: normalizeCharacterId(c.id),
+          ...(typeof c.image === 'string' && c.image.trim() ? { image: c.image.trim() } : {}),
+          look: String(c.look || c.description || '').trim(),
+        }))
+    : [];
+  const rawScenes: any[] = Array.isArray(json.scenes) ? json.scenes : Array.isArray(story.scenes) ? story.scenes : [];
+  const charactersInShot = rawScenes.map((sc: any) =>
+    Array.isArray(sc?.charactersInShot) ? sc.charactersInShot.map((id: unknown) => normalizeCharacterId(String(id))).filter(Boolean) : undefined,
+  );
+  return { referenceCharacters, charactersInShot };
+}
 import {
   IntelligentScriptParser,
   ProductionBreakdownExtractor,
@@ -83,6 +120,8 @@ export interface StoryImportInput {
   desiredDurationSeconds?: number;
   existingCharacters?: Array<{ id: string; name: string; species?: string; voice?: string; aliases?: string[] }>;
   format?: AspectRatioType;
+  templateId?: string;
+  voiceEngine?: string;
 }
 
 export interface DraftDialogueLine {
@@ -129,6 +168,8 @@ export interface DraftStoryboardScene {
   dialogue: DraftDialogueLine[];
   characterActions: Array<{ characterName: string; action: string; description?: string }>;
   charactersPresent?: string[];
+  /** Cinematic devotional: referenceCharacters ids painted into this shot. */
+  charactersInShot?: string[];
   cameraDirection?: string;
   aspectRatio?: string;
   transition?: string;
@@ -184,6 +225,7 @@ export interface DraftStoryboardResult {
   bibles?: StoryboardIntermediateRepresentation['bibles'];
   globalContinuity?: Record<string, any>;
   endScreen?: StoryboardIntermediateRepresentation['endScreen'];
+  referenceCharacters?: ImportedReferenceCharacter[];
 }
 
 export interface ImportDraftScenesInput {
@@ -215,6 +257,7 @@ export interface ImportDraftScenesInput {
   bibles?: StoryboardIntermediateRepresentation['bibles'];
   globalContinuity?: Record<string, any>;
   endScreen?: StoryboardIntermediateRepresentation['endScreen'];
+  referenceCharacters?: ImportedReferenceCharacter[];
 }
 
 export interface CreateStoryFromDraftInput {
@@ -242,6 +285,7 @@ export interface CreateStoryFromDraftInput {
   bibles?: StoryboardIntermediateRepresentation['bibles'];
   globalContinuity?: Record<string, any>;
   endScreen?: StoryboardIntermediateRepresentation['endScreen'];
+  referenceCharacters?: ImportedReferenceCharacter[];
   characters?: Array<{
     id?: string;
     name: string;
@@ -395,6 +439,7 @@ export class StoryImporterService {
         genre: input.genre || structuredStory.genre,
         visualStyle: input.visualStyle || 'Storybook',
         ageGroup: input.ageGroup || structuredStory.targetAudience,
+        templateId: input.templateId,
       }
     );
 
@@ -807,6 +852,9 @@ export class StoryImporterService {
     if (!story) {
       throw new Error(`Story not found: ${storyId}`);
     }
+    const scriptDevotional = readDevotionalFieldsFromScript(input.originalScript);
+    const referenceCharacters: ImportedReferenceCharacter[] =
+      input.referenceCharacters?.length ? input.referenceCharacters : scriptDevotional.referenceCharacters;
 
     const isHindi = language ? language.toLowerCase().includes('hi') : true;
     const voiceEngine = normalizeVoiceEngine(input.voiceEngine);
@@ -931,10 +979,17 @@ export class StoryImporterService {
           select: { characterId: true },
         });
 
-        await tx.storyCharacter.deleteMany({ where: { storyId } });
+        // Reference characters of a devotional script were linked just before this import; keep them.
+        const keepCharacterIds = referenceCharacters
+          .map((r) => r.characterId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0);
+        await tx.storyCharacter.deleteMany({
+          where: keepCharacterIds.length ? { storyId, characterId: { notIn: keepCharacterIds } } : { storyId },
+        });
 
         // Only delete character record if no other story references it
         for (const link of existingLinks) {
+          if (keepCharacterIds.includes(link.characterId)) continue;
           const otherLinksCount = await tx.storyCharacter.count({
             where: { characterId: link.characterId },
           });
@@ -1226,11 +1281,14 @@ export class StoryImporterService {
         }
 
         // Build character instances with rigs (omitted when characters are depicted inside the background scene art)
+        // A scene that asks for environment_only gets character layers even when the story paints
+        // characters into its backgrounds (hybrid devotional reels: painted shots + layer shots).
         const sceneIncludesCharsInBg =
-          draft.backgroundMode === 'include_characters' ||
-          input.backgroundMode === 'include_characters' ||
           input.templateId === 'poetic-painting' ||
-          Boolean(draft.paintingSpec);
+          Boolean(draft.paintingSpec) ||
+          (draft.backgroundMode === 'environment_only'
+            ? false
+            : draft.backgroundMode === 'include_characters' || input.backgroundMode === 'include_characters');
         const count = sceneCharRecords.length;
         const characterInstances: CharacterInstance[] = sceneIncludesCharsInBg
           ? []
@@ -1410,17 +1468,23 @@ export class StoryImporterService {
         const overlays: EducationalOverlay[] = [];
         for (const sug of draft.suggestedOverlays || []) {
           const type = sug.type as EducationalOverlayType;
+          const emotionMeta = EMOTION_EFFECT_META[type as EmotionEffectType];
           const isAbove = ['rain', 'water_splashes', 'snowfall', 'falling_leaves', 'butterflies'].includes(type);
-          overlays.push({
+          const overlay: EducationalOverlay = {
             id: sug.id || `overlay-${type}-${randomUUID().slice(0, 6)}`,
             type,
             startMs: 0,
             durationMs,
-            x: 0,
-            y: 0,
-            color: sug.color || '#38bdf8',
-            layerPosition: isAbove ? 'above_characters' : 'below_characters',
-          });
+            x: emotionMeta?.defaultX ?? 0,
+            y: emotionMeta?.defaultY ?? 0,
+            color: sug.color || emotionMeta?.color || '#38bdf8',
+            layerPosition: emotionMeta ? emotionMeta.layerPosition : (isAbove ? 'above_characters' : 'below_characters'),
+          };
+          if (emotionMeta?.defaultTargetX !== undefined) overlay.targetX = emotionMeta.defaultTargetX;
+          if (emotionMeta?.defaultTargetY !== undefined) overlay.targetY = emotionMeta.defaultTargetY;
+          if (emotionMeta?.defaultRadius !== undefined) overlay.radius = emotionMeta.defaultRadius;
+          if (emotionMeta?.defaultStrokeWidth !== undefined) overlay.strokeWidth = emotionMeta.defaultStrokeWidth;
+          overlays.push(overlay);
         }
 
         // Build character animation clips — all actions for each character, in order
@@ -1547,6 +1611,9 @@ export class StoryImporterService {
                 ? { width: 1080, height: 1350 }
                 : { width: 1280, height: 720 },
           activeFormat: draft.aspectRatio as any,
+          ...(sceneCharactersInShot(draft, i, scriptDevotional.charactersInShot)
+            ? { charactersInShot: sceneCharactersInShot(draft, i, scriptDevotional.charactersInShot) }
+            : {}),
           ...((sceneIncludesCharsInBg || draft.paintingSpec || draft.backgroundMode)
             ? {
                 background: {
@@ -1723,6 +1790,7 @@ export class StoryImporterService {
         if (input.look !== undefined) currentBible.look = input.look;
         if (input.bibles !== undefined) currentBible.bibles = input.bibles;
         if (input.globalContinuity !== undefined) currentBible.globalContinuity = input.globalContinuity;
+        if (referenceCharacters.length > 0) currentBible.referenceCharacters = referenceCharacters;
         if (Object.keys(currentBible).length > 0) updateData.visualBible = currentBible;
 
         if (input.originalScript && input.originalScript.trim()) {
@@ -1925,8 +1993,34 @@ export class StoryImporterService {
       }
     }
 
+    // 2b. Cinematic devotional: one library character per referenceCharacters entry, so the
+    // existing master_reference / FlowCharacterMapping flow can make and save its Flow reference.
+    const scriptRefs = input.referenceCharacters?.length
+      ? input.referenceCharacters
+      : readDevotionalFieldsFromScript(input.originalScript).referenceCharacters;
+    const importedRefs: ImportedReferenceCharacter[] = [];
+    for (const ref of scriptRefs) {
+      const name = displayNameFromLook(ref.look, ref.id);
+      const look = ref.look.replace(/^\s*[^:]{1,40}:\s*/, '').trim() || ref.look;
+      const existing = pickReusableCharacter(name, look, await getCharactersByName(name));
+      const charId = existing?.id ?? (await createCharacter({
+        id: randomUUID(),
+        name,
+        species: /vanara/i.test(ref.look) ? 'vanara' : 'deity',
+        personality: 'Calm, strong and kind',
+        visualDescription: look,
+        distinctiveFeatures: look,
+        canonicalAppearance: { ...DEFAULT_APPEARANCE, species: /vanara/i.test(ref.look) ? 'vanara' : 'deity' },
+      }, { allowDuplicateName: true })).id;
+      await (prisma as any).storyCharacter.create({
+        data: { id: randomUUID(), storyId, characterId: charId },
+      }).catch(() => {});
+      importedRefs.push({ ...ref, name, characterId: charId });
+    }
+
     // 3. Persist scenes via importDraftScenesToStory
     const scenes = await this.importDraftScenesToStory({
+      referenceCharacters: importedRefs.length ? importedRefs : undefined,
       storyId,
       scenes: input.scenes,
       characters: input.characters,
@@ -1937,7 +2031,7 @@ export class StoryImporterService {
       language,
       voiceEngine: input.voiceEngine,
       templateId: input.templateId || scriptTemplateId,
-      backgroundMode: input.backgroundMode || scriptBackgroundMode,
+      backgroundMode: input.backgroundMode || scriptBackgroundMode || (importedRefs.length ? 'include_characters' : undefined),
       visualStyle: input.visualStyle || scriptVisualStyle,
       genre: input.genre || scriptGenre,
       platform: input.platform,
@@ -2158,7 +2252,46 @@ export function cleanSpeakerName(rawSpeaker: string): string {
 }
 
 export function normalizeOverlayType(rawTag: string): EducationalOverlayType | null {
+  // Checked against the raw text (not `clean` below, which strips Hindi characters to underscores).
+  const raw = rawTag.toLowerCase();
   const clean = rawTag.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
+
+  if (clean.includes('heartbreak') || clean.includes('heart_break') || clean.includes('broken_heart') || raw.includes('दिल टूट') || raw.includes('टूटा दिल')) {
+    return 'heartbreak';
+  }
+  if (clean.includes('heartbeat') || clean.includes('heart_beat') || raw.includes('धड़कन')) {
+    return 'heartbeat';
+  }
+  if (clean.includes('breakup') || clean.includes('break_up') || clean.includes('broken_bond') || raw.includes('रिश्ता टूट') || raw.includes('जुदाई') || raw.includes('अलगाव')) {
+    return 'broken_bond';
+  }
+  if (clean.includes('tear') || clean.includes('crying') || clean.includes('cry') || raw.includes('आँसू') || raw.includes('आंसू') || raw.includes('रोना')) {
+    return 'teardrops';
+  }
+  if (clean.includes('gloom') || clean.includes('sorrow') || raw.includes('उदासी') || raw.includes('मायूसी')) {
+    return 'gloom';
+  }
+  if (clean.includes('memor') || clean.includes('nostalg') || raw.includes('यादें') || raw.includes('याद')) {
+    return 'memory_glow';
+  }
+  if (clean.includes('anger') || clean.includes('angry') || clean.includes('rage') || raw.includes('गुस्सा') || raw.includes('क्रोध')) {
+    return 'anger_burst';
+  }
+  if (clean.includes('shock') || clean.includes('astonish') || raw.includes('चौंक') || raw.includes('हैरान')) {
+    return 'shock_lines';
+  }
+  if (clean.includes('doubt') || clean.includes('confus') || clean.includes('uncertain') || raw.includes('शक') || raw.includes('संशय') || raw.includes('असमंजस')) {
+    return 'doubt_marks';
+  }
+  if (clean.includes('petal') || raw.includes('पंखुड़ियां') || raw.includes('गुलाब')) {
+    return 'rose_petals';
+  }
+  if (clean.includes('joy') || clean.includes('celebrat') || clean.includes('confetti') || raw.includes('खुशी') || raw.includes('जश्न') || raw.includes('उत्सव')) {
+    return 'joy_confetti';
+  }
+  if (clean.includes('love') || clean.includes('romance') || clean.includes('floating_heart') || raw.includes('प्यार') || raw.includes('मोहब्बत') || raw.includes('इश्क़') || raw.includes('इश्क')) {
+    return 'floating_hearts';
+  }
   if (clean.includes('sun') || clean.includes('ray') || clean.includes('beam') || clean.includes('धूप') || clean.includes('किरण')) {
     return 'sunshine_rays';
   }
@@ -2355,6 +2488,8 @@ export function resolveDefaultVoiceForCharacter(
 }
 
 export function getOverlayLabel(type: string): string {
+  const emotionMeta = EMOTION_EFFECT_META[type as EmotionEffectType];
+  if (emotionMeta) return emotionMeta.label;
   switch (type) {
     case 'sunshine_rays':
       return 'Sunshine Rays';
@@ -2381,4 +2516,13 @@ export function getOverlayLabel(type: string): string {
     default:
       return type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   }
+}
+
+function sceneCharactersInShot(
+  draft: DraftStoryboardScene,
+  index: number,
+  fromScript: Array<string[] | undefined>,
+): string[] | undefined {
+  if (Array.isArray(draft.charactersInShot)) return draft.charactersInShot;
+  return fromScript[(draft.sceneNumber ?? index + 1) - 1] ?? fromScript[index];
 }

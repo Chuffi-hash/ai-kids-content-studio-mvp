@@ -2,6 +2,7 @@ import { resolveSceneSpeechSchedule, getDialogueTiming, getNarrationTiming, upda
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { EditorScene, TransitionSettings } from '../../types/editor';
 import { DEFAULT_FADE_MS, DEFAULT_SLIDE_MS } from '../../../../remotion/src/transitions';
+import { EMOTION_EFFECT_META, EmotionEffectType } from '../../../../remotion/src/overlays/emotion-effects';
 import { EducationalOverlayType, SceneDialogue, AssetOverlayInstance } from '../../types/animation';
 import { TimelineContextMenu, TimelineContextMenuTarget } from './TimelineContextMenu';
 import { clampIntervalToScene, partitionDialogueLines } from '../../utils/timelineTrackLayout';
@@ -81,6 +82,8 @@ function getExpressionEmoji(expr?: string): string {
 }
 
 function getOverlayIcon(t: string): string {
+  const emotionMeta = EMOTION_EFFECT_META[t as EmotionEffectType];
+  if (emotionMeta) return emotionMeta.icon;
   switch (t) {
     case 'location_pin': return '📍';
     case 'route_line': return '〰️';

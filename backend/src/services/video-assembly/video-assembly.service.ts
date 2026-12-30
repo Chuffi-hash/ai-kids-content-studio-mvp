@@ -127,7 +127,7 @@ export class VideoAssemblyService {
     targetDurationSec?: number;
     renderer?: 'ffmpeg' | 'remotion';
     templateId?: string;
-    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
     idempotencyKey?: string;
   }): ExportJob {
     const {
@@ -372,7 +372,7 @@ export class VideoAssemblyService {
     targetDurationSec?: number;
     renderer?: 'ffmpeg' | 'remotion';
     templateId?: string;
-    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   }): Promise<void> {
     const {
       jobId,
@@ -871,7 +871,7 @@ export class VideoAssemblyService {
       selectedSceneIds?: string[];
       targetDurationSec?: number;
       templateId?: string;
-      subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+      subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
     },
     job: ExportJob
   ): Promise<void> {

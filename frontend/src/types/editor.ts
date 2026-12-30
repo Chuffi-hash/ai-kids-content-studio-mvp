@@ -393,7 +393,7 @@ export interface AIDirectorRequestPayload {
   visualStyle?: string;
   templateId?: import('../components/editor/productionOptions').VideoTemplateId;
   backgroundMode?: 'auto' | 'environment_only' | 'include_characters' | string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   backgroundMusic?: string;
   musicVolume?: number;
   ttsProvider?: string;

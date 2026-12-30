@@ -24,7 +24,7 @@ export interface RemotionRenderJobOptions {
   selectedSceneIds?: string[];
   targetDurationSec?: number;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   branding?: any;
   finalOutputPath: string;
   onProgress?: (progress: number, stage: string) => void;
@@ -240,6 +240,12 @@ export class RemotionRenderService {
       const hasSpeechAudio = Boolean(
         remotionProbe.streams?.some((s: any) => s.codec_type === 'audio')
       );
+      const renderedDurationSec = Number(remotionProbe.format?.duration) || 0;
+      const songFilters = buildSongFilters({
+        musicStartMs: manifest.musicStartMs,
+        musicFadeOutMs: manifest.musicFadeOutMs,
+        durationSec: renderedDurationSec,
+      });
 
       // Resolve background music path if specified and not muted (volume > 0)
       const normalizedMusicVolume =
@@ -271,9 +277,9 @@ export class RemotionRenderService {
         const duckingFilter = [
           `[0:a]aresample=44100,aformat=channel_layouts=stereo,volume=1.0,asplit=2[speech_main][speech_sc_raw]`,
           `[speech_sc_raw]aformat=channel_layouts=stereo[speech_sc]`,
-          `[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=${effectiveMusicVol.toFixed(2)}[bgm_in]`,
+          `[1:a]${songFilters.head}aresample=44100,aformat=channel_layouts=stereo,volume=${effectiveMusicVol.toFixed(2)}[bgm_in]`,
           `[bgm_in][speech_sc]sidechaincompress=threshold=0.03:ratio=4:attack=50:release=400[bgm_ducked]`,
-          `[speech_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,volume=1.5,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11[aout]`,
+          `[speech_main][bgm_ducked]amix=inputs=2:duration=first:dropout_transition=2,volume=1.5,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11${songFilters.tail}[aout]`,
         ].join(';');
 
         await this.executeFfmpegMastering(jobId, ffmpegPath, [
@@ -304,7 +310,7 @@ export class RemotionRenderService {
           '-thread_queue_size', '512',
           '-stream_loop', '-1',
           '-i', musicPath,
-          '-filter_complex', `[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=${effectiveMusicVol.toFixed(2)},loudnorm=I=-16:TP=-1.5:LRA=11[aout]`,
+          '-filter_complex', `[1:a]${songFilters.head}aresample=44100,aformat=channel_layouts=stereo,volume=${effectiveMusicVol.toFixed(2)},loudnorm=I=-16:TP=-1.5:LRA=11${songFilters.tail}[aout]`,
           '-map', '0:v',
           '-map', '[aout]',
           '-c:v', 'copy',
@@ -607,4 +613,30 @@ export class RemotionRenderService {
       });
     });
   }
+}
+
+/**
+ * ffmpeg filter pieces for the song track (input is looped with -stream_loop -1).
+ * head: skip to the song start point. tail: cut to the video length and fade out.
+ */
+export function buildSongFilters(opts: {
+  musicStartMs?: number;
+  musicFadeOutMs?: number;
+  durationSec?: number;
+}): { head: string; tail: string } {
+  const start = Number(opts.musicStartMs);
+  const head = Number.isFinite(start) && start > 0
+    ? `atrim=start=${(start / 1000).toFixed(3)},asetpts=PTS-STARTPTS,`
+    : '';
+  const duration = Number(opts.durationSec);
+  const fadeSec = Math.max(0, Number(opts.musicFadeOutMs) || 0) / 1000;
+  let tail = '';
+  if (Number.isFinite(duration) && duration > 0) {
+    tail += `,atrim=0:${duration.toFixed(3)}`;
+    if (fadeSec > 0) {
+      const d = Math.min(fadeSec, duration);
+      tail += `,afade=t=out:st=${Math.max(0, duration - d).toFixed(3)}:d=${d.toFixed(3)}`;
+    }
+  }
+  return { head, tail };
 }

@@ -92,6 +92,66 @@ const OVERLAY_TYPE_MAPPINGS: Record<string, { label: string; color: string; keyw
     color: '#a78bfa',
     keywords: ['stars', 'starry', 'constellation', 'तारे', 'सितारे', 'night sky'],
   },
+  heartbreak: {
+    label: 'Heartbreak',
+    color: '#f43f5e',
+    keywords: ['heartbreak', 'heart break', 'broken heart', 'दिल टूटना', 'टूटा दिल', 'दिल टूट गया'],
+  },
+  heartbeat: {
+    label: 'Heartbeat',
+    color: '#f43f5e',
+    keywords: ['heartbeat', 'heart beat', 'दिल की धड़कन', 'धड़कन'],
+  },
+  floating_hearts: {
+    label: 'Love',
+    color: '#fb7185',
+    keywords: ['floating_hearts', 'floating hearts', 'love', 'romance', 'in love', 'प्यार', 'मोहब्बत', 'इश्क़', 'इश्क'],
+  },
+  rose_petals: {
+    label: 'Petals',
+    color: '#fb7185',
+    keywords: ['rose_petals', 'rose petals', 'petals', 'गुलाब की पंखुड़ियां', 'पंखुड़ियां'],
+  },
+  broken_bond: {
+    label: 'Breakup',
+    color: '#ef4444',
+    keywords: ['broken_bond', 'breakup', 'break up', 'parting ways', 'रिश्ता टूटना', 'जुदाई', 'अलगाव'],
+  },
+  teardrops: {
+    label: 'Tears',
+    color: '#60a5fa',
+    keywords: ['teardrops', 'tears', 'crying', 'weeping', 'आँसू', 'आंसू', 'रोना'],
+  },
+  gloom: {
+    label: 'Gloom',
+    color: '#0f172a',
+    keywords: ['gloom', 'gloomy', 'sorrow', 'despair', 'उदासी', 'मायूसी'],
+  },
+  memory_glow: {
+    label: 'Memories',
+    color: '#fbbf24',
+    keywords: ['memory_glow', 'memories', 'memory', 'nostalgia', 'flashback', 'यादें', 'याद'],
+  },
+  anger_burst: {
+    label: 'Anger',
+    color: '#ef4444',
+    keywords: ['anger_burst', 'anger', 'angry', 'rage', 'furious', 'गुस्सा', 'क्रोध'],
+  },
+  shock_lines: {
+    label: 'Shock',
+    color: '#f8fafc',
+    keywords: ['shock_lines', 'shock', 'shocked', 'astonished', 'चौंक', 'हैरान'],
+  },
+  doubt_marks: {
+    label: 'Doubt',
+    color: '#94a3b8',
+    keywords: ['doubt_marks', 'doubt', 'confusion', 'uncertain', 'शक', 'संशय', 'असमंजस'],
+  },
+  joy_confetti: {
+    label: 'Joy',
+    color: '#fbbf24',
+    keywords: ['joy_confetti', 'joy', 'celebration', 'confetti', 'खुशी', 'जश्न', 'उत्सव'],
+  },
 };
 
 const LIGHTING_KEYWORDS: Record<string, string[]> = {

@@ -33,6 +33,18 @@ For the full example files see `frontend/public/script-templates/`.
 - **Cameras**: zoom-in | pan-left | zoom-out | pan-right | slow-zoom-in | tilt-up
 - **Suffix**: `reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail, vertical 9:16 composition, no text`
 
+#### Cinematic devotional reel (song only)
+Use when the user wants a ~30 s song-only reel with characters painted into each Flow image.
+Rules live in `backend/src/services/story-generation/genres/cinematic-devotional.ts`; full guide in
+`content/cinematic-devotional-reel/guide/genre-guide.md`; examples in `content/cinematic-devotional-reel/scripts/`.
+- Flat JSON: `templateId: "devotional"`, `language: "hi"`, `aspectRatio: "9:16"`, top-level `referenceCharacters: [{ id, image, look }]`
+- 7–10 shots, 25–35 s total; shots 3–4 s, last shot 4–5 s; `transition: { type: "crossfade", durationMs: 500 }`
+- 5 beats: calm opening → trouble → the hero acts → the big moment → blessing
+- Every scene: `charactersInShot: [ids]` (only declared ids), `narration: { text: "" }` (the song carries it), no camera move twice in a row
+- `background.prompt` recipe: `[SUBJECT+ACTION], [SETTING], [LIGHT+MOOD], [SCALE], [MOTION CUE], same character designs as the reference images (look; look), <suffix>, vertical 9:16 composition, no text` with the lock listing only the shot's characters
+- Keep the top 18% (title) and bottom 22% (app UI) free of faces
+- Title over the whole video and song start/fade are set in the editor (Soundtrack panel), not in the script
+
 ### `did-you-know`
 - Example: `did-you-know-facts-space.short.hi.example.json`
 - **Short**: 6 scenes × ~6 s

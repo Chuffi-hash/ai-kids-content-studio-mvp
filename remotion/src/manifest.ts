@@ -1,4 +1,5 @@
 import { resolveSlide, clampSlideFrames, type ElementMotionConfig, type ResolvedSlide } from './transitions';
+import type { EmotionEffectType } from './overlays/emotion-effects';
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
 
 export type CharacterFacingDirection =
@@ -254,6 +255,7 @@ export type EducationalOverlayType =
   | 'lightning'
   | 'water_splashes'
   | 'butterflies'
+  | EmotionEffectType
   | string;
 
 /** The file behind an overlay of type "asset", from the overlay library. */
@@ -679,9 +681,15 @@ export interface VideoManifest {
   height?: number;
   backgroundMusic?: string;
   musicVolume?: number;
+  /** Where in the song file playback starts (ms). */
+  musicStartMs?: number;
+  /** Fade the song out over the last N ms of the video. */
+  musicFadeOutMs?: number;
+  /** One title shown over the whole video, inside the top safe zone. */
+  titleOverlay?: { text: string; fontSize?: number; color?: string };
   silentAudioSrc?: string;
   templateId?: string;
-  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+  subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   backgroundMode?: 'auto' | 'environment_only' | 'include_characters';
   captionPosition?: 'top' | 'middle' | 'bottom';
   branding?: ChannelBrandingConfig;

@@ -378,3 +378,13 @@ test('resolveSubtitleLayoutBox enforces 9:16 24% bottom safe-zone clearance, Dev
   assert.equal(poeticTemplate.showIntroCard, false);
   assert.equal(poeticTemplate.showOutroCard, false);
 });
+
+test('cinematic-reel template: cinematic-serif, middle captions, no cut-outs, no intro/outro', () => {
+  const tmpl = getVideoTemplate('cinematic-reel');
+  assert.equal(tmpl.id, 'cinematic-reel');
+  assert.equal(tmpl.subtitleTheme, 'cinematic-serif');
+  assert.equal(tmpl.defaultCaptionPosition, 'middle');
+  assert.equal(tmpl.hideCutoutCharacters, true);
+  assert.equal(tmpl.showIntroCard, false);
+  assert.equal(tmpl.showOutroCard, false);
+});

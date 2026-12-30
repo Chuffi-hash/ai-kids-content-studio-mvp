@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { CameraZoomControls } from "./CameraZoomControls";
 import { stageMasterImageUrl } from "../../utils/stageImage";
 import { walkSequencesFromReferences } from '../../../../remotion/src/characters/walk-direction';
+import { EMOTION_EFFECT_META, EmotionEffectType } from '../../../../remotion/src/overlays/emotion-effects';
 import { EditorScene, EditorCharacter, SceneVersionItem, WordAlignmentStatusResponse } from '../../types/editor';
 import {
   estimateSpeechDurationMs,
@@ -12,7 +13,7 @@ import {
   formatTimeMs,
 } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
-import { CharacterInstance, VectorSceneData, EducationalOverlay, EducationalOverlayType, SpeakingEmotion, SceneDialogue, AspectRatioType, AssetOverlayInstance, AnyOverlay } from '../../types/animation';
+import { CharacterInstance, VectorSceneData, EducationalOverlay, EducationalOverlayType, SpeakingEmotion, SceneDialogue, AspectRatioType, AssetOverlayInstance, AnyOverlay, FlowPairUse } from '../../types/animation';
 import { resolveEffectiveCharacterInstance } from '../../utils/characterPlacementEngine';
 import { CharacterAnimationInspector } from './animation/CharacterAnimationInspector';
 import { OverlayInspector } from './animation/OverlayInspector';
@@ -144,7 +145,10 @@ interface PropertiesInspectorProps {
   /** Called each time a scene's audio finishes during Generate All, so the timeline updates live. */
   onStorySpeechProgress?: () => Promise<void>;
   onRemoveVoice?: (sceneId: string) => Promise<void>;
-  onGenerateVideo: (sceneId: string, workflow?: 'ffmpeg' | 'ai') => Promise<void>;
+  onGenerateVideo: (sceneId: string, workflow?: 'ffmpeg' | 'ai' | 'flow', opts?: { pairSlot?: 1 | 2 }) => Promise<void>;
+  /** Use image 1, image 2 or both of the scene's Google Flow images. */
+  onSetFlowPairUse?: (sceneId: string, use: FlowPairUse) => Promise<void>;
+  onImportClip?: (sceneId: string, mediaData: string) => Promise<void>;
   onSplitScene: (sceneId: string, splitMs: number) => void;
   onDuplicateScene: (sceneId: string) => void;
   onDeleteScene: (sceneId: string) => void;
@@ -176,6 +180,7 @@ interface PropertiesInspectorProps {
   onOpenFlowWorkspace?: (characterId: string) => void;
   isRippleOn?: boolean;
   onToggleRipple?: () => void;
+  onFitScenesToVoice?: () => void;
 
   selectedOverlayId?: string | null;
   onSelectOverlay?: (overlayId: string | null) => void;
@@ -264,6 +269,8 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   onStorySpeechProgress,
   onRemoveVoice,
   onGenerateVideo,
+  onSetFlowPairUse,
+  onImportClip,
   onSplitScene,
   onDuplicateScene,
   onDeleteScene,
@@ -283,6 +290,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   onOpenFlowWorkspace,
   isRippleOn,
   onToggleRipple,
+  onFitScenesToVoice,
   selectedOverlayId,
   onSelectOverlay,
   onUpdateOverlay,
@@ -2010,6 +2018,17 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
       baseOverlay.color = '#f43f5e';
       baseOverlay.title = 'Fluttering Butterflies';
       baseOverlay.layerPosition = 'above_characters';
+    } else if (EMOTION_EFFECT_META[type as EmotionEffectType]) {
+      const meta = EMOTION_EFFECT_META[type as EmotionEffectType];
+      baseOverlay.color = meta.color;
+      baseOverlay.layerPosition = meta.layerPosition;
+      baseOverlay.title = meta.label;
+      if (meta.defaultX !== undefined) baseOverlay.x = meta.defaultX;
+      if (meta.defaultY !== undefined) baseOverlay.y = meta.defaultY;
+      if (meta.defaultTargetX !== undefined) baseOverlay.targetX = meta.defaultTargetX;
+      if (meta.defaultTargetY !== undefined) baseOverlay.targetY = meta.defaultTargetY;
+      if (meta.defaultRadius !== undefined) baseOverlay.radius = meta.defaultRadius;
+      if (meta.defaultStrokeWidth !== undefined) baseOverlay.strokeWidth = meta.defaultStrokeWidth;
     }
 
     if (onAddOverlay) {
@@ -2268,7 +2287,10 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
               {/* Media Generation Workflows */}
               {(() => {
                 const hasVisual = Boolean(scene.imageUrl || scene.image?.imageUrl);
-                const hasVideo = Boolean(scene.videoUrl);
+                // Google Flow's two images, when the scene has both.
+                const rawPair = (scene.animationData as VectorSceneData | undefined)?.background?.flowPair;
+                const flowPair = rawPair?.first?.imageUrl && rawPair?.second?.imageUrl ? rawPair : undefined;
+                const hasVideo = Boolean(scene.videoUrl || flowPair?.first.videoUrl || flowPair?.second.videoUrl);
 
                 return (
                   <CollapsibleSection
@@ -2308,6 +2330,48 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                       </button>
                     </div>
 
+                    {flowPair && (
+                      <div style={{ background: 'var(--ed-surface-elevated)', padding: '10px', borderRadius: '6px', border: '1px solid var(--ed-border)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--ed-text-muted)', textTransform: 'uppercase' }}>
+                          Google Flow images
+                        </span>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                          {([['first', flowPair.first, 1], ['second', flowPair.second, 2]] as const).map(([key, img, n]) => {
+                            const inUse = flowPair.use === 'both' || flowPair.use === key;
+                            return (
+                              <div key={key} style={{ position: 'relative', borderRadius: '4px', overflow: 'hidden', border: `2px solid ${inUse ? '#a78bfa' : 'var(--ed-border)'}`, opacity: inUse ? 1 : 0.55 }}>
+                                <img src={resolveAssetUrl(img.imageUrl)} alt={`Google Flow image ${n}`} style={{ width: '100%', aspectRatio: '9 / 16', objectFit: 'cover', display: 'block' }} />
+                                <span style={{ position: 'absolute', top: 4, left: 4, fontSize: '10px', fontWeight: 600, background: 'rgba(0,0,0,0.65)', color: '#fff', padding: '1px 5px', borderRadius: '3px' }}>
+                                  {n}{img.videoUrl ? ' · clip' : ''}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div role="radiogroup" aria-label="Which Google Flow images this scene uses" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4px' }}>
+                          {([['first', 'Image 1'], ['second', 'Image 2'], ['both', 'Both']] as const).map(([use, label]) => (
+                            <button
+                              key={use}
+                              type="button"
+                              role="radio"
+                              aria-checked={flowPair.use === use}
+                              className={`ed-btn-action${flowPair.use === use ? ' primary' : ''}`}
+                              style={{ fontSize: '11px', padding: '5px 6px' }}
+                              disabled={!onSetFlowPairUse || flowPair.use === use}
+                              onClick={() => onSetFlowPairUse?.(scene.sceneId, use)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ fontSize: '11px', color: 'var(--ed-text-faint)', lineHeight: 1.3 }}>
+                          {flowPair.use === 'both'
+                            ? 'Image 1 plays for the first half of the scene, then a slow dissolve to image 2.'
+                            : `Image ${flowPair.use === 'first' ? 1 : 2} is used for the whole scene. The other image is kept.`}
+                        </div>
+                      </div>
+                    )}
+
                     <div style={{ background: 'var(--ed-surface-elevated)', padding: '10px', borderRadius: '6px', border: '1px solid var(--ed-border)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--ed-text-muted)', textTransform: 'uppercase' }}>
@@ -2342,6 +2406,60 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                         >
                           {isGeneratingVideo ? 'Generating...' : 'Generate AI Video'}
                         </button>
+                        {flowPair?.use === 'both' ? (
+                          ([1, 2] as const).map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              className="ed-btn-action"
+                              style={{ fontSize: '11px', padding: '6px 8px', textAlign: 'center' }}
+                              onClick={() => onGenerateVideo(scene.sceneId, 'flow', { pairSlot: n })}
+                              disabled={isGeneratingVideo}
+                              title={`Google Flow image-to-video from image ${n}; it plays in the ${n === 1 ? 'first' : 'second'} half of the scene`}
+                            >
+                              {isGeneratingVideo ? 'Waiting for Flow...' : `Make image ${n} move`}
+                            </button>
+                          ))
+                        ) : (
+                          <button
+                            type="button"
+                            className="ed-btn-action"
+                            style={{ fontSize: '11px', padding: '6px 8px', textAlign: 'center', gridColumn: '1 / -1' }}
+                            onClick={() => onGenerateVideo(scene.sceneId, 'flow', flowPair ? { pairSlot: flowPair.use === 'second' ? 2 : 1 } : undefined)}
+                            disabled={isGeneratingVideo || !hasVisual}
+                            title={!hasVisual ? 'Generate the scene image first: it is the start frame' : 'Google Flow image-to-video: this image is the start frame, the motion prompt follows the genre recipe'}
+                          >
+                            {isGeneratingVideo ? 'Waiting for Flow...' : 'Make it move (Google Flow)'}
+                          </button>
+                        )}
+                        <label
+                          className="ed-btn-action"
+                          style={{ fontSize: '11px', padding: '6px 8px', textAlign: 'center', cursor: 'pointer', display: 'inline-block' }}
+                          title="Import a video clip file (.mp4 or .webm) for this scene"
+                        >
+                          Import Clip
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,.mp4,.webm"
+                            style={{ display: 'none' }}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              e.target.value = '';
+                              try {
+                                const reader = new FileReader();
+                                const dataUri = await new Promise<string>((resolve, reject) => {
+                                  reader.onload = () => resolve(reader.result as string);
+                                  reader.onerror = reject;
+                                  reader.readAsDataURL(file);
+                                });
+                                await onImportClip?.(scene.sceneId, dataUri);
+                              } catch (err: any) {
+                                console.error('Import clip failed:', err);
+                              }
+                            }}
+                          />
+                        </label>
                       </div>
 
                       {!hasVisual && (
@@ -2479,6 +2597,17 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
                   </div>
                 )}
               </CollapsibleSection>
+
+              {onFitScenesToVoice && (
+                <button
+                  className="ed-btn-action"
+                  style={{ width: '100%' }}
+                  onClick={onFitScenesToVoice}
+                  title="Set every scene's duration to match its voice audio, then lay them out contiguously"
+                >
+                  Fit All Scenes to Voice
+                </button>
+              )}
             </div>
           )}
 

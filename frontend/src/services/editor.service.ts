@@ -10,7 +10,7 @@ import {
   AIDirectorRequestPayload,
   WordAlignmentStatusResponse,
 } from '../types/editor';
-import { SceneDialogue } from '../types/animation';
+import { SceneDialogue, FlowPairUse } from '../types/animation';
 import { VideoTemplateId } from '../components/editor/productionOptions';
 
 const API_URL = getApiUrl();
@@ -583,7 +583,7 @@ export async function startExport(
     targetDurationSec?: number;
     renderer?: 'ffmpeg' | 'remotion';
     templateId?: VideoTemplateId;
-    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold';
+    subtitleTheme?: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
   }
 ): Promise<{ job: ExportJobStatus }> {
   const res = await fetch(`${API_URL}/api/production/story/${storyId}/export`, {
@@ -648,6 +648,73 @@ export async function listStoryExportJobs(storyId: string): Promise<ExportJobSta
   }
   const data = await res.json();
   return data.jobs || [];
+}
+
+/** Google Flow image-to-video for a scene (scene image = start frame). */
+export async function generateFlowSceneVideo(
+  sceneId: string,
+  whatMoves?: string,
+  /** With two Flow images on the scene: which image the video starts from. */
+  pairSlot?: 1 | 2,
+): Promise<{ success: boolean; workerJobId?: string; prompt: string; flowCharacterNames: string[] }> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${encodeURIComponent(sceneId)}/video/flow`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...(whatMoves ? { whatMoves } : {}), ...(pairSlot ? { pairSlot } : {}) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Failed to start Google Flow video');
+  return data;
+}
+
+/** Use the scene's first, second or both Google Flow images (both = back-to-back halves). */
+export async function setFlowPairUse(
+  sceneId: string,
+  use: FlowPairUse,
+): Promise<{ success: boolean; use: FlowPairUse; imageUrl: string; videoUrl: string | null; scene: any }> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${encodeURIComponent(sceneId)}/flow-pair`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ use }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Could not change the Google Flow images');
+  return data;
+}
+
+/** Import a video clip file (data URI) as the scene's clip. */
+export async function importSceneClip(
+  sceneId: string,
+  mediaData: string,
+): Promise<{ success: boolean; sceneId: string; videoUrl: string }> {
+  const res = await fetch(`${API_URL}/api/content/scenes/${encodeURIComponent(sceneId)}/video/flow-import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mediaData }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Failed to import clip');
+  return data;
+}
+
+/** Polls scene versions until a new video URL appears (or the timeout passes). */
+export async function waitForSceneVideo(
+  sceneId: string,
+  previousVideoUrl: string | null,
+  { timeoutMs = 240000, intervalMs = 8000 }: { timeoutMs?: number; intervalMs?: number } = {},
+): Promise<string | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, intervalMs));
+    try {
+      const versions = await getSceneVersions(sceneId);
+      const latest = versions.find((v) => v.videoUrl && v.videoUrl !== previousVideoUrl && v.videoUrl.includes('flow-scene-'));
+      if (latest?.videoUrl) return latest.videoUrl;
+    } catch {
+      // keep polling
+    }
+  }
+  return null;
 }
 
 export async function getSceneVersions(sceneId: string): Promise<SceneVersionItem[]> {

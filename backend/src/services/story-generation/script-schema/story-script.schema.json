@@ -223,7 +223,7 @@
         "music": { "type": "string" },
         "visualEffects": {
           "type": "array",
-          "items": { "type": "string", "enum": ["sunshine_rays", "heat_shimmer", "rain", "moving_clouds", "water_splashes", "snowfall", "fog_mist", "falling_leaves", "flying_birds", "butterflies"] },
+          "items": { "type": "string", "enum": ["sunshine_rays", "heat_shimmer", "rain", "moving_clouds", "water_splashes", "snowfall", "fog_mist", "falling_leaves", "flying_birds", "butterflies", "heartbreak", "heartbeat", "floating_hearts", "rose_petals", "broken_bond", "teardrops", "gloom", "memory_glow", "anger_burst", "shock_lines", "doubt_marks", "joy_confetti"] },
           "uniqueItems": true
         },
         "onScreenText": { "type": "array", "items": { "type": "string" } },

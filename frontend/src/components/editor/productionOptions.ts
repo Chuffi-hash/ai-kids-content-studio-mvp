@@ -14,7 +14,8 @@ export type VideoTemplateId =
   | 'mystery'
   | 'nostalgia-montage'
   | 'poetic-painting'
-  | 'devotional';
+  | 'devotional'
+  | 'cinematic-reel';
 
 export type BackgroundCompositionModeId =
   | 'auto'
@@ -26,7 +27,8 @@ export type SubtitleThemeId =
   | 'karaoke'
   | 'classic'
   | 'minimal'
-  | 'bold';
+  | 'bold'
+  | 'cinematic-serif';
 
 export type OutputAspectRatioId = '16:9' | '9:16' | '1:1' | '4:5';
 
@@ -151,6 +153,13 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     defaultSubtitleTheme: 'classic',
     recommendedFormat: '9:16',
   },
+  {
+    id: 'cinematic-reel',
+    label: 'Cinematic Reel',
+    description: 'Calm cinematic look with centred fading serif text. No characters, no intro/outro.',
+    defaultSubtitleTheme: 'cinematic-serif',
+    recommendedFormat: '9:16',
+  },
 ];
 
 export const BACKGROUND_MODE_OPTIONS: ReadonlyArray<{
@@ -232,6 +241,11 @@ export const SUBTITLE_THEME_OPTIONS: readonly SubtitleThemeOption[] = [
     id: 'bold',
     label: 'Bold Shorts Captions',
     description: 'Big outlined words, 2–4 at a time, current word in yellow. Made for Shorts and Reels.',
+  },
+  {
+    id: 'cinematic-serif',
+    label: 'Cinematic Serif',
+    description: 'Full line in white serif, centred with a gentle fade in and out.',
   },
 ];
 

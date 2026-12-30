@@ -26,6 +26,14 @@ import { randomUUID } from 'crypto';
 import { FountainParser } from './fountain-parser.js';
 import { ProductionBreakdownExtractor } from './production-breakdown.js';
 import { PromptSynthesizer, DEFAULT_PROJECT_LOOK } from './prompt-synthesizer.js';
+import {
+  buildShotImagePrompt,
+  effectsForShot,
+  isCinematicDevotional,
+  normalizeCharacterId,
+  validateDevotionalScript,
+  type ReferenceCharacter,
+} from '../genres/cinematic-devotional.js';
 import { allowsPeopleInScene } from '../../google-flow/generation-prompt.service.js';
 import {
   composePainterlyEaselPrompt,
@@ -1831,9 +1839,29 @@ export class IntelligentScriptParser {
       options.backgroundMode ?? storyObj.backgroundMode ?? json.backgroundMode,
       storyObj.backgroundWithCharacters ?? json.backgroundWithCharacters ?? storyObj.includeCharactersInBackground ?? json.includeCharactersInBackground,
     );
+    const rawReferenceCharacters = storyObj.referenceCharacters ?? json.referenceCharacters;
+    const referenceCharacters: ReferenceCharacter[] = Array.isArray(rawReferenceCharacters)
+      ? rawReferenceCharacters
+          .filter((c: any) => c && typeof c === 'object' && String(c.id || '').trim())
+          .map((c: any) => ({
+            id: normalizeCharacterId(c.id),
+            ...(typeof c.image === 'string' && c.image.trim() ? { image: c.image.trim() } : {}),
+            look: String(c.look || c.description || '').trim(),
+          }))
+      : [];
+    const rawJsonScenes: any[] = Array.isArray(json.scenes) ? json.scenes : Array.isArray(storyObj.scenes) ? storyObj.scenes : [];
+    const cinematicDevotional = isCinematicDevotional({
+      templateId: storyTemplateId,
+      referenceCharacters,
+      scenes: rawJsonScenes.map((sc: any) => ({
+        narration: typeof sc?.narration === 'string' ? sc.narration : sc?.narration?.text,
+        charactersInShot: Array.isArray(sc?.charactersInShot) ? sc.charactersInShot : undefined,
+      })),
+    });
     const storyBackgroundMode =
       explicitStoryBgMode ||
       (storyTemplateId === 'poetic-painting' ||
+      cinematicDevotional ||
       isOilPaintingEaselStyle({ visualStyle: storyVisualStyle, templateId: storyTemplateId, genre })
         ? 'include_characters'
         : undefined);
@@ -2522,19 +2550,32 @@ export class IntelligentScriptParser {
             sceneNumber, 'Describe only the environment in backgroundPrompt and put staging in characterActions.');
         }
       }
-      const finalPrompt = PromptSynthesizer.synthesizeBackgroundPrompt({
-        explicitPrompt,
-        sceneTitle,
-        locationName: location,
-        timeOfDay,
-        sceneText: narration,
-        cameraDirection: cameraDirection || undefined,
-        aspectRatio,
-        visualStyle: storyVisualStyle || options.look?.format,
-        look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
-        allowPeople: sceneAllowPeople,
-        paintingSpec: resolvedPaintingSpec,
-      });
+      const charactersInShot: string[] | undefined = Array.isArray(sc.charactersInShot)
+        ? sc.charactersInShot.map((id: unknown) => normalizeCharacterId(String(id))).filter(Boolean)
+        : undefined;
+      // Cinematic devotional shots: the genre recipe is final — rebuild it so the character lock
+      // matches charactersInShot exactly, and skip the generic Look-DNA padding.
+      const finalPrompt = cinematicDevotional && explicitPrompt
+        ? buildShotImagePrompt({
+            subject: String(explicitPrompt),
+            charactersInShot,
+            referenceCharacters,
+            // Layer shot: Flow paints an empty scene, the editor adds the character layers.
+            layerScene: sceneBgMode === 'environment_only',
+          })
+        : PromptSynthesizer.synthesizeBackgroundPrompt({
+            explicitPrompt,
+            sceneTitle,
+            locationName: location,
+            timeOfDay,
+            sceneText: narration,
+            cameraDirection: cameraDirection || undefined,
+            aspectRatio,
+            visualStyle: storyVisualStyle || options.look?.format,
+            look: { ...DEFAULT_PROJECT_LOOK, ...(options.look || {}), aspect: aspectRatio },
+            allowPeople: sceneAllowPeople,
+            paintingSpec: resolvedPaintingSpec,
+          });
 
       // Breakdown
       const breakdown = ProductionBreakdownExtractor.extractSceneBreakdown({
@@ -2548,6 +2589,7 @@ export class IntelligentScriptParser {
           ...(Array.isArray(sc.effects) ? sc.effects : []),
           ...(Array.isArray(sc.soundEffects) ? sc.soundEffects : []),
           ...(Array.isArray(sc.visualEffects) ? sc.visualEffects : []),
+          ...(cinematicDevotional && !Array.isArray(sc.visualEffects) ? effectsForShot(finalPrompt) : []),
         ],
         characterNames: Array.from(sceneCharNames),
       });
@@ -2613,6 +2655,7 @@ export class IntelligentScriptParser {
         dialogue: dialogueLines,
         characterActions,
         charactersPresent: Array.from(sceneCharNames),
+        ...(charactersInShot ? { charactersInShot } : {}),
         voiceOnlyCharacters: voiceOnlyNames.size > 0 ? Array.from(voiceOnlyNames) : undefined,
         cameraDirection: cameraDirection || undefined,
         transition: textOf(sc.transition ?? sc.transitionOut) || (typeof sc.transition?.type === 'string' ? sc.transition.type : undefined) || undefined,
@@ -2684,6 +2727,19 @@ export class IntelligentScriptParser {
       };
     }
 
+    if (cinematicDevotional) {
+      for (const issue of validateDevotionalScript({
+        scenes: parsedScenes.map((s, i) => ({
+          durationSeconds: s.durationSeconds,
+          camera: s.cameraDirection,
+          charactersInShot: s.charactersInShot,
+          narration: s.narration,
+        })),
+        referenceCharacters,
+      })) {
+        warnings.push({ code: 'DEVOTIONAL_GENRE_RULE', message: issue.message, line: 0, severity: issue.severity === 'error' ? 'error' : 'info' });
+      }
+    }
     return {
       title,
       targetDurationSeconds,
@@ -2698,6 +2754,7 @@ export class IntelligentScriptParser {
       bibles,
       characters: declaredCharacters,
       scenes: parsedScenes,
+      ...(referenceCharacters.length ? { referenceCharacters } : {}),
       warnings,
       originalText: JSON.stringify(json, null, 2),
       schemaVersion: json.schemaVersion || '1.0',
@@ -2758,6 +2815,7 @@ export class IntelligentScriptParser {
         })),
         characterActions: s.characterActions,
         charactersPresent: s.charactersPresent || [],
+        ...(s.charactersInShot ? { charactersInShot: s.charactersInShot } : {}),
         cameraDirection: s.cameraDirection,
         transition: s.transition,
         soundEffects: s.soundEffects || [],
@@ -2783,6 +2841,7 @@ export class IntelligentScriptParser {
       visualStyle: ir.visualStyle,
       templateId: ir.templateId,
       backgroundMode: ir.backgroundMode,
+      ...(ir.referenceCharacters?.length ? { referenceCharacters: ir.referenceCharacters } : {}),
       originalScript: ir.originalText,
       bibles: ir.bibles,
       globalContinuity: ir.globalContinuity,

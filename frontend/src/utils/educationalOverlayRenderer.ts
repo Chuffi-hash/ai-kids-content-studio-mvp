@@ -5,6 +5,7 @@
  */
 
 import { EducationalOverlay } from '../types/animation';
+import { isEmotionEffectType, renderEmotionEffectXml } from '../../../remotion/src/overlays/emotion-effects';
 
 export function escapeXml(str: string): string {
   return str
@@ -23,7 +24,16 @@ export function calculateDrawProgress(elapsedMs: number, totalDurationMs: number
     : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
 }
 
-export function renderEducationalOverlayXml(overlay: EducationalOverlay, sceneRelativeMs: number): string {
+export function renderEducationalOverlayXml(
+  overlay: EducationalOverlay,
+  sceneRelativeMs: number,
+  viewportWidth = 1280,
+  viewportHeight = 720
+): string {
+  if (isEmotionEffectType(overlay.type)) {
+    return renderEmotionEffectXml(overlay, sceneRelativeMs, viewportWidth, viewportHeight);
+  }
+
   const start = overlay.startMs;
   const duration = overlay.durationMs || 5000;
   const end = start + duration;

@@ -152,39 +152,57 @@ function buildBgSystemPrompt(input: BackgroundSynthesizerInput): string {
   }
 
   if (allowPeople) {
+    const rules = [
+      'CHARACTERS & SUBJECTS ARE PART OF THE SCENE — this format does NOT composite separate character cutouts, so DO include the people, figures, poses, expressions, actions, and objects described in the script.',
+      `ART STYLE: Exactly "${input.visualStyle}". If the SCRIPT VISUAL specifies a painterly medium (impasto oil paint, watercolor, paper-cutout, etc.), honour that medium faithfully.`,
+      'Location, time, weather, and color palette: derive from SCRIPT VISUAL first, then declared values, then narration. Translate Hindi if needed.',
+      ...(hasScript
+        ? [
+            'Preserve all character, pose, prop, setting, style, and atmosphere details from SCRIPT VISUAL.',
+            'FIDELITY, NOT REINTERPRETATION — SCRIPT VISUAL is a finished composition the director already wrote carefully. Do not summarize it, soften it, or invent new scenery, props, weather, creatures, or decorative elements that are not explicitly stated (no added grass, foliage, sky or space elements, etc. "for atmosphere"). If SCRIPT VISUAL is already a complete, specific prompt, only lighten repetition or fix grammar — do not rewrite its content.',
+            'EXACT SPATIAL LAYOUT — if SCRIPT VISUAL gives explicit positioning (e.g. "at the far right edge", "at the far left edge", "same horizontal line / eye level", "a wide empty gap between them"), reproduce that exact arrangement in finalPrompt using equally explicit spatial wording. Never let the composition drift into a different layout (e.g. do not turn a flat side-by-side arrangement into a diagonal path, a winding trail, or overlapping figures).',
+            'MEDIUM FIDELITY — if ART STYLE or SCRIPT VISUAL names a specific technique (e.g. "thick visible brush strokes", "palette-knife texture", "canvas-grain texture", "ink outlines", "paper-cutout"), carry those exact words into finalPrompt near the start, instead of paraphrasing them into a generic "illustration" description.',
+          ]
+        : []),
+      'Include explicit visual effects (rain, fog, falling leaves, sunbeams) when present.',
+      'Resolve contradictions cleanly in favor of what the script describes most.',
+      'Write the finalPrompt in English, 2–5 clear sentences describing the subject(s), their exact positions, the foreground, setting, and lighting. Keep NO text, NO captions, and NO watermarks in the image.',
+    ];
     return [
       `You are the visual art director for "${input.storyTitle}", a ${input.genre || 'short'} film in ${input.visualStyle} style.`,
       '',
       'Your task: read the scene script and write the complete scene illustration prompt that Google Flow will use to generate the scene image.',
       '',
       'STRICT RULES:',
-      '1. CHARACTERS & SUBJECTS ARE PART OF THE SCENE — this format does NOT composite separate character cutouts, so DO include the people, figures, poses, expressions, actions, and objects described in the script.',
-      `2. ART STYLE: Exactly "${input.visualStyle}". If the SCRIPT VISUAL specifies a painterly medium (impasto oil paint, watercolor, paper-cutout, etc.), honour that medium faithfully.`,
-      '3. Location, time, weather, and color palette: derive from SCRIPT VISUAL first, then declared values, then narration. Translate Hindi if needed.',
-      ...(hasScript ? ['4. Preserve all character, pose, prop, setting, style, and atmosphere details from SCRIPT VISUAL.'] : []),
-      `${hasScript ? '5' : '4'}. Include explicit visual effects (rain, fog, falling leaves, sunbeams) when present.`,
-      `${hasScript ? '6' : '5'}. Resolve contradictions cleanly in favor of what the script describes most.`,
-      `${hasScript ? '7' : '6'}. Write the finalPrompt in English, 2–4 clear sentences describing the subject(s), foreground, setting, and lighting. Keep NO text, NO captions, and NO watermarks in the image.`,
+      ...rules.map((r, i) => `${i + 1}. ${r}`),
       '',
       'Respond with valid JSON only:',
       '{"finalPrompt":"...","setting":"...","timeOfDay":"...","weather":"...","lighting":"...","corrections":["..."]}',
     ].join('\n');
   }
 
+  const envRules = [
+    'BACKGROUND ONLY — completely empty of living beings. No people, no silhouettes, no figures, no shadows of people. Characters are composited on top later.',
+    `ART STYLE: Exactly "${input.visualStyle}". If the SCRIPT VISUAL says "flat 2D paper-cutout" or "sepia and cream", honour that style even if the story default says "Storybook". The script's art style overrides the story default.`,
+    'Location, time, and weather: derive from the SCRIPT VISUAL first (highest priority), then from declared values, then from narration. Translate Hindi if needed. Do not guess from individual syllables.',
+    ...(hasScript
+      ? [
+          'The SCRIPT VISUAL below is the director\'s written intent — follow it closely. Remove only references to characters or people; keep all setting, style and atmosphere details.',
+          'FIDELITY, NOT REINTERPRETATION — do not invent new scenery, props, weather, or decorative elements that are not explicitly stated in SCRIPT VISUAL, and do not soften or paraphrase a named technique (e.g. "thick visible brush strokes", "palette-knife texture") into a generic "illustration" description.',
+        ]
+      : []),
+    'If the script explicitly lists visual effects (e.g., sunshine rays, fog, rain), include those in the environment.',
+    'Remove contradictions: if two clauses conflict (sunny + dark storm), use the one the scene describes more.',
+    'The central foreground must be open and uncluttered — that is where characters stand.',
+    'Write the finalPrompt in English, 2–3 clear sentences describing only the place and atmosphere.',
+  ];
   return [
     `You are the background art director for "${input.storyTitle}", a ${input.genre || 'short'} film in ${input.visualStyle} style.`,
     '',
     'Your task: read the scene script and write the background plate prompt that Google Flow will use to generate the scene background image.',
     '',
     'STRICT RULES:',
-    '1. BACKGROUND ONLY — completely empty of living beings. No people, no silhouettes, no figures, no shadows of people. Characters are composited on top later.',
-    `2. ART STYLE: Exactly "${input.visualStyle}". If the SCRIPT VISUAL says "flat 2D paper-cutout" or "sepia and cream", honour that style even if the story default says "Storybook". The script's art style overrides the story default.`,
-    '3. Location, time, and weather: derive from the SCRIPT VISUAL first (highest priority), then from declared values, then from narration. Translate Hindi if needed. Do not guess from individual syllables.',
-    ...(hasScript ? ['4. The SCRIPT VISUAL below is the director\'s written intent — follow it closely. Remove only references to characters or people; keep all setting, style and atmosphere details.'] : []),
-    `${hasScript ? '5' : '4'}. If the script explicitly lists visual effects (e.g., sunshine rays, fog, rain), include those in the environment.`,
-    `${hasScript ? '6' : '5'}. Remove contradictions: if two clauses conflict (sunny + dark storm), use the one the scene describes more.`,
-    `${hasScript ? '7' : '6'}. The central foreground must be open and uncluttered — that is where characters stand.`,
-    `${hasScript ? '8' : '7'}. Write the finalPrompt in English, 2–3 clear sentences describing only the place and atmosphere.`,
+    ...envRules.map((r, i) => `${i + 1}. ${r}`),
     '',
     'If you correct something (e.g., a conflicting element was removed, or a character reference was stripped), list each correction briefly in "corrections".',
     '',
@@ -255,6 +273,20 @@ function validateBgResult(raw: Record<string, unknown>): boolean {
   return fp.length >= 40;
 }
 
+/**
+ * When SCRIPT VISUAL is already a long, fully-directed prompt (the director wrote exact
+ * positions/characters/texture, as the "Me to my..." scripts do), the model sometimes "rewrites"
+ * it into something shorter that silently drops a whole character or the layout/texture
+ * instructions. Wording alone ("preserve everything") isn't reliable enough to catch this, so
+ * reject any rewrite that looks like it lost a large fraction of a long, detailed script —
+ * the caller then retries, and if that still fails, falls back to using SCRIPT VISUAL directly.
+ */
+function isFaithfulRewrite(input: BackgroundSynthesizerInput, finalPrompt: string): boolean {
+  const sv = input.scriptVisual?.trim();
+  if (!input.allowPeople || !sv || sv.length < 300) return true;
+  return finalPrompt.trim().length >= sv.length * 0.6;
+}
+
 function normalizeBgResult(
   raw: Record<string, unknown>,
   input: BackgroundSynthesizerInput,
@@ -308,7 +340,7 @@ export class PromptSynthesizerService {
 
     for (const provider of providers) {
       try {
-        const { text, model } = await callChat(provider, system, user, env, { maxTokens: 512 });
+        const { text, model } = await callChat(provider, system, user, env, { maxTokens: 768 });
         const parsed = parseDescriptionJson(text);
         if (!parsed) {
           console.warn(`[PromptSynthesizer] ${provider} returned no JSON`);
@@ -316,17 +348,20 @@ export class PromptSynthesizerService {
         }
 
         const result = normalizeBgResult(parsed, input, { provider, model, sourceHash });
-        if (result) {
+        const lostFidelity = result ? !isFaithfulRewrite(input, result.finalPrompt) : false;
+        if (result && !lostFidelity) {
           bgCache.set(sourceHash, result);
           return result;
         }
 
-        // Retry once with an explicit instruction to fix validation failure
-        const retryUser = `${user}\n\nYour previous response was invalid (finalPrompt too short or missing). Try again with a complete 2–3 sentence background description.`;
-        const { text: text2, model: model2 } = await callChat(provider, system, retryUser, env, { maxTokens: 512 });
+        // Retry once with an explicit instruction to fix validation failure or restore dropped detail
+        const retryUser = lostFidelity
+          ? `${user}\n\nYour previous response dropped or shortened important detail from SCRIPT VISUAL (it came back much shorter than the script). Rewrite again, keeping EVERY character, their exact position/pose, and all texture/style words from SCRIPT VISUAL in full — do not shorten, merge, or drop any of them.`
+          : `${user}\n\nYour previous response was invalid (finalPrompt too short or missing). Try again with a complete 2–3 sentence background description.`;
+        const { text: text2, model: model2 } = await callChat(provider, system, retryUser, env, { maxTokens: 768 });
         const parsed2 = parseDescriptionJson(text2);
         const result2 = parsed2 && normalizeBgResult(parsed2, input, { provider, model: model2, sourceHash });
-        if (result2) {
+        if (result2 && isFaithfulRewrite(input, result2.finalPrompt)) {
           bgCache.set(sourceHash, result2);
           return result2;
         }

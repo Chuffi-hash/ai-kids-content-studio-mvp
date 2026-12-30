@@ -166,7 +166,7 @@ describe("Flow Worker Verified Fixes Test Suite", () => {
     await assert.doesNotReject(async () => worker.configureOutputCount(1));
   });
 
-  it("5. monitorGenerationAndDownload: Throws OUTPUT_COUNT_MISMATCH when multiple outputs are generated", async () => {
+  it("5. monitorGenerationAndDownload: Throws OUTPUT_COUNT_MISMATCH when more outputs than a scene image pair are generated", async () => {
     const worker = new FlowBrowserWorker();
     const testDir = await fs.mkdtemp(path.join(os.tmpdir(), "flow-test-count-"));
     worker.profileDir = testDir;
@@ -188,12 +188,18 @@ describe("Flow Worker Verified Fixes Test Suite", () => {
       visible: true,
       locator: () => createMockLocator([{ tagName: "img", className: "image-thumbnail", src: "https://flow.google.com/asb/img-2=s1600-rw" }]),
     };
+    // A scene image job keeps up to two Flow images; a third is an error.
+    const opt3 = {
+      tagName: "flow-a2ui-image-option",
+      visible: true,
+      locator: () => createMockLocator([{ tagName: "img", className: "image-thumbnail", src: "https://flow.google.com/asb/img-3=s1600-rw" }]),
+    };
 
     worker.page = {
       isClosed: () => false,
       url: () => "https://flow.google.com/project/test-project",
       locator: (sel) => {
-        if (sel.includes("flow-a2ui-image-option")) return createMockLocator([opt1, opt2]);
+        if (sel.includes("flow-a2ui-image-option")) return createMockLocator([opt1, opt2, opt3]);
         return createMockLocator([]);
       },
     };

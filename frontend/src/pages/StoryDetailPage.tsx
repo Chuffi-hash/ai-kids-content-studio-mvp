@@ -12,12 +12,12 @@ import {
   WordAlignmentStatusResponse,
 } from '../types/editor';
 import { summarizeStorySubtitleDiagnostics } from '../components/editor/subtitles.utils';
-import { CharacterInstance, AnimationClip, VectorSceneData, EducationalOverlay, AssetOverlayInstance, AnyOverlay } from '../types/animation';
+import { CharacterInstance, AnimationClip, VectorSceneData, EducationalOverlay, AssetOverlayInstance, AnyOverlay, FlowPairUse } from '../types/animation';
 import * as editorService from '../services/editor.service';
 import { generateScenes } from '../services/content.service';
 import { generateCharacterReferenceImage } from '../services/character.service';
 import { autoDirectStory } from '../services/studio.service';
-import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit, calculateRollEdit, extendScenesToFitSpeech, MIN_SCENE_DURATION_MS } from '../utils/timingEngine';
+import { recalculateContiguousTimeline, validateSceneTiming, calculateRippleEdit, calculateRollEdit, extendScenesToFitSpeech, fitScenesToSpeech, MIN_SCENE_DURATION_MS } from '../utils/timingEngine';
 import { EditorAudioManager } from '../utils/editorAudioManager';
 import { createAutosaveQueue, type AutosaveQueue } from '../utils/autosaveQueue';
 import { aspectRatioToOutputFormat, outputFormatToAspectRatio } from '../types/productionConfig';
@@ -135,7 +135,7 @@ export default function StoryDetailPage() {
 
   // Subtitles & Forced Alignment synced across Preview, Inspectors, and Export
   const [wordAlignmentStatus, setWordAlignmentStatus] = useState<WordAlignmentStatusResponse | null>(null);
-  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold'>('speech-bubble');
+  const [subtitleTheme, setSubtitleTheme] = useState<'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif'>('speech-bubble');
   const [productionTemplateId, setProductionTemplateId] = useState<VideoTemplateId>('kids-story');
   const [productionBackgroundMode, setProductionBackgroundMode] = useState<'auto' | 'environment_only' | 'include_characters'>('auto');
   const [previewRefreshKey, setPreviewRefreshKey] = useState<number>(0);
@@ -1705,7 +1705,7 @@ export default function StoryDetailPage() {
   );
 
   const handleChangeSubtitleTheme = useCallback(
-    async (nextTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold') => {
+    async (nextTheme: 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif') => {
       setSubtitleTheme(nextTheme);
       setPreviewRefreshKey((k) => k + 1);
       if (!storyId) return;
@@ -2554,9 +2554,103 @@ export default function StoryDetailPage() {
     }
   };
 
-  const handleGenerateVideo = async (sceneId: string, workflow: 'ffmpeg' | 'ai' = 'ffmpeg') => {
+  /** Reload one scene's still, clip and background (Flow image pair) from the server. */
+  const refreshSceneMediaFromServer = async (sceneId: string) => {
+    if (!storyId) return;
+    const freshStory = await editorService.fetchEditorStory(storyId).catch(() => null);
+    const fresh = freshStory?.scenes?.find((s) => s.sceneId === sceneId);
+    if (!fresh) return;
+    const updated = latestScenesRef.current.map((s) => {
+      if (s.sceneId !== sceneId) return s;
+      const localAnim = (s.animationData || {}) as VectorSceneData;
+      const freshBg = (fresh.animationData as VectorSceneData | undefined)?.background;
+      return {
+        ...s,
+        imageUrl: fresh.imageUrl,
+        videoUrl: fresh.videoUrl,
+        animationData: { ...localAnim, ...(freshBg ? { background: freshBg } : {}) } as VectorSceneData,
+      };
+    });
+    latestScenesRef.current = updated;
+    setScenes(updated);
+  };
+
+  /** Use image 1, image 2 or both of the scene's Google Flow images. */
+  const handleSetFlowPairUse = async (sceneId: string, use: FlowPairUse) => {
+    try {
+      await editorService.setFlowPairUse(sceneId, use);
+      await refreshSceneMediaFromServer(sceneId);
+      setPreviewRefreshKey((k) => k + 1);
+      showEditorNotice(
+        'info',
+        use === 'both'
+          ? 'Using both Google Flow images: image 1 first, then image 2.'
+          : `Using Google Flow image ${use === 'first' ? 1 : 2} for the whole scene.`,
+      );
+    } catch (err: any) {
+      showEditorNotice('error', err.message || 'Could not change the Google Flow images');
+    }
+  };
+
+  const handleImportClip = async (sceneId: string, mediaData: string) => {
+    try {
+      await editorService.importSceneClip(sceneId, mediaData);
+      await refreshSceneMediaFromServer(sceneId);
+      setPreviewRefreshKey((k) => k + 1);
+      if (activeSceneIdRef.current === sceneId) {
+        setActiveVersions(await editorService.getSceneVersions(sceneId));
+      }
+      showEditorNotice('info', 'Clip imported and applied to the scene.');
+    } catch (err: any) {
+      showEditorNotice('error', err.message || 'Failed to import clip');
+    }
+  };
+
+  const handleFitScenesToVoice = useCallback(() => {
+    const fitted = fitScenesToSpeech(latestScenesRef.current);
+    latestScenesRef.current = fitted;
+    setScenes(fitted);
+    triggerDebouncedSave(fitted);
+    setPreviewRefreshKey((k) => k + 1);
+    const totalMs = fitted.length > 0 ? fitted[fitted.length - 1].endMs : 0;
+    showEditorNotice('info', `Scenes fitted to voice — total ${(totalMs / 1000).toFixed(1)}s`);
+  }, [triggerDebouncedSave]);
+
+  const handleGenerateVideo = async (sceneId: string, workflow: 'ffmpeg' | 'ai' | 'flow' = 'ffmpeg', pairSlot?: 1 | 2) => {
     const targetScene = latestScenesRef.current.find((s) => s.sceneId === sceneId);
     if (!targetScene) return;
+
+    if (workflow === 'flow') {
+      // Google Flow image-to-video. The still + camera move stays in use until the clip arrives.
+      try {
+        setGeneratingVideoForScene(sceneId);
+        const previousVideo = targetScene.videoUrl || null;
+        await editorService.generateFlowSceneVideo(sceneId, undefined, pairSlot);
+        showEditorNotice('info', 'Sent to Google Flow. The clip is attached to this scene when Flow finishes; until then the image moves with its camera move.');
+        const videoUrl = await editorService.waitForSceneVideo(sceneId, previousVideo);
+        if (videoUrl) {
+          // With two Flow images the clip belongs to one image, so reload the scene from the server.
+          await refreshSceneMediaFromServer(sceneId);
+          const updated = latestScenesRef.current.map((s) =>
+            s.sceneId === sceneId ? { ...s, generationStatus: 'completed' as const } : s,
+          );
+          latestScenesRef.current = updated;
+          setScenes(updated);
+          setPreviewRefreshKey((k) => k + 1);
+          if (activeSceneIdRef.current === sceneId) {
+            setActiveVersions(await editorService.getSceneVersions(sceneId));
+          }
+          showEditorNotice('info', 'Google Flow clip attached to the scene.');
+        } else {
+          showEditorNotice('info', 'Google Flow has not returned the clip yet. Check the Flow browser; the scene keeps its still image.');
+        }
+      } catch (err: any) {
+        showEditorNotice('error', `Google Flow video failed: ${err.message || 'unknown error'}. The scene keeps its still image.`);
+      } finally {
+        setGeneratingVideoForScene(null);
+      }
+      return;
+    }
 
     const img = targetScene.imageUrl || targetScene.image?.imageUrl;
     if (workflow === 'ffmpeg' && !img) {
@@ -2880,13 +2974,14 @@ export default function StoryDetailPage() {
           onRegenerateScene={handleRegenerateScene}
           onGenerateImage={async (scId) => { await handleGenerateImage(scId); }}
           onGenerateVoice={(scId) => handleGenerateVoice(scId)}
-          onGenerateVideo={(scId) => handleGenerateVideo(scId)}
+          onGenerateVideo={(scId, wf) => handleGenerateVideo(scId, wf === 'flow' ? 'flow' : undefined)}
           onToggleCharacterForScene={handleToggleCharacterForScene}
           onSelectMediaForScene={handleSelectMediaForScene}
           selectedMusic={selectedMusic}
           onSelectMusic={handleSelectMusic}
           musicVolume={musicVolume}
           onMusicVolumeChange={handleMusicVolumeChange}
+          onSongTitleSaved={() => setPreviewRefreshKey((k) => k + 1)}
           generatingImageForScene={generatingImageForScene}
           generatingVoiceForScene={generatingVoiceForScene}
           generatingVideoForScene={generatingVideoForScene}
@@ -3026,7 +3121,9 @@ export default function StoryDetailPage() {
           onGenerateAllSpeech={(scId, opts) => handleGenerateAllSpeech(scId, opts)}
           onStorySpeechProgress={refreshSceneAudio}
           onRemoveVoice={handleRemoveVoice}
-          onGenerateVideo={(scId) => handleGenerateVideo(scId)}
+          onGenerateVideo={(scId, wf, opts) => handleGenerateVideo(scId, wf === 'flow' ? 'flow' : undefined, opts?.pairSlot)}
+          onSetFlowPairUse={handleSetFlowPairUse}
+          onImportClip={handleImportClip}
           onSplitScene={handleSplitScene}
           onDuplicateScene={handleDuplicateScene}
           onDeleteScene={handleDeleteScene}
@@ -3066,6 +3163,7 @@ export default function StoryDetailPage() {
           }}
           isRippleOn={isRippleOn}
           onToggleRipple={() => setIsRippleOn((prev) => !prev)}
+          onFitScenesToVoice={handleFitScenesToVoice}
           isOpen={isInspectorOpen && activeSidebarSection !== 'publish'}
           onClose={() => setIsInspectorOpen(false)}
           activeInspectorTab={activeInspectorTab}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { DialogueVoiceOptions } from './DialogueVoiceOptions';
+import { EMOTION_EFFECT_META, EMOTION_EFFECT_TYPES } from '../../../../remotion/src/overlays/emotion-effects';
 import {
   DraftStoryboardResult,
   DraftStoryboardScene,
@@ -37,6 +38,7 @@ const AVAILABLE_OVERLAY_TYPES = [
   { type: 'falling_leaves', label: 'Falling Leaves', color: '#f97316' },
   { type: 'flying_birds', label: 'Flying Birds', color: '#334155' },
   { type: 'butterflies', label: 'Butterflies', color: '#f43f5e' },
+  ...EMOTION_EFFECT_TYPES.map((type) => ({ type, label: EMOTION_EFFECT_META[type].label, color: EMOTION_EFFECT_META[type].color })),
 ];
 
 export const StoryboardReviewScreen: React.FC<StoryboardReviewScreenProps> = ({
