@@ -54,7 +54,8 @@ Frontend label: **"Photoreal Epic / Mythology"**
   shot feeling (army, kingdom, hero, confrontation, climbing, ...).
 - **Longer format** — 7–14 shots, 25–60 seconds total, 3–6s per shot
   (4–7s for the last shot), 400ms crossfade, 1500ms song fade-out.
-  Still 9:16, song-only, title overlay, export up to 1080×1920.
+  9:16, Hindi narration + subtitles over our own epic theme (see series
+  rules below), title overlay, export up to 1080×1920.
 - **Epic negative prompt** — bans painting/illustration/cartoon/anime,
   CGI game look, plastic skin, extra limbs/fingers, deformed hands,
   merged bodies, duplicate heads, blood/gore.
@@ -62,6 +63,46 @@ Frontend label: **"Photoreal Epic / Mythology"**
   action written into every shot, reusable group reference for
   crowds/armies. Original shot lists only — do not copy another
   creator's reel, shots or frames.
+
+## Series rules — auto-applied when you choose Photoreal Epic
+
+Choosing the **Photoreal Epic / Mythology** template/topic automatically
+applies our Ramayana series rules. They live in code as
+`EPIC_SERIES_RULES` (`EPIC_SONG_RULES` + `EPIC_VIDEO_RULES`, helper
+`seriesRulesFor()`) in
+`backend/src/services/story-generation/genres/cinematic-devotional.ts` —
+the single source of truth. Script generation follows them, the
+validator warns if an epic shot has no Hindi narration, and the editor
+shows the checklist in the song/title settings when this template is
+selected. The painting `devotional` mode is unchanged (song-only).
+
+**Song rules — our own epic theme**
+
+- Our own original epic theme only: war drums, conch blast on the hook,
+  deep male chorus chanting our original "जय श्री राम / वीर हनुमान" lines.
+- Same loopable motif every episode and teaser, so our audio becomes
+  the recognisable series sound others can reuse.
+- Big drop on the army roar / hero landing; Hindi narration clear
+  above the music.
+- Traditional public-domain words (Hanuman Chalisa chaupai, Mangal
+  Bhavan) only in our own tune/arrangement, recorded by us.
+- Never label recordings, film songs, DJ remixes or another
+  creator's audio.
+
+**Video rules**
+
+- Character consistency: same locked look (face, fur, costume,
+  ornaments, tail) in every shot and episode via `referenceCharacters`.
+- Every Vanara fully Vanara: fur-covered face/body, muzzle, long
+  tail — never human-like.
+- Hindi narration (deep, calm voice) + Hindi subtitles + episode title.
+- Hook shot in the first 2 seconds: leap, hero landing or army roar.
+- Trending epic patterns in our own shots: misty mountains/waterfalls,
+  gold jewellery, red/saffron dhoti, army scale, teal-amber grade.
+- Original shot lists only; never copy another creator's reel.
+- Frame-check start/middle/end of every clip before delivery.
+- AI label on upload; episode title/caption/hashtag pattern and a
+  next-episode teaser mention.
 
 ## Files changed (17 files, +535 / −46)
 

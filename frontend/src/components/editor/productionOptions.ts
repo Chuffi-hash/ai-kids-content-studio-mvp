@@ -157,7 +157,7 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
   {
     id: 'epic-photoreal',
     label: 'Photoreal Epic / Mythology',
-    description: 'Live-action VFX look for Ramayana-style epics — real fur and skin, mist, rain, mountain kingdoms and armies. Song-only 9:16 reel.',
+    description: 'Live-action VFX Ramayana series episodes — real fur and skin, mist, rain, mountain kingdoms and armies. Auto-applies series rules: Hindi narration + subtitles, our own epic theme (war drums, conch, जय श्री राम / वीर हनुमान chorus). 9:16.',
     defaultSubtitleTheme: 'cinematic-serif',
     recommendedFormat: '9:16',
   },
@@ -173,6 +173,39 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
 /** Both devotional variants share the song + title reel behaviour. */
 export function isDevotionalTemplate(templateId?: string | null): boolean {
   return templateId === 'devotional' || templateId === 'epic-photoreal';
+}
+
+/**
+ * Series rules auto-applied when the Photoreal Epic template/topic is chosen.
+ * Mirror of EPIC_SERIES_RULES in the backend genre file
+ * (backend/src/services/story-generation/genres/cinematic-devotional.ts),
+ * which is the single source of truth for script generation/validation.
+ */
+export const EPIC_SERIES_RULES: { song: readonly string[]; video: readonly string[] } = {
+  song: [
+    'Our own original epic theme only: war drums, conch blast on the hook, deep male chorus chanting our original "जय श्री राम / वीर हनुमान" lines.',
+    'Same loopable motif every episode and teaser — our audio becomes the series sound.',
+    'Big drop on the army roar / hero landing; Hindi narration clear above the music.',
+    'Traditional public-domain words (Hanuman Chalisa chaupai, Mangal Bhavan) only in our own tune/arrangement.',
+    "Never label recordings, film songs, DJ remixes or another creator's audio.",
+  ],
+  video: [
+    'Character consistency: same locked look (face, fur, costume, tail) every shot and episode.',
+    'Every Vanara fully Vanara: fur-covered face/body, muzzle, long tail — never human-like.',
+    'Hindi narration (deep, calm voice) + Hindi subtitles + episode title.',
+    'Hook shot in the first 2 seconds: leap, hero landing or army roar.',
+    'Misty mountains/waterfalls, gold jewellery, red/saffron dhoti, army scale, teal-amber grade.',
+    "Original shot lists only — never copy another creator's reel.",
+    'Frame-check start/middle/end of every clip before delivery.',
+    'AI label on upload; episode title/caption/hashtags + next-episode teaser mention.',
+  ],
+};
+
+/** Series rules for a template, or null when they do not apply. */
+export function seriesRulesForTemplate(
+  templateId?: string | null,
+): typeof EPIC_SERIES_RULES | null {
+  return templateId === 'epic-photoreal' ? EPIC_SERIES_RULES : null;
 }
 
 export const BACKGROUND_MODE_OPTIONS: ReadonlyArray<{

@@ -7,7 +7,9 @@
  * images, Flow image-to-video, song + title export):
  * - `devotional` — classical Indian devotional painting (25–35 s, 7–10 shots).
  * - `epic-photoreal` — photoreal live-action VFX epic (25–60 s, 7–14 shots),
- *   e.g. a Kishkindha-style Ramayana world-building reel.
+ *   e.g. a Kishkindha-style Ramayana world-building reel. Series episodes:
+ *   Hindi narration + subtitles over our own original epic theme; choosing
+ *   this template auto-applies EPIC_SERIES_RULES (song + video rules).
  */
 
 export const DEVOTIONAL_TEMPLATE_ID = 'devotional';
@@ -210,6 +212,45 @@ export const CONTENT_RULES = [
   'No sectarian or political claims.',
   "Never copy another creator's reel, shots or frames; every story and shot list must be original.",
 ];
+
+/**
+ * Series rules for the photoreal epic episodes (Ramayana series). Choosing
+ * the `epic-photoreal` template/topic auto-applies these song + video rules
+ * in script generation, validation and the editor checklist. The painting
+ * `devotional` mode is unchanged (song-only, no narration).
+ */
+export const EPIC_SONG_RULES = [
+  'Use our own original epic theme only: war drums, a conch blast on the hook shot, and a deep male chorus chanting our original "जय श्री राम / वीर हनुमान" lines.',
+  'Same loopable motif in every episode and teaser, so our audio becomes the recognisable series sound others can reuse.',
+  'Big musical drop on the army roar or hero landing; keep the Hindi narration clear above the music.',
+  'Traditional public-domain words (for example a Hanuman Chalisa chaupai or Mangal Bhavan) only in our own tune and arrangement, recorded by us.',
+  "Never use label recordings, film songs, DJ remixes or another creator's audio.",
+] as const;
+
+export const EPIC_VIDEO_RULES = [
+  'Character consistency: declare every character once in referenceCharacters and lock the same look (face, fur, costume, ornaments, tail) in every shot and episode.',
+  'Every Vanara is fully Vanara: fur-covered face and body, muzzle and brow, long tail — never human-like.',
+  'Hindi narration in a deep, calm voice on every shot, with Hindi subtitles and the episode title on top.',
+  'Hook shot in the first 2 seconds: a leap, a hero landing or an army roar.',
+  'Trending epic patterns, in our own shots: misty mountains and waterfalls, gold jewellery, red/saffron dhoti, army scale, photoreal teal-and-amber grade.',
+  "Original shot lists only; never copy another creator's reel, shots or frames.",
+  'Frame-check the start, middle and end of every clip before delivery; regenerate any human-like or inconsistent character.',
+  'Upload with the AI label on, an episode title/caption/hashtag pattern, and a mention of the next-episode teaser.',
+] as const;
+
+export const EPIC_SERIES_RULES = {
+  song: EPIC_SONG_RULES,
+  video: EPIC_VIDEO_RULES,
+} as const;
+
+/** Series rules for a template/style, or null when they do not apply. */
+export function seriesRulesFor(
+  templateIdOrStyle?: string | null,
+): typeof EPIC_SERIES_RULES | null {
+  return resolveDevotionalStyle(templateIdOrStyle) === 'photoreal-epic'
+    ? EPIC_SERIES_RULES
+    : null;
+}
 
 export interface ReferenceCharacter {
   id: string;
@@ -458,7 +499,13 @@ export function validateDevotionalScript(input: {
       issues.push({ severity: 'warning', message: `Shots ${i} and ${i + 1} both use "${s.camera}"; vary the camera unless the story clearly flows on.` });
     }
     const narrationText = typeof s.narration === 'string' ? s.narration : String(s.narration?.text || '');
-    if (narrationText.trim()) {
+    if (resolveDevotionalStyle(input.style ?? input.templateId) === 'photoreal-epic') {
+      // Series rule: every epic episode shot carries Hindi narration
+      // (deep calm voice) + Hindi subtitles over our original epic theme.
+      if (!narrationText.trim()) {
+        issues.push({ severity: 'warning', message: `Shot ${i + 1} has no narration; photoreal epic episodes need Hindi narration on every shot.` });
+      }
+    } else if (narrationText.trim()) {
       issues.push({ severity: 'warning', message: `Shot ${i + 1} has narration; this genre is song-only.` });
     }
   });
@@ -530,15 +577,20 @@ export function devotionalScriptHint(style?: DevotionalStyle | string | null): s
 /** Script-writer instructions for the photoreal epic variant (Kishkindha-style). */
 export function epicPhotorealScriptHint(): string {
   return [
-    'FORMAT — Photoreal Epic Reel (song only): one well-known world or moment from Indian mythology, traditional version only, told as a live-action VFX world-building montage in 7–14 shots, 25–60 s, 9:16.',
-    'There is NO narration and NO dialogue: every scene has narration "" and an empty dialogue list. One song plays the whole way; one title sits at the top.',
-    'Open with scale (aerial kingdom / mountain / army), then hero close-ups and action (climbing, leaping, marching, roaring), and end on the widest, brightest hero shot. Light and weather carry the emotion: mist, rain, dawn, firelight.',
+    'FORMAT — Photoreal Epic Reel (series episode): one well-known world or moment from Indian mythology, traditional version only, told as a live-action VFX world-building montage in 7–14 shots, 25–60 s, 9:16.',
+    'Every scene has one short Hindi narration line (deep, calm narrator voice) with Hindi subtitles, over our own original epic theme; no character dialogue. One title sits at the top. Music-only episodes are not understandable, so narration is required on every shot.',
+    'Open with a hook shot in the first 2 seconds (a leap, a hero landing or an army roar) and with scale (aerial kingdom / mountain / army), then hero close-ups and action (climbing, leaping, marching, roaring), and end on the widest, brightest hero shot. Light and weather carry the emotion: mist, rain, dawn, firelight.',
     'Each shot 3–6 s (the last 4–7 s), one clear subject doing one clear physical action. Write the action into the background prompt itself — these shots will be animated image-to-video, so a static pose wastes the shot.',
     'Camera by feeling: aerial / drone-rise (kingdom, army, scale), tracking (climbing, running, marching), low-angle-push (hero), push-in (confrontation, reveal), orbit (wonder), pull-back (full scale), crane-up (rising power). Do not repeat a camera move on consecutive shots.',
-    'Declare every character once in "referenceCharacters": [{ "id", "look" }] where look is "Name: fixed photoreal traits — species anatomy, face, fur/skin colour and texture, hair, costume fabrics and colours, ornaments, tail". Be specific enough that the same character can be regenerated identically. Each scene lists its ids in "charactersInShot" — only those characters appear in that shot.',
+    'Declare every character once in "referenceCharacters": [{ "id", "look" }] where look is "Name: fixed photoreal traits — species anatomy, face, fur/skin colour and texture, hair, costume fabrics and colours, ornaments, tail". Be specific enough that the same character can be regenerated identically in every shot and episode. Each scene lists its ids in "charactersInShot" — only those characters appear in that shot.',
+    'Every Vanara is fully Vanara: fur-covered face and body, muzzle and brow, long tail — never human-like. Trending epic patterns in our own shots: misty mountains and waterfalls, gold jewellery, red/saffron dhoti, army scale, photoreal teal-and-amber grade.',
     'Crowds and armies: declare one reusable group reference (for example "vanara-army") instead of naming individuals, and describe formation, banners and scale in the shot.',
     `Background prompt recipe, in this order: [SUBJECT + PHYSICAL ACTION], [SETTING], [LIGHT + WEATHER], [SCALE CUE], [MOTION CUE such as rain, mist, waterfall, banners], [${CHARACTER_LOCK_PREFIX} (looks of the shot's characters only)], ${EPIC_STYLE_SUFFIX}, ${FORMAT_TAIL}.`,
-    'Composition: top 18% simple sky or mist (title), no faces or key action in the bottom 22%, main subject in the middle.',
+    'Composition: top 18% simple sky or mist (title), no faces or key action in the bottom 22%, main subject in the middle (Hindi subtitles sit low, so keep faces clear of the bottom band).',
+    'SERIES SONG RULES (auto-applied for this template):',
+    ...EPIC_SONG_RULES,
+    'SERIES VIDEO RULES (auto-applied for this template):',
+    ...EPIC_VIDEO_RULES,
     ...CONTENT_RULES,
   ].join(' ');
 }

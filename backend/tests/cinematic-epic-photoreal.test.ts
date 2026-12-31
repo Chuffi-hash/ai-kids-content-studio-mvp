@@ -10,13 +10,17 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   EPIC_PHOTOREAL_TEMPLATE_ID,
+  EPIC_SERIES_RULES,
+  EPIC_SONG_RULES,
   EPIC_STYLE_SUFFIX,
+  EPIC_VIDEO_RULES,
   EPIC_CHARACTER_STYLE_BLOCK,
   STYLE_SUFFIX,
   buildCharacterMasterPrompt,
   buildMotionPrompt,
   buildShotImagePrompt,
   devotionalScriptHint,
+  epicPhotorealScriptHint,
   finalizeShotPrompt,
   isCinematicDevotional,
   isDevotionalShot,
@@ -24,6 +28,7 @@ import {
   negativePromptFor,
   promptBody,
   resolveDevotionalStyle,
+  seriesRulesFor,
   validateDevotionalScript,
   type ReferenceCharacter,
 } from '../src/services/story-generation/genres/cinematic-devotional.js';
@@ -134,14 +139,26 @@ test('painting motion prompt is unchanged', () => {
   assert.match(motion, /face and outfit unchanged/);
 });
 
-test('Kishkindha sample script passes the epic validator and fails painting length rules', () => {
+test('Kishkindha sample script passes epic length rules; empty narration now warns', () => {
   assert.equal(kishkindha.templateId, EPIC_PHOTOREAL_TEMPLATE_ID);
   const issues = validateDevotionalScript({
     scenes: kishkindha.scenes,
     referenceCharacters: refs,
     templateId: kishkindha.templateId,
   });
-  assert.deepEqual(issues, []);
+  // Series rule: epic episodes need Hindi narration on every shot. The
+  // original song-only sample has none, so only narration warnings remain.
+  assert.equal(issues.length, kishkindha.scenes.length);
+  assert.ok(issues.every((i) => i.severity === 'warning' && /no narration/.test(i.message)));
+  // With narration added, the same script is clean.
+  const narrated = kishkindha.scenes.map((s: any, i: number) => ({
+    ...s,
+    narration: { text: `किष्किंधा भाग ${i + 1}` },
+  }));
+  assert.deepEqual(
+    validateDevotionalScript({ scenes: narrated, referenceCharacters: refs, templateId: kishkindha.templateId }),
+    [],
+  );
   const total = kishkindha.scenes.reduce((a: number, s: any) => a + s.durationMs, 0) / 1000;
   assert.ok(total > 35 && total <= 60, `total ${total}s is an epic-length reel`);
   // The same script under painting rules warns about length — the modes differ.
@@ -197,4 +214,57 @@ test('Flow scene-video request carries the epic motion prompt', () => {
   assert.equal(request.aspectRatio, '9:16');
   assert.match(request.prompt, /photorealistic live-action motion/);
   assert.match(request.prompt, /climbs with powerful/);
+});
+
+test('series rules apply only to epic-photoreal, painting unchanged', () => {
+  assert.equal(seriesRulesFor(EPIC_PHOTOREAL_TEMPLATE_ID), EPIC_SERIES_RULES);
+  assert.equal(seriesRulesFor('photoreal-epic'), EPIC_SERIES_RULES);
+  assert.equal(seriesRulesFor('devotional'), null);
+  assert.equal(seriesRulesFor('kids-story'), null);
+  assert.equal(seriesRulesFor(undefined), null);
+  assert.equal(EPIC_SERIES_RULES.song, EPIC_SONG_RULES);
+  assert.equal(EPIC_SERIES_RULES.video, EPIC_VIDEO_RULES);
+  const song = EPIC_SONG_RULES.join(' ');
+  assert.match(song, /war drums/);
+  assert.match(song, /conch/);
+  assert.match(song, /जय श्री राम \/ वीर हनुमान/);
+  assert.match(song, /Same loopable motif/);
+  assert.match(song, /Never use label recordings, film songs, DJ remixes/);
+  const video = EPIC_VIDEO_RULES.join(' ');
+  assert.match(video, /never human-like/);
+  assert.match(video, /Hindi narration/);
+  assert.match(video, /first 2 seconds/);
+  assert.match(video, /Frame-check/);
+  assert.match(video, /AI label/);
+});
+
+test('epic script hint auto-applies song + video rules and requires narration', () => {
+  const hint = epicPhotorealScriptHint();
+  assert.match(hint, /SERIES SONG RULES/);
+  assert.match(hint, /SERIES VIDEO RULES/);
+  for (const rule of [...EPIC_SONG_RULES, ...EPIC_VIDEO_RULES]) {
+    assert.ok(hint.includes(rule), `hint missing rule: ${rule}`);
+  }
+  assert.match(hint, /Hindi narration line/);
+  assert.ok(!/NO narration/.test(hint));
+  // Painting hint stays song-only and carries no series rules.
+  const painting = devotionalScriptHint('devotional');
+  assert.match(painting, /NO narration/);
+  assert.ok(!painting.includes('SERIES SONG RULES'));
+});
+
+test('validator: painting warns on narration, epic warns on missing narration', () => {
+  const base = kishkindha.scenes.map((s: any) => ({ ...s, durationMs: 4000 }));
+  const painting = validateDevotionalScript({
+    scenes: base.map((s: any) => ({ ...s, narration: 'कथा' })),
+    referenceCharacters: refs,
+    templateId: 'devotional',
+  });
+  assert.ok(painting.some((i) => /song-only/.test(i.message)));
+  const epic = validateDevotionalScript({
+    scenes: base.map((s: any) => ({ ...s, narration: 'कथा' })),
+    referenceCharacters: refs,
+    templateId: EPIC_PHOTOREAL_TEMPLATE_ID,
+  });
+  assert.ok(!epic.some((i) => /narration/.test(i.message)));
 });

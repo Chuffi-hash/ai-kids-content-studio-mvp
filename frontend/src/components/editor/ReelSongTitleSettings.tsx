@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getStoryProductionConfig, updateStoryProductionConfig } from '../../services/editor.service';
+import { seriesRulesForTemplate } from './productionOptions';
 
 interface Props {
   storyId?: string;
@@ -18,6 +19,7 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
   const [songStartSec, setSongStartSec] = useState('0');
   const [fadeSec, setFadeSec] = useState('');
   const [clipVolume, setClipVolume] = useState(0);
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const loadedRef = useRef(false);
 
@@ -28,6 +30,7 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
       .then(({ config }) => {
         if (cancelled) return;
         const rs: any = config.renderSettings || {};
+        setTemplateId(typeof rs.templateId === 'string' ? rs.templateId : null);
         const devotional = rs.templateId === 'devotional' || rs.templateId === 'epic-photoreal';
         if (rs.titleOverlay && typeof rs.titleOverlay.text === 'string') setTitle(rs.titleOverlay.text);
         else if (rs.titleOverlay === undefined && devotional) setTitle(storyTitle || '');
@@ -148,6 +151,34 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
           with the song in preview and export.
         </div>
       </div>
+      {(() => {
+        const rules = seriesRulesForTemplate(templateId);
+        if (!rules) return null;
+        const listStyle: React.CSSProperties = { margin: '4px 0 0', paddingLeft: 16, lineHeight: 1.5 };
+        return (
+          <div
+            data-testid="epic-series-rules"
+            style={{
+              marginTop: 14, padding: '10px 12px', borderRadius: 8, fontSize: 11,
+              border: '1px solid var(--ed-border, #334155)',
+              background: 'var(--ed-input-bg, #0f172a)',
+              color: 'var(--ed-text-muted, #94a3b8)',
+            }}
+          >
+            <div style={{ fontWeight: 600, color: 'inherit' }}>
+              Series rules auto-applied (Photoreal Epic)
+            </div>
+            <div style={{ marginTop: 8, fontWeight: 600 }}>Song rules — our own epic theme</div>
+            <ul style={listStyle}>
+              {rules.song.map((rule) => <li key={rule}>{rule}</li>)}
+            </ul>
+            <div style={{ marginTop: 8, fontWeight: 600 }}>Video rules</div>
+            <ul style={listStyle}>
+              {rules.video.map((rule) => <li key={rule}>{rule}</li>)}
+            </ul>
+          </div>
+        );
+      })()}
       {status !== 'idle' && (
         <div style={{ fontSize: 11, marginTop: 6, color: status === 'error' ? '#ef4444' : 'var(--ed-text-muted, #94a3b8)' }}>
           {status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : 'Could not save'}
