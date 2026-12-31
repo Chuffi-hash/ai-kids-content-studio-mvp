@@ -1,9 +1,26 @@
 # Photoreal Epic Mode — Changes README
 
-Date: 2026-12-31
+Date: 2026-12-31 (updated same day)
 Branch: `ai_media_studio`
-Main commit: `f2909c1` — "Add photoreal epic mode for cinematic devotional reels"
-Base commit (already on GitHub): `463b162`
+Base commit: `463b162`
+
+## Changelog
+
+- `2895615` — **Photoreal epic mode** (`epic-photoreal` template) +
+  Kishkindha sample script + guide + this README (18 files).
+- `d2f6307` — **Editor multi-clip import**: import multiple external
+  video clips at once, assign them to scenes in filename order, and
+  **Keep clip sound** option so clip audio (drums, conch, ambience) can
+  mix under the song in export (17 files).
+- This update — README refreshed to match the pushed state, the
+  partnership workflow, and monetisation notes below.
+
+Both commits are **pushed to GitHub** on `ai_media_studio`. On your laptop:
+
+```bash
+git checkout ai_media_studio
+git pull origin ai_media_studio
+```
 
 ## Why this was added
 
@@ -135,50 +152,49 @@ clips made for you with sound) and you want to assemble them in the editor:
 6. Export as usual (Remotion or FFmpeg): scenes join in order into one
    video with title, subtitles and song.
 
+## Episode workflow (how we make videos together)
+
+1. **Script** — original episode shot list (e.g. Kishkindha 10 shots,
+   Setu Bandhan next). Never copy another creator's reel, shots or frames.
+2. **Clips** — each shot generated as a numbered clip with sound
+   (`01-….mp4` … `10-….mp4`), consistent characters across shots.
+   Clips can come from Google Flow in the app, or be generated outside
+   and imported (see "Importing ready-made clips" above).
+3. **Assemble** — import clips into the editor, add song + title +
+   subtitles, turn on **Keep clip sound** if the clip audio should mix in.
+4. **Export** one 1080×1920 video and upload with the platform's
+   **AI label** turned on.
+5. **Iterate** — check viewer response, improve the next episode.
+
+## Monetisation notes
+
+- AI content can monetise if it is **original**; mass-produced,
+  repetitive template-like content cannot.
+- Turn on the **AI label** (YouTube "AI use" / Instagram AI label) for
+  realistic AI video — the label itself does not hurt earnings, hiding
+  it can.
+- **Music is the biggest risk**: use your own, AI-generated, or properly
+  licensed music. A copyrighted song can get the video claimed/blocked.
+- Ramayana stories are public domain; our shot lists and visuals are
+  original. No platform guarantees views or approval.
+
 ## Verification done
 
-- 59 related backend tests pass (new epic tests + existing devotional,
-  song-video and production-config tests).
-- Backend, frontend and Remotion TypeScript checks pass.
-- Frontend production build passes.
-- Not yet proven: database-backed import tests (no Postgres in the
-  workspace where this was built) and real Google Flow image/video
-  quality — that depends on your Flow account, credits and the approved
-  character references.
+- Photoreal epic: 59 related backend tests pass; backend, frontend and
+  Remotion TypeScript checks pass; frontend production build passes.
+- Clip import: 10 new tests pass (format detection, assignment order,
+  scene creation, manifest clip sound); related suites pass; a real
+  FFmpeg render with clip sound was verified (audio present).
+- Not yet proven end-to-end: database-backed import and a live
+  browser session on your laptop, and real Google Flow image/video
+  quality on your Flow account. First run on your laptop is the real
+  test — report anything that misbehaves.
 
 ## How to get these changes on your laptop
 
-These commits were made in Muse's workspace, not on GitHub yet
-(GitHub was not connected, so the push could not authenticate).
-
-### Option A — GitHub (recommended, once connected)
-
-1. Connect GitHub in Muse (link shared in chat) and select this repo.
-2. Ask Muse to push. Then on your laptop:
+Everything above is pushed to GitHub on `ai_media_studio`:
 
 ```bash
 git checkout ai_media_studio
 git pull origin ai_media_studio
-```
-
-### Option B — Git bundle file (works right now, no GitHub needed)
-
-Muse can give you a `.bundle` file containing these commits.
-Download it to your laptop, then inside your existing clone:
-
-```bash
-git checkout ai_media_studio
-git fetch /path/to/ai_media_studio-photoreal-epic.bundle ai_media_studio
-git merge FETCH_HEAD
-```
-
-If your local branch has no extra commits of your own, this fast-forwards
-cleanly. Afterwards you can `git push origin ai_media_studio` yourself
-from your laptop, since your laptop is already signed in to GitHub.
-
-### Option C — Patch file
-
-```bash
-git checkout ai_media_studio
-git am photoreal-epic.patch
 ```
