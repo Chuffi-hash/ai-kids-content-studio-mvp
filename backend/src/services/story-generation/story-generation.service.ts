@@ -21,7 +21,7 @@ import {
   resolveDefaultVoiceForCharacter,
 } from './story-importer.service.js';
 import { randomUUID } from 'crypto';
-import { DEVOTIONAL_TEMPLATE_ID, devotionalScriptHint } from './genres/cinematic-devotional.js';
+import { EPIC_PHOTOREAL_TEMPLATE_ID, devotionalScriptHint, isDevotionalTemplateId } from './genres/cinematic-devotional.js';
 
 export class StoryGenerationService {
   /**
@@ -415,8 +415,10 @@ Return ONLY valid JSON.
       ? `BACKGROUND COMPOSITION — INCLUDE CHARACTERS: Write each scene's "backgroundPrompt" as a complete illustrated scene depicting the characters, poses, props, foreground, and setting directly in the artwork (set characters to [] unless dialogue rigs are required).`
       : '';
     const shortFormRules = `SHORT-FORM RULES (apply to every scene): The first sentence of scene 1 is the hook — under 12 words, surprising or emotional, no greetings like "Namaste dosto". One idea per scene. Narration per scene is 1–3 short sentences so each image stays on screen about 4–7 seconds. No filler phrases ("so friends", "as you know"). Facts must be accurate; if unsure, leave it out.`;
-    if (input.templateId === DEVOTIONAL_TEMPLATE_ID && input.songOnly) {
-      templateHints['devotional'] = devotionalScriptHint();
+    templateHints[EPIC_PHOTOREAL_TEMPLATE_ID] =
+      'FORMAT — Photoreal Epic / Mythology: Retell a well-known story from Indian mythology as a photoreal live-action VFX montage — real fur, skin, stone, rain and mist, anamorphic cinematic grade. Each scene is one physical action in a grand ancient setting (mountain kingdom, temple, forest, battlefield, river). Narration may open with a short invocation. End with the meaning of the story or a blessing line. Avoid sectarian or political claims.';
+    if (isDevotionalTemplateId(input.templateId) && input.songOnly) {
+      templateHints[input.templateId!] = devotionalScriptHint(input.templateId);
     }
     const formatHint = input.templateId ? (templateHints[input.templateId] ?? '') : '';
     const templateHint = formatHint && input.templateId !== 'kids-story' ? `${formatHint}

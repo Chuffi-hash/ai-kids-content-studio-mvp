@@ -1025,7 +1025,7 @@ export default function GoogleFlowPage() {
     if (animBgMode === "include_characters") return true;
     if (animBgMode === "environment_only") return false;
     const tmpl = storyContext?.story?.productionConfig?.renderSettings?.templateId;
-    if (tmpl === "nostalgia-montage" || tmpl === "devotional" || tmpl === "poetic-painting") return true;
+    if (tmpl === "nostalgia-montage" || tmpl === "devotional" || tmpl === "epic-photoreal" || tmpl === "poetic-painting") return true;
     return isOilEaselStory || (storyContext?.characters?.length ?? 0) === 0;
   };
 

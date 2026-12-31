@@ -14,6 +14,7 @@ export type VideoTemplateId =
   | 'mystery'
   | 'nostalgia-montage'
   | 'devotional'
+  | 'epic-photoreal'
   | 'poetic-painting'
   | 'cinematic-reel';
 export type SubtitleTheme = 'classic' | 'karaoke' | 'speech-bubble' | 'minimal' | 'bold' | 'cinematic-serif';
@@ -206,6 +207,20 @@ export const VIDEO_TEMPLATES: VideoTemplate[] = [
     tagLabel: 'भक्ति कथा',
     showIntroCard: true,
     showOutroCard: true,
+  },
+  {
+    id: 'epic-photoreal',
+    label: 'Photoreal Epic / Mythology',
+    description: 'Live-action VFX epic look for Ramayana-style world-building reels. Song and title only, no cut-out characters.',
+    subtitleTheme: 'cinematic-serif',
+    titleColor: '#ffffff',
+    titleBadgeBg: 'rgba(0, 0, 0, 0.45)',
+    titleBadgeBorder: 'rgba(255, 255, 255, 0.25)',
+    decorStyle: 'cinematic',
+    tagLabel: 'महाकाव्य',
+    hideCutoutCharacters: true,
+    showIntroCard: false,
+    showOutroCard: false,
   },
   {
     id: 'poetic-painting',

@@ -22,7 +22,7 @@ import {
   resolveVideoProductionConfig,
 } from '../production-config/video-production-config.service.js';
 import type { BackgroundCompositionMode } from '../production-config/video-production-config.types.js';
-import { DEVOTIONAL_TEMPLATE_ID, SHOT_RULES } from '../story-generation/genres/cinematic-devotional.js';
+import { SHOT_RULES, isDevotionalTemplateId } from '../story-generation/genres/cinematic-devotional.js';
 import { flowPairShots, isFlowSceneClip } from '../google-flow/flow-image-pair.js';
 
 /**
@@ -1571,7 +1571,7 @@ export function resolveSongAndTitle(
   templateId: string | undefined,
   storyTitle: string | undefined,
 ): Pick<RemotionManifest, 'musicStartMs' | 'musicFadeOutMs' | 'titleOverlay'> {
-  const devotional = templateId === DEVOTIONAL_TEMPLATE_ID;
+  const devotional = isDevotionalTemplateId(templateId);
   const out: Pick<RemotionManifest, 'musicStartMs' | 'musicFadeOutMs' | 'titleOverlay'> = {};
   const start = finite(renderSettings?.musicStartMs);
   if (start !== undefined && start > 0) out.musicStartMs = start;

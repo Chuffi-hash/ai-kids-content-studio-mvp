@@ -27,7 +27,7 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
       .then(({ config }) => {
         if (cancelled) return;
         const rs: any = config.renderSettings || {};
-        const devotional = rs.templateId === 'devotional';
+        const devotional = rs.templateId === 'devotional' || rs.templateId === 'epic-photoreal';
         if (rs.titleOverlay && typeof rs.titleOverlay.text === 'string') setTitle(rs.titleOverlay.text);
         else if (rs.titleOverlay === undefined && devotional) setTitle(storyTitle || '');
         setSongStartSec(String(Math.round((Number(rs.musicStartMs) || 0) / 100) / 10));

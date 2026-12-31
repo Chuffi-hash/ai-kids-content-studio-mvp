@@ -96,6 +96,7 @@ export function buildFlowSceneVideoRequest(input: FlowSceneVideoRequestInput): F
     imagePrompt: scene.visualPrompt || '',
     camera: sceneCamera(scene),
     characterCount: charactersInShot.length,
+    templateId: input.templateId,
   });
 
   return {

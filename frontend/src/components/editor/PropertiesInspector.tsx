@@ -344,7 +344,7 @@ const PropertiesInspectorContent: React.FC<PropertiesInspectorContentProps> = ({
   const sceneAllowsPeopleInBackground = (() => {
     if (effectiveBackgroundMode === 'include_characters') return true;
     if (effectiveBackgroundMode === 'environment_only') return false;
-    if (templateId === 'nostalgia-montage' || templateId === 'devotional' || templateId === 'poetic-painting') {
+    if (templateId === 'nostalgia-montage' || templateId === 'devotional' || templateId === 'epic-photoreal' || templateId === 'poetic-painting') {
       return true;
     }
     const styleKey = (localVisualStyle || '').toLowerCase();

@@ -60,6 +60,7 @@ export const VIDEO_TEMPLATE_IDS = [
   'nostalgia-montage',
   'poetic-painting',
   'devotional',
+  'epic-photoreal',
   'cinematic-reel',
 ] as const;
 export type VideoTemplateId = (typeof VIDEO_TEMPLATE_IDS)[number];

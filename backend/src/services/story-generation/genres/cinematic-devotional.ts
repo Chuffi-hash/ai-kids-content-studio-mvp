@@ -1,13 +1,63 @@
 /**
  * Cinematic Devotional Reel — the single home for this genre's rules.
  * Source of truth: content/cinematic-devotional-reel/guide/genre-guide.md and guide/characters.md.
- * Song-only 9:16 reels (25–35 s, 7–10 shots), characters painted into each Google Flow image.
+ * Song-only 9:16 reels, characters painted into each Google Flow image.
+ *
+ * Two style variants share the same pipeline (reference characters, Flow
+ * images, Flow image-to-video, song + title export):
+ * - `devotional` — classical Indian devotional painting (25–35 s, 7–10 shots).
+ * - `epic-photoreal` — photoreal live-action VFX epic (25–60 s, 7–14 shots),
+ *   e.g. a Kishkindha-style Ramayana world-building reel.
  */
 
 export const DEVOTIONAL_TEMPLATE_ID = 'devotional';
+export const EPIC_PHOTOREAL_TEMPLATE_ID = 'epic-photoreal';
+
+export type DevotionalStyle = 'painting' | 'photoreal-epic';
+
+/** True for both devotional variants (painting and photoreal epic). */
+export function isDevotionalTemplateId(templateId: string | null | undefined): boolean {
+  return templateId === DEVOTIONAL_TEMPLATE_ID || templateId === EPIC_PHOTOREAL_TEMPLATE_ID;
+}
+
+export function isEpicPhotorealTemplateId(templateId: string | null | undefined): boolean {
+  return templateId === EPIC_PHOTOREAL_TEMPLATE_ID;
+}
+
+/**
+ * Resolve the style variant from a template id or an explicit style name.
+ * Anything unrecognised falls back to the original painting style, so
+ * existing devotional stories keep rendering exactly as before.
+ */
+export function resolveDevotionalStyle(
+  templateIdOrStyle?: string | null,
+): DevotionalStyle {
+  const v = String(templateIdOrStyle || '').trim().toLowerCase();
+  if (
+    v === EPIC_PHOTOREAL_TEMPLATE_ID ||
+    v === 'photoreal-epic' ||
+    v === 'photoreal' ||
+    v === 'epic' ||
+    v === 'live-action' ||
+    v === 'live_action'
+  ) {
+    return 'photoreal-epic';
+  }
+  return 'painting';
+}
 
 export const STYLE_SUFFIX =
   'reverent classical Indian devotional painting, luminous golden light, saffron and deep blue palette, divine and graceful, high detail';
+
+export const EPIC_STYLE_SUFFIX =
+  'photorealistic live-action epic film still, shot on ARRI Alexa with anamorphic lenses, ' +
+  'real skin and fur texture with individual strands, wet stone and natural materials, ' +
+  'volumetric light through mist and rain, deep teal and warm amber cinematic colour grade, ' +
+  'high-end VFX feature film, ultra detailed';
+
+export function styleSuffixFor(style?: DevotionalStyle | string | null): string {
+  return resolveDevotionalStyle(style) === 'photoreal-epic' ? EPIC_STYLE_SUFFIX : STYLE_SUFFIX;
+}
 
 export const FORMAT_TAIL = 'vertical 9:16 composition, no text';
 
@@ -15,10 +65,40 @@ export const FORMAT_TAIL = 'vertical 9:16 composition, no text';
 export const CHARACTER_STYLE_BLOCK =
   'reverent classical Indian devotional painting, luminous golden rim light, saffron and deep blue palette, divine and graceful, high detail, single character, full body, front view, standing on plain soft cream background, no text, no character sheet, no grid, no multiple views, no extra characters';
 
+/**
+ * Photoreal master reference: one real, filmable character whose face, fur,
+ * anatomy and costume can be locked across shots. Neutral background and
+ * even light matter more here than drama — the drama belongs in the shots.
+ */
+export const EPIC_CHARACTER_STYLE_BLOCK =
+  'photorealistic live-action film character reference, real skin and fur texture with individual strands, ' +
+  'anatomically correct limbs, hands, feet and tail, detailed natural costume fabrics, ' +
+  'single character, full body, front view, neutral standing pose, soft even studio light, ' +
+  'plain neutral grey background, sharp focus, no text, no character sheet, no grid, ' +
+  'no multiple views, no extra characters, no extra limbs';
+
+export function characterStyleBlockFor(style?: DevotionalStyle | string | null): string {
+  return resolveDevotionalStyle(style) === 'photoreal-epic'
+    ? EPIC_CHARACTER_STYLE_BLOCK
+    : CHARACTER_STYLE_BLOCK;
+}
+
 export const CHARACTER_LOCK_PREFIX = 'same character designs as the reference images';
 
 export const MOTION_TAIL_SINGLE = "slow and smooth, keep the character's face and outfit unchanged, no new characters, no text";
 export const MOTION_TAIL_MULTI = "slow and smooth, keep every character's face and outfit unchanged, no new characters, no text";
+
+/**
+ * Photoreal motion must protect identity and anatomy while still allowing
+ * real body action (climbing, leaping, marching) — the failure modes are
+ * morphing faces, extra limbs and costume changes, not gentle movement.
+ */
+export const EPIC_MOTION_TAIL_SINGLE =
+  "photorealistic live-action motion, natural body mechanics and weight, keep the character's face, " +
+  'fur, anatomy and outfit exactly unchanged, no morphing, no extra limbs, no new characters, no text';
+export const EPIC_MOTION_TAIL_MULTI =
+  "photorealistic live-action motion, natural body mechanics and weight, keep every character's face, " +
+  'fur, anatomy and outfit exactly unchanged, no morphing, no extra limbs, no new characters, no text';
 
 /** 9:16 safe zones: the title sits in the top band; app buttons cover the bottom band. */
 export const SAFE_ZONES = { topTitleBand: 0.18, bottomUiBand: 0.22 } as const;
@@ -37,6 +117,22 @@ export const SHOT_RULES = {
   songFadeOutMs: 1500,
 } as const;
 
+/** Photoreal epics are world-building montages: more shots, longer total. */
+export const EPIC_SHOT_RULES = {
+  minShots: 7,
+  maxShots: 14,
+  minTotalSeconds: 25,
+  maxTotalSeconds: 60,
+  shotSeconds: [3, 6] as const,
+  lastShotSeconds: [4, 7] as const,
+  crossfadeMs: 400,
+  songFadeOutMs: 1500,
+} as const;
+
+export function shotRulesFor(style?: DevotionalStyle | string | null) {
+  return resolveDevotionalStyle(style) === 'photoreal-epic' ? EPIC_SHOT_RULES : SHOT_RULES;
+}
+
 export interface DevotionalBeat {
   id: 'problem' | 'sorrow' | 'call' | 'journey_peak' | 'resolution';
   label: string;
@@ -53,7 +149,11 @@ export const BEATS: readonly DevotionalBeat[] = [
   { id: 'resolution', label: 'Resolution', share: 0.2, light: 'first golden light of dawn', purpose: 'joy and blessing; the last shot is the longest' },
 ];
 
-export type DevotionalCamera = 'slow-zoom-in' | 'zoom-in' | 'tilt-up' | 'zoom-out' | 'pan-left' | 'pan-right' | 'slow-zoom-out';
+export type DevotionalCamera =
+  | 'slow-zoom-in' | 'zoom-in' | 'tilt-up' | 'zoom-out' | 'pan-left' | 'pan-right' | 'slow-zoom-out'
+  // Photoreal epic camera language: physical camera moves, not zooms.
+  | 'tracking' | 'tracking-left' | 'tracking-right' | 'push-in' | 'pull-back'
+  | 'aerial' | 'drone-rise' | 'orbit' | 'low-angle-push' | 'crane-up' | 'handheld';
 
 export const CAMERA_BY_FEELING: Record<string, DevotionalCamera> = {
   sadness: 'slow-zoom-in',
@@ -69,6 +169,16 @@ export const CAMERA_BY_FEELING: Record<string, DevotionalCamera> = {
   journey: 'pan-right',
   calm_ending: 'slow-zoom-out',
   blessing: 'slow-zoom-out',
+  // Epic feelings
+  climbing: 'tracking',
+  running: 'tracking',
+  marching: 'tracking',
+  army: 'aerial',
+  kingdom: 'drone-rise',
+  world: 'drone-rise',
+  hero: 'low-angle-push',
+  confrontation: 'push-in',
+  wonder: 'orbit',
 };
 
 const CAMERA_PHRASE: Record<string, string> = {
@@ -80,6 +190,17 @@ const CAMERA_PHRASE: Record<string, string> = {
   'pan-right': 'camera pans right',
   'tilt-up': 'camera tilts up',
   'tilt-down': 'camera tilts down',
+  tracking: 'camera tracks alongside the subject at a steady pace, keeping it centred',
+  'tracking-left': 'camera tracks left alongside the subject, keeping it centred',
+  'tracking-right': 'camera tracks right alongside the subject, keeping it centred',
+  'push-in': 'camera pushes in slowly toward the subject',
+  'pull-back': 'camera pulls back to reveal the full scale of the scene',
+  aerial: 'aerial drone shot gliding forward over the scene',
+  'drone-rise': 'drone camera rises and pulls back to reveal the whole kingdom',
+  orbit: 'camera orbits slowly around the subject',
+  'low-angle-push': 'low-angle camera pushes in, making the subject look heroic and monumental',
+  'crane-up': 'camera cranes up from ground level to a wide view',
+  handheld: 'subtle handheld camera movement, documentary realism',
 };
 
 export const CONTENT_RULES = [
@@ -119,15 +240,20 @@ export function buildCharacterLock(charactersInShot: string[] | undefined, refer
   return `${CHARACTER_LOCK_PREFIX} (${looks.join('; ')})`;
 }
 
-export function buildCharacterMasterPrompt(ref: ReferenceCharacter): string {
+export function buildCharacterMasterPrompt(
+  ref: ReferenceCharacter,
+  style?: DevotionalStyle | string | null,
+): string {
   const look = String(ref.look || '').trim().replace(/[,.\s]+$/, '');
   const name = displayNameFromLook(look, ref.id);
   const body = look.replace(/^\s*[^:]{1,40}:\s*/, '');
-  return `${name}, ${body}, ${CHARACTER_STYLE_BLOCK}`;
+  return `${name}, ${body}, ${characterStyleBlockFor(style)}`;
 }
 
 const LOCK_SEGMENT_RE = /,?\s*same character designs? as the reference images?\s*\([^)]*\)/gi;
-const STYLE_SUFFIX_RE = new RegExp(`,?\\s*${STYLE_SUFFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'gi');
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const STYLE_SUFFIX_RE = new RegExp(`,?\\s*${escapeRegExp(STYLE_SUFFIX)}`, 'gi');
+const EPIC_STYLE_SUFFIX_RE = new RegExp(`,?\\s*${escapeRegExp(EPIC_STYLE_SUFFIX)}`, 'gi');
 const FORMAT_RE = /,?\s*vertical 9:16 composition/gi;
 const NO_TEXT_RE = /,?\s*no text\b/gi;
 
@@ -160,6 +286,9 @@ export interface ShotPromptInput {
   referenceCharacters?: ReferenceCharacter[];
   /** Layer shot: an empty scene for character layers (no lock, no people). */
   layerScene?: boolean;
+  /** Style variant, or a template id ('devotional' | 'epic-photoreal'). */
+  style?: DevotionalStyle | string | null;
+  templateId?: string | null;
 }
 
 /**
@@ -179,12 +308,16 @@ export function buildShotImagePrompt(input: ShotPromptInput): string {
     const lock = buildCharacterLock(input.charactersInShot, input.referenceCharacters);
     if (lock) parts.push(lock);
   }
-  parts.push(STYLE_SUFFIX, FORMAT_TAIL);
+  parts.push(styleSuffixFor(input.style ?? input.templateId), FORMAT_TAIL);
   return parts.join(', ');
 }
 
 /** Ordered keyword → (what moves, effect overlay). First matches win; at most two of each. */
 const MOTION_CUES: Array<{ re: RegExp; moves: string; effect: string }> = [
+  { re: /\b(army|armies|march|marching)\b/i, moves: 'the warriors march in formation, banners and dust moving with them', effect: 'moving_clouds' },
+  { re: /\b(climb|climbing|scales|scaling)\b/i, moves: 'the character climbs with powerful, deliberate movements, gripping the wet rock', effect: 'fog_mist' },
+  { re: /\b(leap|leaping|jump|jumping)\b/i, moves: 'the character leaps through the air with real weight and momentum', effect: 'moving_clouds' },
+  { re: /\b(roar|roaring|battle cry)\b/i, moves: 'the character roars, chest heaving, mist swirling around them', effect: 'fog_mist' },
   { re: /\b(mist|fog|smoke)\b/i, moves: 'mist drifts slowly', effect: 'fog_mist' },
   { re: /\b(snow|snowfall|snowflakes)\b/i, moves: 'snow drifts', effect: 'snowfall' },
   { re: /\b(cloud|clouds)\b/i, moves: 'clouds stream past', effect: 'moving_clouds' },
@@ -196,6 +329,8 @@ const MOTION_CUES: Array<{ re: RegExp; moves: string; effect: string }> = [
   { re: /\bwind\b/i, moves: 'wind streams past', effect: 'moving_clouds' },
   { re: /\b(birds?)\b/i, moves: 'birds fly across the sky', effect: 'flying_birds' },
   { re: /\b(stars?|starry)\b/i, moves: 'stars twinkle', effect: 'memory_glow' },
+  { re: /\b(rain|rainfall|monsoon|storm)\b/i, moves: 'rain streaks through the light and drips from stone and fur', effect: 'water_splashes' },
+  { re: /\b(waterfall|falls|cascade)\b/i, moves: 'the waterfall crashes down in sheets of spray', effect: 'water_splashes' },
 ];
 
 /** The scene part of a prompt: without the character lock, style suffix and format tail. */
@@ -203,6 +338,7 @@ export function promptBody(prompt: string): string {
   return String(prompt || '')
     .replace(LOCK_SEGMENT_RE, '')
     .replace(STYLE_SUFFIX_RE, '')
+    .replace(EPIC_STYLE_SUFFIX_RE, '')
     .replace(FORMAT_RE, '')
     .replace(NO_TEXT_RE, '')
     .replace(/\s+/g, ' ')
@@ -233,15 +369,42 @@ export function cameraPhrase(camera?: string | null): string {
   return CAMERA_PHRASE[key] || 'camera slowly zooms in';
 }
 
-/** Recipe: [WHAT MOVES IN THE SCENE], [CAMERA MOVE], slow and smooth, keep … unchanged, no new characters, no text */
-export function buildMotionPrompt(input: { whatMoves?: string; imagePrompt?: string; camera?: string | null; characterCount?: number }): string {
+/**
+ * Motion recipe.
+ * Painting: [WHAT MOVES], [CAMERA], slow and smooth, keep … unchanged.
+ * Photoreal epic: [CHARACTER ACTION + ENVIRONMENT], [PHYSICAL CAMERA MOVE],
+ * identity/anatomy lock — real body action is allowed and expected.
+ */
+export function buildMotionPrompt(input: {
+  whatMoves?: string;
+  imagePrompt?: string;
+  camera?: string | null;
+  characterCount?: number;
+  style?: DevotionalStyle | string | null;
+  templateId?: string | null;
+}): string {
+  const style = resolveDevotionalStyle(input.style ?? input.templateId);
   let whatMoves = String(input.whatMoves || '').trim().replace(/[\s,.]+$/, '');
   if (!whatMoves) {
     const { moves } = detectMotionCues(input.imagePrompt || '');
-    whatMoves = moves.length ? moves.join(' and ') : 'soft divine light glows and the air shimmers';
+    if (style === 'photoreal-epic') {
+      // Prefer a character-action cue over a purely environmental one.
+      const action = moves.find((m) => /climbs|leaps|march|roars/.test(m));
+      const environment = moves.find((m) => m !== action);
+      whatMoves = [action, environment].filter(Boolean).join(', and ');
+      if (!whatMoves) {
+        whatMoves = 'the characters move with natural, powerful body motion as mist and light shift around them';
+      }
+    } else {
+      whatMoves = moves.length ? moves.join(' and ') : 'soft divine light glows and the air shimmers';
+    }
   }
-  const tail = (input.characterCount ?? 1) > 1 ? MOTION_TAIL_MULTI : MOTION_TAIL_SINGLE;
-  return `${whatMoves}, ${cameraPhrase(input.camera)}, ${tail}`;
+  const multi = (input.characterCount ?? 1) > 1;
+  const tail = style === 'photoreal-epic'
+    ? (multi ? EPIC_MOTION_TAIL_MULTI : EPIC_MOTION_TAIL_SINGLE)
+    : (multi ? MOTION_TAIL_MULTI : MOTION_TAIL_SINGLE);
+  const camera = input.camera || (style === 'photoreal-epic' ? 'push-in' : undefined);
+  return `${whatMoves}, ${cameraPhrase(camera)}, ${tail}`;
 }
 
 export interface DevotionalShotLike {
@@ -268,20 +431,26 @@ function shotSeconds(s: DevotionalShotLike): number {
   return Number(s.durationSeconds) || 0;
 }
 
-export function validateDevotionalScript(input: { scenes: DevotionalShotLike[]; referenceCharacters?: ReferenceCharacter[] }): DevotionalIssue[] {
+export function validateDevotionalScript(input: {
+  scenes: DevotionalShotLike[];
+  referenceCharacters?: ReferenceCharacter[];
+  style?: DevotionalStyle | string | null;
+  templateId?: string | null;
+}): DevotionalIssue[] {
+  const rules = shotRulesFor(input.style ?? input.templateId);
   const issues: DevotionalIssue[] = [];
   const scenes = input.scenes || [];
   const n = scenes.length;
-  if (n < SHOT_RULES.minShots || n > SHOT_RULES.maxShots) {
-    issues.push({ severity: 'warning', message: `Use ${SHOT_RULES.minShots}–${SHOT_RULES.maxShots} shots (found ${n}).` });
+  if (n < rules.minShots || n > rules.maxShots) {
+    issues.push({ severity: 'warning', message: `Use ${rules.minShots}–${rules.maxShots} shots (found ${n}).` });
   }
   const total = scenes.reduce((a, s) => a + shotSeconds(s), 0);
-  if (total < SHOT_RULES.minTotalSeconds || total > SHOT_RULES.maxTotalSeconds) {
-    issues.push({ severity: 'warning', message: `Total length should be ${SHOT_RULES.minTotalSeconds}–${SHOT_RULES.maxTotalSeconds} s (found ${total.toFixed(1)} s).` });
+  if (total < rules.minTotalSeconds || total > rules.maxTotalSeconds) {
+    issues.push({ severity: 'warning', message: `Total length should be ${rules.minTotalSeconds}–${rules.maxTotalSeconds} s (found ${total.toFixed(1)} s).` });
   }
   scenes.forEach((s, i) => {
     const sec = shotSeconds(s);
-    const [lo, hi] = i === n - 1 ? SHOT_RULES.lastShotSeconds : SHOT_RULES.shotSeconds;
+    const [lo, hi] = i === n - 1 ? rules.lastShotSeconds : rules.shotSeconds;
     if (sec < lo || sec > hi) {
       issues.push({ severity: 'warning', message: `Shot ${i + 1} lasts ${sec} s; ${i === n - 1 ? 'the last shot' : 'shots'} should last ${lo}–${hi} s.` });
     }
@@ -332,15 +501,16 @@ export function isCinematicDevotional(story: {
   referenceCharacters?: unknown[] | null;
   scenes?: Array<{ narration?: string | null; charactersInShot?: unknown[] | null }>;
 }): boolean {
-  if (story?.templateId !== DEVOTIONAL_TEMPLATE_ID) return false;
+  if (!isDevotionalTemplateId(story?.templateId)) return false;
   if (Array.isArray(story.referenceCharacters) && story.referenceCharacters.length > 0) return true;
   const scenes = story.scenes || [];
   if (scenes.some((s) => Array.isArray(s.charactersInShot) && s.charactersInShot.length > 0)) return true;
   return scenes.length > 0 && scenes.every((s) => !String(s.narration || '').trim());
 }
 
-/** Script-writer instructions for the song-only cinematic devotional mode. */
-export function devotionalScriptHint(): string {
+/** Script-writer instructions for the song-only cinematic devotional modes. */
+export function devotionalScriptHint(style?: DevotionalStyle | string | null): string {
+  if (resolveDevotionalStyle(style) === 'photoreal-epic') return epicPhotorealScriptHint();
   const beats = BEATS.map((b, i) => `${i + 1}. ${b.label} (~${Math.round(b.share * 100)}%, light: ${b.light}) — ${b.purpose}`).join('; ');
   return [
     'FORMAT — Cinematic Devotional Reel (song only): one well-known moment from Indian mythology, traditional version only, told in 7–10 shots, 25–35 s, 9:16.',
@@ -356,11 +526,48 @@ export function devotionalScriptHint(): string {
   ].join(' ');
 }
 
+
+/** Script-writer instructions for the photoreal epic variant (Kishkindha-style). */
+export function epicPhotorealScriptHint(): string {
+  return [
+    'FORMAT — Photoreal Epic Reel (song only): one well-known world or moment from Indian mythology, traditional version only, told as a live-action VFX world-building montage in 7–14 shots, 25–60 s, 9:16.',
+    'There is NO narration and NO dialogue: every scene has narration "" and an empty dialogue list. One song plays the whole way; one title sits at the top.',
+    'Open with scale (aerial kingdom / mountain / army), then hero close-ups and action (climbing, leaping, marching, roaring), and end on the widest, brightest hero shot. Light and weather carry the emotion: mist, rain, dawn, firelight.',
+    'Each shot 3–6 s (the last 4–7 s), one clear subject doing one clear physical action. Write the action into the background prompt itself — these shots will be animated image-to-video, so a static pose wastes the shot.',
+    'Camera by feeling: aerial / drone-rise (kingdom, army, scale), tracking (climbing, running, marching), low-angle-push (hero), push-in (confrontation, reveal), orbit (wonder), pull-back (full scale), crane-up (rising power). Do not repeat a camera move on consecutive shots.',
+    'Declare every character once in "referenceCharacters": [{ "id", "look" }] where look is "Name: fixed photoreal traits — species anatomy, face, fur/skin colour and texture, hair, costume fabrics and colours, ornaments, tail". Be specific enough that the same character can be regenerated identically. Each scene lists its ids in "charactersInShot" — only those characters appear in that shot.',
+    'Crowds and armies: declare one reusable group reference (for example "vanara-army") instead of naming individuals, and describe formation, banners and scale in the shot.',
+    `Background prompt recipe, in this order: [SUBJECT + PHYSICAL ACTION], [SETTING], [LIGHT + WEATHER], [SCALE CUE], [MOTION CUE such as rain, mist, waterfall, banners], [${CHARACTER_LOCK_PREFIX} (looks of the shot's characters only)], ${EPIC_STYLE_SUFFIX}, ${FORMAT_TAIL}.`,
+    'Composition: top 18% simple sky or mist (title), no faces or key action in the bottom 22%, main subject in the middle.',
+    ...CONTENT_RULES,
+  ].join(' ');
+}
+
 export const DEVOTIONAL_NEGATIVE_PROMPT =
   'text, letters, captions, watermark, logo, characters not listed in the shot, extra deities, blood, wounds, gore, scared or silly deity faces, photo-realistic render, 3D cartoon';
 /** Layer shots: the scene must stay empty so the character layers fit. */
 export const DEVOTIONAL_LAYER_NEGATIVE_PROMPT =
   'people, persons, figures, characters, deities, animals in the foreground, text, letters, captions, watermark, logo, photo-realistic render, 3D cartoon';
+
+/** Photoreal epic: ban painting/cartoon looks and anatomy failures, not realism. */
+export const EPIC_NEGATIVE_PROMPT =
+  'text, letters, captions, watermark, logo, characters not listed in the shot, extra deities, ' +
+  'blood, wounds, gore, scared or silly deity faces, painting, illustration, cartoon, anime, ' +
+  '3D animation render, CGI game look, plastic skin, extra limbs, extra fingers, deformed hands, ' +
+  'merged bodies, duplicate heads, blurry, low detail';
+export const EPIC_LAYER_NEGATIVE_PROMPT =
+  'people, persons, figures, characters, deities, animals in the foreground, text, letters, captions, ' +
+  'watermark, logo, painting, illustration, cartoon, anime, 3D animation render, CGI game look, blurry';
+
+export function negativePromptFor(
+  style?: DevotionalStyle | string | null,
+  layerScene = false,
+): string {
+  if (resolveDevotionalStyle(style) === 'photoreal-epic') {
+    return layerScene ? EPIC_LAYER_NEGATIVE_PROMPT : EPIC_NEGATIVE_PROMPT;
+  }
+  return layerScene ? DEVOTIONAL_LAYER_NEGATIVE_PROMPT : DEVOTIONAL_NEGATIVE_PROMPT;
+}
 
 /**
  * The Flow image prompt for one devotional shot. With `referenceCharacters` the lock is rebuilt
@@ -372,22 +579,25 @@ export function finalizeShotPrompt(input: {
   charactersInShot?: string[];
   referenceCharacters?: ReferenceCharacter[];
   layerScene?: boolean;
+  style?: DevotionalStyle | string | null;
+  templateId?: string | null;
 }): string {
+  const style = input.style ?? input.templateId;
   let core: string;
   if (input.layerScene) {
-    core = buildShotImagePrompt({ subject: input.source, layerScene: true });
+    core = buildShotImagePrompt({ subject: input.source, layerScene: true, style });
   } else if (input.referenceCharacters?.length && input.charactersInShot) {
-    core = buildShotImagePrompt({ subject: input.source, charactersInShot: input.charactersInShot, referenceCharacters: input.referenceCharacters });
+    core = buildShotImagePrompt({ subject: input.source, charactersInShot: input.charactersInShot, referenceCharacters: input.referenceCharacters, style });
   } else {
     const existingLock = String(input.source || '').match(/same character designs? as the reference images?\s*\([^)]*\)/i)?.[0];
-    core = [promptBody(input.source), existingLock, STYLE_SUFFIX, FORMAT_TAIL].filter(Boolean).join(', ');
+    core = [promptBody(input.source), existingLock, styleSuffixFor(style), FORMAT_TAIL].filter(Boolean).join(', ');
   }
   return `${core}. Composition: ${SAFE_ZONE_DIRECTION}.`;
 }
 
 /** True when a scene is a cinematic devotional shot (story template + charactersInShot list). */
 export function isDevotionalShot(templateId: string | null | undefined, animationData: unknown): boolean {
-  return templateId === DEVOTIONAL_TEMPLATE_ID && Array.isArray((animationData as any)?.charactersInShot);
+  return isDevotionalTemplateId(templateId) && Array.isArray((animationData as any)?.charactersInShot);
 }
 
 export function readReferenceCharacters(visualBible: unknown): Array<ReferenceCharacter & { characterId?: string; name?: string }> {

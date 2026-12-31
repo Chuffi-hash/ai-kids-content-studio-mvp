@@ -15,6 +15,7 @@ export type VideoTemplateId =
   | 'nostalgia-montage'
   | 'poetic-painting'
   | 'devotional'
+  | 'epic-photoreal'
   | 'cinematic-reel';
 
 export type BackgroundCompositionModeId =
@@ -154,6 +155,13 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     recommendedFormat: '9:16',
   },
   {
+    id: 'epic-photoreal',
+    label: 'Photoreal Epic / Mythology',
+    description: 'Live-action VFX look for Ramayana-style epics — real fur and skin, mist, rain, mountain kingdoms and armies. Song-only 9:16 reel.',
+    defaultSubtitleTheme: 'cinematic-serif',
+    recommendedFormat: '9:16',
+  },
+  {
     id: 'cinematic-reel',
     label: 'Cinematic Reel',
     description: 'Calm cinematic look with centred fading serif text. No characters, no intro/outro.',
@@ -161,6 +169,11 @@ export const VIDEO_TEMPLATE_OPTIONS: readonly VideoTemplateOption[] = [
     recommendedFormat: '9:16',
   },
 ];
+
+/** Both devotional variants share the song + title reel behaviour. */
+export function isDevotionalTemplate(templateId?: string | null): boolean {
+  return templateId === 'devotional' || templateId === 'epic-photoreal';
+}
 
 export const BACKGROUND_MODE_OPTIONS: ReadonlyArray<{
   id: BackgroundCompositionModeId;

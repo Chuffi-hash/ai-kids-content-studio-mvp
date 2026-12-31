@@ -2560,6 +2560,7 @@ export class IntelligentScriptParser {
             subject: String(explicitPrompt),
             charactersInShot,
             referenceCharacters,
+            templateId: storyTemplateId,
             // Layer shot: Flow paints an empty scene, the editor adds the character layers.
             layerScene: sceneBgMode === 'environment_only',
           })
@@ -2729,6 +2730,7 @@ export class IntelligentScriptParser {
 
     if (cinematicDevotional) {
       for (const issue of validateDevotionalScript({
+        templateId: storyTemplateId,
         scenes: parsedScenes.map((s, i) => ({
           durationSeconds: s.durationSeconds,
           camera: s.cameraDirection,

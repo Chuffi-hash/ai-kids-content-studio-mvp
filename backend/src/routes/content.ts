@@ -3592,7 +3592,7 @@ contentRouter.post("/scenes/:sceneId/video/flow", async (req, res) => {
         storyCharacters: context.characters as any,
         templateId: renderSettings.templateId,
         whatMoves: typeof req.body?.whatMoves === "string" ? req.body.whatMoves.slice(0, 300) : undefined,
-        aspectRatio: req.body?.aspectRatio || (renderSettings.templateId === "devotional" ? "9:16" : undefined),
+        aspectRatio: req.body?.aspectRatio || ((renderSettings.templateId === "devotional" || renderSettings.templateId === "epic-photoreal") ? "9:16" : undefined),
       });
     } catch (buildErr: any) {
       return res.status(400).json({ message: buildErr.message, code: buildErr.code });
