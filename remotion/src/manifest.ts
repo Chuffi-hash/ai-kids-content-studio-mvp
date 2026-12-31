@@ -681,6 +681,8 @@ export interface VideoManifest {
   height?: number;
   backgroundMusic?: string;
   musicVolume?: number;
+  /** Volume of scene clips' own sound (0/undefined = muted, song only). */
+  clipVolume?: number;
   /** Where in the song file playback starts (ms). */
   musicStartMs?: number;
   /** Fade the song out over the last N ms of the video. */

@@ -697,6 +697,79 @@ export async function importSceneClip(
   return data;
 }
 
+export interface ImportedClipRef {
+  url: string;
+  filename: string;
+  durationMs?: number | null;
+}
+
+/** Read a clip file's duration in the browser (null when unreadable). */
+export function readClipDurationMs(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    const done = (value: number | null) => {
+      URL.revokeObjectURL(url);
+      resolve(value);
+    };
+    video.preload = 'metadata';
+    video.onloadedmetadata = () =>
+      done(Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration * 1000) : null);
+    video.onerror = () => done(null);
+    video.src = url;
+  });
+}
+
+/** Upload one externally generated clip file (raw body, with progress). */
+export function uploadStoryClip(
+  storyId: string,
+  file: File,
+  onProgress?: (fraction: number) => void,
+): Promise<ImportedClipRef> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      'POST',
+      `${API_URL}/api/content/story/${encodeURIComponent(storyId)}/clips/upload?filename=${encodeURIComponent(file.name)}`,
+    );
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      let data: any = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* keep {} */ }
+      if (xhr.status >= 200 && xhr.status < 300 && data.clip?.url) {
+        resolve({ url: data.clip.url, filename: file.name });
+      } else {
+        reject(new Error(data.message || `Clip upload failed (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Clip upload failed (network error)'));
+    xhr.send(file);
+  });
+}
+
+/** Assign uploaded clips to scenes in order, creating extra scenes if needed. */
+export async function assignStoryClips(
+  storyId: string,
+  clips: ImportedClipRef[],
+): Promise<{ success: boolean; assigned: number; createdScenes: number }> {
+  const res = await fetch(`${API_URL}/api/content/story/${encodeURIComponent(storyId)}/clips/assign`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clips }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Failed to assign clips to scenes');
+  return data;
+}
+
+/** Remove a scene's clip (the scene and its text stay). */
+export async function removeSceneClip(sceneId: string): Promise<void> {
+  await updateScene(sceneId, { videoUrl: null } as Partial<EditorScene>);
+}
+
 /** Polls scene versions until a new video URL appears (or the timeout passes). */
 export async function waitForSceneVideo(
   sceneId: string,

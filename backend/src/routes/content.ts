@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import fs from "fs";
 import path from "path";
 import { generateStory } from "../services/story.service.js";
@@ -66,6 +66,12 @@ import { PromptSynthesizerService } from "../services/google-flow/prompt-synthes
 import { StoryContextService } from "../services/google-flow/story-context.service.js";
 import { GoogleFlowCredentialService } from "../services/google-flow/google-flow-credential.service.js";
 import { buildFlowSceneVideoRequest, saveFlowSceneVideoFile } from "../services/google-flow/flow-scene-video.service.js";
+import {
+  detectClipFormat,
+  planClipAssignment,
+  validateClipAssignInput,
+  MAX_CLIP_BYTES,
+} from "../services/clip-import/clip-import.service.js";
 import { allowsPeopleInScene } from "../services/google-flow/generation-prompt.service.js";
 import {
   attachPairVideo,
@@ -3659,6 +3665,146 @@ contentRouter.post("/scenes/:sceneId/video/flow-import", async (req, res) => {
   } catch (error: any) {
     console.error("[Content] Flow scene video import failed:", error);
     return res.status(error.status || 500).json({ message: error.message || "Flow scene video import failed" });
+  }
+});
+
+// ─── Import externally generated video clips ────────────────────────────────
+// Upload one clip per request (raw file body, like /api/overlays/import), then
+// assign the uploaded clips to scenes in order. The editor uploads each
+// selected file in turn so progress is visible and one bad file cannot lose
+// the whole batch.
+contentRouter.post(
+  "/story/:storyId/clips/upload",
+  express.raw({ type: "application/octet-stream", limit: MAX_CLIP_BYTES }),
+  async (req, res) => {
+    try {
+      const storyId = String(req.params.storyId);
+      const story = await getStoryByStoryId(storyId);
+      if (!story) return res.status(404).json({ message: "Story not found" });
+
+      const buffer = req.body as Buffer;
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        return res.status(400).json({ message: "Send the clip file as application/octet-stream" });
+      }
+      if (buffer.length > MAX_CLIP_BYTES) {
+        return res.status(413).json({ message: "Clip exceeds the 200 MB limit" });
+      }
+      const detected = detectClipFormat(buffer);
+      if (!detected) {
+        return res.status(400).json({ message: "Unsupported clip format. Use MP4, MOV or WebM." });
+      }
+
+      const safeStory = storyId.replace(/[^a-zA-Z0-9_-]/g, "_");
+      const filename = `imported-clip-${safeStory}-${Date.now()}-${randomUUID().slice(0, 8)}.${detected.ext}`;
+      const dir = path.resolve(process.cwd(), process.env.STORAGE_DIR || "./storage", "videos");
+      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(path.join(dir, filename), buffer);
+
+      return res.status(201).json({
+        success: true,
+        clip: {
+          url: `/storage/videos/${filename}`,
+          filename: typeof req.query.filename === "string" ? req.query.filename : filename,
+          format: detected.format,
+          bytes: buffer.length,
+        },
+      });
+    } catch (error: any) {
+      console.error("[Content] Clip upload failed:", error);
+      return res.status(error.status || 500).json({ message: error.message || "Clip upload failed" });
+    }
+  },
+);
+
+// Assign uploaded clips to scenes in order (clip 1 -> scene 1, ...), creating
+// extra scenes when there are more clips than scenes. Existing scenes keep
+// their title/text; a scene receiving a clip takes the clip's duration so
+// export does not truncate it, and the timeline is reflowed contiguously.
+contentRouter.post("/story/:storyId/clips/assign", async (req, res) => {
+  try {
+    const storyId = String(req.params.storyId);
+    const story = await getStoryByStoryId(storyId);
+    if (!story) return res.status(404).json({ message: "Story not found" });
+
+    const clips = req.body?.clips;
+    const validationError = validateClipAssignInput(clips);
+    if (validationError) return res.status(400).json({ message: validationError });
+
+    const scenes = await getScenesByStoryId(storyId, false);
+    const plan = planClipAssignment(scenes as any, clips);
+    const timelineByKey = new Map(plan.timeline.map((t) => [t.key, t]));
+    const sceneById = new Map(scenes.map((s: any) => [s.sceneId, s]));
+    const lastScene: any = scenes[scenes.length - 1];
+    let nextNumber = (lastScene?.number ?? 0) + 1;
+    let nextOrder = (lastScene?.order ?? scenes.length - 1) + 1;
+
+    const results: Array<{ sceneId: string; videoUrl: string; created: boolean }> = [];
+    const touched = new Set<string>();
+
+    for (const assignment of plan.assignments) {
+      const importedClip = {
+        source: "import",
+        filename: assignment.clip.filename || null,
+        durationMs: assignment.durationMs,
+        importedAt: new Date().toISOString(),
+      };
+      if (assignment.sceneId) {
+        const scene: any = sceneById.get(assignment.sceneId);
+        const slot = timelineByKey.get(assignment.sceneId)!;
+        await updateScene(assignment.sceneId, {
+          videoUrl: assignment.clip.url,
+          generationStatus: "completed",
+          startMs: slot.startMs,
+          endMs: slot.endMs,
+          estimatedDurationMs: slot.durationMs,
+          animationData: { ...(scene?.animationData || {}), importedClip },
+        } as any);
+        touched.add(assignment.sceneId);
+        results.push({ sceneId: assignment.sceneId, videoUrl: assignment.clip.url, created: false });
+      } else {
+        const slot = timelineByKey.get(`new:${assignment.clipIndex}`)!;
+        const sceneId = `${storyId}-scene-${randomUUID().slice(0, 8)}`;
+        await createScene({
+          id: randomUUID(),
+          sceneId,
+          storyId,
+          title: assignment.title,
+          number: nextNumber++,
+          order: nextOrder++,
+          startMs: slot.startMs,
+          endMs: slot.endMs,
+          narration: "",
+          visualPrompt: null,
+          cameraDirection: "Imported clip",
+          videoUrl: assignment.clip.url,
+          estimatedDurationMs: slot.durationMs,
+          generationStatus: "completed",
+          animationData: { importedClip },
+        } as any);
+        touched.add(sceneId);
+        results.push({ sceneId, videoUrl: assignment.clip.url, created: true });
+      }
+    }
+
+    // Scenes after the imported clips keep their content/duration but shift
+    // to stay contiguous when an earlier scene changed length.
+    for (const scene of scenes as any[]) {
+      if (touched.has(scene.sceneId)) continue;
+      const slot = timelineByKey.get(scene.sceneId);
+      if (slot && (slot.startMs !== scene.startMs || slot.endMs !== scene.endMs)) {
+        await updateScene(scene.sceneId, { startMs: slot.startMs, endMs: slot.endMs } as any);
+      }
+    }
+
+    return res.json({
+      success: true,
+      assigned: results.length,
+      createdScenes: plan.createdCount,
+      scenes: results,
+    });
+  } catch (error: any) {
+    console.error("[Content] Clip assignment failed:", error);
+    return res.status(error.status || 500).json({ message: error.message || "Clip assignment failed" });
   }
 });
 

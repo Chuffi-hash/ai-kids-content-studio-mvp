@@ -607,6 +607,7 @@ function SceneView({
   transitionIn = null,
   transitionOut = null,
   hasVideoTitle = false,
+  clipVolume = 0,
 }: {
   scene: Scene;
   format: AspectRatio;
@@ -628,6 +629,8 @@ function SceneView({
   transitionOut?: ResolvedSlide | null;
   /** A whole-video title is set: it is the only title (no scene titles, intro or outro cards). */
   hasVideoTitle?: boolean;
+  /** Volume of scene clips' own sound (0 = muted; song/voices carry the sound). */
+  clipVolume?: number;
 }) {
   let frame = 0;
   try {
@@ -1219,11 +1222,13 @@ function SceneView({
             {activeShot?.videoUrl ? (
               <AbsoluteFill>
                 {/* A shot clip starts at its own shot (a later shot does not jump into the middle of
-                    its clip). Shot clips are silent: the song and voices carry the sound. */}
+                    its clip). Clip sound plays only when clipVolume is on; otherwise the
+                    song and voices carry the sound. */}
                 <Sequence from={shotVideoFromFrame(activeShot.startMs)} layout="none">
                   <Video
                     src={activeShot.videoUrl.startsWith('http') || activeShot.videoUrl.startsWith('data:') ? activeShot.videoUrl : staticFile(activeShot.videoUrl)}
-                    muted
+                    muted={!(clipVolume > 0)}
+                    volume={Math.max(0, Math.min(1, clipVolume))}
                     style={{
                       width: '100%',
                       height: '100%',
@@ -2076,6 +2081,7 @@ export function StoryVideo(rawProps?: { manifest?: VideoManifest } | VideoManife
               transitionIn={layout.transitionIn}
               transitionOut={layout.transitionOut}
               hasVideoTitle={Boolean(manifest.titleOverlay?.text)}
+              clipVolume={manifest.clipVolume ?? 0}
             />
           </Sequence>
         );

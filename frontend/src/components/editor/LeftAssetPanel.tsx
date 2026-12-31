@@ -3,7 +3,16 @@ import { walkSequencesFromReferences } from '../../../../remotion/src/characters
 import { EditorStory, EditorScene, EditorCharacter } from '../../types/editor';
 import { formatTimeMs, formatDurationHuman } from '../../utils/timingEngine';
 import { resolveAssetUrl } from '../../utils/urlHelper';
-import { fetchMusicTracks, uploadAudioFile, MusicTrackInfo } from '../../services/editor.service';
+import {
+  fetchMusicTracks,
+  uploadAudioFile,
+  MusicTrackInfo,
+  uploadStoryClip,
+  assignStoryClips,
+  readClipDurationMs,
+  removeSceneClip,
+  ImportedClipRef,
+} from '../../services/editor.service';
 import { Character, getAllCharacters } from '../../services/character.service';
 import { ConfirmModal } from '../common/ConfirmModal';
 import { ReelSongTitleSettings } from './ReelSongTitleSettings';
@@ -70,6 +79,10 @@ interface LeftAssetPanelProps {
   isOpen?: boolean;
   onClose?: () => void;
   onOpenImportScript?: () => void;
+  /** Flush pending editor saves before clips are assigned on the server. */
+  onBeforeClipImport?: () => Promise<void>;
+  /** Reload story state after clips were assigned to scenes. */
+  onClipsImported?: () => Promise<void> | void;
 }
 
 export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
@@ -109,6 +122,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   isOpen = true,
   onClose,
   onOpenImportScript,
+  onBeforeClipImport,
+  onClipsImported,
 }) => {
   const [internalTab, setInternalTab] = useState<AssetTab>(activeTabProp || 'scenes');
   const activeTab = activeTabProp || internalTab;
@@ -136,6 +151,10 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
   const [vectorRigSearch, setVectorRigSearch] = useState('');
   const [isUploadingAudio, setIsUploadingAudio] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [clipImportStatus, setClipImportStatus] = useState<string | null>(null);
+  const [clipImportError, setClipImportError] = useState<string | null>(null);
+  const [isImportingClips, setIsImportingClips] = useState<boolean>(false);
+  const clipFileInputRef = useRef<HTMLInputElement | null>(null);
   const [draggedSceneIdx, setDraggedSceneIdx] = useState<number | null>(null);
   const [dragOverSceneIdx, setDragOverSceneIdx] = useState<number | null>(null);
   const [regeneratingSceneId, setRegeneratingSceneId] = useState<string | null>(null);
@@ -320,6 +339,102 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
     }
   };
 
+  // Import externally generated clips: select many files at once, they are
+  // sorted by file name (name them 01, 02, 03… for order) and assigned to
+  // scenes in order — extra clips create new scenes.
+  const handleClipFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    if (clipFileInputRef.current) clipFileInputRef.current.value = '';
+    if (files.length === 0) return;
+    const storyId = (story as any)?.storyId || (story as any)?.id;
+    if (!storyId) {
+      setClipImportError('Open a story first, then import clips.');
+      return;
+    }
+    setIsImportingClips(true);
+    setClipImportError(null);
+    try {
+      await onBeforeClipImport?.();
+      const uploaded: ImportedClipRef[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setClipImportStatus(`Uploading clip ${i + 1} of ${files.length}: ${file.name}`);
+        const durationMs = await readClipDurationMs(file);
+        const ref = await uploadStoryClip(storyId, file, (fraction) => {
+          setClipImportStatus(
+            `Uploading clip ${i + 1} of ${files.length}: ${file.name} (${Math.round(fraction * 100)}%)`,
+          );
+        });
+        uploaded.push({ ...ref, durationMs });
+      }
+      setClipImportStatus('Assigning clips to scenes…');
+      const result = await assignStoryClips(storyId, uploaded);
+      await onClipsImported?.();
+      setClipImportStatus(
+        `Imported ${result.assigned} clip${result.assigned === 1 ? '' : 's'}` +
+          (result.createdScenes > 0 ? ` (${result.createdScenes} new scene${result.createdScenes === 1 ? '' : 's'} created)` : '') +
+          '. Preview them in the timeline, then export.',
+      );
+    } catch (err: any) {
+      console.error('Clip import error:', err);
+      setClipImportError(err.message || 'Failed to import clips');
+      setClipImportStatus(null);
+    } finally {
+      setIsImportingClips(false);
+    }
+  };
+
+  const handleRemoveClip = async (sceneId: string) => {
+    try {
+      setClipImportError(null);
+      await onBeforeClipImport?.();
+      await removeSceneClip(sceneId);
+      await onClipsImported?.();
+      setClipImportStatus('Clip removed from scene.');
+    } catch (err: any) {
+      setClipImportError(err.message || 'Failed to remove clip');
+    }
+  };
+
+  const clipImportControl = (
+    <div style={{ margin: '10px 0' }}>
+      <input
+        type="file"
+        ref={clipFileInputRef}
+        onChange={handleClipFilesSelected}
+        accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+        multiple
+        style={{ display: 'none' }}
+      />
+      <button
+        type="button"
+        className="ed-btn-action primary"
+        onClick={() => clipFileInputRef.current?.click()}
+        disabled={isImportingClips}
+        title="Select multiple MP4/MOV/WebM clips; they join scenes in file-name order"
+        style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+      >
+        <FilmIcon size={14} />
+        <span>{isImportingClips ? 'Importing clips…' : 'Import clips (multiple)'}</span>
+      </button>
+      <div style={{ fontSize: '11px', color: 'var(--ed-text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
+        Select all episode clips at once. Sorted by file name (01, 02, 03…), clip 1 goes to
+        scene 1, clip 2 to scene 2, and so on. Extra clips create new scenes.
+      </div>
+      {clipImportStatus && (
+        <div style={{ fontSize: '11px', marginTop: '6px', color: 'var(--ed-text-muted)' }} role="status">
+          {clipImportStatus}
+        </div>
+      )}
+      {clipImportError && (
+        <div className="ed-warning-box" style={{ background: 'rgba(239, 68, 68, 0.1)', borderColor: '#ef4444', color: '#fca5a5', marginTop: '6px' }} role="alert">
+          {clipImportError}
+        </div>
+      )}
+    </div>
+  );
+
 
   if (!isOpen) return null;
 
@@ -386,6 +501,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                 </button>
               </div>
             </div>
+
+            {clipImportControl}
 
             {scenes.length > 0 && onDeleteScenes && (
               <div className={`ed-scene-selection-toolbar ${selectedSceneIds.length > 0 ? 'has-selection' : ''}`}>
@@ -987,6 +1104,8 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
               )}
             </div>
 
+            {clipImportControl}
+
             {allVideos.length > 0 ? (
               allVideos.map((vid, i) => (
                 <div
@@ -1007,8 +1126,21 @@ export const LeftAssetPanel: React.FC<LeftAssetPanelProps> = ({
                   </div>
                   <div className="ed-asset-info">
                     <div className="ed-asset-title">{vid.sceneTitle}</div>
-                    <div className="ed-asset-subtitle">Rendered MP4 Clip</div>
+                    <div className="ed-asset-subtitle">
+                      {vid.url.includes('imported-clip-') ? 'Imported clip' : 'Rendered MP4 Clip'}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    className="ed-tool-btn"
+                    title="Remove this clip from its scene (scene and text stay)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemoveClip(vid.sceneId);
+                    }}
+                  >
+                    Remove
+                  </button>
                 </div>
               ))
             ) : (

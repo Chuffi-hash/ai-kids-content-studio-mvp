@@ -96,6 +96,8 @@ export interface RenderSettingsConfig {
   captionPosition?: 'top' | 'middle' | 'bottom';
   backgroundMusic?: string | null;
   musicVolume?: number;
+  /** Volume of scene clips' own sound, 0-1 (0/undefined = muted, song only). */
+  clipVolume?: number;
   /** Where in the song to start (ms). The song is trimmed to the video length. */
   musicStartMs?: number;
   /** Fade the song out over the last N ms of the video (0 = no fade). */

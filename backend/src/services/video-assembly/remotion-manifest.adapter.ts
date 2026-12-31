@@ -23,7 +23,7 @@ import {
 } from '../production-config/video-production-config.service.js';
 import type { BackgroundCompositionMode } from '../production-config/video-production-config.types.js';
 import { SHOT_RULES, isDevotionalTemplateId } from '../story-generation/genres/cinematic-devotional.js';
-import { flowPairShots, isFlowSceneClip } from '../google-flow/flow-image-pair.js';
+import { flowPairShots, isSceneClip } from '../google-flow/flow-image-pair.js';
 
 /**
  * A dialogue line keeps a characterInstanceId after its character was removed and added
@@ -117,6 +117,8 @@ export interface RemotionManifestAdapterOptions {
   format?: '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
   backgroundMusic?: string | null;
   musicVolume?: number;
+  /** Volume of scene clips' own sound (0 = muted, song/voices only). */
+  clipVolume?: number;
   selectedSceneIds?: string[];
   targetDurationSec?: number;
   serverOrigin?: string; // e.g. http://localhost:5001
@@ -148,6 +150,8 @@ export interface RemotionManifest {
   format: AspectRatio;
   backgroundMusic?: string;
   musicVolume?: number;
+  /** Volume of scene clips' own sound (0 = muted, song/voices only). */
+  clipVolume?: number;
   /** Where in the song to start (ms). */
   musicStartMs?: number;
   /** Fade the song out over the last N ms of the video. */
@@ -707,6 +711,13 @@ export class RemotionManifestAdapter {
       typeof musicVolume === 'number' && Number.isFinite(musicVolume)
         ? Math.max(0, Math.min(1, musicVolume))
         : 0.2;
+    // Clip sound is off unless the user turned it on (song-only reels stay
+    // song-only); imported clips with sound opt in via renderSettings.
+    const rawClipVolume = options.clipVolume ?? productionConfig.renderSettings.clipVolume;
+    const normalizedClipVolume =
+      typeof rawClipVolume === 'number' && Number.isFinite(rawClipVolume)
+        ? Math.max(0, Math.min(1, rawClipVolume))
+        : 0;
 
     const normalizedFormat: AspectRatio =
       format === '9:16' || format === '1:1' || format === '4:5' ? format : '16:9';
@@ -1281,9 +1292,11 @@ export class RemotionManifestAdapter {
       // 2b. Google Flow pictures without a shot breakdown: two Flow images set to "both" play
       // back-to-back, and a Flow image-to-video clip plays over the whole scene. Clips travel
       // as shot videoUrl (a real address; the manifest only allows local names in videoSrc).
-      if (!adaptedShots && !animData.background?.removed) {
+      // An imported external clip is the scene: it wins over any shot breakdown.
+      const hasImportedClip = Boolean(animData.importedClip) && isSceneClip(scene.videoUrl);
+      if ((!adaptedShots || hasImportedClip) && !animData.background?.removed) {
         const toImage = (u: string) => (embedBase64Images ? this.convertLocalImageToDataUri(u) : this.resolveAssetUrl(u));
-        const pairShots = flowPairShots(scene, durationMs);
+        const pairShots = hasImportedClip ? null : flowPairShots(scene, durationMs);
         if (pairShots) {
           adaptedShots = pairShots.map((s) => ({
             ...s,
@@ -1291,9 +1304,9 @@ export class RemotionManifestAdapter {
             videoUrl: s.videoUrl ? this.resolveAssetUrl(s.videoUrl) : undefined,
             transition: caps.transitions ? s.transition : undefined,
           }));
-        } else if (isFlowSceneClip(scene.videoUrl)) {
+        } else if (isSceneClip(scene.videoUrl)) {
           adaptedShots = [{
-            id: `${scene.sceneId || scene.id || `scene-${sceneNum}`}-flow-video`,
+            id: `${scene.sceneId || scene.id || `scene-${sceneNum}`}-scene-video`,
             shotNumber: 1,
             durationMs,
             startMs: 0,
@@ -1548,6 +1561,7 @@ export class RemotionManifestAdapter {
       format: normalizedFormat,
       backgroundMusic: resolvedBgm,
       musicVolume: normalizedMusicVolume,
+      clipVolume: normalizedClipVolume,
       silentAudioSrc: options.excludeSilentAudio ? undefined : 'silent.wav',
       templateId,
       ...resolveSongAndTitle(productionConfig.renderSettings, templateId, story.title),

@@ -125,6 +125,18 @@ export function isFlowSceneClip(url: unknown): url is string {
   return typeof url === 'string' && /(^|\/)flow-scene-[^/]+\.(mp4|webm)(\?.*)?$/i.test(url);
 }
 
+/**
+ * A clip that plays over the whole scene in export: a Flow image-to-video
+ * clip, or an externally generated clip imported via the clip-import upload
+ * (storage/videos/imported-clip-*).
+ */
+export function isSceneClip(url: unknown): url is string {
+  return (
+    isFlowSceneClip(url) ||
+    (typeof url === 'string' && /(^|\/)imported-clip-[^/]+\.(mp4|mov|webm)(\?.*)?$/i.test(url))
+  );
+}
+
 export interface FlowPairShot {
   id: string;
   shotNumber: number;

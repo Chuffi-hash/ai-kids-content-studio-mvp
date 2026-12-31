@@ -260,6 +260,11 @@ export function resolveVideoProductionConfig(story?: {
     stored.renderSettings && 'backgroundMusic' in stored.renderSettings
       ? stored.renderSettings.backgroundMusic ?? null
       : 'gentle-storybook';
+  const storedClipVolume = stored.renderSettings?.clipVolume;
+  const resolvedClipVolume =
+    typeof storedClipVolume === 'number' && Number.isFinite(storedClipVolume)
+      ? Math.max(0, Math.min(1, storedClipVolume))
+      : 0;
 
   const storedBackgroundMode: BackgroundCompositionMode = isBackgroundCompositionMode(
     stored.renderSettings?.backgroundMode,
@@ -287,6 +292,7 @@ export function resolveVideoProductionConfig(story?: {
     ...(storedCaptionPosition ? { captionPosition: storedCaptionPosition } : {}),
     backgroundMusic: resolvedBackgroundMusic,
     musicVolume: resolvedMusicVolume,
+    clipVolume: resolvedClipVolume,
     ...resolveSongAndTitleSettings(stored.renderSettings),
   };
 
@@ -357,6 +363,15 @@ export function mergeVideoProductionConfig(
         ? current.renderSettings.backgroundMusic
         : 'gentle-storybook';
 
+  const patchedRawClipVolume =
+    patch.renderSettings && 'clipVolume' in patch.renderSettings
+      ? patch.renderSettings.clipVolume
+      : current.renderSettings.clipVolume;
+  const nextClipVolume =
+    typeof patchedRawClipVolume === 'number' && Number.isFinite(patchedRawClipVolume)
+      ? Math.max(0, Math.min(1, patchedRawClipVolume))
+      : 0;
+
   const nextBackgroundMode: BackgroundCompositionMode = isBackgroundCompositionMode(
     patch.renderSettings?.backgroundMode,
   )
@@ -392,6 +407,7 @@ export function mergeVideoProductionConfig(
       backgroundMode: nextBackgroundMode,
       backgroundMusic: nextBackgroundMusic,
       musicVolume: nextMusicVolume,
+      clipVolume: nextClipVolume,
       width: formatOrQualityChanged
         ? nextDims.width
         : patch.renderSettings?.width || nextDims.width,

@@ -17,6 +17,7 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
   const [title, setTitle] = useState('');
   const [songStartSec, setSongStartSec] = useState('0');
   const [fadeSec, setFadeSec] = useState('');
+  const [clipVolume, setClipVolume] = useState(0);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const loadedRef = useRef(false);
 
@@ -36,13 +37,18 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
             ? String(rs.musicFadeOutMs / 1000)
             : devotional ? '1.5' : '',
         );
+        setClipVolume(
+          typeof rs.clipVolume === 'number' && Number.isFinite(rs.clipVolume)
+            ? Math.max(0, Math.min(1, rs.clipVolume))
+            : 0,
+        );
         loadedRef.current = true;
       })
       .catch(() => { loadedRef.current = true; });
     return () => { cancelled = true; };
   }, [storyId, storyTitle]);
 
-  const save = async () => {
+  const save = async (clipVolumeOverride?: number) => {
     if (!storyId || !loadedRef.current) return;
     setStatus('saving');
     try {
@@ -52,6 +58,7 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
         renderSettings: {
           titleOverlay: title.trim() ? { text: title.trim() } : null,
           musicStartMs: startMs,
+          clipVolume: clipVolumeOverride ?? clipVolume,
           ...(Number.isFinite(fade) && fade >= 0 ? { musicFadeOutMs: Math.round(fade * 1000) } : {}),
         } as any,
       });
@@ -78,7 +85,7 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
         placeholder="e.g. संजीवनी की रात 🙏"
         value={title}
         onChange={(e) => { setTitle(e.target.value); setStatus('idle'); }}
-        onBlur={save}
+        onBlur={() => save()}
         style={inputStyle}
       />
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
@@ -89,7 +96,7 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
             type="number" min={0} step={0.5}
             value={songStartSec}
             onChange={(e) => { setSongStartSec(e.target.value); setStatus('idle'); }}
-            onBlur={save}
+            onBlur={() => save()}
             style={inputStyle}
           />
         </div>
@@ -101,9 +108,44 @@ export const ReelSongTitleSettings: React.FC<Props> = ({ storyId, storyTitle, on
             placeholder="none"
             value={fadeSec}
             onChange={(e) => { setFadeSec(e.target.value); setStatus('idle'); }}
-            onBlur={save}
+            onBlur={() => save()}
             style={inputStyle}
           />
+        </div>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={clipVolume > 0}
+            onChange={(e) => {
+              const next = e.target.checked ? 1 : 0;
+              setClipVolume(next);
+              save(next);
+            }}
+          />
+          <span>Keep clip sound (imported/Flow clips' own audio)</span>
+        </label>
+        {clipVolume > 0 && (
+          <div style={{ marginTop: 8 }}>
+            <div className="ed-field-label">Clip sound volume ({Math.round(clipVolume * 100)}%)</div>
+            <input
+              type="range"
+              className="ed-inspector-slider"
+              min="0.05"
+              max="1"
+              step="0.05"
+              value={clipVolume}
+              onChange={(e) => setClipVolume(parseFloat(e.target.value))}
+              onMouseUp={() => save()}
+              onTouchEnd={() => save()}
+              style={{ marginTop: 6, width: '100%' }}
+            />
+          </div>
+        )}
+        <div style={{ fontSize: 11, color: 'var(--ed-text-muted, #94a3b8)', marginTop: 4, lineHeight: 1.4 }}>
+          Off = song/voices only (default for devotional reels). On = clip sound mixes
+          with the song in preview and export.
         </div>
       </div>
       {status !== 'idle' && (

@@ -17,6 +17,7 @@ import { AudioGenerationService } from '../audio-generation/audio-generation.ser
 import { RemotionRenderService } from './remotion-render.service.js';
 import type { RenderParityCheck } from './remotion-render-parity.js';
 import { calculateExportSceneDurationSeconds, selectExportScenes } from './video-export-timeline.js';
+import { resolveVideoProductionConfig } from '../production-config/video-production-config.service.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -409,6 +410,8 @@ export class VideoAssemblyService {
     const allScenes = await this.loadStagedScenes(story);
 
     const scenes = selectExportScenes(allScenes, selectedSceneIds);
+    // Scene clips' own sound: off unless the user turned it on in the editor.
+    const clipVolume = resolveVideoProductionConfig(story as any).renderSettings.clipVolume ?? 0;
 
     const jobTempDir = path.join(this.tempDir, `export-${jobId}`);
     await fs.promises.mkdir(jobTempDir, { recursive: true });
@@ -559,8 +562,8 @@ export class VideoAssemblyService {
           }
         }
 
-        // Case 0: Vector character animation exists
-        if ((scene as any).animationData && (scene as any).animationData.characterInstances?.length > 0) {
+        // Case 0: Vector character animation exists (an imported clip is the scene and wins)
+        if (!(scene as any).animationData?.importedClip && (scene as any).animationData && (scene as any).animationData.characterInstances?.length > 0) {
           const effectiveBg = isBgExplicitlyRemoved
             ? { imageUrl: '', fit: 'cover', removed: true }
             : (scene as any).animationData.background?.imageUrl &&
@@ -607,6 +610,7 @@ export class VideoAssemblyService {
             videoPath: videoClipPath,
             audioPath: audioPath && fs.existsSync(audioPath) ? audioPath : null,
             dialogueAudios,
+            clipVolume,
             durationSec,
             width,
             height,
@@ -1063,7 +1067,9 @@ export class VideoAssemblyService {
 
   /**
    * Builds FFmpeg audio input arguments, filtergraph, and stream mappings
-   * for mixing narration and character dialogue lines into any scene video segment.
+   * for mixing narration, character dialogue lines and (when clipVolume is
+   * on and the clip has an audio track) the scene clip's own sound into any
+   * scene video segment. The clip is always input 0.
    */
   private buildAudioMixFfmpegArgs(options: {
     videoInputCount: number;
@@ -1071,6 +1077,9 @@ export class VideoAssemblyService {
     dialogueAudios: Array<{ path: string; startMs: number; volume?: number }>;
     durationSec: number;
     videoFilter?: string;
+    /** Volume for input 0's own audio track; 0/undefined keeps clips silent. */
+    clipVolume?: number;
+    clipHasAudio?: boolean;
   }): {
     audioInputArgs: string[];
     filterComplexArgs: string[];
@@ -1078,7 +1087,11 @@ export class VideoAssemblyService {
   } {
     const { videoInputCount, audioPath, dialogueAudios, durationSec, videoFilter } = options;
     const hasNarration = Boolean(audioPath && fs.existsSync(audioPath));
-    const hasDialogue = dialogueAudios.length > 0;
+    const clipVolume =
+      typeof options.clipVolume === 'number' && Number.isFinite(options.clipVolume)
+        ? Math.max(0, Math.min(1, options.clipVolume))
+        : 0;
+    const hasClipAudio = clipVolume > 0 && options.clipHasAudio === true;
     const safeDurationStr = Math.max(0.1, durationSec).toFixed(3);
     const wholeSamples = Math.round(Math.max(0.1, durationSec) * 44100);
 
@@ -1086,81 +1099,54 @@ export class VideoAssemblyService {
     if (videoFilter) {
       filterParts.push(`[0:v]${videoFilter}[vout]`);
     }
+    const mapArgs = ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'];
+    const finish = (label: string) =>
+      `${label}apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`;
 
-    if (hasNarration && hasDialogue) {
-      const audioInputArgs = [
-        '-thread_queue_size', '512',
-        '-i', audioPath!,
-        ...dialogueAudios.flatMap((d) => ['-thread_queue_size', '512', '-i', d.path])
-      ];
-      filterParts.push(`[${videoInputCount}:a]volume=1.0,aresample=44100,aformat=channel_layouts=stereo[a_narr]`);
-      const mixInputs: string[] = ['[a_narr]'];
+    const audioInputArgs: string[] = [];
+    const mixInputs: string[] = [];
+    let nextInputIdx = videoInputCount;
 
-      dialogueAudios.forEach((d, idx) => {
-        const inputIdx = videoInputCount + 1 + idx;
-        const safeDelay = Math.max(1, d.startMs || 0);
-        const vol = typeof d.volume === 'number' && Number.isFinite(d.volume) ? Math.max(0, Math.min(2.0, d.volume)) : 1.0;
-        const label = `[a_dlg${idx}]`;
-        filterParts.push(`[${inputIdx}:a]adelay=${safeDelay}|${safeDelay},volume=${vol.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo${label}`);
-        mixInputs.push(label);
-      });
+    if (hasClipAudio) {
+      filterParts.push(`[0:a]volume=${clipVolume.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo[a_clip]`);
+      mixInputs.push('[a_clip]');
+    }
+    if (hasNarration) {
+      audioInputArgs.push('-thread_queue_size', '512', '-i', audioPath!);
+      filterParts.push(`[${nextInputIdx}:a]volume=1.0,aresample=44100,aformat=channel_layouts=stereo[a_narr]`);
+      mixInputs.push('[a_narr]');
+      nextInputIdx += 1;
+    }
+    dialogueAudios.forEach((d, idx) => {
+      audioInputArgs.push('-thread_queue_size', '512', '-i', d.path);
+      const safeDelay = Math.max(1, d.startMs || 0);
+      const vol = typeof d.volume === 'number' && Number.isFinite(d.volume) ? Math.max(0, Math.min(2.0, d.volume)) : 1.0;
+      const label = `[a_dlg${idx}]`;
+      filterParts.push(`[${nextInputIdx}:a]adelay=${safeDelay}|${safeDelay},volume=${vol.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo${label}`);
+      mixInputs.push(label);
+      nextInputIdx += 1;
+    });
 
-      filterParts.push(
-        `${mixInputs.join('')}amix=inputs=${mixInputs.length}:dropout_transition=0:duration=longest,volume=${mixInputs.length},alimiter=limit=0.95,apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`
-      );
-
-      return {
-        audioInputArgs,
-        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
-        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
-      };
-    } else if (hasNarration && !hasDialogue) {
-      const audioInputArgs = ['-thread_queue_size', '512', '-i', audioPath!];
-      filterParts.push(`[${videoInputCount}:a]volume=1.0,apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`);
-      return {
-        audioInputArgs,
-        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
-        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
-      };
-    } else if (!hasNarration && hasDialogue) {
-      const audioInputArgs = dialogueAudios.flatMap((d) => ['-thread_queue_size', '512', '-i', d.path]);
-      const mixInputs: string[] = [];
-
-      dialogueAudios.forEach((d, idx) => {
-        const inputIdx = videoInputCount + idx;
-        const safeDelay = Math.max(1, d.startMs || 0);
-        const vol = typeof d.volume === 'number' && Number.isFinite(d.volume) ? Math.max(0, Math.min(2.0, d.volume)) : 1.0;
-        const label = `[a_dlg${idx}]`;
-        filterParts.push(`[${inputIdx}:a]adelay=${safeDelay}|${safeDelay},volume=${vol.toFixed(2)},aresample=44100,aformat=channel_layouts=stereo${label}`);
-        mixInputs.push(label);
-      });
-
-      if (dialogueAudios.length === 1) {
-        filterParts.push(`[a_dlg0]apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`);
-      } else {
-        filterParts.push(
-          `${mixInputs.join('')}amix=inputs=${mixInputs.length}:dropout_transition=0:duration=longest,volume=${mixInputs.length},alimiter=limit=0.95,apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`
-        );
-      }
-
-      return {
-        audioInputArgs,
-        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
-        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
-      };
-    } else {
-      const audioInputArgs = [
+    if (mixInputs.length === 0) {
+      audioInputArgs.push(
         '-thread_queue_size', '512',
         '-f', 'lavfi',
         '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-      ];
+      );
       filterParts.push(`[${videoInputCount}:a]atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`);
-      return {
-        audioInputArgs,
-        filterComplexArgs: ['-filter_complex', filterParts.join(';')],
-        mapArgs: ['-map', videoFilter ? '[vout]' : '0:v', '-map', '[aout]'],
-      };
+    } else if (mixInputs.length === 1) {
+      filterParts.push(finish(mixInputs[0]));
+    } else {
+      filterParts.push(
+        `${mixInputs.join('')}amix=inputs=${mixInputs.length}:dropout_transition=0:duration=longest,volume=${mixInputs.length},alimiter=limit=0.95,apad=whole_len=${wholeSamples},atrim=0:${safeDurationStr},aresample=44100,aformat=channel_layouts=stereo[aout]`
+      );
     }
+
+    return {
+      audioInputArgs,
+      filterComplexArgs: ['-filter_complex', filterParts.join(';')],
+      mapArgs,
+    };
   }
 
 
@@ -1288,6 +1274,8 @@ export class VideoAssemblyService {
     videoPath: string;
     audioPath: string | null;
     dialogueAudios?: Array<{ path: string; startMs: number; volume?: number }>;
+    /** Volume for the clip's own sound; 0 keeps it silent (song/voices only). */
+    clipVolume?: number;
     durationSec: number;
     width: number;
     height: number;
@@ -1300,12 +1288,29 @@ export class VideoAssemblyService {
       videoPath,
       audioPath,
       dialogueAudios = [],
+      clipVolume = 0,
       durationSec,
       width,
       height,
       fps,
       outputPath,
     } = options;
+
+    // A silent clip must not break the mix: only reference [0:a] when the
+    // file actually has an audio stream.
+    let clipHasAudio = false;
+    if (clipVolume > 0) {
+      try {
+        const ffprobePath = (ffprobeStatic as any)?.path || 'ffprobe';
+        const { stdout } = await execFileAsync(ffprobePath, [
+          '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
+          '-of', 'csv=p=0', videoPath,
+        ]);
+        clipHasAudio = stdout.trim().length > 0;
+      } catch {
+        clipHasAudio = false;
+      }
+    }
 
     const vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`;
     const { audioInputArgs, filterComplexArgs, mapArgs } = this.buildAudioMixFfmpegArgs({
@@ -1314,6 +1319,8 @@ export class VideoAssemblyService {
       dialogueAudios,
       durationSec,
       videoFilter: vf,
+      clipVolume,
+      clipHasAudio,
     });
 
     const args: string[] = [

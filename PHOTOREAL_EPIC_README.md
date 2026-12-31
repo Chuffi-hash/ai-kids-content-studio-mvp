@@ -112,6 +112,29 @@ New files:
    frame, motion prompt is generated for you). Currently scene-by-scene.
 6. Add song + title, export 1080×1920.
 
+## Importing ready-made clips and joining them into one video
+
+Use this when clips are generated outside the app (for example, episode
+clips made for you with sound) and you want to assemble them in the editor:
+
+1. Name the clip files in episode order: `01-….mp4`, `02-….mp4`, `03-….mp4`
+   (MP4, MOV or WebM, up to 200 MB each, up to 50 clips at a time).
+2. Open the story in the editor. In the **Scenes** or **Clips** panel, click
+   **Import clips (multiple)** and select all the clip files at once.
+3. Clips are sorted by file name and assigned in order: clip 1 → scene 1,
+   clip 2 → scene 2, and so on. Existing scenes keep their title/text and
+   take the clip's duration; if there are more clips than scenes, new
+   scenes are created for the extra clips. Upload progress is shown per clip.
+4. Preview in the timeline/preview — each scene now plays its clip.
+   To replace a clip, import again (it overwrites scene clips in order);
+   to remove one, use **Remove** on the clip card in the Clips panel.
+5. Sound: in the **Audio & Music** panel, add your song as usual. Clip
+   sound is **off by default** (song-only, like devotional reels). Turn on
+   **Keep clip sound** there (with its volume slider) to mix the clips' own
+   audio — drums, conch, ambience — with the song in preview and export.
+6. Export as usual (Remotion or FFmpeg): scenes join in order into one
+   video with title, subtitles and song.
+
 ## Verification done
 
 - 59 related backend tests pass (new epic tests + existing devotional,

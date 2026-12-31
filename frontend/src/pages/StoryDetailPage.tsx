@@ -3000,6 +3000,13 @@ export default function StoryDetailPage() {
           }}
           onSetBackgroundForScene={handleSetBackgroundForScene}
           onOpenImportScript={() => setIsImportScriptOpen(true)}
+          onBeforeClipImport={async () => { await flushPendingSave(); }}
+          onClipsImported={async () => {
+            // Server state changed (clips assigned); a pending autosave of the
+            // old scene list must not overwrite it.
+            autosaveQueue.discard();
+            await loadStoryData();
+          }}
           isOpen={isLeftDrawerOpen}
           onClose={() => setIsLeftDrawerOpen(false)}
           activeTab={leftAssetTab}
